@@ -1,8 +1,10 @@
 import {
+  AcademicsConfigSnapshot,
   ExamMarkRecord,
   ExamTermType,
   ReportCardAccessConfig,
   ReportCardRemarkRecord,
+  SchoolUser,
   Student,
   StudentBehaviorRecord,
   WeeklyTestRecord,
@@ -22,6 +24,7 @@ export const DEFAULT_REPORT_CARD_ACCESS_CONFIG: ReportCardAccessConfig = {
   allowTeacherPtmView: false,
   allowParentView: false,
   allowTeacherQrAttendance: false,
+  marksEntryMode: 'hybrid',
 };
 
 export interface ReportCardWorkflowSnapshot {
@@ -316,6 +319,7 @@ export const loadLocalReportCardWorkflow = (): ReportCardWorkflowSnapshot => {
             allowTeacherPtmView: Boolean(parsed.accessConfig?.allowTeacherPtmView),
             allowParentView: Boolean(parsed.accessConfig?.allowParentView),
             allowTeacherQrAttendance: Boolean(parsed.accessConfig?.allowTeacherQrAttendance),
+            marksEntryMode: parsed.accessConfig?.marksEntryMode === 'strict_subject' ? 'strict_subject' : 'hybrid',
             updatedBy: parsed.accessConfig?.updatedBy,
             updatedAt: parsed.accessConfig?.updatedAt,
           },
@@ -368,6 +372,7 @@ export const fetchReportCardWorkflowFromServer = async (
             allowTeacherPtmView: Boolean(data.accessConfig.allowTeacherPtmView),
             allowParentView: Boolean(data.accessConfig.allowParentView),
             allowTeacherQrAttendance: Boolean(data.accessConfig.allowTeacherQrAttendance),
+            marksEntryMode: data.accessConfig.marksEntryMode === 'strict_subject' ? 'strict_subject' : 'hybrid',
             updatedBy: data.accessConfig.updatedBy,
             updatedAt: data.accessConfig.updatedAt,
           },
@@ -390,6 +395,7 @@ export const fetchReportCardWorkflowFromServer = async (
           allowTeacherPtmView: Boolean(direct.json.accessConfig.allowTeacherPtmView),
           allowParentView: Boolean(direct.json.accessConfig.allowParentView),
           allowTeacherQrAttendance: Boolean(direct.json.accessConfig.allowTeacherQrAttendance),
+          marksEntryMode: direct.json.accessConfig.marksEntryMode === 'strict_subject' ? 'strict_subject' : 'hybrid',
           updatedBy: direct.json.accessConfig.updatedBy,
           updatedAt: direct.json.accessConfig.updatedAt,
         },
@@ -511,6 +517,7 @@ export const submitTeacherReportCardDraftToServer = async (params: {
         allowTeacherPtmView: Boolean(res.data.accessConfig.allowTeacherPtmView),
         allowParentView: Boolean(res.data.accessConfig.allowParentView),
         allowTeacherQrAttendance: Boolean(res.data.accessConfig.allowTeacherQrAttendance),
+        marksEntryMode: res.data.accessConfig.marksEntryMode === 'strict_subject' ? 'strict_subject' : 'hybrid',
         updatedBy: res.data.accessConfig.updatedBy,
         updatedAt: res.data.accessConfig.updatedAt,
       },
@@ -535,7 +542,7 @@ export const submitTeacherReportCardDraftToServer = async (params: {
 };
 
 /**
- * MANAGER ONLY: Toggle Teacher PTM View-Only, Global Parent View, or Teacher QR Attendance permission.
+ * MANAGER ONLY: Toggle Teacher PTM View-Only, Global Parent View, Teacher QR Attendance, or Marks Entry Mode permission.
  * Merges with latest remote accessConfig so toggling one permission never resets another.
  */
 export const updateReportCardAccessConfigOnServer = async (
@@ -559,6 +566,12 @@ export const updateReportCardAccessConfigOnServer = async (
       typeof accessPatch.allowTeacherQrAttendance === 'boolean'
         ? accessPatch.allowTeacherQrAttendance
         : Boolean(latestSnap.accessConfig?.allowTeacherQrAttendance),
+    marksEntryMode:
+      accessPatch.marksEntryMode === 'strict_subject' || accessPatch.marksEntryMode === 'hybrid'
+        ? accessPatch.marksEntryMode
+        : latestSnap.accessConfig?.marksEntryMode === 'strict_subject'
+        ? 'strict_subject'
+        : 'hybrid',
     updatedBy: accessPatch.updatedBy || latestSnap.accessConfig?.updatedBy || 'Manager',
     updatedAt: getLocalTimestamp(),
   };
@@ -584,6 +597,7 @@ export const updateReportCardAccessConfigOnServer = async (
         allowTeacherPtmView: Boolean(res.data.accessConfig.allowTeacherPtmView),
         allowParentView: Boolean(res.data.accessConfig.allowParentView),
         allowTeacherQrAttendance: Boolean(res.data.accessConfig.allowTeacherQrAttendance),
+        marksEntryMode: res.data.accessConfig.marksEntryMode === 'strict_subject' ? 'strict_subject' : 'hybrid',
         updatedBy: res.data.accessConfig.updatedBy,
         updatedAt: res.data.accessConfig.updatedAt,
       },
@@ -793,7 +807,7 @@ export const normalizeSubjectKey = (subj: string): string => {
   if (s.includes('english') || s.includes('अंग्रे')) return 'english';
   if (s.includes('math') || s.includes('गणित')) return 'math';
   if (s.includes('evs') || s.includes('पर्यावरण')) return 'evs';
-  if (s.includes('social') || s.includes('सामाजिक')) return 'social';
+  if (s.includes('social') || s.includes('सामाजिक') || s === 'sst' || /\bsst\b/.test(s)) return 'social';
   if (s.includes('science') || s.includes('विज्ञान')) return 'science';
   if (s.includes('urdu') || s.includes('arabic') || s.includes('उर्दू') || s.includes('अरबी')) return 'urdu';
   if (s.includes('comp') || s.includes('कंप्यूटर')) return 'computer';
@@ -1405,4 +1419,323 @@ export const computePerformanceAnalytics = (params: {
     classRank: classRankInfo || { rank: 0, total: 0, label: '—' },
   };
 };
+
+// =========================================================================
+// SMART AUTO-REMARK ENGINE (MARKS-BASED PERFORMANCE REMARK)
+// =========================================================================
+export const AUTO_REMARK_PREFIXES = [
+  'अनुपस्थित — पुनः परीक्षा / अभ्यास आवश्यक',
+  'अनुपस्थित',
+  'उत्कृष्ट पकड़ (Excellent • Top Performer)',
+  'बहुत अच्छा प्रदर्शन (Very Good)',
+  'अच्छा प्रदर्शन — नियमित अभ्यास जारी रखें (Good)',
+  'औसत प्रदर्शन — इस विषय में अतिरिक्त ध्यान ज़रूरी (Needs Practice)',
+  'कमज़ोर प्रदर्शन — तुरंत अतिरिक्त अभ्यास व सहायता आवश्यक (Needs Support)',
+];
+
+export const isAutoGeneratedRemark = (remark?: string): boolean => {
+  const clean = String(remark || '').trim();
+  if (!clean) return true;
+  return AUTO_REMARK_PREFIXES.some((prefix) => clean.startsWith(prefix));
+};
+
+export const generateAutoPerformanceRemark = (params: {
+  obtained: number | string;
+  maxMarks: number;
+  isAbsent?: boolean;
+}): string => {
+  if (params.isAbsent) {
+    return 'अनुपस्थित — पुनः परीक्षा / अभ्यास आवश्यक';
+  }
+  const max = Math.max(1, Number(params.maxMarks) || 100);
+  const obt = typeof params.obtained === 'number' ? params.obtained : parseFloat(String(params.obtained || ''));
+  if (!Number.isFinite(obt)) return '';
+  const pct = Math.min(100, Math.max(0, (obt / max) * 100));
+
+  if (pct >= 90) return 'उत्कृष्ट पकड़ (Excellent • Top Performer)';
+  if (pct >= 75) return 'बहुत अच्छा प्रदर्शन (Very Good)';
+  if (pct >= 60) return 'अच्छा प्रदर्शन — नियमित अभ्यास जारी रखें (Good)';
+  if (pct >= 40) return 'औसत प्रदर्शन — इस विषय में अतिरिक्त ध्यान ज़रूरी (Needs Practice)';
+  return 'कमज़ोर प्रदर्शन — तुरंत अतिरिक्त अभ्यास व सहायता आवश्यक (Needs Support)';
+};
+
+// =========================================================================
+// SMART 3-LEVEL SUBJECT-TEACHER + TIMETABLE + CLASS-TEACHER RESOLVER
+// =========================================================================
+const normClsTok = (cls: string): string =>
+  String(cls || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/^class-?/, '')
+    .replace(/^कक्षा-?/, '');
+
+const normIdentity = (v?: string): string =>
+  String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+export interface TeacherClassSubjectAccess {
+  subjects: string[];
+  allowCustomSubject: boolean;
+  isRestrictedToAssignedSubjects: boolean;
+  sourceSummary: string;
+}
+
+export interface TeacherMarksAccessPlan {
+  allowedClasses: string[];
+  getSubjectsForClass: (classKey: string) => TeacherClassSubjectAccess;
+}
+
+export const resolveTeacherMarksAccess = (params: {
+  isManager: boolean;
+  teacherUser: { id?: string; name?: string; username?: string; assignedClass?: string; assignedSubjects?: string };
+  users?: SchoolUser[];
+  allClasses: string[];
+  defaultSubjects: string[];
+  academicsConfig?: AcademicsConfigSnapshot;
+  marksEntryMode?: 'hybrid' | 'strict_subject';
+}): TeacherMarksAccessPlan => {
+  const {
+    isManager,
+    teacherUser,
+    users = [],
+    allClasses,
+    defaultSubjects,
+    academicsConfig,
+    marksEntryMode = 'hybrid',
+  } = params;
+
+  if (isManager) {
+    return {
+      allowedClasses: allClasses,
+      getSubjectsForClass: () => ({
+        subjects: defaultSubjects,
+        allowCustomSubject: true,
+        isRestrictedToAssignedSubjects: false,
+        sourceSummary: 'Manager Full Access',
+      }),
+    };
+  }
+
+  // Locate full SchoolUser record so we have Assigned_Subjects & Username too
+  const matchedUser = users.find((u) => {
+    const uid = normIdentity(u.User_ID);
+    const uname = normIdentity(u.Username);
+    const un = normIdentity(u.Name);
+    const tid = normIdentity(teacherUser.id);
+    const tname = normIdentity(teacherUser.name);
+    const tuname = normIdentity(teacherUser.username);
+    return (
+      (tid && (uid === tid || uname === tid)) ||
+      (tuname && (uname === tuname || uid === tuname)) ||
+      (tname && un === tname)
+    );
+  });
+
+  const teacherIds = new Set<string>(
+    [teacherUser.id, teacherUser.username, matchedUser?.User_ID, matchedUser?.Username]
+      .map(normIdentity)
+      .filter(Boolean)
+  );
+  const teacherNames = new Set<string>(
+    [teacherUser.name, matchedUser?.Name].map(normIdentity).filter(Boolean)
+  );
+  const matchesTeacher = (id?: string, name?: string): boolean => {
+    const nid = normIdentity(id);
+    const nname = normIdentity(name);
+    return Boolean((nid && teacherIds.has(nid)) || (nname && teacherNames.has(nname)));
+  };
+
+  // Canonical class token -> existing class label
+  const classByTok = new Map<string, string>();
+  allClasses.forEach((c) => {
+    const tok = normClsTok(c);
+    if (tok && !classByTok.has(tok)) classByTok.set(tok, c);
+  });
+
+  // Helper to resolve an academic subject label onto our standard subject display names
+  const matchCanonicalSubject = (rawName: string): string => {
+    const key = normalizeSubjectKey(rawName);
+    if (key) {
+      const found = defaultSubjects.find((ds) => normalizeSubjectKey(ds) === key);
+      if (found) return found;
+    }
+    return String(rawName || '').trim();
+  };
+
+  const classTeacherClassToks = new Set<string>();
+  const rawAssignedClass = String(teacherUser.assignedClass || matchedUser?.Assigned_Class || '').trim();
+  let hasAllClassesAssigned = false;
+  if (rawAssignedClass) {
+    rawAssignedClass
+      .split(/[,/|;]+/)
+      .map((c) => normClsTok(c))
+      .filter(Boolean)
+      .forEach((tok) => {
+        if (tok === 'all') hasAllClassesAssigned = true;
+        else classTeacherClassToks.add(tok);
+      });
+  }
+  if (hasAllClassesAssigned) {
+    allClasses.forEach((c) => classTeacherClassToks.add(normClsTok(c)));
+  }
+
+  // Source 1: Academics Subject-Teacher Mapping (Sections)
+  const mappedSubjectsByClassTok = new Map<string, Set<string>>();
+  const mappedSourcesByClassTok = new Map<string, Set<string>>();
+
+  const addMappedSubj = (clsRaw: string, subjRaw: string, srcLabel: string) => {
+    const clsTok = normClsTok(clsRaw);
+    const subjLabel = matchCanonicalSubject(subjRaw);
+    if (!clsTok || !subjLabel) return;
+    const set = mappedSubjectsByClassTok.get(clsTok) || new Set<string>();
+    set.add(subjLabel);
+    mappedSubjectsByClassTok.set(clsTok, set);
+    const srcSet = mappedSourcesByClassTok.get(clsTok) || new Set<string>();
+    srcSet.add(srcLabel);
+    mappedSourcesByClassTok.set(clsTok, srcSet);
+  };
+
+  (academicsConfig?.sections || []).forEach((sec) => {
+    const clsTok = normClsTok(sec.classKey);
+    if (clsTok && matchesTeacher(sec.classTeacherId, sec.classTeacherName)) {
+      classTeacherClassToks.add(clsTok);
+    }
+    Object.entries(sec.subjectTeachers || {}).forEach(([subjId, tId]) => {
+      if (matchesTeacher(tId)) {
+        const subjObj = academicsConfig?.subjects?.find((s) => s.id === subjId);
+        addMappedSubj(sec.classKey, subjObj?.name || subjObj?.code || subjId, 'Subject Mapping');
+      }
+    });
+  });
+
+  // Source 2: Academics Timetable (Fallback / Additional)
+  (academicsConfig?.timetable || []).forEach((slot) => {
+    if (matchesTeacher(slot.teacherId, slot.teacherName)) {
+      const subjObj = slot.subjectId
+        ? academicsConfig?.subjects?.find((s) => s.id === slot.subjectId)
+        : undefined;
+      addMappedSubj(
+        slot.classKey,
+        slot.subjectName || subjObj?.name || subjObj?.code || '',
+        'Timetable'
+      );
+    }
+  });
+
+  // Source 3: Teacher Profile Assigned_Subjects
+  const rawAssignedSubjects = String(
+    teacherUser.assignedSubjects || matchedUser?.Assigned_Subjects || ''
+  ).trim();
+  const profileSubjects = rawAssignedSubjects
+    ? rawAssignedSubjects
+        .split(/[,/|;]+/)
+        .map((s) => s.trim())
+        .filter((s) => s && normIdentity(s) !== 'all' && !normIdentity(s).includes('all subjects'))
+        .map(matchCanonicalSubject)
+    : [];
+
+  // Build allowed classes list (union of Class Teacher classes + Subject-mapped / Timetable classes)
+  const allowedClassToks = new Set<string>([
+    ...Array.from(classTeacherClassToks),
+    ...Array.from(mappedSubjectsByClassTok.keys()),
+  ]);
+
+  // If teacher has Assigned_Subjects in profile and no specific classes mapped yet, grant all classes with those subjects
+  if (allowedClassToks.size === 0 && profileSubjects.length > 0) {
+    allClasses.forEach((c) => allowedClassToks.add(normClsTok(c)));
+  }
+
+  let allowedClasses = allClasses.filter((c) => allowedClassToks.has(normClsTok(c)));
+  if (allowedClasses.length === 0) {
+    allowedClasses = allClasses;
+  }
+
+  const getSubjectsForClass = (classKey: string): TeacherClassSubjectAccess => {
+    const tok = normClsTok(classKey);
+    const mappedSet = mappedSubjectsByClassTok.get(tok);
+    const mappedList = mappedSet ? Array.from(mappedSet) : [];
+    const sources = mappedSourcesByClassTok.get(tok);
+    const srcText = sources ? Array.from(sources).join(' + ') : '';
+    const isClassTeacher = classTeacherClassToks.has(tok);
+
+    if (marksEntryMode === 'strict_subject') {
+      if (mappedList.length > 0) {
+        return {
+          subjects: mappedList,
+          allowCustomSubject: false,
+          isRestrictedToAssignedSubjects: true,
+          sourceSummary: `${srcText} (Strict Subject Lock)`,
+        };
+      }
+      if (profileSubjects.length > 0) {
+        return {
+          subjects: profileSubjects,
+          allowCustomSubject: false,
+          isRestrictedToAssignedSubjects: true,
+          sourceSummary: 'Teacher Profile Subjects (Strict Subject Lock)',
+        };
+      }
+      // Graceful fallback if no subject mapping exists anywhere yet
+      return {
+        subjects: defaultSubjects,
+        allowCustomSubject: true,
+        isRestrictedToAssignedSubjects: false,
+        sourceSummary: 'Class Teacher Fallback (No Subject Mapped Yet)',
+      };
+    }
+
+    // HYBRID MODE (Default & Recommended):
+    // 1. Class Teacher gets all subjects for their own class (unless only profile subjects and Assigned_Class = All)
+    // 2. Subject-Teacher / Timetable assigned classes where they are NOT Class Teacher get ONLY their mapped subjects
+    if (isClassTeacher) {
+      if (hasAllClassesAssigned && profileSubjects.length > 0 && mappedList.length === 0) {
+        return {
+          subjects: profileSubjects,
+          allowCustomSubject: false,
+          isRestrictedToAssignedSubjects: true,
+          sourceSummary: 'Assigned Subjects (All Classes)',
+        };
+      }
+      return {
+        subjects: defaultSubjects,
+        allowCustomSubject: true,
+        isRestrictedToAssignedSubjects: false,
+        sourceSummary: mappedList.length > 0
+          ? `Class Teacher + ${srcText}`
+          : 'Class Teacher (All Subjects)',
+      };
+    }
+
+    if (mappedList.length > 0) {
+      return {
+        subjects: mappedList,
+        allowCustomSubject: false,
+        isRestrictedToAssignedSubjects: true,
+        sourceSummary: `${srcText} (Subject Teacher)`,
+      };
+    }
+
+    if (profileSubjects.length > 0) {
+      return {
+        subjects: profileSubjects,
+        allowCustomSubject: false,
+        isRestrictedToAssignedSubjects: true,
+        sourceSummary: 'Assigned Subjects',
+      };
+    }
+
+    return {
+      subjects: defaultSubjects,
+      allowCustomSubject: true,
+      isRestrictedToAssignedSubjects: false,
+      sourceSummary: 'Default Class Access',
+    };
+  };
+
+  return {
+    allowedClasses,
+    getSubjectsForClass,
+  };
+};
+
 

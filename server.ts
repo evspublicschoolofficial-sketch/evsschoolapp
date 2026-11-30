@@ -876,6 +876,7 @@ let lastWeeklyTestSheetSync = 0;
 let lastHallPassSheetSync = 0;
 let lastAcademicsSheetSync = 0;
 let lastFeePromisesSheetSync = 0;
+let lastSkillTagsSheetSync = 0;
 
 const SERVER_SPREADSHEET_ID = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU';
 const SERVER_DATESHEET_COLS = ['Play', 'M1', 'M2', 'M3', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6 & 7', 'Class 8'];
@@ -5150,6 +5151,7 @@ async function startServer() {
       allowTeacherPtmView: boolean;
       allowParentView: boolean;
       allowTeacherQrAttendance?: boolean;
+      marksEntryMode?: 'hybrid' | 'strict_subject';
       updatedBy?: string;
       updatedAt?: string;
     };
@@ -5160,6 +5162,7 @@ async function startServer() {
       allowTeacherPtmView: false,
       allowParentView: false,
       allowTeacherQrAttendance: false,
+      marksEntryMode: 'hybrid',
     },
     pendingMarks: [],
     pendingMeta: {},
@@ -5174,6 +5177,7 @@ async function startServer() {
             allowTeacherPtmView: Boolean(rawWf.accessConfig?.allowTeacherPtmView),
             allowParentView: Boolean(rawWf.accessConfig?.allowParentView),
             allowTeacherQrAttendance: Boolean(rawWf.accessConfig?.allowTeacherQrAttendance),
+            marksEntryMode: rawWf.accessConfig?.marksEntryMode === 'strict_subject' ? 'strict_subject' : 'hybrid',
             updatedBy: rawWf.accessConfig?.updatedBy,
             updatedAt: rawWf.accessConfig?.updatedAt,
           },
@@ -5215,10 +5219,19 @@ async function startServer() {
               typeof parsed.accessConfig.allowTeacherQrAttendance === 'boolean'
                 ? Boolean(parsed.accessConfig.allowTeacherQrAttendance)
                 : Boolean(reportCardWorkflowStore.accessConfig.allowTeacherQrAttendance);
+            const marksEntryMode: 'hybrid' | 'strict_subject' =
+              parsed.accessConfig.marksEntryMode === 'strict_subject'
+                ? 'strict_subject'
+                : parsed.accessConfig.marksEntryMode === 'hybrid'
+                ? 'hybrid'
+                : reportCardWorkflowStore.accessConfig.marksEntryMode === 'strict_subject'
+                ? 'strict_subject'
+                : 'hybrid';
             reportCardWorkflowStore.accessConfig = {
               allowTeacherPtmView: Boolean(parsed.accessConfig.allowTeacherPtmView),
               allowParentView: Boolean(parsed.accessConfig.allowParentView),
               allowTeacherQrAttendance: qrAllowed,
+              marksEntryMode,
               updatedBy: parsed.accessConfig.updatedBy,
               updatedAt: parsed.accessConfig.updatedAt,
             };
@@ -5356,11 +5369,20 @@ async function startServer() {
         typeof ac.allowTeacherQrAttendance === 'boolean'
           ? Boolean(ac.allowTeacherQrAttendance)
           : Boolean(reportCardWorkflowStore.accessConfig.allowTeacherQrAttendance);
+      const nextMarksEntryMode: 'hybrid' | 'strict_subject' =
+        ac.marksEntryMode === 'strict_subject'
+          ? 'strict_subject'
+          : ac.marksEntryMode === 'hybrid'
+          ? 'hybrid'
+          : reportCardWorkflowStore.accessConfig.marksEntryMode === 'strict_subject'
+          ? 'strict_subject'
+          : 'hybrid';
 
       reportCardWorkflowStore.accessConfig = {
         allowTeacherPtmView: nextPtmView,
         allowParentView: nextParentView,
         allowTeacherQrAttendance: nextQrAllowed,
+        marksEntryMode: nextMarksEntryMode,
         updatedBy: String(ac.updatedBy || 'Manager'),
         updatedAt: getLocalTimestampIST(),
       };
@@ -6078,6 +6100,158 @@ async function startServer() {
         success: true,
         sheetSynced: gasResult.ok,
         promises: feePromisesStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Delete failed' });
+    }
+  });
+
+  // =========================================================================
+  // STUDENT SKILL TAGS & TOPIC MASTERY NOTES (Student_Skill_Tags 2-Way Sync)
+  // =========================================================================
+  const STUDENT_SKILL_TAGS_FILE = '/tmp/evs_student_skill_tags.json';
+  let studentSkillTagsStore: any[] = [];
+  try {
+    if (fs.existsSync(STUDENT_SKILL_TAGS_FILE)) {
+      const rawTags = JSON.parse(fs.readFileSync(STUDENT_SKILL_TAGS_FILE, 'utf-8'));
+      if (Array.isArray(rawTags)) studentSkillTagsStore = rawTags;
+    }
+  } catch {}
+
+  const saveSkillTagsCache = () => {
+    try {
+      fs.writeFileSync(STUDENT_SKILL_TAGS_FILE, JSON.stringify(studentSkillTagsStore, null, 2), 'utf-8');
+    } catch (e) {
+      console.warn('Could not write student skill tags cache:', e);
+    }
+  };
+
+  async function syncStudentSkillTagsFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
+    const now = Date.now();
+    if (!force && now - lastSkillTagsSheetSync < 20000) return false;
+    lastSkillTagsSheetSync = now;
+    try {
+      const baseUrl = overrideUrl || currentAppsScriptUrl;
+      const url = `${baseUrl}?action=getStudentSkillTags&_t=${now}`;
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
+      if (!res.ok) return false;
+      const text = await res.text();
+      if (!text || text.trim().startsWith('<')) return false;
+      const json: any = JSON.parse(text);
+      if (!json || json.status === 'error' || !Array.isArray(json.tags)) return false;
+
+      const merged = new Map<string, any>();
+      for (const item of json.tags) {
+        if (item?.id) merged.set(item.id, item);
+      }
+      for (const localItem of studentSkillTagsStore) {
+        if (localItem?.id && !merged.has(localItem.id)) {
+          merged.set(localItem.id, localItem);
+        }
+      }
+      studentSkillTagsStore = Array.from(merged.values()).sort((a, b) =>
+        String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''))
+      );
+      saveSkillTagsCache();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  app.get('/api/student-skill-tags', async (req, res) => {
+    const force = req.query.fresh === '1' || req.query.refresh === '1';
+    const targetUrl = resolveTargetAppsScriptUrl(req);
+    const sheetSynced = await syncStudentSkillTagsFromGoogleSheet(force, targetUrl);
+    return res.json({
+      success: true,
+      sheetSynced,
+      tags: studentSkillTagsStore,
+    });
+  });
+
+  app.post('/api/student-skill-tags', async (req, res) => {
+    try {
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const t = req.body?.tag || req.body || {};
+      const nowIst = getLocalTimestampIST();
+      const sId = String(t.studentId || '').trim();
+      const record = {
+        id: String(t.id || `TAG-${sId}-${Date.now().toString(36)}`),
+        studentId: sId,
+        studentName: String(t.studentName || '').trim(),
+        className: String(t.className || '').trim(),
+        tagType: t.tagType || 'Special',
+        subject: String(t.subject || 'General').trim(),
+        topicOrSkill: String(t.topicOrSkill || '').trim(),
+        note: String(t.note || '').trim(),
+        taggedBy: String(t.taggedBy || 'Teacher').trim(),
+        taggedById: String(t.taggedById || '').trim(),
+        createdAt: t.createdAt || nowIst,
+        updatedAt: nowIst,
+      };
+
+      studentSkillTagsStore = [
+        record,
+        ...studentSkillTagsStore.filter((item) => item.id !== record.id),
+      ];
+      saveSkillTagsCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveStudentSkillTag',
+        tag: record,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'student_skill_tags',
+        action: 'saveStudentSkillTag',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        tag: record,
+        tags: studentSkillTagsStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save student skill tag' });
+    }
+  });
+
+  app.delete('/api/student-skill-tags/:id', async (req, res) => {
+    try {
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const id = String(req.params.id || '').trim();
+      studentSkillTagsStore = studentSkillTagsStore.filter((t) => t.id !== id);
+      saveSkillTagsCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'deleteStudentSkillTag',
+        id,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'student_skill_tags',
+        action: 'deleteStudentSkillTag',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        tags: studentSkillTagsStore,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Delete failed' });

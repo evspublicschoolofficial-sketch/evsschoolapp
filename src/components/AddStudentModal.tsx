@@ -16,6 +16,7 @@ export interface NewStudentData {
   'Village/rRoute'?: string;
   Balance_Amount?: number | string;
   Session_Start_Month?: string;
+  Gender?: string;
   Student_Photo?: string;
 }
 
@@ -69,6 +70,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
   const [feeDiscount, setFeeDiscount] = useState<string>('0');
   const [isFeeWaived, setIsFeeWaived] = useState<boolean>(false);
   const [sessionStartMonth, setSessionStartMonth] = useState<string>('April');
+  const [gender, setGender] = useState<string>('');
   const [studentPhotoUrl, setStudentPhotoUrl] = useState<string>('');
   const [photoCompressing, setPhotoCompressing] = useState<boolean>(false);
   const photoFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -193,6 +195,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
         setFeeDiscount(mapDisc > 0 ? String(mapDisc) : fallbackDisc);
         setIsFeeWaived(isFreeStudent(studentToEdit as any).isFree);
         setSessionStartMonth(studentToEdit.Session_Start_Month || 'April');
+        setGender(String(studentToEdit.Gender || studentToEdit.gender || '').trim());
         setStudentPhotoUrl(studentToEdit.Student_Photo || '');
         setSendWelcomeWhatsApp(false);
       } else {
@@ -239,6 +242,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
         setFeeDiscount('0');
         setIsFeeWaived(false);
         setSessionStartMonth('April');
+        setGender('');
         setStudentPhotoUrl('');
         setSendWelcomeWhatsApp(true);
       }
@@ -346,6 +350,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
         Monthly_Discount: feeDiscount ? parseFloat(feeDiscount) || 0 : 0,
         Fee_Discount: feeDiscount ? parseFloat(feeDiscount) || 0 : 0,
         Session_Start_Month: sessionStartMonth || 'April',
+        Gender: gender || '',
         Fee_Waiver: isFeeWaived ? 'TRUE' : 'FALSE',
         Is_Free_Student: isFeeWaived,
         Student_Photo: studentPhotoUrl.trim(),
@@ -612,6 +617,39 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          {/* Student Gender (for Boys / Girls Class Performance Report analytics) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+            <div>
+              <span className="text-xs font-bold text-slate-800 block">
+                लिंग (Gender — Boy / Girl)
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Class Performance Report में लड़के व लड़कियों की सटीक गिनती के लिए
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-slate-200 shrink-0">
+              {[
+                { val: 'Boy', label: 'लड़का (Boy)', icon: 'fa-mars text-blue-600' },
+                { val: 'Girl', label: 'लड़की (Girl)', icon: 'fa-venus text-pink-600' },
+                { val: '', label: 'छोड़ें', icon: '' },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setGender(opt.val)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    gender === opt.val
+                      ? 'bg-[#0c2340] text-amber-300 shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.icon && <i className={`fa-solid ${opt.icon}`}></i>}
+                  <span>{opt.label}</span>
+                </button>
+              ))}
             </div>
           </div>
 

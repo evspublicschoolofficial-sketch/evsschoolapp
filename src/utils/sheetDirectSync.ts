@@ -86,8 +86,12 @@ export async function directPostToSheet(
     } else if (action === 'saveSchoolHoliday') {
       const holStr = typeof payload.holiday === 'string' ? payload.holiday : JSON.stringify(payload);
       getUrl = `${targetUrl}?action=saveSchoolHoliday&holiday=${encodeURIComponent(holStr)}`;
-    } else if (action === 'deleteSyllabusTopic' || action === 'deleteSchoolHoliday' || action === 'deleteExamMark') {
+    } else if (action === 'deleteSyllabusTopic' || action === 'deleteSchoolHoliday' || action === 'deleteExamMark' || action === 'deleteStudentSkillTag') {
       getUrl = `${targetUrl}?action=${encodeURIComponent(action)}&id=${encodeURIComponent(String(payload.id || ''))}`;
+    } else if (action === 'saveStudentSkillTag') {
+      const tagStr = typeof payload.tag === 'string' ? payload.tag : JSON.stringify(payload.tag || payload);
+      const candidate = `${targetUrl}?action=saveStudentSkillTag&tag=${encodeURIComponent(tagStr)}`;
+      if (candidate.length < 7500) getUrl = candidate;
     } else if (action === 'saveReportCardMeta') {
       const metaStr = typeof payload.meta === 'string' ? payload.meta : JSON.stringify(payload.meta || payload);
       const candidate = `${targetUrl}?action=saveReportCardMeta&meta=${encodeURIComponent(metaStr)}`;

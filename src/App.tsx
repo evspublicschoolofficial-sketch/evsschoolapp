@@ -2463,6 +2463,8 @@ export default function App() {
               s['Fee_Start_Month'] ||
               s['Start_Month'] ||
               'April';
+            s.Gender = String(s.Gender ?? (s as any).gender ?? (s as any).Sex ?? (s as any).sex ?? '').trim();
+            s.Section = String(s.Section ?? (s as any).section ?? '').trim();
             return s;
           });
 
@@ -2505,6 +2507,8 @@ export default function App() {
             Fee_Discount: (s as any).Fee_Discount !== undefined && (s as any).Fee_Discount !== '' ? (s as any).Fee_Discount : loc.Fee_Discount,
             Admission_Fee: (s as any).Admission_Fee !== undefined && (s as any).Admission_Fee !== '' ? (s as any).Admission_Fee : loc.Admission_Fee,
             Monthly_Fee: (s as any).Monthly_Fee !== undefined && (s as any).Monthly_Fee !== '' ? (s as any).Monthly_Fee : loc.Monthly_Fee,
+            Gender: s.Gender || loc.Gender,
+            Section: s.Section || loc.Section,
           };
         });
 
@@ -4041,6 +4045,7 @@ export default function App() {
       balance_amount: studentToSync.Balance_Amount || 0,
       session_start_month: studentToSync.Session_Start_Month || 'April',
       fee_waiver: (studentToSync as any).Fee_Waiver || '',
+      gender: studentToSync.Gender || '',
     };
 
     let syncSuccess = false;
@@ -13806,6 +13811,8 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   allTeachers={usersList}
                   students={students}
                   classMap={classMap}
+                  academicsConfig={academicsConfig}
+                  marksEntryMode={reportCardWorkflow.accessConfig?.marksEntryMode}
                   isManager={false}
                   onTestsUpdated={(tests) => setWeeklyTestsList(tests)}
                 />
@@ -13828,6 +13835,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   behaviorList={behaviorList}
                   weeklyTests={weeklyTestsList}
                   examMarks={examMarksList}
+                  homeworkTracker={hwTrackerList}
                   reportCardMeta={reportCardMetaMap}
                   onExamMarksUpdated={(marks) => setExamMarksList(marks)}
                   onReportCardMetaUpdated={(meta) => setReportCardMetaMap(meta)}
@@ -13842,6 +13850,8 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     assignedClass: activeTeacherAssignedClass || teacherUser.Assigned_Class || '',
                   }}
                   isManager={false}
+                  classMap={classMap}
+                  academicsConfig={academicsConfig}
                 />
               </Suspense>
             )}
@@ -16164,6 +16174,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   behaviorList={behaviorList}
                   weeklyTests={weeklyTestsList}
                   examMarks={examMarksList}
+                  homeworkTracker={hwTrackerList}
                   reportCardMeta={reportCardMetaMap}
                   onExamMarksUpdated={(marks) => setExamMarksList(marks)}
                   onReportCardMetaUpdated={(meta) => setReportCardMetaMap(meta)}
@@ -16177,6 +16188,8 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     role: 'Manager',
                   }}
                   isManager={true}
+                  classMap={classMap}
+                  academicsConfig={academicsConfig}
                 />
               </Suspense>
             )}
@@ -16342,6 +16355,16 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
               <div className="bg-blue-50/70 p-3 rounded-lg border border-blue-200">
                 <span className="text-blue-700 block text-[10px] font-bold">Session Start Month (शुल्क प्रारंभ)</span>
                 <span className="font-extrabold text-blue-950">{selectedStudentDetail.Session_Start_Month || 'April'}</span>
+              </div>
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px]">Gender (लिंग)</span>
+                <span className="font-bold text-slate-800">
+                  {selectedStudentDetail.Gender === 'Boy'
+                    ? '👦 लड़का (Boy)'
+                    : selectedStudentDetail.Gender === 'Girl'
+                    ? '👧 लड़की (Girl)'
+                    : selectedStudentDetail.Gender || '—'}
+                </span>
               </div>
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 flex items-center justify-between">
                 <div>

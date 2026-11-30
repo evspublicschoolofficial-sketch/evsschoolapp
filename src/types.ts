@@ -18,6 +18,8 @@ export interface Student {
   Village?: string;
   Balance_Amount?: number | string;
   Session_Start_Month?: string;
+  Gender?: 'Boy' | 'Girl' | string;
+  Section?: string;
   'QR code'?: string;
   'QR_code'?: string;
   QRCode?: string;
@@ -275,6 +277,7 @@ export interface ReportCardAccessConfig {
   allowTeacherPtmView: boolean;
   allowParentView: boolean;
   allowTeacherQrAttendance?: boolean;
+  marksEntryMode?: 'hybrid' | 'strict_subject';
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -450,3 +453,23 @@ export interface FeePromiseRecord {
   fulfilledAt?: string;
   lastRemindedDate?: string; // YYYY-MM-DD
 }
+
+export type StudentStrengthCategory = 'Strong' | 'Good' | 'Weak' | 'Unevaluated';
+
+export type StudentSkillTagType = 'Special' | 'Weak_Topic' | 'Focus_Area' | 'Co_Curricular';
+
+export interface StudentSkillTagRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  tagType: StudentSkillTagType;
+  subject: string;
+  topicOrSkill: string;
+  note?: string;
+  taggedBy: string;
+  taggedById?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+

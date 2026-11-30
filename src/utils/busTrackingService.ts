@@ -362,7 +362,7 @@ function menuCreateFeatureBackupTabs() {
   var ss = getSpreadsheet();
   ensureFeatureBackupTabs(ss);
   try {
-    SpreadsheetApp.getUi().alert("✅ 'WhatsApp_Alert_Logs', 'Staff_Salary_Config', 'Staff_Salary_Payroll', 'UPI_Settings', 'UPI_Payments', 'Fee_Promises', 'Exam_Marks', 'Report_Cards_Backup', 'Weekly_Tests', 'Teacher_Performance', 'Syllabus_Tracker', 'School_Holidays', 'Academics_Config', 'Class_Sections', 'Class_Timetable', 'Teacher_Substitutions' सभी टैब Google Sheet में तैयार हैं!");
+    SpreadsheetApp.getUi().alert("✅ 'WhatsApp_Alert_Logs', 'Staff_Salary_Config', 'Staff_Salary_Payroll', 'UPI_Settings', 'UPI_Payments', 'Fee_Promises', 'Exam_Marks', 'Report_Cards_Backup', 'Weekly_Tests', 'Teacher_Performance', 'Syllabus_Tracker', 'School_Holidays', 'Academics_Config', 'Class_Sections', 'Class_Timetable', 'Teacher_Substitutions', 'Student_Skill_Tags' सभी टैब Google Sheet में तैयार हैं!");
   } catch(e) {}
 }
 
@@ -464,6 +464,7 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "Class_Timetable", ["Class Timetable", "ClassTimetable", "Timetable"], ["Slot_ID", "Session_ID", "Class_Key", "Section_Name", "Day", "Period_ID", "Subject_ID", "Subject_Name", "Teacher_ID", "Teacher_Name", "Room_Number"], added);
   ensureTabSafe_(ss, "Teacher_Substitutions", ["Teacher Substitutions", "Substitutions"], ["Sub_ID", "Session_ID", "Date", "Day", "Period_ID", "Period_Label", "Class_Key", "Section_Name", "Subject_Name", "Original_Teacher_ID", "Original_Teacher_Name", "Substitute_Teacher_ID", "Substitute_Teacher_Name", "Reason", "Created_At"], added);
   ensureTabSafe_(ss, "Fee_Promises", ["Fee Promises", "FeePromises", "Fee_Commitments"], ["Promise_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Total_Due_At_Promise", "Promised_Amount", "Promised_Date", "Notes", "Status", "Created_By", "Created_At", "Updated_At", "Fulfilled_At", "Last_Reminded_Date"], added);
+  ensureTabSafe_(ss, "Student_Skill_Tags", ["Student Skill Tags", "Skill_Tags", "Student_Skills"], ["Tag_ID", "Student_ID", "Student_Name", "Class", "Tag_Type", "Subject", "Topic_Or_Skill", "Note", "Tagged_By", "Tagged_By_ID", "Created_At", "Updated_At"], added);
   return added;
 }
 
@@ -520,7 +521,7 @@ function setupAllRequiredSheets() {
   ensureTabSafe_(ss, "Students", ["Student"], [
     "Student_ID", "Admission_Number", "Roll_Number", "Student_Name", "Class",
     "Father_Name", "Mother_Name", "Parent_Mobile", "Student_Photo", "Village/rRoute",
-    "Adhar_Card", "Adhar_Photo", "Balance_Amount", "Session_Start_Month", "QR code"
+    "Adhar_Card", "Adhar_Photo", "Balance_Amount", "Session_Start_Month", "Gender", "QR code"
   ], created);
 
   // 5. Fee_Collection
@@ -766,9 +767,12 @@ function doGet(e) {
   if (action === "getFeePromises") {
     return handleGetFeePromises(ss);
   }
+  if (action === "getStudentSkillTags") {
+    return handleGetStudentSkillTags(ss);
+  }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise") {
+  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag") {
     return doPost(e);
   }
 
@@ -1272,16 +1276,23 @@ function doPost(e) {
 
       // Auto-add Session_Start_Month column header if not present in existing sheet
       var hasStartMonthCol = false;
+      var hasGenderCol = false;
       for (var hi = 0; hi < headers.length; hi++) {
         var hStr = String(headers[hi] || "").trim().toLowerCase();
         if (hStr.indexOf("start_month") !== -1 || hStr.indexOf("session_start") !== -1 || hStr.indexOf("start month") !== -1) {
           hasStartMonthCol = true;
-          break;
+        }
+        if (hStr === "gender" || hStr === "sex") {
+          hasGenderCol = true;
         }
       }
       if (!hasStartMonthCol) {
         sheet.getRange(1, headers.length + 1).setValue("Session_Start_Month");
         headers.push("Session_Start_Month");
+      }
+      if (!hasGenderCol) {
+        sheet.getRange(1, headers.length + 1).setValue("Gender");
+        headers.push("Gender");
       }
 
       var studentId = data.student_id || ("S-" + Date.now());
@@ -1351,6 +1362,8 @@ function doPost(e) {
           row.push(data.balance_amount !== undefined ? Number(data.balance_amount) : (existingRowVals[i] !== undefined ? existingRowVals[i] : 0));
         } else if (h.indexOf("start_month") !== -1 || h.indexOf("session_start") !== -1 || h.indexOf("start month") !== -1 || h.indexOf("fee_start") !== -1) {
           row.push(data.session_start_month || data.Session_Start_Month || (existingRowVals[i] || "April"));
+        } else if (h === "gender" || h === "sex") {
+          row.push(data.gender !== undefined ? data.gender : (data.Gender !== undefined ? data.Gender : (existingRowVals[i] !== undefined ? existingRowVals[i] : "")));
         } else if (h === "fee_waiver" || h === "is_free_student") {
           row.push(data.fee_waiver !== undefined && data.fee_waiver !== "" ? data.fee_waiver : (existingRowVals[i] !== undefined ? existingRowVals[i] : ""));
         } else if (h === "discount" || h === "monthly_discount" || h === "fee_discount") {
@@ -1534,6 +1547,12 @@ function doPost(e) {
     }
     if (action === "deleteFeePromise") {
       return handleDeleteFeePromise(ss, data);
+    }
+    if (action === "saveStudentSkillTag") {
+      return handleSaveStudentSkillTag(ss, data);
+    }
+    if (action === "deleteStudentSkillTag") {
+      return handleDeleteStudentSkillTag(ss, data);
     }
 
     return ContentService.createTextOutput(JSON.stringify({
@@ -4559,6 +4578,7 @@ function handleGetReportCardWorkflow(ss) {
     allowTeacherPtmView: Boolean(savedAcc && savedAcc.allowTeacherPtmView),
     allowParentView: Boolean(savedAcc && savedAcc.allowParentView),
     allowTeacherQrAttendance: Boolean(savedAcc && savedAcc.allowTeacherQrAttendance),
+    marksEntryMode: (savedAcc && savedAcc.marksEntryMode === "strict_subject") ? "strict_subject" : "hybrid",
     updatedBy: savedAcc && savedAcc.updatedBy ? String(savedAcc.updatedBy) : "",
     updatedAt: savedAcc && savedAcc.updatedAt ? String(savedAcc.updatedAt) : ""
   };
@@ -4579,10 +4599,16 @@ function handleSaveReportCardAccess(ss, data) {
     return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Missing accessConfig" })).setMimeType(ContentService.MimeType.JSON);
   }
   var existingAcc = getAppWorkflowJson_(ss, "EVS_RC_ACCESS_CONFIG") || {};
+  var nextMode = accObj.marksEntryMode === "strict_subject"
+    ? "strict_subject"
+    : accObj.marksEntryMode === "hybrid"
+    ? "hybrid"
+    : (existingAcc.marksEntryMode === "strict_subject" ? "strict_subject" : "hybrid");
   var mergedAcc = {
     allowTeacherPtmView: typeof accObj.allowTeacherPtmView === "boolean" ? Boolean(accObj.allowTeacherPtmView) : Boolean(existingAcc.allowTeacherPtmView),
     allowParentView: typeof accObj.allowParentView === "boolean" ? Boolean(accObj.allowParentView) : Boolean(existingAcc.allowParentView),
     allowTeacherQrAttendance: typeof accObj.allowTeacherQrAttendance === "boolean" ? Boolean(accObj.allowTeacherQrAttendance) : Boolean(existingAcc.allowTeacherQrAttendance),
+    marksEntryMode: nextMode,
     updatedBy: String(accObj.updatedBy || existingAcc.updatedBy || "Manager"),
     updatedAt: String(accObj.updatedAt || Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss"))
   };
@@ -5472,6 +5498,104 @@ function handleDeleteFeePromise(ss, data) {
   return ContentService.createTextOutput(JSON.stringify({
     status: "not_found",
     message: "Promise ID not found"
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+// =========================================================================
+// 21. STUDENT SKILL TAGS & TOPIC STRENGTH NOTES (Student_Skill_Tags Tab)
+// =========================================================================
+function handleGetStudentSkillTags(ss) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Student_Skill_Tags", "Student Skill Tags", "Skill_Tags", "Student_Skills"]);
+  var rows = sheet ? sheet.getDataRange().getValues() : [];
+  var list = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r[0] && !r[1]) continue;
+    list.push({
+      id: String(r[0] || "").trim(),
+      studentId: String(r[1] || "").trim(),
+      studentName: String(r[2] || "").trim(),
+      className: String(r[3] || "").trim(),
+      tagType: String(r[4] || "Special").trim(),
+      subject: String(r[5] || "General").trim(),
+      topicOrSkill: String(r[6] || "").trim(),
+      note: String(r[7] || "").trim(),
+      taggedBy: String(r[8] || "Teacher").trim(),
+      taggedById: String(r[9] || "").trim(),
+      createdAt: String(r[10] || "").trim(),
+      updatedAt: String(r[11] || "").trim()
+    });
+  }
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    tags: list
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveStudentSkillTag(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Student_Skill_Tags", "Student Skill Tags", "Skill_Tags", "Student_Skills"]);
+  var t = data.tag ? (typeof data.tag === "string" ? JSON.parse(data.tag) : data.tag) : data;
+  if (typeof t === "string") {
+    try { t = JSON.parse(t); } catch (e) { t = data; }
+  }
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var tId = String(t.id || ("TAG-" + (t.studentId || "") + "-" + Date.now())).trim();
+
+  var rowVals = [
+    tId,
+    String(t.studentId || t.Student_ID || "").trim(),
+    String(t.studentName || ""),
+    String(t.className || ""),
+    String(t.tagType || "Special"),
+    String(t.subject || "General"),
+    String(t.topicOrSkill || ""),
+    String(t.note || ""),
+    String(t.taggedBy || "Teacher"),
+    String(t.taggedById || ""),
+    formatToLocalIST_(t.createdAt, nowIst),
+    formatToLocalIST_(t.updatedAt, nowIst)
+  ];
+
+  var vals = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === tId) {
+      foundRow = i + 1;
+      break;
+    }
+  }
+  if (foundRow > 0) {
+    sheet.getRange(foundRow, 1, 1, rowVals.length).setValues([rowVals]);
+  } else {
+    sheet.appendRow(rowVals);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    message: "Student Skill Tag saved to Student_Skill_Tags sheet!",
+    id: tId
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleDeleteStudentSkillTag(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Student_Skill_Tags", "Student Skill Tags", "Skill_Tags", "Student_Skills"]);
+  var targetId = String(data.id || data.tagId || "").trim();
+  var vals = sheet.getDataRange().getValues();
+  for (var i = vals.length - 1; i >= 1; i--) {
+    if (String(vals[i][0] || "").trim() === targetId) {
+      sheet.deleteRow(i + 1);
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        message: "Student Skill Tag deleted from sheet!"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "not_found",
+    message: "Tag ID not found"
   })).setMimeType(ContentService.MimeType.JSON);
 }
 `;
