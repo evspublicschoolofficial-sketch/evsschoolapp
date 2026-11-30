@@ -1462,13 +1462,63 @@ export const generateAutoPerformanceRemark = (params: {
 // =========================================================================
 // SMART 3-LEVEL SUBJECT-TEACHER + TIMETABLE + CLASS-TEACHER RESOLVER
 // =========================================================================
-const normClsTok = (cls: string): string =>
-  String(cls || '')
+const DEFAULT_CLASS_CODE_ALIASES: Record<string, string> = {
+  c1: 'play',
+  play: 'play',
+  pg: 'play',
+  playgroup: 'play',
+  c2: 'nursery',
+  m1: 'nursery',
+  nur: 'nursery',
+  nursery: 'nursery',
+  c3: 'lkg',
+  m2: 'lkg',
+  lkg: 'lkg',
+  c4: 'ukg',
+  m3: 'ukg',
+  ukg: 'ukg',
+  c5: '1',
+  c6: '2',
+  c7: '3',
+  c8: '4',
+  c9: '5',
+  c10: '6',
+  c11: '7',
+  c12: '8',
+};
+
+const normClsTok = (cls: string, classMap?: Record<string, string>): string => {
+  const raw = String(cls || '').trim();
+  if (!raw) return '';
+
+  let resolved = raw;
+  if (classMap) {
+    if (classMap[raw]) resolved = classMap[raw];
+    else if (classMap[raw.toUpperCase()]) resolved = classMap[raw.toUpperCase()];
+    else {
+      const found = Object.entries(classMap).find(
+        ([k, v]) =>
+          k.toLowerCase() === raw.toLowerCase() ||
+          String(v || '').toLowerCase() === raw.toLowerCase()
+      );
+      if (found && found[1]) resolved = found[1];
+    }
+  }
+
+  let tok = String(resolved || '')
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/^class-?/, '')
-    .replace(/^कक्षा-?/, '');
+    .replace(/^class[-\s]*/i, '')
+    .replace(/^cls[-\s]*/i, '')
+    .replace(/^कक्षा[-\s]*/i, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\./g, '')
+    .replace(/\s+/g, '');
+
+  tok = tok.replace(/^(\d+)(st|nd|rd|th)$/i, '$1');
+  if (DEFAULT_CLASS_CODE_ALIASES[tok]) return DEFAULT_CLASS_CODE_ALIASES[tok];
+  return tok;
+};
 
 const normIdentity = (v?: string): string =>
   String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -1493,6 +1543,7 @@ export const resolveTeacherMarksAccess = (params: {
   defaultSubjects: string[];
   academicsConfig?: AcademicsConfigSnapshot;
   marksEntryMode?: 'hybrid' | 'strict_subject';
+  classMap?: Record<string, string>;
 }): TeacherMarksAccessPlan => {
   const {
     isManager,
@@ -1502,17 +1553,77 @@ export const resolveTeacherMarksAccess = (params: {
     defaultSubjects,
     academicsConfig,
     marksEntryMode = 'hybrid',
+    classMap,
   } = params;
+
+  // Helper to resolve an academic subject label onto our standard subject display names
+  const matchCanonicalSubject = (rawName: string): string => {
+    const key = normalizeSubjectKey(rawName);
+    if (key) {
+      const found = defaultSubjects.find((ds) => normalizeSubjectKey(ds) === key);
+      if (found) return found;
+    }
+    return String(rawName || '').trim();
+  };
+
+  // Class-level allowed curriculum subjects from Academics (only enforced strictly if Academics has been customized/saved)
+  const hasCustomizedAcademics = Boolean(academicsConfig?.updatedAt);
+  const classCurriculumByTok = new Map<string, string[]>();
+  (academicsConfig?.sections || []).forEach((sec) => {
+    const clsTok = normClsTok(sec.classKey, classMap);
+    if (!clsTok || !Array.isArray(sec.subjectIds) || sec.subjectIds.length === 0) return;
+    const labels: string[] = [];
+    const seen = new Set<string>();
+    sec.subjectIds.forEach((sid) => {
+      const subjObj = academicsConfig?.subjects?.find((s) => s.id === sid);
+      const label = matchCanonicalSubject(subjObj?.name || subjObj?.code || sid);
+      const normKey = normalizeSubjectKey(label) || label.toLowerCase();
+      if (label && !seen.has(normKey)) {
+        seen.add(normKey);
+        labels.push(label);
+      }
+    });
+    if (labels.length > 0) {
+      const prev = classCurriculumByTok.get(clsTok) || [];
+      const mergedSeen = new Set(prev.map((x) => normalizeSubjectKey(x) || x.toLowerCase()));
+      const merged = [...prev];
+      labels.forEach((lbl) => {
+        const k = normalizeSubjectKey(lbl) || lbl.toLowerCase();
+        if (!mergedSeen.has(k)) {
+          mergedSeen.add(k);
+          merged.push(lbl);
+        }
+      });
+      classCurriculumByTok.set(clsTok, merged);
+    }
+  });
 
   if (isManager) {
     return {
       allowedClasses: allClasses,
-      getSubjectsForClass: () => ({
-        subjects: defaultSubjects,
-        allowCustomSubject: true,
-        isRestrictedToAssignedSubjects: false,
-        sourceSummary: 'Manager Full Access',
-      }),
+      getSubjectsForClass: (classKey: string) => {
+        const tok = normClsTok(classKey, classMap);
+        const classCurr = hasCustomizedAcademics ? classCurriculumByTok.get(tok) : undefined;
+        if (classCurr && classCurr.length > 0) {
+          const currKeys = new Set(classCurr.map((s) => normalizeSubjectKey(s) || s.toLowerCase()));
+          const ordered = [
+            ...classCurr,
+            ...defaultSubjects.filter((s) => !currKeys.has(normalizeSubjectKey(s) || s.toLowerCase())),
+          ];
+          return {
+            subjects: ordered,
+            allowCustomSubject: true,
+            isRestrictedToAssignedSubjects: false,
+            sourceSummary: 'Manager Full Access (Class Subjects Top)',
+          };
+        }
+        return {
+          subjects: defaultSubjects,
+          allowCustomSubject: true,
+          isRestrictedToAssignedSubjects: false,
+          sourceSummary: 'Manager Full Access',
+        };
+      },
     };
   }
 
@@ -1548,19 +1659,9 @@ export const resolveTeacherMarksAccess = (params: {
   // Canonical class token -> existing class label
   const classByTok = new Map<string, string>();
   allClasses.forEach((c) => {
-    const tok = normClsTok(c);
+    const tok = normClsTok(c, classMap);
     if (tok && !classByTok.has(tok)) classByTok.set(tok, c);
   });
-
-  // Helper to resolve an academic subject label onto our standard subject display names
-  const matchCanonicalSubject = (rawName: string): string => {
-    const key = normalizeSubjectKey(rawName);
-    if (key) {
-      const found = defaultSubjects.find((ds) => normalizeSubjectKey(ds) === key);
-      if (found) return found;
-    }
-    return String(rawName || '').trim();
-  };
 
   const classTeacherClassToks = new Set<string>();
   const rawAssignedClass = String(teacherUser.assignedClass || matchedUser?.Assigned_Class || '').trim();
@@ -1568,7 +1669,7 @@ export const resolveTeacherMarksAccess = (params: {
   if (rawAssignedClass) {
     rawAssignedClass
       .split(/[,/|;]+/)
-      .map((c) => normClsTok(c))
+      .map((c) => normClsTok(c, classMap))
       .filter(Boolean)
       .forEach((tok) => {
         if (tok === 'all') hasAllClassesAssigned = true;
@@ -1576,7 +1677,7 @@ export const resolveTeacherMarksAccess = (params: {
       });
   }
   if (hasAllClassesAssigned) {
-    allClasses.forEach((c) => classTeacherClassToks.add(normClsTok(c)));
+    allClasses.forEach((c) => classTeacherClassToks.add(normClsTok(c, classMap)));
   }
 
   // Source 1: Academics Subject-Teacher Mapping (Sections)
@@ -1584,7 +1685,7 @@ export const resolveTeacherMarksAccess = (params: {
   const mappedSourcesByClassTok = new Map<string, Set<string>>();
 
   const addMappedSubj = (clsRaw: string, subjRaw: string, srcLabel: string) => {
-    const clsTok = normClsTok(clsRaw);
+    const clsTok = normClsTok(clsRaw, classMap);
     const subjLabel = matchCanonicalSubject(subjRaw);
     if (!clsTok || !subjLabel) return;
     const set = mappedSubjectsByClassTok.get(clsTok) || new Set<string>();
@@ -1596,7 +1697,7 @@ export const resolveTeacherMarksAccess = (params: {
   };
 
   (academicsConfig?.sections || []).forEach((sec) => {
-    const clsTok = normClsTok(sec.classKey);
+    const clsTok = normClsTok(sec.classKey, classMap);
     if (clsTok && matchesTeacher(sec.classTeacherId, sec.classTeacherName)) {
       classTeacherClassToks.add(clsTok);
     }
@@ -1642,21 +1743,29 @@ export const resolveTeacherMarksAccess = (params: {
 
   // If teacher has Assigned_Subjects in profile and no specific classes mapped yet, grant all classes with those subjects
   if (allowedClassToks.size === 0 && profileSubjects.length > 0) {
-    allClasses.forEach((c) => allowedClassToks.add(normClsTok(c)));
+    allClasses.forEach((c) => allowedClassToks.add(normClsTok(c, classMap)));
   }
 
-  let allowedClasses = allClasses.filter((c) => allowedClassToks.has(normClsTok(c)));
+  let allowedClasses = allClasses.filter((c) => allowedClassToks.has(normClsTok(c, classMap)));
   if (allowedClasses.length === 0) {
     allowedClasses = allClasses;
   }
 
+  const intersectWithCurriculum = (baseList: string[], classCurr?: string[]): string[] => {
+    if (!hasCustomizedAcademics || !classCurr || classCurr.length === 0) return baseList;
+    const currKeySet = new Set(classCurr.map((s) => normalizeSubjectKey(s) || s.toLowerCase()));
+    const filtered = baseList.filter((s) => currKeySet.has(normalizeSubjectKey(s) || s.toLowerCase()));
+    return filtered.length > 0 ? filtered : baseList;
+  };
+
   const getSubjectsForClass = (classKey: string): TeacherClassSubjectAccess => {
-    const tok = normClsTok(classKey);
+    const tok = normClsTok(classKey, classMap);
     const mappedSet = mappedSubjectsByClassTok.get(tok);
     const mappedList = mappedSet ? Array.from(mappedSet) : [];
     const sources = mappedSourcesByClassTok.get(tok);
     const srcText = sources ? Array.from(sources).join(' + ') : '';
     const isClassTeacher = classTeacherClassToks.has(tok);
+    const classCurr = hasCustomizedAcademics ? classCurriculumByTok.get(tok) : undefined;
 
     if (marksEntryMode === 'strict_subject') {
       if (mappedList.length > 0) {
@@ -1669,31 +1778,50 @@ export const resolveTeacherMarksAccess = (params: {
       }
       if (profileSubjects.length > 0) {
         return {
-          subjects: profileSubjects,
+          subjects: intersectWithCurriculum(profileSubjects, classCurr),
           allowCustomSubject: false,
           isRestrictedToAssignedSubjects: true,
-          sourceSummary: 'Teacher Profile Subjects (Strict Subject Lock)',
+          sourceSummary:
+            classCurr && classCurr.length > 0
+              ? 'Class Subjects ∩ Profile (Strict Subject Lock)'
+              : 'Teacher Profile Subjects (Strict Subject Lock)',
         };
       }
       // Graceful fallback if no subject mapping exists anywhere yet
       return {
-        subjects: defaultSubjects,
+        subjects: classCurr && classCurr.length > 0 ? classCurr : defaultSubjects,
         allowCustomSubject: true,
         isRestrictedToAssignedSubjects: false,
-        sourceSummary: 'Class Teacher Fallback (No Subject Mapped Yet)',
+        sourceSummary:
+          classCurr && classCurr.length > 0
+            ? 'Academics Class Subjects (Fallback)'
+            : 'Class Teacher Fallback (No Subject Mapped Yet)',
       };
     }
 
     // HYBRID MODE (Default & Recommended):
-    // 1. Class Teacher gets all subjects for their own class (unless only profile subjects and Assigned_Class = All)
+    // 1. Class Teacher gets class subjects (from Academics class curriculum if customized, else all subjects)
     // 2. Subject-Teacher / Timetable assigned classes where they are NOT Class Teacher get ONLY their mapped subjects
     if (isClassTeacher) {
       if (hasAllClassesAssigned && profileSubjects.length > 0 && mappedList.length === 0) {
         return {
-          subjects: profileSubjects,
+          subjects: intersectWithCurriculum(profileSubjects, classCurr),
           allowCustomSubject: false,
           isRestrictedToAssignedSubjects: true,
           sourceSummary: 'Assigned Subjects (All Classes)',
+        };
+      }
+      if (classCurr && classCurr.length > 0) {
+        const mergedSet = new Set<string>(classCurr);
+        mappedList.forEach((m) => mergedSet.add(m));
+        return {
+          subjects: Array.from(mergedSet),
+          allowCustomSubject: false,
+          isRestrictedToAssignedSubjects: true,
+          sourceSummary:
+            mappedList.length > 0
+              ? `Class Subjects + ${srcText}`
+              : 'Class Teacher (Academics Class Subjects)',
         };
       }
       return {
@@ -1716,19 +1844,26 @@ export const resolveTeacherMarksAccess = (params: {
     }
 
     if (profileSubjects.length > 0) {
+      const scopedProfile = intersectWithCurriculum(profileSubjects, classCurr);
       return {
-        subjects: profileSubjects,
+        subjects: scopedProfile,
         allowCustomSubject: false,
         isRestrictedToAssignedSubjects: true,
-        sourceSummary: 'Assigned Subjects',
+        sourceSummary:
+          classCurr && classCurr.length > 0
+            ? 'Class Subjects ∩ Assigned Subjects'
+            : 'Assigned Subjects',
       };
     }
 
     return {
-      subjects: defaultSubjects,
+      subjects: classCurr && classCurr.length > 0 ? classCurr : defaultSubjects,
       allowCustomSubject: true,
       isRestrictedToAssignedSubjects: false,
-      sourceSummary: 'Default Class Access',
+      sourceSummary:
+        classCurr && classCurr.length > 0
+          ? 'Academics Class Subjects'
+          : 'Default Class Access',
     };
   };
 

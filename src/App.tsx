@@ -13774,6 +13774,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   reportCardMeta={reportCardMetaMap}
                   pendingMarks={reportCardWorkflow.pendingMarks}
                   classMap={classMap}
+                  academicsConfig={academicsConfig}
                 />
               </Suspense>
             )}
@@ -16154,6 +16155,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   reportCardMeta={reportCardMetaMap}
                   pendingMarks={reportCardWorkflow.pendingMarks}
                   classMap={classMap}
+                  academicsConfig={academicsConfig}
                 />
               </Suspense>
             )}

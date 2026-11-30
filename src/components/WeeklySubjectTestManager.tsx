@@ -231,6 +231,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
         defaultSubjects: COMMON_SUBJECTS,
         academicsConfig: effectiveAcademicsConfig,
         marksEntryMode: effectiveMarksEntryMode,
+        classMap,
       }),
     [
       isManager,
@@ -240,6 +241,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
       allSchoolClasses,
       effectiveAcademicsConfig,
       effectiveMarksEntryMode,
+      classMap,
     ]
   );
 

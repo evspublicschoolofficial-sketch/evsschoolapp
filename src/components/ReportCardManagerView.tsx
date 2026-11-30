@@ -183,6 +183,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
         defaultSubjects: REPORT_CARD_SUBJECTS,
         academicsConfig,
         marksEntryMode: accessConfig.marksEntryMode || 'hybrid',
+        classMap,
       }),
     [
       isManager,
@@ -193,6 +194,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
       allSchoolClasses,
       academicsConfig,
       accessConfig.marksEntryMode,
+      classMap,
     ]
   );
 

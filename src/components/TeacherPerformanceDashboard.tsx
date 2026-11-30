@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalDateYMD, getLocalTimestamp } from '../utils/localTime';
 import {
+  AcademicsConfigSnapshot,
   ExamMarkRecord,
   ReportCardRemarkRecord,
   SchoolUser,
@@ -72,6 +73,7 @@ interface TeacherPerformanceDashboardProps {
   reportCardMeta?: Record<string, ReportCardRemarkRecord>;
   pendingMarks?: ExamMarkRecord[];
   classMap?: Record<string, string>;
+  academicsConfig?: AcademicsConfigSnapshot;
 }
 
 export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardProps> = ({
@@ -93,6 +95,7 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
   reportCardMeta,
   pendingMarks = [],
   classMap,
+  academicsConfig,
 }) => {
   const [loadedTeacherProfiles, setLoadedTeacherProfiles] = useState<Record<string, TeacherProfileMeta>>(() =>
     loadLocalTeacherProfiles()
@@ -1635,6 +1638,7 @@ function handleDeleteRowById(ss, sheetName, id) {
           allTeachers={teachers}
           students={students}
           classMap={classMap}
+          academicsConfig={academicsConfig}
           currentUser={teachers.find(
             (t) =>
               (loggedTeacherId && (String(t.User_ID) === String(loggedTeacherId) || String(t.Username) === String(loggedTeacherId)))
@@ -1672,6 +1676,7 @@ function handleDeleteRowById(ss, sheetName, id) {
           behaviorList={behaviorList}
           reportCardMeta={effectiveReportCardMeta}
           classMap={classMap}
+          academicsConfig={academicsConfig}
         />
       )}
 

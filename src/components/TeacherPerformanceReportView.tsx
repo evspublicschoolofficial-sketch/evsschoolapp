@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
+  AcademicsConfigSnapshot,
   ExamMarkRecord,
   ReportCardRemarkRecord,
   SchoolUser,
@@ -9,6 +10,7 @@ import {
   WeeklyTestRecord,
 } from '../types';
 import { CURRENT_ACADEMIC_SESSION } from '../utils/reportCardHelper';
+import { loadLocalAcademicsConfig } from '../utils/academicsHelper';
 import {
   buildTeacherPerformanceReport,
   ReportTermScope,
@@ -27,6 +29,7 @@ interface TeacherPerformanceReportViewProps {
   behaviorList?: StudentBehaviorRecord[];
   reportCardMeta?: Record<string, ReportCardRemarkRecord>;
   classMap?: Record<string, string>;
+  academicsConfig?: AcademicsConfigSnapshot;
   session?: string;
 }
 
@@ -79,11 +82,19 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
   behaviorList = [],
   reportCardMeta = {},
   classMap,
+  academicsConfig,
   session = CURRENT_ACADEMIC_SESSION,
 }) => {
   const [termScope, setTermScope] = useState<ReportTermScope>('all');
+  const [classFilter, setClassFilter] = useState<string>('all');
+  const [includeEmptyProfileSubjects, setIncludeEmptyProfileSubjects] = useState<boolean>(false);
   const [attendanceMode, setAttendanceMode] = useState<'teacher' | 'student'>('teacher');
   const [isPrinting, setIsPrinting] = useState(false);
+
+  const effectiveAcademicsConfig = useMemo(
+    () => academicsConfig || loadLocalAcademicsConfig(),
+    [academicsConfig]
+  );
 
   const activeTeacher = useMemo(() => {
     if (teachers.length === 0) return null;
@@ -97,6 +108,10 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
     return matched || teachers[0];
   }, [teachers, selectedTeacherId]);
 
+  useEffect(() => {
+    setClassFilter('all');
+  }, [activeTeacher?.User_ID, activeTeacher?.Username]);
+
   const report = useMemo(() => {
     if (!activeTeacher) return null;
     return buildTeacherPerformanceReport({
@@ -109,7 +124,10 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
       behaviorList,
       reportCardMeta,
       classMap,
+      academicsConfig: effectiveAcademicsConfig,
       termScope,
+      classFilter,
+      includeEmptyProfileSubjects,
       session,
     });
   }, [
@@ -122,7 +140,10 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
     behaviorList,
     reportCardMeta,
     classMap,
+    effectiveAcademicsConfig,
     termScope,
+    classFilter,
+    includeEmptyProfileSubjects,
     session,
   ]);
 
@@ -213,6 +234,33 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
           ) : (
             <div className="text-xs font-bold text-slate-700">
               My Performance Report · <span className="text-blue-900">{activeTeacher.Name}</span>
+            </div>
+          )}
+
+          {/* Class Filter */}
+          {report.availableClasses.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor="report-class-select"
+                className="text-xs font-semibold text-slate-600 whitespace-nowrap"
+              >
+                Class:
+              </label>
+              <select
+                id="report-class-select"
+                value={report.selectedClassFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-900 cursor-pointer"
+              >
+                <option value="all">
+                  All Classes ({report.availableClasses.length})
+                </option>
+                {report.availableClasses.map((cls) => (
+                  <option key={cls.key} value={cls.key}>
+                    Class {cls.label}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -307,6 +355,9 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
               </div>
               <div className="text-[11px] text-amber-200 font-medium">
                 Scope: {termScope === 'all' ? 'Full Academic Session' : `${termScope} Term`}
+                {report.selectedClassFilter !== 'all' && report.assignedClasses[0]
+                  ? ` · Class ${report.assignedClasses[0].label}`
+                  : ''}
               </div>
             </div>
             <button
@@ -398,7 +449,11 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
                 </div>
                 <div
                   className="text-[10px] font-semibold text-violet-800 truncate"
-                  title={report.assignedSubjects.join(', ')}
+                  title={`${report.assignedSubjects.join(', ')}${
+                    report.hiddenProfileSubjects.length > 0
+                      ? ` | Other Profile Subjects (hidden): ${report.hiddenProfileSubjects.join(', ')}`
+                      : ''
+                  }`}
                 >
                   {report.assignedSubjects.length > 0
                     ? report.assignedSubjects.join(', ')
@@ -496,7 +551,7 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
                       : 'grid-cols-1 sm:grid-cols-2'
                   }`}
                 >
-                  {report.subjectBreakdowns.slice(0, 4).map((sub) => {
+                  {report.subjectBreakdowns.map((sub) => {
                     const bars = [
                       { key: 'Qtr', val: sub.quarterlyPct, color: 'bg-blue-600' },
                       { key: 'HY', val: sub.halfYearlyPct, color: 'bg-emerald-500' },
@@ -573,6 +628,23 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {(report.hiddenProfileSubjects.length > 0 || includeEmptyProfileSubjects) && (
+                <div className="no-print mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="truncate max-w-full sm:max-w-[75%]" title={report.hiddenProfileSubjects.join(', ')}>
+                    {report.hiddenProfileSubjects.length > 0
+                      ? `अन्य प्रोफ़ाइल विषय (इन कक्षाओं में लागू/मार्क्स नहीं): ${report.hiddenProfileSubjects.join(', ')}`
+                      : 'सभी प्रोफ़ाइल विषय दिखाए जा रहे हैं'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIncludeEmptyProfileSubjects((prev) => !prev)}
+                    className="text-blue-800 hover:text-blue-950 font-bold underline cursor-pointer shrink-0"
+                  >
+                    {includeEmptyProfileSubjects ? 'खाली (—) विषय छुपाएं' : 'सब दिखाएं'}
+                  </button>
                 </div>
               )}
             </div>

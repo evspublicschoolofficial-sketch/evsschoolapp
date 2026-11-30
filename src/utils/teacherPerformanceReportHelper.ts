@@ -1,4 +1,5 @@
 import {
+  AcademicsConfigSnapshot,
   ExamMarkRecord,
   ReportCardRemarkRecord,
   SchoolUser,
@@ -59,11 +60,15 @@ export interface TeacherPerformanceReportData {
   teacher: SchoolUser;
   session: string;
   termScope: ReportTermScope;
+  selectedClassFilter: string;
+  availableClasses: { raw: string; key: string; label: string }[];
   roleLabel: string;
   departmentLabel: string;
   photoUrl: string;
   assignedClasses: { raw: string; key: string; label: string }[];
   assignedSubjects: string[];
+  profileSubjectsCount: number;
+  hiddenProfileSubjects: string[];
   classesTaughtCount: number;
   totalStudentsCount: number;
   subjectsCount: number;
@@ -86,6 +91,31 @@ export interface TeacherPerformanceReportData {
   hasAnyMarks: boolean;
 }
 
+const CODE_ALIASES: Record<string, string> = {
+  c1: 'play',
+  play: 'play',
+  pg: 'play',
+  playgroup: 'play',
+  c2: 'nursery',
+  m1: 'nursery',
+  nur: 'nursery',
+  nursery: 'nursery',
+  c3: 'lkg',
+  m2: 'lkg',
+  lkg: 'lkg',
+  c4: 'ukg',
+  m3: 'ukg',
+  ukg: 'ukg',
+  c5: '1',
+  c6: '2',
+  c7: '3',
+  c8: '4',
+  c9: '5',
+  c10: '6',
+  c11: '7',
+  c12: '8',
+};
+
 export const normalizeClassToken = (cls: string | null | undefined, classMap?: Record<string, string>): string => {
   const raw = String(cls || '').trim();
   if (!raw) return '';
@@ -95,7 +125,11 @@ export const normalizeClassToken = (cls: string | null | undefined, classMap?: R
     if (classMap[raw]) resolved = classMap[raw];
     else if (classMap[raw.toUpperCase()]) resolved = classMap[raw.toUpperCase()];
     else {
-      const found = Object.entries(classMap).find(([k]) => k.toLowerCase() === raw.toLowerCase());
+      const found = Object.entries(classMap).find(
+        ([k, v]) =>
+          k.toLowerCase() === raw.toLowerCase() ||
+          String(v || '').toLowerCase() === raw.toLowerCase()
+      );
       if (found && found[1]) resolved = found[1];
     }
   }
@@ -105,35 +139,15 @@ export const normalizeClassToken = (cls: string | null | undefined, classMap?: R
     .toLowerCase()
     .replace(/^class[-\s]*/i, '')
     .replace(/^cls[-\s]*/i, '')
+    .replace(/^कक्षा[-\s]*/i, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\./g, '')
     .replace(/\s+/g, '');
 
   // Handle numeric ordinals like 5th -> 5, 1st -> 1, 2nd -> 2, 3rd -> 3
   tok = tok.replace(/^(\d+)(st|nd|rd|th)$/i, '$1');
 
-  // Map common sheet codes (M1/Nursery, M2/LKG, M3/UKG, C1..C12 -> 1..12 or similar)
-  const codeAliases: Record<string, string> = {
-    m1: 'nursery',
-    nur: 'nursery',
-    nursery: 'nursery',
-    m2: 'lkg',
-    lkg: 'lkg',
-    m3: 'ukg',
-    ukg: 'ukg',
-    c1: 'nursery',
-    c2: 'lkg',
-    c3: 'ukg',
-    c4: '1',
-    c5: '2',
-    c6: '3',
-    c7: '4',
-    c8: '5',
-    c9: '6',
-    c10: '7',
-    c11: '8',
-    c12: '8',
-  };
-
-  if (!classMap && codeAliases[tok]) return codeAliases[tok];
+  if (CODE_ALIASES[tok]) return CODE_ALIASES[tok];
   return tok;
 };
 
@@ -145,6 +159,13 @@ export const formatClassDisplayLabel = (rawCls: string, classMap?: Record<string
     if (classMap[s.toUpperCase()]) return String(classMap[s.toUpperCase()]);
     const found = Object.entries(classMap).find(([k]) => k.toLowerCase() === s.toLowerCase());
     if (found && found[1]) return String(found[1]);
+    const targetTok = normalizeClassToken(s, classMap);
+    if (targetTok) {
+      const byTok = Object.entries(classMap).find(
+        ([k, v]) => normalizeClassToken(k, classMap) === targetTok || normalizeClassToken(v, classMap) === targetTok
+      );
+      if (byTok && byTok[1]) return String(byTok[1]);
+    }
   }
   return s.replace(/^Class\s+/i, '');
 };
@@ -180,6 +201,9 @@ const formatCleanSubjectLabel = (raw: string): string => {
 
 const round1 = (val: number): number => Math.round(val * 10) / 10;
 
+const normIdStr = (v?: string): string =>
+  String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
 export const buildTeacherPerformanceReport = (params: {
   teacher: SchoolUser;
   students: Student[];
@@ -190,7 +214,10 @@ export const buildTeacherPerformanceReport = (params: {
   behaviorList?: StudentBehaviorRecord[];
   reportCardMeta?: Record<string, ReportCardRemarkRecord>;
   classMap?: Record<string, string>;
+  academicsConfig?: AcademicsConfigSnapshot;
   termScope?: ReportTermScope;
+  classFilter?: string;
+  includeEmptyProfileSubjects?: boolean;
   session?: string;
 }): TeacherPerformanceReportData => {
   const {
@@ -203,13 +230,25 @@ export const buildTeacherPerformanceReport = (params: {
     behaviorList = [],
     reportCardMeta = {},
     classMap,
+    academicsConfig,
     termScope = 'all',
+    classFilter = 'all',
+    includeEmptyProfileSubjects = false,
     session = CURRENT_ACADEMIC_SESSION,
   } = params;
 
-  const tUid = String(teacher.User_ID || '').trim().toLowerCase();
-  const tUname = String(teacher.Username || '').trim().toLowerCase();
-  const tName = String(teacher.Name || '').trim().toLowerCase();
+  const tUid = normIdStr(teacher.User_ID);
+  const tUname = normIdStr(teacher.Username);
+  const tName = normIdStr(teacher.Name);
+
+  const matchesTeacherIdentity = (id?: string, name?: string): boolean => {
+    const nid = normIdStr(id);
+    const nname = normIdStr(name);
+    return Boolean(
+      (nid && ((tUid && nid === tUid) || (tUname && nid === tUname))) ||
+      (nname && tName && nname === tName)
+    );
+  };
 
   const assignedClassItems = parseTeacherClassTokens(teacher.Assigned_Class, classMap);
   const assignedClassKeySet = new Set(assignedClassItems.map((c) => c.key));
@@ -218,6 +257,69 @@ export const buildTeacherPerformanceReport = (params: {
   const configuredSubjectKeys = new Set(
     configuredSubjects.map((s) => normalizeSubjectKey(s) || s.toLowerCase())
   );
+
+  // Read Academics Class-Sections + Timetable mapping for this teacher & class-level curriculum
+  const hasCustomizedAcademics = Boolean(academicsConfig?.updatedAt);
+  const academicsClassTeacherEntries: { raw: string; key: string; label: string }[] = [];
+  const academicsMappedSubjectsByClassKey = new Map<string, Map<string, string>>();
+  const academicsCurriculumByClassKey = new Map<string, Map<string, string>>();
+
+  const addSubjToClassMap = (
+    targetMap: Map<string, Map<string, string>>,
+    clsKey: string,
+    rawSubj: string
+  ) => {
+    if (!clsKey || !rawSubj) return;
+    const subKey = normalizeSubjectKey(rawSubj) || rawSubj.trim().toLowerCase();
+    if (!subKey) return;
+    const subLabel = formatCleanSubjectLabel(rawSubj);
+    const inner = targetMap.get(clsKey) || new Map<string, string>();
+    if (!inner.has(subKey)) inner.set(subKey, subLabel);
+    targetMap.set(clsKey, inner);
+  };
+
+  (academicsConfig?.sections || []).forEach((sec) => {
+    const clsKey = normalizeClassToken(sec.classKey, classMap);
+    if (!clsKey) return;
+
+    if (matchesTeacherIdentity(sec.classTeacherId, sec.classTeacherName)) {
+      academicsClassTeacherEntries.push({
+        raw: sec.classKey,
+        key: clsKey,
+        label: formatClassDisplayLabel(sec.classKey, classMap),
+      });
+      assignedClassKeySet.add(clsKey);
+    }
+
+    if (hasCustomizedAcademics && Array.isArray(sec.subjectIds) && sec.subjectIds.length > 0) {
+      sec.subjectIds.forEach((sid) => {
+        const subjObj = academicsConfig?.subjects?.find((s) => s.id === sid);
+        addSubjToClassMap(academicsCurriculumByClassKey, clsKey, subjObj?.name || subjObj?.code || sid);
+      });
+    }
+
+    Object.entries(sec.subjectTeachers || {}).forEach(([subjId, mappedTeacherId]) => {
+      if (matchesTeacherIdentity(mappedTeacherId)) {
+        const subjObj = academicsConfig?.subjects?.find((s) => s.id === subjId);
+        addSubjToClassMap(academicsMappedSubjectsByClassKey, clsKey, subjObj?.name || subjObj?.code || subjId);
+      }
+    });
+  });
+
+  (academicsConfig?.timetable || []).forEach((slot) => {
+    if (matchesTeacherIdentity(slot.teacherId, slot.teacherName)) {
+      const clsKey = normalizeClassToken(slot.classKey, classMap);
+      if (!clsKey) return;
+      const subjObj = slot.subjectId
+        ? academicsConfig?.subjects?.find((s) => s.id === slot.subjectId)
+        : undefined;
+      addSubjToClassMap(
+        academicsMappedSubjectsByClassKey,
+        clsKey,
+        slot.subjectName || subjObj?.name || subjObj?.code || ''
+      );
+    }
+  });
 
   // Determine whether an exam mark / weekly test belongs to this teacher
   const matchesTeacherMark = (m: {
@@ -229,22 +331,23 @@ export const buildTeacherPerformanceReport = (params: {
   }): boolean => {
     if (m.session && m.session !== session) return false;
 
-    const mTid = String(m.teacher_id || '').trim().toLowerCase();
-    const mTname = String(m.teacher_name || '').trim().toLowerCase();
-
-    if (mTid && ((tUid && mTid === tUid) || (tUname && mTid === tUname))) {
-      return true;
-    }
-    if (mTname && tName && mTname === tName) {
+    if (matchesTeacherIdentity(m.teacher_id, m.teacher_name)) {
       return true;
     }
 
-    // Fallback: match by teacher's assigned classes + assigned subjects
+    // Fallback: match by teacher's assigned/mapped classes + subjects
     const mClsKey = normalizeClassToken(m.class_name, classMap);
-    if (!mClsKey || !assignedClassKeySet.has(mClsKey)) return false;
+    if (!mClsKey) return false;
+    const mSubKey = normalizeSubjectKey(m.subject || '') || String(m.subject || '').trim().toLowerCase();
+
+    const mappedForCls = academicsMappedSubjectsByClassKey.get(mClsKey);
+    if (mappedForCls && mSubKey && mappedForCls.has(mSubKey)) {
+      return true;
+    }
+
+    if (!assignedClassKeySet.has(mClsKey)) return false;
 
     if (configuredSubjectKeys.size === 0) return true;
-    const mSubKey = normalizeSubjectKey(m.subject || '') || String(m.subject || '').trim().toLowerCase();
     return configuredSubjectKeys.has(mSubKey);
   };
 
@@ -257,10 +360,10 @@ export const buildTeacherPerformanceReport = (params: {
       const k = `${String(m.session || session).toLowerCase()}::${String(m.exam_type || '').toLowerCase()}::${String(m.student_id || '').toLowerCase()}::${normalizeSubjectKey(m.subject || '')}`;
       dedupedMarksMap.set(k, m);
     });
-  const allMatchedMarks = Array.from(dedupedMarksMap.values());
+  const allTeacherMatchedMarks = Array.from(dedupedMarksMap.values());
 
-  const matchedPendingMarks = pendingMarks.filter((m) => matchesTeacherMark(m));
-  const matchedWeeklyTests = weeklyTests.filter((wt) =>
+  const allTeacherPendingMarks = pendingMarks.filter((m) => matchesTeacherMark(m));
+  const allTeacherWeeklyTests = weeklyTests.filter((wt) =>
     matchesTeacherMark({
       teacher_id: wt.teacher_id,
       teacher_name: wt.teacher_name,
@@ -269,16 +372,22 @@ export const buildTeacherPerformanceReport = (params: {
     })
   );
 
-  // Scoped marks based on selected term filter
-  const scopedMarks =
-    termScope === 'all'
-      ? allMatchedMarks
-      : allMatchedMarks.filter((m) => m.exam_type === termScope);
-
-  // Union of classes from explicit Assigned_Class + any classes where teacher entered marks
+  // Union of ALL classes taught by this teacher (Assigned_Class + Academics + Entered Marks + Weekly Tests)
   const classMapEntries = new Map<string, { raw: string; key: string; label: string }>();
   assignedClassItems.forEach((c) => classMapEntries.set(c.key, c));
-  allMatchedMarks.forEach((m) => {
+  academicsClassTeacherEntries.forEach((c) => {
+    if (!classMapEntries.has(c.key)) classMapEntries.set(c.key, c);
+  });
+  academicsMappedSubjectsByClassKey.forEach((_subMap, clsKey) => {
+    if (!classMapEntries.has(clsKey)) {
+      classMapEntries.set(clsKey, {
+        raw: clsKey,
+        key: clsKey,
+        label: formatClassDisplayLabel(clsKey, classMap),
+      });
+    }
+  });
+  allTeacherMatchedMarks.forEach((m) => {
     const key = normalizeClassToken(m.class_name, classMap);
     if (key && !classMapEntries.has(key)) {
       classMapEntries.set(key, {
@@ -288,7 +397,7 @@ export const buildTeacherPerformanceReport = (params: {
       });
     }
   });
-  matchedWeeklyTests.forEach((wt) => {
+  allTeacherWeeklyTests.forEach((wt) => {
     const key = normalizeClassToken(wt.class_name, classMap);
     if (key && !classMapEntries.has(key)) {
       classMapEntries.set(key, {
@@ -298,39 +407,136 @@ export const buildTeacherPerformanceReport = (params: {
       });
     }
   });
-  const finalClasses = Array.from(classMapEntries.values());
+  const availableClasses = Array.from(classMapEntries.values());
+
+  // Apply Class Filter if selected
+  const normalizedClassFilter =
+    classFilter && classFilter !== 'all' ? normalizeClassToken(classFilter, classMap) : 'all';
+  const hasMatchingFilterClass =
+    normalizedClassFilter !== 'all' && availableClasses.some((c) => c.key === normalizedClassFilter);
+  const activeClassFilter = hasMatchingFilterClass ? normalizedClassFilter : 'all';
+
+  const finalClasses =
+    activeClassFilter === 'all'
+      ? availableClasses
+      : availableClasses.filter((c) => c.key === activeClassFilter);
   const finalClassKeySet = new Set(finalClasses.map((c) => c.key));
 
-  // Students in teacher's classes
+  // Filter marks & weekly tests to the selected class scope
+  const allMatchedMarks =
+    activeClassFilter === 'all'
+      ? allTeacherMatchedMarks
+      : allTeacherMatchedMarks.filter((m) => finalClassKeySet.has(normalizeClassToken(m.class_name, classMap)));
+
+  const matchedPendingMarks =
+    activeClassFilter === 'all'
+      ? allTeacherPendingMarks
+      : allTeacherPendingMarks.filter((m) => finalClassKeySet.has(normalizeClassToken(m.class_name, classMap)));
+
+  const matchedWeeklyTests =
+    activeClassFilter === 'all'
+      ? allTeacherWeeklyTests
+      : allTeacherWeeklyTests.filter((wt) => finalClassKeySet.has(normalizeClassToken(wt.class_name, classMap)));
+
+  // Scoped marks based on selected term filter
+  const scopedMarks =
+    termScope === 'all'
+      ? allMatchedMarks
+      : allMatchedMarks.filter((m) => m.exam_type === termScope);
+
+  // Students in teacher's scoped classes
   const teacherStudents = students.filter((st) => {
     const stKey = normalizeClassToken(st.Class, classMap);
     return stKey && finalClassKeySet.has(stKey);
   });
   const teacherStudentIds = new Set(teacherStudents.map((s) => String(s.Student_ID || '').trim().toLowerCase()));
 
-  // Subjects taught: configured + detected from marks/weekly tests
-  const subjectNamesByKey = new Map<string, string>();
-  configuredSubjects.forEach((s) => {
-    const k = normalizeSubjectKey(s) || s.toLowerCase();
-    if (k) subjectNamesByKey.set(k, formatCleanSubjectLabel(s));
-  });
+  // =========================================================================
+  // CLASS-WISE SMART SUBJECT RESOLUTION (Fixes cross-class profile clutter)
+  // =========================================================================
+  // 1. Subjects actually evaluated in Exam Marks or Weekly Tests for the selected class(es)
+  const evaluatedSubjectsByKey = new Map<string, string>();
   allMatchedMarks.forEach((m) => {
     const k = normalizeSubjectKey(m.subject) || String(m.subject || '').trim().toLowerCase();
-    if (k && !subjectNamesByKey.has(k)) {
-      subjectNamesByKey.set(k, formatCleanSubjectLabel(m.subject));
+    if (k && !evaluatedSubjectsByKey.has(k)) {
+      evaluatedSubjectsByKey.set(k, formatCleanSubjectLabel(m.subject));
     }
   });
   matchedWeeklyTests.forEach((wt) => {
     const k = normalizeSubjectKey(wt.subject) || String(wt.subject || '').trim().toLowerCase();
-    if (k && !subjectNamesByKey.has(k)) {
-      subjectNamesByKey.set(k, formatCleanSubjectLabel(wt.subject));
+    if (k && !evaluatedSubjectsByKey.has(k)) {
+      evaluatedSubjectsByKey.set(k, formatCleanSubjectLabel(wt.subject));
     }
   });
+
+  // 2. Subjects explicitly mapped to this teacher in Academics (Subject-Teacher Mapping / Timetable) for selected class(es)
+  const academicsMappedSubjectsForScope = new Map<string, string>();
+  finalClasses.forEach((cls) => {
+    const mapped = academicsMappedSubjectsByClassKey.get(cls.key);
+    mapped?.forEach((lbl, k) => {
+      if (!academicsMappedSubjectsForScope.has(k)) academicsMappedSubjectsForScope.set(k, lbl);
+    });
+  });
+
+  // 3. Class Curriculum Subjects enabled in Academics (when customized)
+  const curriculumForScope = new Map<string, string>();
+  finalClasses.forEach((cls) => {
+    const curr = academicsCurriculumByClassKey.get(cls.key);
+    curr?.forEach((lbl, k) => {
+      if (!curriculumForScope.has(k)) curriculumForScope.set(k, lbl);
+    });
+  });
+
+  // 4. Teacher Profile Subjects (global list across school)
+  const profileSubjectsByKey = new Map<string, string>();
+  configuredSubjects.forEach((s) => {
+    const k = normalizeSubjectKey(s) || s.toLowerCase();
+    if (k && !profileSubjectsByKey.has(k)) {
+      profileSubjectsByKey.set(k, formatCleanSubjectLabel(s));
+    }
+  });
+
+  const subjectNamesByKey = new Map<string, string>();
+  // Priority 1: Always include evaluated subjects first (real marks/tests)
+  evaluatedSubjectsByKey.forEach((lbl, k) => subjectNamesByKey.set(k, lbl));
+  // Priority 2: Include subjects explicitly mapped to this teacher in Academics for these classes
+  academicsMappedSubjectsForScope.forEach((lbl, k) => {
+    if (!subjectNamesByKey.has(k)) subjectNamesByKey.set(k, lbl);
+  });
+
+  const hasConcreteClassSubjectSignal =
+    evaluatedSubjectsByKey.size > 0 || academicsMappedSubjectsForScope.size > 0;
+  const hiddenProfileSubjects: string[] = [];
+
+  profileSubjectsByKey.forEach((lbl, k) => {
+    if (subjectNamesByKey.has(k)) return;
+
+    // If Academics class curriculum is configured for these classes and this subject isn't even part of it -> hide by default
+    const excludedByClassCurriculum =
+      curriculumForScope.size > 0 && !curriculumForScope.has(k);
+
+    if (excludedByClassCurriculum || hasConcreteClassSubjectSignal) {
+      if (includeEmptyProfileSubjects && !excludedByClassCurriculum) {
+        subjectNamesByKey.set(k, lbl);
+      } else {
+        hiddenProfileSubjects.push(lbl);
+      }
+      return;
+    }
+
+    // Teacher has 0 marks and 0 Academics mapping anywhere yet: fallback to profile subjects
+    subjectNamesByKey.set(k, lbl);
+  });
+
+  // Fallback if teacher is Class Teacher with no marks, no mapping, and no profile subjects yet, but class has curriculum
+  if (subjectNamesByKey.size === 0 && curriculumForScope.size > 0) {
+    curriculumForScope.forEach((lbl, k) => subjectNamesByKey.set(k, lbl));
+  }
 
   const finalSubjectLabels = Array.from(subjectNamesByKey.values());
 
   // Subject-wise Performance Breakdown
-  const subjectBreakdowns: SubjectTermBreakdown[] = Array.from(subjectNamesByKey.entries()).map(
+  const subjectBreakdownsRaw: SubjectTermBreakdown[] = Array.from(subjectNamesByKey.entries()).map(
     ([subKey, subLabel]) => {
       const subMarksAll = allMatchedMarks.filter(
         (m) => (normalizeSubjectKey(m.subject) || String(m.subject || '').trim().toLowerCase()) === subKey
@@ -407,7 +613,15 @@ export const buildTeacherPerformanceReport = (params: {
     }
   );
 
-  // Class-wise Subject Performance Table
+  // Sort subjects with actual marks/data first, then unassessed subjects
+  const subjectBreakdowns = [...subjectBreakdownsRaw].sort((a, b) => {
+    const aHas = a.overallPct !== null || a.entriesCount > 0 ? 1 : 0;
+    const bHas = b.overallPct !== null || b.entriesCount > 0 ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    return (b.entriesCount || 0) - (a.entriesCount || 0);
+  });
+
+  // Class-wise Subject Performance Table (Strictly per-class subjects)
   const classRows: ClassSubjectPerformanceRow[] = finalClasses.map((cls) => {
     const classStudents = students.filter(
       (s) => normalizeClassToken(s.Class, classMap) === cls.key
@@ -418,11 +632,27 @@ export const buildTeacherPerformanceReport = (params: {
     const clsScopedMarks = scopedMarks.filter(
       (m) => normalizeClassToken(m.class_name, classMap) === cls.key
     );
+    const clsWeekly = matchedWeeklyTests.filter(
+      (wt) => normalizeClassToken(wt.class_name, classMap) === cls.key
+    );
 
     const clsSubjects = new Set<string>();
     clsScopedMarks.forEach((m) => clsSubjects.add(formatCleanSubjectLabel(m.subject)));
     if (clsSubjects.size === 0) {
-      finalSubjectLabels.forEach((lbl) => clsSubjects.add(lbl));
+      clsMarksAll.forEach((m) => clsSubjects.add(formatCleanSubjectLabel(m.subject)));
+      clsWeekly.forEach((wt) => clsSubjects.add(formatCleanSubjectLabel(wt.subject)));
+    }
+    const mappedForCls = academicsMappedSubjectsByClassKey.get(cls.key);
+    if (mappedForCls && mappedForCls.size > 0) {
+      mappedForCls.forEach((lbl) => clsSubjects.add(lbl));
+    }
+    if (clsSubjects.size === 0) {
+      const currForCls = academicsCurriculumByClassKey.get(cls.key);
+      if (currForCls && currForCls.size > 0) {
+        currForCls.forEach((lbl) => clsSubjects.add(lbl));
+      } else {
+        finalSubjectLabels.forEach((lbl) => clsSubjects.add(lbl));
+      }
     }
 
     let averagePct: number | null = null;
@@ -502,9 +732,9 @@ export const buildTeacherPerformanceReport = (params: {
 
   // Teacher QR Attendance %
   const myStaffLogs = staffAttendance.filter((rec) => {
-    const rUid = String(rec.user_id || '').trim().toLowerCase();
-    const rUn = String(rec.username || '').trim().toLowerCase();
-    const rNm = String(rec.name || '').trim().toLowerCase();
+    const rUid = normIdStr(rec.user_id);
+    const rUn = normIdStr(rec.username);
+    const rNm = normIdStr(rec.name);
     return (
       (tUid && rUid === tUid) ||
       (tUname && (rUn === tUname || rUid === tUname)) ||
@@ -522,6 +752,9 @@ export const buildTeacherPerformanceReport = (params: {
   const classBehaviorLogs = behaviorList.filter((b) => {
     const bCls = normalizeClassToken(b.Class, classMap);
     const bSid = String(b.Student_ID || '').trim().toLowerCase();
+    if (activeClassFilter !== 'all') {
+      return Boolean(bCls && finalClassKeySet.has(bCls));
+    }
     return (bCls && finalClassKeySet.has(bCls)) || (bSid && teacherStudentIds.has(bSid));
   });
   if (classBehaviorLogs.length > 0) {
@@ -529,10 +762,27 @@ export const buildTeacherPerformanceReport = (params: {
     studentClassAttendancePct = round1((pres / classBehaviorLogs.length) * 100);
   }
 
-  // Assessment Completion Checklist
+  // Assessment Completion Checklist (per-class accurate subject pairs)
+  const expectedPairsCount = finalClasses.reduce((sum, cls) => {
+    const mappedCls = academicsMappedSubjectsByClassKey.get(cls.key);
+    const currCls = academicsCurriculumByClassKey.get(cls.key);
+    const evalClsCount = new Set(
+      allMatchedMarks
+        .filter((m) => normalizeClassToken(m.class_name, classMap) === cls.key)
+        .map((m) => normalizeSubjectKey(m.subject) || String(m.subject || '').trim().toLowerCase())
+    ).size;
+    const clsSubCount = Math.max(
+      1,
+      mappedCls?.size || 0,
+      evalClsCount,
+      currCls?.size || 0,
+      finalClasses.length === 1 ? finalSubjectLabels.length : 0
+    );
+    return sum + clsSubCount;
+  }, 0);
   const expectedClassSubjects = Math.max(
     1,
-    finalClasses.length * Math.max(1, finalSubjectLabels.length)
+    expectedPairsCount || finalClasses.length * Math.max(1, finalSubjectLabels.length)
   );
   const countCompletedPairsForTerm = (term: 'Quarterly' | 'Half-Yearly' | 'Annual'): number => {
     const pairSet = new Set<string>();
@@ -722,11 +972,15 @@ export const buildTeacherPerformanceReport = (params: {
     teacher,
     session,
     termScope,
+    selectedClassFilter: activeClassFilter,
+    availableClasses,
     roleLabel,
     departmentLabel,
     photoUrl: String(teacher.Teacher_Photo || '').trim(),
     assignedClasses: finalClasses,
     assignedSubjects: finalSubjectLabels,
+    profileSubjectsCount: profileSubjectsByKey.size,
+    hiddenProfileSubjects,
     classesTaughtCount: finalClasses.length,
     totalStudentsCount: teacherStudents.length || evalStudentsTotal,
     subjectsCount: finalSubjectLabels.length,
