@@ -22,7 +22,9 @@ import {
   ACADEMICS_CONFIG_STORAGE_KEY,
   applyAcademicOverridesToStudents,
   fetchAcademicsConfigFromServer,
+  getTeacherAssignmentSubmission,
   invalidateAcademicsCache,
+  isAssignmentTargetedToTeacher,
   loadLocalAcademicsConfig,
   saveAcademicsConfigToServer,
   syncAcademicsConfigFromSheetWithStatus,
@@ -146,6 +148,8 @@ const ManagerParentReviewsView = lazyWithRetry(() => import('./components/Manage
 const AcademicsManagerView = lazyWithRetry(() => import('./components/AcademicsManagerView').then((m) => ({ default: m.AcademicsManagerView })));
 const TeacherTimetableView = lazyWithRetry(() => import('./components/TeacherTimetableView').then((m) => ({ default: m.TeacherTimetableView })));
 const ParentTimetableView = lazyWithRetry(() => import('./components/ParentTimetableView').then((m) => ({ default: m.ParentTimetableView })));
+const TeacherAssignmentsPanel = lazyWithRetry(() => import('./components/TeacherAssignmentsPanel').then((m) => ({ default: m.TeacherAssignmentsPanel })));
+const ManagerTeacherAssignmentsView = lazyWithRetry(() => import('./components/ManagerTeacherAssignmentsView').then((m) => ({ default: m.ManagerTeacherAssignmentsView })));
 
 // Non-inlined static asset paths (prevents 1.4 MB image bloat inside main JS bundle)
 const studentFarahPhoto = '/assets/student_farah_1789483069291.jpg';
@@ -1427,6 +1431,10 @@ export default function App() {
   // Fee Collection balance amounts by Student ID (lowercase)
   const [feeBalances, setFeeBalances] = useState<Record<string, number>>(() => getCachedData<Record<string, number>>(CACHE_KEY_FEES_BALANCES, {}));
   const [feeRecords, setFeeRecords] = useState<FeeCollectionRecord[]>(() => getCachedData<FeeCollectionRecord[]>(CACHE_KEY_FEES_RECORDS, []));
+  const feeRecordsRef = useRef<FeeCollectionRecord[]>(feeRecords);
+  useEffect(() => {
+    feeRecordsRef.current = feeRecords;
+  }, [feeRecords]);
   const [loadingFees, setLoadingFees] = useState<boolean>(false);
   const [waiverVersion, setWaiverVersion] = useState<number>(0);
 
@@ -2016,12 +2024,31 @@ export default function App() {
   const [teacherPortalTab, setTeacherPortalTab] = useState<TeacherTabId>(() => {
     try {
       const saved = localStorage.getItem('evs_teacher_portal_tab');
-      if (saved && ['home', 'upload', 'tracker', 'submissions', 'notices', 'behavior', 'staff_attendance', 'performance', 'syllabus', 'weekly_tests', 'report_card', 'seating_plan'].includes(saved)) {
+      if (
+        saved &&
+        [
+          'home',
+          'assignments',
+          'upload',
+          'tracker',
+          'submissions',
+          'notices',
+          'behavior',
+          'staff_attendance',
+          'performance',
+          'syllabus',
+          'weekly_tests',
+          'report_card',
+          'seating_plan',
+          'timetable',
+        ].includes(saved)
+      ) {
         return saved as TeacherTabId;
       }
     } catch {}
     return 'home';
   });
+  const [timetableInitialMode, setTimetableInitialMode] = useState<'my_schedule' | 'submit_periods'>('my_schedule');
   const [isTeacherMenuOpen, setIsTeacherMenuOpen] = useState<boolean>(false);
 
   // Staff Attendance States (School QR Code scanning & presence records)
@@ -2198,6 +2225,7 @@ export default function App() {
           'reportCards',
           'hallPass',
           'academics',
+          'teacherAssignments',
           'parentReviews',
         ].includes(saved)
       ) {
@@ -3717,7 +3745,10 @@ export default function App() {
   };
 
   // Switch tabs in Teacher Portal cleanly using already-loaded memory (no redundant reloads on tab clicks)
-  const handleSelectTeacherTab = (tab: TeacherTabId) => {
+  const handleSelectTeacherTab = (tab: TeacherTabId, preserveTimetableMode = false) => {
+    if (tab === 'timetable' && !preserveTimetableMode) {
+      setTimetableInitialMode('my_schedule');
+    }
     setTeacherPortalTab(tab);
     if (tab === 'home') return;
     if (tab === 'tracker' && hwTrackerList.length === 0) {
@@ -3734,6 +3765,19 @@ export default function App() {
     } else if (tab === 'seating_plan') {
       ensureHallPassConfigLoaded(false);
       if (!teacherSeatingSnapshot) refreshTeacherSeatingDuty(false);
+    }
+  };
+
+  const handleOpenTeacherTargetFromAssignment = (
+    tab: TeacherTabId,
+    openPeriodSubmission?: boolean
+  ) => {
+    if (tab === 'timetable' && openPeriodSubmission) {
+      setTimetableInitialMode('submit_periods');
+      handleSelectTeacherTab(tab, true);
+    } else {
+      setTimetableInitialMode('my_schedule');
+      handleSelectTeacherTab(tab);
     }
   };
 
@@ -7178,12 +7222,13 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
 
   // Add Fee Handler (Manager & Principal)
   const handleFeeAdded = async (newRec: FeeCollectionRecord, sendWhatsApp: boolean) => {
-    // Prepend to state
-    setFeeRecords((prev) => [newRec, ...prev]);
+    // Update synchronously via ref so sequential multi-head split calls never overwrite each other
+    const updatedRecords = [newRec, ...feeRecordsRef.current];
+    feeRecordsRef.current = updatedRecords;
+    setFeeRecords(updatedRecords);
 
     // Update fee balance mapping accurately via computeStudentFeeMetrics
     const sId = (newRec.Student_ID || '').toLowerCase();
-    const updatedRecords = [newRec, ...feeRecords];
     const targetStudent = students.find((s) => (s.Student_ID || '').toLowerCase() === sId);
     if (targetStudent) {
       const metrics = computeStudentFeeMetrics(targetStudent, updatedRecords);
@@ -7278,11 +7323,12 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
 
   // Edit Fee Record Handler (Manager)
   const handleEditFee = async (updatedRec: FeeCollectionRecord, originalReceiptNo: string) => {
-    const updatedRecords = feeRecords.map((r) =>
+    const updatedRecords = feeRecordsRef.current.map((r) =>
       (r.Receipt_Number && r.Receipt_Number.toLowerCase() === originalReceiptNo.toLowerCase())
         ? updatedRec
         : r
     );
+    feeRecordsRef.current = updatedRecords;
     setFeeRecords(updatedRecords);
 
     // Sync student balance
@@ -7351,7 +7397,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
     const cleanTargetReceipt = String(receiptNo || '').replace(/^#/, '').trim().toLowerCase();
     const cleanTargetStudent = String(studentId || '').trim().toLowerCase();
 
-    const updatedRecords = feeRecords.filter((r) => {
+    const updatedRecords = feeRecordsRef.current.filter((r) => {
       const rNo = String(r.Receipt_Number || '').replace(/^#/, '').trim().toLowerCase();
       const rSid = String(r.Student_ID || '').trim().toLowerCase();
       if (cleanTargetReceipt && rNo === cleanTargetReceipt) {
@@ -7359,6 +7405,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
       }
       return true;
     });
+    feeRecordsRef.current = updatedRecords;
     setFeeRecords(updatedRecords);
 
     // Sync student balance
@@ -12116,6 +12163,36 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
 
             {/* Flush Left-Wall Slide-Out Drawer & Single Sticky Menu Trigger Bar */}
             {(() => {
+              const myTeacherIdLower = String(teacherUser.User_ID || '').trim().toLowerCase();
+              const myOpenManagerTasks = (academicsConfig.teacherAssignments || []).filter(
+                (a) =>
+                  a.sessionId === academicsConfig.activeSessionId &&
+                  !a.isClosed &&
+                  isAssignmentTargetedToTeacher(a, teacherUser) &&
+                  ['assigned', 'revision'].includes(
+                    getTeacherAssignmentSubmission(a, teacherUser).status
+                  )
+              );
+              const myTeacherProposals = (academicsConfig.teacherProposals || []).filter(
+                (p) =>
+                  p.sessionId === academicsConfig.activeSessionId &&
+                  String(p.teacherId || '').trim().toLowerCase() === myTeacherIdLower
+              );
+              const hasRejectedProposal = myTeacherProposals.some((p) => p.status === 'rejected');
+              const hasManagerTimetableTask = myOpenManagerTasks.some(
+                (a) => a.category === 'timetable_periods'
+              );
+              const needsAutoPeriodTask =
+                hasRejectedProposal || (myTeacherProposals.length === 0 && !hasManagerTimetableTask);
+              const pendingRoomStudentsCount = teacherAssignedRooms.reduce(
+                (sum, r) => sum + Math.max(0, r.totalStudents - r.sentCount),
+                0
+              );
+              const teacherPendingAssignmentsCount =
+                myOpenManagerTasks.length +
+                (needsAutoPeriodTask ? 1 : 0) +
+                (pendingRoomStudentsCount > 0 ? 1 : 0);
+
               const activeTeacherMeta =
                 teacherPortalTab === 'home'
                   ? null
@@ -12125,7 +12202,13 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   ? teacherAssignedRooms.map((r) => r.roomNumber).join(', ')
                   : '';
               const activeTeacherBadge =
-                teacherPortalTab === 'staff_attendance'
+                teacherPortalTab === 'assignments'
+                  ? teacherPendingAssignmentsCount > 0
+                    ? `${teacherPendingAssignmentsCount} Pending`
+                    : currentLang === 'en'
+                    ? 'Clear ✓'
+                    : 'पूर्ण ✓'
+                  : teacherPortalTab === 'staff_attendance'
                   ? myTodayAttendanceRecord
                     ? currentLang === 'en'
                       ? 'Present'
@@ -12164,6 +12247,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     onRefreshData={handleRefreshTeacherPortal}
                     isRefreshing={isRefreshingTeacherPortal}
                     counts={{
+                      pendingAssignmentsCount: teacherPendingAssignmentsCount,
                       staffPresent: Boolean(myTodayAttendanceRecord),
                       homeworkCount: homeworkList.length,
                       behaviorCount: behaviorList.length,
@@ -12236,6 +12320,17 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {teacherPendingAssignmentsCount > 0 && teacherPortalTab !== 'assignments' && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTeacherTab('assignments')}
+                          className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap animate-pulse"
+                          title="मैनेजर द्वारा सौंपे गए कार्य खोलें"
+                        >
+                          <i className="fa-solid fa-thumbtack text-xs" aria-hidden="true"></i>
+                          <span>{teacherPendingAssignmentsCount} कार्य बाकी</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -12254,13 +12349,46 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                       </button>
                     </div>
                   </div>
+
+                  {teacherPortalTab !== 'home' &&
+                    teacherPortalTab !== 'assignments' &&
+                    teacherPendingAssignmentsCount > 0 && (
+                      <div className="bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 border-2 border-amber-300 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                          <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse shrink-0"></span>
+                          <span>
+                            📌 मैनेजर द्वारा सौंपे गए <strong>{teacherPendingAssignmentsCount}</strong> असाइनमेंट अभी बाकी हैं — कृपया इन्हें जल्दी पूरा करके भेजें।
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTeacherTab('assignments')}
+                          className="px-3 py-1 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
+                        >
+                          असाइनमेंट देखें व भेजें →
+                        </button>
+                      </div>
+                    )}
                 </>
               );
             })()}
 
-            {/* TEACHER HOME PAGE: STRICTLY 4 MAIN SUMMARY CARDS (Hidden completely when any module opens) */}
+            {/* TEACHER HOME PAGE: MANAGER ASSIGNMENTS + 4 MAIN SUMMARY CARDS */}
             {teacherPortalTab === 'home' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fadeIn">
+              <div className="space-y-4 animate-fadeIn">
+                <Suspense fallback={null}>
+                  <TeacherAssignmentsPanel
+                    config={academicsConfig}
+                    teacherUser={teacherUser}
+                    teacherAssignedRooms={teacherAssignedRooms}
+                    mode="home_banner"
+                    onOpenTargetModule={handleOpenTeacherTargetFromAssignment}
+                    onConfigUpdated={(nextCfg) => setAcademicsConfig(nextCfg)}
+                    currentLang={currentLang}
+                  />
+                </Suspense>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {/* CARD 1: MY STAFF ATTENDANCE */}
                 <button
                   id="teacher-home-card-attendance"
@@ -12419,6 +12547,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     )}
                   </div>
                 </button>
+                </div>
               </div>
             )}
 
@@ -13893,7 +14022,32 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   config={academicsConfig}
                   teacherUser={teacherUser}
                   allUsers={usersList}
+                  classMap={classMap}
                   getClassName={getClassName}
+                  currentLang={currentLang}
+                  onConfigUpdated={(nextCfg) => setAcademicsConfig(nextCfg)}
+                  initialViewMode={timetableInitialMode}
+                />
+              </Suspense>
+            )}
+
+            {/* TAB 13: MANAGER ASSIGNMENTS FULL INBOX */}
+            {teacherPortalTab === 'assignments' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
+                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
+                    <span>असाइनमेंट सूची लोड हो रही है...</span>
+                  </div>
+                }
+              >
+                <TeacherAssignmentsPanel
+                  config={academicsConfig}
+                  teacherUser={teacherUser}
+                  teacherAssignedRooms={teacherAssignedRooms}
+                  mode="full_page"
+                  onOpenTargetModule={handleOpenTeacherTargetFromAssignment}
+                  onConfigUpdated={(nextCfg) => setAcademicsConfig(nextCfg)}
                   currentLang={currentLang}
                 />
               </Suspense>
@@ -14042,6 +14196,17 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
               ? null
               : MANAGER_MENU_ITEMS.find((m) => m.id === managerTab) || null;
 
+          const managerAssignmentsSubmittedCount = (academicsConfig.teacherAssignments || [])
+            .filter((a) => a.sessionId === academicsConfig.activeSessionId && !a.isClosed)
+            .reduce(
+              (sum, a) =>
+                sum +
+                Object.values(a.submissions || {}).filter(
+                  (s) => (s as { status?: string })?.status === 'submitted'
+                ).length,
+              0
+            );
+
           const activeModuleBadge =
             managerTab === 'students'
               ? `${filteredStudents.length}`
@@ -14070,10 +14235,23 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
               : managerTab === 'hallPass'
               ? '9/A4'
               : managerTab === 'academics'
-              ? `ERP · ${academicsConfig.activeSessionId}`
+              ? (() => {
+                  const pCnt = (academicsConfig.teacherProposals || []).filter(
+                    (p) => p.sessionId === academicsConfig.activeSessionId && p.status === 'pending'
+                  ).length;
+                  return pCnt > 0 ? `${pCnt} Pending · ${academicsConfig.activeSessionId}` : `ERP · ${academicsConfig.activeSessionId}`;
+                })()
+              : managerTab === 'teacherAssignments'
+              ? managerAssignmentsSubmittedCount > 0
+                ? `${managerAssignmentsSubmittedCount} Review · Tasks`
+                : 'Assign & Track'
               : managerTab === 'parentReviews'
               ? `${parentReviewsList.length}`
               : '';
+
+          const pendingTeacherProposalsCount = (academicsConfig.teacherProposals || []).filter(
+            (p) => p.sessionId === academicsConfig.activeSessionId && p.status === 'pending'
+          ).length;
 
           return (
           <div className="space-y-5 animate-fadeIn">
@@ -14105,6 +14283,8 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                 reportCardsPending:
                   reportCardWorkflow.pendingMarks.length +
                   Object.keys(reportCardWorkflow.pendingMeta || {}).length,
+                academicsPendingProposals: pendingTeacherProposalsCount,
+                teacherAssignmentsSubmitted: managerAssignmentsSubmittedCount,
               }}
             />
 
@@ -14245,9 +14425,11 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {(
                       [
+                        'teacherAssignments',
+                        'academics',
                         'hallPass',
                         'attendance',
                         'fees',
@@ -15463,6 +15645,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   }}
                   onEditFee={handleEditFee}
                   onDeleteFee={handleDeleteFee}
+                  onAddFeeRecord={handleFeeAdded}
                   onApproveUpiPayment={handleFeeAdded}
                   externalFamilyTarget={managerFamilyFeeTarget}
                   onClearExternalFamilyTarget={() => setManagerFamilyFeeTarget(null)}
@@ -15733,7 +15916,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                                       क्लिक करके कक्षा जोड़ें या हटाएं (1, 2, 3 या अधिक):
                                     </span>
                                     <div className="flex flex-wrap gap-1">
-                                      {classOptions.slice(0, 10).map((c) => {
+                                      {classOptions.map((c) => {
                                         const isAssigned = userClasses.some((uc) => uc.toLowerCase() === c.toLowerCase());
                                         return (
                                           <button
@@ -16262,6 +16445,26 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   getClassName={getClassName}
                   managerName={managerUser?.Name || 'प्रबंधक'}
                   onPromoteStudentsApplied={handleApplyAcademicOverridesToStudents}
+                />
+              </Suspense>
+            )}
+
+            {/* VIEW 15: MANAGER -> TEACHER ASSIGNMENTS HUB */}
+            {managerTab === 'teacherAssignments' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
+                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
+                    <span>टीचर असाइनमेंट मॉड्यूल लोड हो रहा है...</span>
+                  </div>
+                }
+              >
+                <ManagerTeacherAssignmentsView
+                  config={academicsConfig}
+                  users={usersList}
+                  managerName={managerUser?.Name || 'प्रबंधक'}
+                  onSaveConfig={handleSaveAcademicsConfig}
+                  onOpenTimetableInbox={() => handleSelectManagerTab('academics')}
                 />
               </Suspense>
             )}

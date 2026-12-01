@@ -38,6 +38,8 @@ const COMMON_SUBJECTS = [
   'उर्दू / अरबी (Urdu / Arabic)',
   'कंप्यूटर (Computer)',
   'सामान्य ज्ञान (GK)',
+  'पीटी व कन्वर्सेशन (PT & Conversation)',
+  'चित्रकला (Drawing)',
 ];
 
 export const loadLocalWeeklyTests = (): WeeklyTestRecord[] => {
@@ -246,11 +248,32 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
   );
 
   const availableClasses = weeklyAccessPlan.allowedClasses;
+  const [formCombinedClasses, setFormCombinedClasses] = useState<string[]>([]);
 
-  const subjectAccessForFormClass = useMemo(
-    () => weeklyAccessPlan.getSubjectsForClass(formClass),
-    [weeklyAccessPlan, formClass]
-  );
+  const subjectAccessForFormClass = useMemo(() => {
+    const base = weeklyAccessPlan.getSubjectsForClass(formClass);
+    if (formCombinedClasses.length === 0) return base;
+    const seen = new Set(base.subjects.map((s) => normalizeSubjectKey(s) || s.toLowerCase()));
+    const mergedSubjects = [...base.subjects];
+    let allowCustom = base.allowCustomSubject;
+    formCombinedClasses.forEach((cls) => {
+      const acc = weeklyAccessPlan.getSubjectsForClass(cls);
+      if (acc.allowCustomSubject) allowCustom = true;
+      acc.subjects.forEach((s) => {
+        const k = normalizeSubjectKey(s) || s.toLowerCase();
+        if (!seen.has(k)) {
+          seen.add(k);
+          mergedSubjects.push(s);
+        }
+      });
+    });
+    return {
+      ...base,
+      subjects: mergedSubjects,
+      allowCustomSubject: allowCustom,
+      sourceSummary: `${base.sourceSummary} · Combined (${[formClass, ...formCombinedClasses].join(' + ')})`,
+    };
+  }, [weeklyAccessPlan, formClass, formCombinedClasses]);
 
   useEffect(() => {
     if (subjectAccessForFormClass.subjects.length === 0) return;
@@ -268,17 +291,29 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
     }
   }, [subjectAccessForFormClass, formSubject]);
 
-  // Students belonging to selected formClass
+  // Students belonging to selected formClass + any selected combined classes
   const classStudents = useMemo(() => {
     if (!formClass) return [];
-    const targetKey = normalizeClassKey(formClass, classMap);
+    const targetKeys = [
+      normalizeClassKey(formClass, classMap),
+      ...formCombinedClasses.map((c) => normalizeClassKey(c, classMap)).filter(Boolean),
+    ];
+    const keyOrder = new Map<string, number>();
+    targetKeys.forEach((k, idx) => {
+      if (!keyOrder.has(k)) keyOrder.set(k, idx);
+    });
     return students
       .filter((st) => {
         const stKey = normalizeClassKey(st.Class, classMap);
-        return stKey === targetKey && String(st.Status || 'Active').toLowerCase() !== 'deleted';
+        return keyOrder.has(stKey) && String(st.Status || 'Active').toLowerCase() !== 'deleted';
       })
-      .sort((a, b) => String(a.Student_Name || '').localeCompare(String(b.Student_Name || '')));
-  }, [students, formClass, classMap]);
+      .sort((a, b) => {
+        const oa = keyOrder.get(normalizeClassKey(a.Class, classMap)) ?? 99;
+        const ob = keyOrder.get(normalizeClassKey(b.Class, classMap)) ?? 99;
+        if (oa !== ob) return oa - ob;
+        return String(a.Student_Name || '').localeCompare(String(b.Student_Name || ''));
+      });
+  }, [students, formClass, formCombinedClasses, classMap]);
 
   // Keep parent notified when tests state changes
   const updateTestsState = (next: WeeklyTestRecord[]) => {
@@ -375,6 +410,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
     setFormWeek(selectedWeek > 0 ? selectedWeek : 1);
     setFormTestDate(getLocalDateYMD());
     setFormClass(assignedFirst || availableClasses[0] || '');
+    setFormCombinedClasses([]);
     setFormSubject(COMMON_SUBJECTS[0]);
     setFormCustomSubject('');
     setFormTopic('');
@@ -408,6 +444,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
       .filter(Boolean)[0];
     if (assignedFirst) {
       setFormClass(assignedFirst);
+      setFormCombinedClasses([]);
       setStudentInputs({});
     }
   };
@@ -489,6 +526,16 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
 
     const list = Array.from(map.values());
     list.forEach((s) => {
+      const uniqueClasses = Array.from(
+        new Set(
+          s.entries
+            .map((e) => normalizeClassName(e.class_name, classMap) || e.class_name)
+            .filter(Boolean)
+        )
+      );
+      if (uniqueClasses.length > 0) {
+        s.class_name = uniqueClasses.join(' + ');
+      }
       const present = s.entries.filter((e) => e.attendance_status !== 'Absent');
       s.presentCount = present.length;
       s.absentCount = s.entries.length - present.length;
@@ -557,13 +604,14 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
       const sid = String(st.Student_ID);
       const inp = studentInputs[sid];
       if (!inp) continue;
+      const stClassName = normalizeClassName(st.Class, classMap) || formClass;
       if (inp.status === 'Absent') {
         newEntries.push({
           id: `${sessionId}_${sid}`,
           test_session_id: sessionId,
           teacher_id: teacherId,
           teacher_name: teacherName,
-          class_name: formClass,
+          class_name: stClassName,
           subject: subjectFinal,
           month: formMonth,
           week_number: Number(formWeek) || 1,
@@ -586,7 +634,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           test_session_id: sessionId,
           teacher_id: teacherId,
           teacher_name: teacherName,
-          class_name: formClass,
+          class_name: stClassName,
           subject: subjectFinal,
           month: formMonth,
           week_number: Number(formWeek) || 1,
@@ -1156,7 +1204,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   <select
                     value={formClass}
                     onChange={(e) => {
-                      setFormClass(e.target.value);
+                      const nextCls = e.target.value;
+                      setFormClass(nextCls);
+                      setFormCombinedClasses((prev) =>
+                        prev.filter((c) => normalizeClassKey(c, classMap) !== normalizeClassKey(nextCls, classMap))
+                      );
                       setStudentInputs({});
                     }}
                     required
@@ -1235,6 +1287,51 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                 </div>
               </div>
 
+              {formClass && availableClasses.length > 1 && (
+                <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-emerald-950">
+                      🔗 Combined Classes (यदि 2+ कक्षाओं का एक साथ टेस्ट लिया गया हो):
+                    </span>
+                    {formCombinedClasses.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFormCombinedClasses([])}
+                        className="text-[10px] font-bold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        क्लियर
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableClasses
+                      .filter((c) => normalizeClassKey(c, classMap) !== normalizeClassKey(formClass, classMap))
+                      .map((cls) => {
+                        const isChecked = formCombinedClasses.includes(cls);
+                        return (
+                          <button
+                            key={cls}
+                            type="button"
+                            onClick={() =>
+                              setFormCombinedClasses((prev) =>
+                                isChecked ? prev.filter((x) => x !== cls) : [...prev, cls]
+                              )
+                            }
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              isChecked
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-100/60'
+                            }`}
+                          >
+                            {isChecked ? '✓ ' : '+ '}
+                            {cls}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="block text-[11px] font-bold text-slate-700">
@@ -1277,7 +1374,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
               <div className="border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="bg-slate-100 px-4 py-2.5 flex items-center justify-between text-xs font-black text-slate-800">
                   <span>
-                    👨‍🎓 कक्षा {formClass || '-'} के छात्र ({classStudents.length})
+                    👨‍🎓 कक्षा {[formClass, ...formCombinedClasses].filter(Boolean).join(' + ') || '-'} के छात्र ({classStudents.length})
                   </span>
                   <span className="text-[11px] font-bold text-blue-900">
                     प्रविष्ट छात्र: {modalLivePreview.entered} | औसत: {modalLivePreview.avgPct}% ({modalLivePreview.pts25}/25 अंक)
@@ -1298,7 +1395,14 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                         <div key={sid} className="px-3 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs bg-white hover:bg-slate-50">
                           <span className="w-6 text-slate-400 font-mono text-[11px]">{idx + 1}.</span>
                           <div className="flex-1 min-w-[140px]">
-                            <strong className="text-slate-900 block leading-tight">{st.Student_Name}</strong>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <strong className="text-slate-900 leading-tight">{st.Student_Name}</strong>
+                              {formCombinedClasses.length > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[9px] font-black">
+                                  {normalizeClassName(st.Class, classMap) || st.Class}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-slate-400">ID: {st.Student_ID}</span>
                           </div>
 

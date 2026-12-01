@@ -201,6 +201,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
   const availableClasses = marksAccessPlan.allowedClasses;
 
   const [selectedClass, setSelectedClass] = useState<string>(() => availableClasses[0] || '');
+  const [combinedClasses, setCombinedClasses] = useState<string[]>([]);
 
   useEffect(() => {
     if (availableClasses.length === 0) return;
@@ -214,11 +215,48 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
     }
   }, [availableClasses, selectedClass]);
 
+  // Keep combinedClasses clean whenever primary selectedClass changes
+  useEffect(() => {
+    if (!selectedClass || selectedClass === 'ALL') {
+      if (combinedClasses.length > 0) setCombinedClasses([]);
+      return;
+    }
+    const selTok = normalizeClassToken(selectedClass);
+    const filtered = combinedClasses.filter(
+      (c) => normalizeClassToken(c) !== selTok && availableClasses.includes(c)
+    );
+    if (filtered.length !== combinedClasses.length) {
+      setCombinedClasses(filtered);
+    }
+  }, [selectedClass, availableClasses, combinedClasses]);
+
   const classStudents = useMemo(() => {
     if (!selectedClass || selectedClass === 'ALL') return students;
     const tok = normalizeClassToken(selectedClass);
     return students.filter((s) => normalizeClassToken(s.Class) === tok);
   }, [students, selectedClass]);
+
+  const batchEntryStudents = useMemo(() => {
+    if (!selectedClass || selectedClass === 'ALL') return students;
+    if (combinedClasses.length === 0) return classStudents;
+    const targetTokens = [
+      normalizeClassToken(selectedClass),
+      ...combinedClasses.map((c) => normalizeClassToken(c)).filter(Boolean),
+    ];
+    const tokenOrder = new Map<string, number>();
+    targetTokens.forEach((tok, idx) => {
+      if (!tokenOrder.has(tok)) tokenOrder.set(tok, idx);
+    });
+    return students
+      .filter((s) => tokenOrder.has(normalizeClassToken(s.Class)))
+      .slice()
+      .sort((a, b) => {
+        const oa = tokenOrder.get(normalizeClassToken(a.Class)) ?? 99;
+        const ob = tokenOrder.get(normalizeClassToken(b.Class)) ?? 99;
+        if (oa !== ob) return oa - ob;
+        return String(a.Student_Name || '').localeCompare(String(b.Student_Name || ''));
+      });
+  }, [students, selectedClass, combinedClasses, classStudents]);
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
 
@@ -480,10 +518,30 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
   const [maxMarksInput, setMaxMarksInput] = useState<string>(String(DEFAULT_MAX_MARKS_BY_TERM.Quarterly));
   const [savingMarks, setSavingMarks] = useState(false);
 
-  const subjectAccessForClass = useMemo(
-    () => marksAccessPlan.getSubjectsForClass(selectedClass),
-    [marksAccessPlan, selectedClass]
-  );
+  const subjectAccessForClass = useMemo(() => {
+    const base = marksAccessPlan.getSubjectsForClass(selectedClass);
+    if (selectedClass === 'ALL' || combinedClasses.length === 0) return base;
+    const seenKeys = new Set(base.subjects.map((s) => normalizeSubjectKey(s) || s.toLowerCase()));
+    const mergedSubjects = [...base.subjects];
+    let allowCustom = base.allowCustomSubject;
+    combinedClasses.forEach((cls) => {
+      const acc = marksAccessPlan.getSubjectsForClass(cls);
+      if (acc.allowCustomSubject) allowCustom = true;
+      acc.subjects.forEach((s) => {
+        const k = normalizeSubjectKey(s) || s.toLowerCase();
+        if (!seenKeys.has(k)) {
+          seenKeys.add(k);
+          mergedSubjects.push(s);
+        }
+      });
+    });
+    return {
+      ...base,
+      subjects: mergedSubjects,
+      allowCustomSubject: allowCustom,
+      sourceSummary: `${base.sourceSummary} · Combined (${[selectedClass, ...combinedClasses].join(' + ')})`,
+    };
+  }, [marksAccessPlan, selectedClass, combinedClasses]);
 
   // Auto-align selected subject when switching class or marksEntryMode for a Teacher
   useEffect(() => {
@@ -509,8 +567,9 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
       : DEFAULT_MAX_MARKS_BY_TERM[examTerm];
 
   const effectiveSubject = examSubject === '__CUSTOM__' ? customSubject.trim() || 'सामान्य ज्ञान' : examSubject;
+  const combinedClassesKey = combinedClasses.length > 0 ? [...combinedClasses].sort().join('+') : '';
 
-  const entryContextKey = `${currentUser.id || currentUser.name || (isManager ? 'mgr' : 'tch')}::${selectedClass}::${examTerm}::${effectiveSubject}::${isManager ? 'M' : 'T'}`;
+  const entryContextKey = `${currentUser.id || currentUser.name || (isManager ? 'mgr' : 'tch')}::${selectedClass}${combinedClassesKey ? `+${combinedClassesKey}` : ''}::${examTerm}::${effectiveSubject}::${isManager ? 'M' : 'T'}`;
   const localDraftStorageKey = `evs_marks_entry_draft_v1::${entryContextKey}`;
 
   const lastContextKeyRef = useRef<string>('');
@@ -588,7 +647,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
     setMarksDraft((prev) => {
       const next: Record<string, DraftRowState> = { ...prev };
       let filledCount = 0;
-      classStudents.forEach((st) => {
+      batchEntryStudents.forEach((st) => {
         const sid = String(st.Student_ID || '').trim();
         if (!sid) return;
         const cur = next[sid] || { obtained: '', absent: false, remarks: '' };
@@ -621,7 +680,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
     const subjKey = normalizeSubjectKey(effectiveSubject);
     const serverBase: Record<string, DraftRowState> = {};
 
-    classStudents.forEach((st) => {
+    batchEntryStudents.forEach((st) => {
       const sid = String(st.Student_ID || '').trim();
       if (!sid) return;
       const matchFn = (m: ExamMarkRecord) =>
@@ -710,7 +769,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
       });
       return changed ? next : prev;
     });
-  }, [classStudents, examMarks, pendingMarks, examTerm, effectiveSubject, isManager, entryContextKey, localDraftStorageKey]);
+  }, [batchEntryStudents, examMarks, pendingMarks, examTerm, effectiveSubject, isManager, entryContextKey, localDraftStorageKey]);
 
   const handleResetLocalDraft = () => {
     try {
@@ -723,7 +782,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
     const subjLower = effectiveSubject.trim().toLowerCase();
     const subjKey = normalizeSubjectKey(effectiveSubject);
     const fresh: Record<string, DraftRowState> = {};
-    classStudents.forEach((st) => {
+    batchEntryStudents.forEach((st) => {
       const sid = String(st.Student_ID || '').trim();
       if (!sid) return;
       const matchFn = (m: ExamMarkRecord) =>
@@ -745,7 +804,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
   };
 
   const handleSaveBatchMarks = async () => {
-    if (classStudents.length === 0) return;
+    if (batchEntryStudents.length === 0) return;
     const typedMax = parseInt(maxMarksInput.trim(), 10);
     if (!Number.isFinite(typedMax) || typedMax <= 0) {
       setStatusBanner({
@@ -760,7 +819,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
     setStatusBanner(null);
     try {
       const recordsToSave: ExamMarkRecord[] = [];
-      classStudents.forEach((st) => {
+      batchEntryStudents.forEach((st) => {
         const sid = String(st.Student_ID || '').trim();
         if (!sid) return;
         const entry = marksDraft[sid];
@@ -3069,7 +3128,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveBatchMarks}
-                  disabled={savingMarks || classStudents.length === 0}
+                  disabled={savingMarks || batchEntryStudents.length === 0}
                   className={`w-full px-4 py-2.5 rounded-xl text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 ${
                     isManager
                       ? 'bg-indigo-900 hover:bg-indigo-800'
@@ -3091,6 +3150,64 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {selectedClass !== 'ALL' && availableClasses.length > 1 && (
+              <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-indigo-950 flex items-center gap-1.5">
+                    <span>🔗 Combined Classes Marks Entry (2+ कक्षाएं एक साथ भरें):</span>
+                  </span>
+                  {combinedClasses.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-900 text-white text-[10px] font-black">
+                        चयनित: {[selectedClass, ...combinedClasses].join(' + ')} ({batchEntryStudents.length} छात्र)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCombinedClasses([])}
+                        className="text-[10px] font-bold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        हटाएं
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-black">
+                    ✓ {selectedClass} (मुख्य)
+                  </span>
+                  {availableClasses
+                    .filter((c) => normalizeClassToken(c) !== normalizeClassToken(selectedClass))
+                    .map((cls) => {
+                      const isAdded = combinedClasses.includes(cls);
+                      return (
+                        <button
+                          key={cls}
+                          type="button"
+                          onClick={() =>
+                            setCombinedClasses((prev) =>
+                              isAdded ? prev.filter((x) => x !== cls) : [...prev, cls]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                            isAdded
+                              ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-indigo-100/60'
+                          }`}
+                        >
+                          {isAdded ? '✓ ' : '+ '}
+                          {cls}
+                        </button>
+                      );
+                    })}
+                </div>
+                {combinedClasses.length > 0 && (
+                  <p className="text-[10px] font-semibold text-indigo-800">
+                    ✓ सभी चुनी कक्षाओं के छात्र एक साथ नीचे दिख रहे हैं — सेव करने पर प्रत्येक छात्र का अंक उसकी असली कक्षा के रिपोर्ट कार्ड में ही सुरक्षित होगा।
+                  </p>
+                )}
+              </div>
+            )}
 
             {selectedClass === 'ALL' && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
@@ -3117,10 +3234,10 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                   <span>Auto-Fill Remarks</span>
                 </button>
                 <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-300 text-[10px] font-black">
-                  भरे गए: {classStudents.filter((s) => {
+                  भरे गए: {batchEntryStudents.filter((s) => {
                     const r = marksDraft[String(s.Student_ID || '').trim()];
                     return r && (r.obtained.trim() !== '' || r.absent);
-                  }).length} / {classStudents.length}
+                  }).length} / {batchEntryStudents.length}
                 </span>
                 {hasRestoredLocalDraft && (
                   <button
@@ -3148,7 +3265,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {classStudents.map((st) => {
+                  {batchEntryStudents.map((st) => {
                     const sid = String(st.Student_ID || '').trim();
                     const rowState = marksDraft[sid] || { obtained: '', absent: false, remarks: '' };
                     const hasPending = getPendingStatusForStudent(sid);

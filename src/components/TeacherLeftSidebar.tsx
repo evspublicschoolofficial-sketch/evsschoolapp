@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 export type TeacherTabId =
   | 'home'
+  | 'assignments'
   | 'staff_attendance'
   | 'upload'
   | 'tracker'
@@ -38,6 +39,17 @@ export const TEACHER_MENU_CATEGORIES: Array<{
 ];
 
 export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
+  {
+    id: 'assignments',
+    category: 'daily',
+    titleEn: 'Manager Assignments',
+    titleHi: 'मेरे असाइनमेंट (Manager Tasks)',
+    subtitleHi: 'मैनेजर द्वारा सौंपे गए कार्य देखें व पूरा कर भेजें',
+    iconClass: 'fa-solid fa-thumbtack',
+    accentBg: 'bg-rose-50',
+    accentText: 'text-rose-700',
+    keywords: 'assignment task manager deadline duty असाइनमेंट कार्य',
+  },
   {
     id: 'staff_attendance',
     category: 'daily',
@@ -97,12 +109,12 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'timetable',
     category: 'daily',
     titleEn: 'My Timetable & Workload',
-    titleHi: 'मेरा टाइमटेबल व कक्षाएं',
-    subtitleHi: 'आज के पीरियड, साप्ताहिक टाइमटेबल व बदली ड्यूटी',
+    titleHi: 'मेरा टाइमटेबल व पीरियड भेजें',
+    subtitleHi: 'अपना पीरियड-विषय मैनेजर को भेजें व टाइमटेबल देखें',
     iconClass: 'fa-solid fa-calendar-week',
     accentBg: 'bg-indigo-50',
     accentText: 'text-indigo-800',
-    keywords: 'timetable period schedule workload free teacher टाइमटेबल पीरियड',
+    keywords: 'timetable period schedule workload free teacher submit टाइमटेबल पीरियड भेजें',
   },
   {
     id: 'seating_plan',
@@ -183,6 +195,7 @@ interface TeacherLeftSidebarProps {
   onRefreshData: () => void;
   isRefreshing: boolean;
   counts: {
+    pendingAssignmentsCount?: number;
     staffPresent: boolean;
     homeworkCount: number;
     behaviorCount: number;
@@ -219,6 +232,12 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
 
   const getBadgeLabel = (id: TeacherMenuItemMeta['id']): string => {
     switch (id) {
+      case 'assignments':
+        return (counts.pendingAssignmentsCount || 0) > 0
+          ? `${counts.pendingAssignmentsCount} Pending`
+          : currentLang === 'en'
+          ? 'Clear ✓'
+          : 'पूर्ण ✓';
       case 'staff_attendance':
         return counts.staffPresent ? (currentLang === 'en' ? 'Present' : 'उपस्थित') : (currentLang === 'en' ? 'Pending' : 'बाकी');
       case 'submissions':

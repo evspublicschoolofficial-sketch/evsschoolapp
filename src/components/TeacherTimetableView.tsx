@@ -1,37 +1,70 @@
-import React, { useMemo, useState } from 'react';
-import { AcademicsConfigSnapshot, SchoolUser, WeekdayKey } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AcademicsConfigSnapshot,
+  SchoolUser,
+  TeacherPeriodProposal,
+  WeekdayKey,
+} from '../types';
+import {
+  STANDARD_CLASS_ORDER,
   WEEKDAYS,
   WEEKDAY_LABELS_HI,
   computeTeacherWorkloadMap,
+  createTeacherProposalId,
   findFreeAndBusyTeachersAtSlot,
   formatTime12Hr,
   getCurrentTimeMinutesIST,
   getPeriodSetForClass,
+  getTeacherAssignmentSubmission,
   getTeachersOnly,
   getTodayDateString,
   getTodayWeekdayKey,
+  isAssignmentTargetedToTeacher,
   parseHHMMToMinutes,
+  submitTeacherAssignmentCompletionToServer,
+  submitTeacherPeriodProposalsToServer,
 } from '../utils/academicsHelper';
+import { getLocalTimestamp } from '../utils/localTime';
 
 interface TeacherTimetableViewProps {
   config: AcademicsConfigSnapshot;
   teacherUser: SchoolUser;
   allUsers: SchoolUser[];
+  classMap?: Record<string, string>;
   getClassName: (cls: string) => string;
   currentLang: 'en' | 'hi';
+  onConfigUpdated?: (nextConfig: AcademicsConfigSnapshot) => void;
+  initialViewMode?: 'my_schedule' | 'submit_periods' | 'class_timetable' | 'free_teachers';
 }
+
+const SHORT_DAY_HI: Record<WeekdayKey, string> = {
+  Monday: 'सोम',
+  Tuesday: 'मंगल',
+  Wednesday: 'बुध',
+  Thursday: 'गुरु',
+  Friday: 'शुक्र',
+  Saturday: 'शनि',
+};
 
 export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   config,
   teacherUser,
   allUsers,
+  classMap,
   getClassName,
   currentLang,
+  onConfigUpdated,
+  initialViewMode,
 }) => {
-  const [viewMode, setViewMode] = useState<'my_schedule' | 'class_timetable' | 'free_teachers'>(
-    'my_schedule'
-  );
+  const [viewMode, setViewMode] = useState<
+    'my_schedule' | 'submit_periods' | 'class_timetable' | 'free_teachers'
+  >(initialViewMode || 'my_schedule');
+
+  useEffect(() => {
+    if (initialViewMode) {
+      setViewMode(initialViewMode);
+    }
+  }, [initialViewMode]);
   const todayDay = getTodayWeekdayKey();
   const todayDate = getTodayDateString();
   const nowMinutes = getCurrentTimeMinutesIST();
@@ -45,6 +78,17 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
 
   const myTeacherId = String(teacherUser.User_ID || '').trim().toLowerCase();
   const myTeacherName = String(teacherUser.Name || '').trim().toLowerCase();
+
+  const allClassKeys = useMemo(() => {
+    const keys = new Set<string>(STANDARD_CLASS_ORDER);
+    Object.keys(classMap || {}).forEach((k) => {
+      if (k.trim()) keys.add(k.trim());
+    });
+    config.sections.forEach((s) => {
+      if (s.classKey.trim()) keys.add(s.classKey.trim());
+    });
+    return Array.from(keys);
+  }, [classMap, config.sections]);
 
   const myEntries = useMemo(() => {
     return config.timetable.filter((e) => {
@@ -92,19 +136,310 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   );
 
   const allSlots = defaultPeriodSet?.slots || [];
+  const teachingSlots = useMemo(() => allSlots.filter((s) => !s.isBreak), [allSlots]);
+
+  // =========================================================================
+  // TEACHER PERIOD PROPOSAL BUILDER (Teacher -> Manager Verification)
+  // =========================================================================
+  const myServerProposals = useMemo(() => {
+    return (config.teacherProposals || []).filter((p) => {
+      if (p.sessionId !== config.activeSessionId) return false;
+      const pId = String(p.teacherId || '').trim().toLowerCase();
+      return (myTeacherId && pId === myTeacherId);
+    });
+  }, [config.teacherProposals, config.activeSessionId, myTeacherId]);
+
+  const [draftProposals, setDraftProposals] = useState<TeacherPeriodProposal[]>(myServerProposals);
+  const [isDirty, setIsDirty] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitBanner, setSubmitBanner] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isDirty) {
+      setDraftProposals(myServerProposals);
+    }
+  }, [myServerProposals, isDirty]);
+
+  const proposalStats = useMemo(() => {
+    const active = draftProposals;
+    return {
+      total: active.length,
+      pending: active.filter((p) => p.status === 'pending').length,
+      approved: active.filter((p) => p.status === 'approved').length,
+      rejected: active.filter((p) => p.status === 'rejected').length,
+    };
+  }, [draftProposals]);
+
+  const handleAddPeriodRow = (slotId: string, slotLabel: string) => {
+    const defaultSub = config.subjects[0];
+    const defaultCls =
+      allClassKeys.find((k) => k.toLowerCase() === myAssignedClassRaw.toLowerCase()) ||
+      allClassKeys[0] ||
+      'C1';
+    const nextRow: TeacherPeriodProposal = {
+      id: createTeacherProposalId(teacherUser.User_ID, slotId),
+      sessionId: config.activeSessionId,
+      teacherId: teacherUser.User_ID,
+      teacherName: teacherUser.Name,
+      periodId: slotId,
+      periodLabel: slotLabel,
+      classKeys: [defaultCls],
+      sectionName: 'A',
+      subjectId: defaultSub?.id || 'sub_hindi',
+      subjectName: defaultSub?.name || 'Hindi',
+      days: [...WEEKDAYS],
+      roomNumber: '',
+      note: '',
+      status: 'pending',
+      submittedAt: getLocalTimestamp(),
+    };
+    setDraftProposals((prev) => [...prev, nextRow]);
+    setIsDirty(true);
+    setSubmitBanner(null);
+  };
+
+  const handleUpdateProposalRow = (
+    rowId: string,
+    patch: Partial<TeacherPeriodProposal>,
+    markPendingIfChanged = true
+  ) => {
+    setDraftProposals((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        return {
+          ...row,
+          ...patch,
+          status: markPendingIfChanged ? 'pending' : row.status,
+          managerNote: markPendingIfChanged ? '' : row.managerNote,
+        };
+      })
+    );
+    setIsDirty(true);
+    setSubmitBanner(null);
+  };
+
+  const handleToggleProposalClass = (rowId: string, classKey: string) => {
+    setDraftProposals((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        const exists = row.classKeys.some((k) => k.toLowerCase() === classKey.toLowerCase());
+        const nextClasses = exists
+          ? row.classKeys.filter((k) => k.toLowerCase() !== classKey.toLowerCase())
+          : [...row.classKeys, classKey];
+        return {
+          ...row,
+          classKeys: nextClasses,
+          status: 'pending',
+          managerNote: '',
+        };
+      })
+    );
+    setIsDirty(true);
+    setSubmitBanner(null);
+  };
+
+  const handleToggleProposalDay = (rowId: string, day: WeekdayKey) => {
+    setDraftProposals((prev) =>
+      prev.map((row) => {
+        if (row.id !== rowId) return row;
+        const exists = row.days.includes(day);
+        const nextDays = exists
+          ? row.days.filter((d) => d !== day)
+          : WEEKDAYS.filter((wd) => wd === day || row.days.includes(wd));
+        return {
+          ...row,
+          days: nextDays,
+          status: 'pending',
+          managerNote: '',
+        };
+      })
+    );
+    setIsDirty(true);
+    setSubmitBanner(null);
+  };
+
+  const handleRemoveProposalRow = (rowId: string) => {
+    setDraftProposals((prev) => prev.filter((r) => r.id !== rowId));
+    setIsDirty(true);
+    setSubmitBanner(null);
+  };
+
+  const handleImportFromCurrentTimetable = () => {
+    if (myEntries.length === 0) return;
+    // Group by (periodId, subjectId, sectionName) and merge days & combined classes
+    const groupMap = new Map<
+      string,
+      {
+        periodId: string;
+        subjectId: string;
+        subjectName: string;
+        sectionName: string;
+        roomNumber: string;
+        classes: Set<string>;
+        days: Set<WeekdayKey>;
+      }
+    >();
+    for (const e of myEntries) {
+      const k = `${e.periodId}::${e.subjectId}::${e.sectionName || 'A'}`;
+      if (!groupMap.has(k)) {
+        groupMap.set(k, {
+          periodId: e.periodId,
+          subjectId: e.subjectId,
+          subjectName: e.subjectName,
+          sectionName: e.sectionName || 'A',
+          roomNumber: e.roomNumber || '',
+          classes: new Set<string>(),
+          days: new Set<WeekdayKey>(),
+        });
+      }
+      const g = groupMap.get(k)!;
+      g.classes.add(e.classKey);
+      g.days.add(e.day);
+    }
+
+    const imported: TeacherPeriodProposal[] = [];
+    groupMap.forEach((g) => {
+      const slot = teachingSlots.find((s) => s.id === g.periodId);
+      imported.push({
+        id: createTeacherProposalId(teacherUser.User_ID, g.periodId),
+        sessionId: config.activeSessionId,
+        teacherId: teacherUser.User_ID,
+        teacherName: teacherUser.Name,
+        periodId: g.periodId,
+        periodLabel: slot?.label || g.periodId,
+        classKeys: Array.from(g.classes),
+        sectionName: g.sectionName,
+        subjectId: g.subjectId,
+        subjectName: g.subjectName,
+        days: WEEKDAYS.filter((d) => g.days.has(d)),
+        roomNumber: g.roomNumber,
+        note: '',
+        status: 'pending',
+        submittedAt: getLocalTimestamp(),
+      });
+    });
+
+    setDraftProposals(imported);
+    setIsDirty(true);
+    setSubmitBanner({
+      type: 'success',
+      text: `मौजूदा टाइमटेबल से ${imported.length} पीरियड प्रविष्टियां लोड की गईं — जांचकर "मैनेजर को भेजें" दबाएं।`,
+    });
+  };
+
+  const handleSubmitAllToManager = async () => {
+    for (const row of draftProposals) {
+      if (row.classKeys.length === 0) {
+        setSubmitBanner({
+          type: 'error',
+          text: `${row.periodLabel}: कृपया कम से कम 1 कक्षा (Class) चुनें।`,
+        });
+        return;
+      }
+      if (!row.subjectId && !row.subjectName) {
+        setSubmitBanner({
+          type: 'error',
+          text: `${row.periodLabel}: कृपया विषय (Subject) चुनें।`,
+        });
+        return;
+      }
+      if (row.days.length === 0) {
+        setSubmitBanner({
+          type: 'error',
+          text: `${row.periodLabel}: कृपया कम से कम 1 दिन चुनें।`,
+        });
+        return;
+      }
+    }
+
+    setIsSubmitting(true);
+    setSubmitBanner(null);
+    const nowTs = getLocalTimestamp();
+    const prepared: TeacherPeriodProposal[] = draftProposals.map((row) => ({
+      ...row,
+      sessionId: config.activeSessionId,
+      teacherId: teacherUser.User_ID,
+      teacherName: teacherUser.Name,
+      submittedAt: nowTs,
+      status: row.status === 'approved' ? 'approved' : 'pending',
+    }));
+
+    try {
+      const res = await submitTeacherPeriodProposalsToServer({
+        sessionId: config.activeSessionId,
+        teacherId: teacherUser.User_ID,
+        teacherName: teacherUser.Name,
+        proposals: prepared,
+      });
+      let latestConfig = res.config;
+      const openTimetableAssignments = (latestConfig.teacherAssignments || []).filter(
+        (a) =>
+          a.sessionId === config.activeSessionId &&
+          !a.isClosed &&
+          a.category === 'timetable_periods' &&
+          isAssignmentTargetedToTeacher(a, teacherUser) &&
+          ['assigned', 'revision'].includes(getTeacherAssignmentSubmission(a, teacherUser).status)
+      );
+      for (const task of openTimetableAssignments) {
+        try {
+          const assignRes = await submitTeacherAssignmentCompletionToServer({
+            assignmentId: task.id,
+            teacherId: teacherUser.User_ID,
+            teacherName: teacherUser.Name,
+            note: `पीरियड व विषय शेड्यूल (${prepared.length} स्लॉट) सबमिट किया गया`,
+          });
+          latestConfig = assignRes.config;
+        } catch {}
+      }
+      setDraftProposals(prepared);
+      setIsDirty(false);
+      onConfigUpdated?.(latestConfig);
+      setSubmitBanner({
+        type: 'success',
+        text: res.sheetSynced
+          ? `✅ आपके ${prepared.length} पीरियड प्रस्ताव मैनेजर को भेज दिए गए हैं और Google Sheet में सिंक हो गए!`
+          : `✅ आपके ${prepared.length} पीरियड प्रस्ताव मैनेजर के पास वेरिफिकेशन के लिए पहुंच गए हैं! (मैनेजर के Verify करते ही Sheet Timetable में सेव हो जाएंगे)`,
+      });
+    } catch {
+      setSubmitBanner({
+        type: 'error',
+        text: 'प्रस्ताव भेजते समय त्रुटि आई — कृपया इंटरनेट जांचकर पुनः प्रयास करें।',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const availableSectionsForPeriod = useMemo(() => {
+    const secs = Array.from(new Set(config.sections.map((s) => s.sectionName || 'A')));
+    return secs.length > 0 ? secs : ['A'];
+  }, [config.sections]);
 
   return (
     <div className="space-y-4 animate-fadeIn">
       {/* Header Summary Card */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base sm:text-lg font-black text-slate-900">
-              {currentLang === 'en' ? 'My Timetable & Teaching Load' : 'मेरा टाइमटेबल व साप्ताहिक कार्यभार'}
+              {currentLang === 'en' ? 'My Timetable & Period Setup' : 'मेरा टाइमटेबल व पीरियड चयन'}
             </h2>
             <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-black">
               Session {config.activeSessionId}
             </span>
+            {proposalStats.pending > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black">
+                ⏳ {proposalStats.pending} Pending Verification
+              </span>
+            )}
+            {proposalStats.rejected > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-black">
+                ⚠️ {proposalStats.rejected} सुधार हेतु
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             कुल साप्ताहिक पीरियड: <strong>{myWorkload.periodsPerWeek} Periods/Week</strong> · आज बदली ड्यूटी:{' '}
@@ -115,6 +450,13 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: 'my_schedule', label: currentLang === 'en' ? 'My Timetable' : 'मेरा टाइमटेबल' },
+            {
+              id: 'submit_periods',
+              label:
+                currentLang === 'en'
+                  ? '📝 Submit My Periods'
+                  : '📝 अपना पीरियड भेजें',
+            },
             { id: 'class_timetable', label: currentLang === 'en' ? 'Class Timetable' : 'कक्षा टाइमटेबल' },
             { id: 'free_teachers', label: currentLang === 'en' ? 'Free Teachers' : 'खाली शिक्षक' },
           ].map((btn) => (
@@ -124,7 +466,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               onClick={() => setViewMode(btn.id as any)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
                 viewMode === btn.id
-                  ? 'bg-[#0c2340] text-amber-300'
+                  ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                  : btn.id === 'submit_periods'
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
             >
@@ -137,6 +481,32 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       {/* Mode 1: My Schedule (Today + Full Week Grid) */}
       {viewMode === 'my_schedule' && (
         <div className="space-y-4">
+          {/* Quick CTA Banner to Submit/Update Periods for Manager Verification */}
+          <div className="bg-gradient-to-r from-indigo-50 via-blue-50 to-emerald-50 border border-indigo-200 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#0c2340] text-amber-300 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-paper-plane" aria-hidden="true"></i>
+              </div>
+              <div className="text-xs">
+                <div className="font-black text-slate-900">
+                  {myServerProposals.length === 0
+                    ? 'आप किस पीरियड में कौन सी क्लास व विषय पढ़ाते हैं? सीधे मैनेजर को भेजें!'
+                    : `आपके ${myServerProposals.length} पीरियड प्रस्ताव दर्ज हैं (${proposalStats.approved} स्वीकृत, ${proposalStats.pending} लंबित)`}
+                </div>
+                <p className="text-slate-600 mt-0.5">
+                  एक से अधिक कक्षाएं (जैसे M1+M2 या 7th+8th Combined) भी एक ही पीरियड में चुन सकते हैं — मैनेजर वेरिफाई करके सीधे Sheet में टाइमटेबल बना देंगे।
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setViewMode('submit_periods')}
+              className="px-4 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black whitespace-nowrap cursor-pointer shadow-xs shrink-0"
+            >
+              📝 पीरियड चुनें व भेजें →
+            </button>
+          </div>
+
           {myTodaySubstitutions.length > 0 && (
             <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2">
               <div className="text-xs sm:text-sm font-black text-amber-950">
@@ -180,7 +550,8 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     </div>
                   );
                 }
-                const entry = myEntries.find((e) => e.day === todayDay && e.periodId === slot.id);
+                const slotEntries = myEntries.filter((e) => e.day === todayDay && e.periodId === slot.id);
+                const entry = slotEntries[0];
                 const subEntry = myTodaySubstitutions.find((s) => s.periodId === slot.id);
                 const startM = parseHHMMToMinutes(slot.startTime);
                 const endM = parseHHMMToMinutes(slot.endTime);
@@ -214,7 +585,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     ) : entry ? (
                       <div>
                         <div className="font-black text-indigo-900">
-                          {getClassName(entry.classKey)} - Sec {entry.sectionName}
+                          {slotEntries.length > 1
+                            ? slotEntries.map((x) => `${getClassName(x.classKey)}-${x.sectionName}`).join(' + ')
+                            : `${getClassName(entry.classKey)} - Sec ${entry.sectionName}`}
                         </div>
                         <div className="text-slate-700 font-semibold">{entry.subjectName}</div>
                       </div>
@@ -263,13 +636,16 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                           </div>
                         </td>
                         {WEEKDAYS.map((day) => {
-                          const cell = myEntries.find((e) => e.day === day && e.periodId === slot.id);
+                          const cells = myEntries.filter((e) => e.day === day && e.periodId === slot.id);
+                          const cell = cells[0];
                           return (
                             <td key={day} className="p-2 border-r border-slate-200 last:border-r-0 text-center">
                               {cell ? (
                                 <div className="p-1.5 rounded-lg bg-indigo-50 border border-indigo-200">
                                   <div className="font-black text-indigo-950">
-                                    {getClassName(cell.classKey)}-{cell.sectionName}
+                                    {cells.length > 1
+                                      ? cells.map((c) => getClassName(c.classKey)).join(' + ')
+                                      : `${getClassName(cell.classKey)}-${cell.sectionName}`}
                                   </div>
                                   <div className="text-[11px] text-slate-700">{cell.subjectName}</div>
                                 </div>
@@ -285,6 +661,353 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODE 1B: TEACHER SUBMIT MY PERIODS TO MANAGER FOR VERIFICATION    */}
+      {/* ================================================================= */}
+      {viewMode === 'submit_periods' && (
+        <div className="space-y-4">
+          {/* Instructions & Action Header */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                  <span>📝 अपने पीरियड, कक्षा और विषय चुनकर मैनेजर को भेजें</span>
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  हर पीरियड (Period 1 से {teachingSlots.length}) में अपनी कक्षा(एं) और विषय चुनें। अगर एक ही पीरियड में 2 कक्षाएं (जैसे M1 + M2 या 7th + 8th) एक साथ पढ़ाते हैं, तो दोनों पर क्लिक करें।
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {myEntries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleImportFromCurrentTimetable}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer border border-slate-300"
+                  >
+                    <i className="fa-solid fa-download mr-1.5"></i>
+                    मौजूदा टाइमटेबल से भरें
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSubmitAllToManager}
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm flex items-center gap-1.5"
+                >
+                  <i
+                    className={`fa-solid ${isSubmitting ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}
+                    aria-hidden="true"
+                  ></i>
+                  <span>{isSubmitting ? 'भेजा जा रहा है...' : 'मैनेजर को भेजें (Submit)'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Status Strip */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-[11px] font-bold">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                कुल दर्ज स्लॉट: {proposalStats.total}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
+                ✅ स्वीकृत (Timetable में सेव): {proposalStats.approved}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+                ⏳ मैनेजर वेरिफिकेशन बाकी: {proposalStats.pending}
+              </span>
+              {proposalStats.rejected > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-800 border border-rose-200">
+                  ⚠️ सुधार के लिए वापस: {proposalStats.rejected}
+                </span>
+              )}
+              {isDirty && (
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-900 border border-indigo-300">
+                  ● बदलाव सेव/सबमिट होना बाकी है
+                </span>
+              )}
+            </div>
+
+            {submitBanner && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-bold ${
+                  submitBanner.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-rose-50 border-rose-300 text-rose-900'
+                }`}
+              >
+                {submitBanner.text}
+              </div>
+            )}
+          </div>
+
+          {/* Period-by-Period Builder Cards */}
+          <div className="space-y-3">
+            {teachingSlots.map((slot) => {
+              const slotRows = draftProposals.filter((p) => p.periodId === slot.id);
+              const isConfigured = slotRows.length > 0;
+              return (
+                <div
+                  key={slot.id}
+                  className={`rounded-2xl border p-4 transition-all ${
+                    isConfigured
+                      ? 'bg-white border-indigo-200 shadow-sm'
+                      : 'bg-slate-50/70 border-slate-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`px-3 py-1 rounded-xl text-xs font-black ${
+                          isConfigured
+                            ? 'bg-[#0c2340] text-amber-300'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {slot.label}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-500">
+                        {formatTime12Hr(slot.startTime)} – {formatTime12Hr(slot.endTime)}
+                      </span>
+                      {!isConfigured && (
+                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                          Free Period (खाली)
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAddPeriodRow(slot.id, slot.label)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                        isConfigured
+                          ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200'
+                          : 'bg-[#0c2340] hover:bg-[#10316b] text-amber-300 shadow-xs'
+                      }`}
+                    >
+                      {isConfigured ? '+ अलग दिन/क्लास जोड़ें' : '+ इस पीरियड में क्लास सेट करें'}
+                    </button>
+                  </div>
+
+                  {slotRows.length > 0 && (
+                    <div className="mt-3 space-y-3">
+                      {slotRows.map((row, idx) => {
+                        const isAllWeek = row.days.length === WEEKDAYS.length;
+                        return (
+                          <div
+                            key={row.id}
+                            className={`p-3.5 rounded-xl border space-y-3 ${
+                              row.status === 'approved'
+                                ? 'bg-emerald-50/40 border-emerald-300'
+                                : row.status === 'rejected'
+                                ? 'bg-rose-50/50 border-rose-300'
+                                : 'bg-indigo-50/30 border-indigo-200'
+                            }`}
+                          >
+                            {/* Row Header: Status + Delete */}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {slotRows.length > 1 && (
+                                  <span className="text-[11px] font-black text-slate-600">
+                                    विकल्प #{idx + 1}
+                                  </span>
+                                )}
+                                {row.status === 'approved' && (
+                                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-black">
+                                    ✅ मैनेजर द्वारा स्वीकृत {row.verifiedBy ? `(${row.verifiedBy})` : ''}
+                                  </span>
+                                )}
+                                {row.status === 'pending' && (
+                                  <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black">
+                                    ⏳ वेरिफिकेशन हेतु लंबित
+                                  </span>
+                                )}
+                                {row.status === 'rejected' && (
+                                  <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[11px] font-black">
+                                    ⚠️ सुधार करें / पुनः भेजें
+                                  </span>
+                                )}
+                                {row.classKeys.length > 1 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-black">
+                                    🔗 Combined ({row.classKeys.map((c) => getClassName(c)).join(' + ')})
+                                  </span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveProposalRow(row.id)}
+                                className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer border border-rose-200"
+                              >
+                                <i className="fa-solid fa-trash mr-1"></i> हटाएं
+                              </button>
+                            </div>
+
+                            {row.status === 'rejected' && row.managerNote && (
+                              <div className="p-2.5 rounded-lg bg-rose-100/80 border border-rose-300 text-xs text-rose-900 font-bold">
+                                मैनेजर का संदेश: {row.managerNote}
+                              </div>
+                            )}
+
+                            {/* Subject + Section + Room */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                  विषय (Subject) *
+                                </label>
+                                <select
+                                  value={row.subjectId}
+                                  onChange={(e) => {
+                                    const subObj = config.subjects.find((s) => s.id === e.target.value);
+                                    handleUpdateProposalRow(row.id, {
+                                      subjectId: e.target.value,
+                                      subjectName: subObj?.name || e.target.value,
+                                    });
+                                  }}
+                                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                >
+                                  {config.subjects.map((sub) => (
+                                    <option key={sub.id} value={sub.id}>
+                                      {sub.name} ({sub.code})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                  सेक्शन (Section)
+                                </label>
+                                <select
+                                  value={row.sectionName}
+                                  onChange={(e) =>
+                                    handleUpdateProposalRow(row.id, { sectionName: e.target.value })
+                                  }
+                                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                >
+                                  {availableSectionsForPeriod.map((sec) => (
+                                    <option key={sec} value={sec}>
+                                      Section {sec}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                  कमरा नं. / टिप्पणी (Optional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={row.roomNumber || ''}
+                                  onChange={(e) =>
+                                    handleUpdateProposalRow(row.id, { roomNumber: e.target.value })
+                                  }
+                                  placeholder="जैसे: Room 4"
+                                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Multi-Class Selection Chips */}
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                                कक्षा चुनें (एक से अधिक कक्षाएं एक साथ पढ़ाते हैं तो सब पर क्लिक करें) *
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {allClassKeys.map((ck) => {
+                                  const selected = row.classKeys.some(
+                                    (c) => c.toLowerCase() === ck.toLowerCase()
+                                  );
+                                  return (
+                                    <button
+                                      key={ck}
+                                      type="button"
+                                      onClick={() => handleToggleProposalClass(row.id, ck)}
+                                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                                        selected
+                                          ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {selected ? '✓ ' : ''}
+                                      {getClassName(ck)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Weekday Selection */}
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <span className="text-[11px] font-bold text-slate-600">दिन:</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateProposalRow(row.id, {
+                                    days: isAllWeek ? ['Monday'] : [...WEEKDAYS],
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                  isAllWeek
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white text-slate-700 border-slate-300'
+                                }`}
+                              >
+                                {isAllWeek ? '✓ पूरा सप्ताह (Mon–Sat)' : 'Mon–Sat सभी चुनें'}
+                              </button>
+                              {WEEKDAYS.map((wd) => {
+                                const dayOn = row.days.includes(wd);
+                                return (
+                                  <button
+                                    key={wd}
+                                    type="button"
+                                    onClick={() => handleToggleProposalDay(row.id, wd)}
+                                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                      dayOn
+                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                        : 'bg-white text-slate-500 border-slate-300'
+                                    }`}
+                                  >
+                                    {SHORT_DAY_HI[wd]}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Bottom Submit Bar */}
+          <div className="bg-white rounded-2xl border-2 border-emerald-300 shadow-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-slate-700">
+              <div className="font-black text-slate-900">
+                सबमिट करने के लिए तैयार: {draftProposals.length} पीरियड प्रविष्टियां
+              </div>
+              <div>
+                मैनेजर इन्हें वेरिफाई करके 1-क्लिक में पूरे स्कूल के टाइमटेबल व Google Sheet में सेव करेंगे।
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSubmitAllToManager}
+              disabled={isSubmitting}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm flex items-center justify-center gap-2 shrink-0"
+            >
+              <i
+                className={`fa-solid ${isSubmitting ? 'fa-circle-notch fa-spin' : 'fa-check-double'}`}
+                aria-hidden="true"
+              ></i>
+              <span>{isSubmitting ? 'भेजा जा रहा है...' : '📤 मैनेजर को भेजें (Submit All)'}</span>
+            </button>
           </div>
         </div>
       )}

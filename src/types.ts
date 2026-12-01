@@ -375,6 +375,7 @@ export interface TimetableEntry {
   teacherId: string;
   teacherName: string;
   roomNumber?: string;
+  combinedWith?: string[]; // e.g. ["C12::A"] when multiple classes share this exact teacher & period
 }
 
 export interface TeacherSubstitution {
@@ -419,6 +420,73 @@ export interface PromotionLogEntry {
   performedAt: string;
 }
 
+export type TeacherPeriodProposalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface TeacherPeriodProposal {
+  id: string;
+  sessionId: string;
+  teacherId: string;
+  teacherName: string;
+  periodId: string;
+  periodLabel: string;
+  classKeys: string[]; // supports 1 or multiple combined classes e.g. ["M1", "M2"] or ["C7", "C8"]
+  sectionName: string;
+  subjectId: string;
+  subjectName: string;
+  days: WeekdayKey[];
+  roomNumber?: string;
+  note?: string;
+  status: TeacherPeriodProposalStatus;
+  managerNote?: string;
+  submittedAt: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+}
+
+export type TeacherAssignmentCategory =
+  | 'timetable_periods'
+  | 'exam_marks'
+  | 'exam_seating'
+  | 'syllabus'
+  | 'weekly_test'
+  | 'homework'
+  | 'custom';
+
+export type TeacherAssignmentPriority = 'urgent' | 'normal';
+
+export type TeacherAssignmentTeacherState =
+  | 'assigned'
+  | 'submitted'
+  | 'verified'
+  | 'revision';
+
+export interface TeacherAssignmentSubmission {
+  teacherId: string;
+  teacherName: string;
+  status: TeacherAssignmentTeacherState;
+  note?: string;
+  submittedAt?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  managerFeedback?: string;
+}
+
+export interface ManagerTeacherAssignment {
+  id: string;
+  sessionId: string;
+  title: string;
+  description?: string;
+  category: TeacherAssignmentCategory;
+  priority: TeacherAssignmentPriority;
+  dueDate?: string;
+  dueLabel?: string;
+  targetTeacherIds: string[]; // ['ALL'] or specific teacher User_IDs
+  createdBy: string;
+  createdAt: string;
+  isClosed?: boolean;
+  submissions: Record<string, TeacherAssignmentSubmission>;
+}
+
 export interface AcademicsConfigSnapshot {
   sessions: AcademicSession[];
   activeSessionId: string;
@@ -429,6 +497,8 @@ export interface AcademicsConfigSnapshot {
   substitutions: TeacherSubstitution[];
   studentOverrides: Record<string, StudentAcademicOverride>;
   promotionLogs: PromotionLogEntry[];
+  teacherProposals?: TeacherPeriodProposal[];
+  teacherAssignments?: ManagerTeacherAssignment[];
   updatedAt?: string;
   updatedBy?: string;
 }

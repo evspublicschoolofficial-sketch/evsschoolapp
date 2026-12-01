@@ -719,15 +719,109 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
         ? 'Multi-Month Tuition (मल्टी-मंथ फीस)'
         : feeType.split('(')[0].trim();
 
-      const receiptMonth = isMultiMonthMode && multiMonthResult
-        ? (multiMonthResult.fullyPaidMonths.join(', ') || month)
-        : month;
-
       const finalPaymentMode = numPaidAmount === 0 ? 'Due' : (paymentMode === 'Due' ? 'Cash' : paymentMode);
+      const baseRecNo = receiptNumber.trim();
+      const studentIdStr = String(selectedStudent.Student_ID || '').trim();
+      const recBy = receivedBy.trim();
+
+      if (isMultiMonthMode && multiMonthResult) {
+        const admAlloc = multiMonthResult.allocations.find(
+          (a) => a.headType === 'Admission Fee' && (a.allocatedAmount > 0 || a.billedAmount - a.remainingDue > 0)
+        );
+        const otherNonTuitionAllocs = multiMonthResult.allocations.filter(
+          (a) =>
+            a.headType !== 'Admission Fee' &&
+            a.headType !== 'Monthly Tuition Fee' &&
+            (a.allocatedAmount > 0 || a.billedAmount - a.remainingDue > 0)
+        );
+        const tuitionAllocs = multiMonthResult.allocations.filter(
+          (a) => a.headType === 'Monthly Tuition Fee'
+        );
+
+        const settledOtherAllocs = [
+          ...(admAlloc ? [admAlloc] : []),
+          ...otherNonTuitionAllocs,
+        ];
+
+        const recordsToSave: FeeCollectionRecord[] = [];
+
+        settledOtherAllocs.forEach((alloc, idx) => {
+          const isAdm = alloc.headType === 'Admission Fee';
+          const settledAmt = Math.max(0, alloc.billedAmount - alloc.remainingDue);
+          const paidAmt = Math.max(0, alloc.allocatedAmount);
+          const discAmt = Math.max(0, settledAmt - paidAmt);
+          const headClean = isAdm ? 'Admission Fee' : alloc.headType.split('(')[0].trim();
+          const suffix = isAdm ? 'ADM' : `H${idx + 1}`;
+          recordsToSave.push({
+            Receipt_Number:
+              settledOtherAllocs.length === 1 && tuitionAllocs.every((t) => t.allocatedAmount === 0) && multiMonthResult.advanceExcess === 0
+                ? baseRecNo
+                : `${baseRecNo}-${suffix}`,
+            Student_ID: studentIdStr,
+            Date: date,
+            Fee_Type: headClean,
+            Month: 'Session / One-Time',
+            Total_Amount: alloc.billedAmount,
+            Discount_Amount: discAmt,
+            Net_Payable: Math.max(0, alloc.billedAmount - discAmt),
+            Amount_Paid: paidAmt,
+            Balance_Amount: alloc.remainingDue,
+            Payment_Mode: finalPaymentMode,
+            Received_By: recBy,
+            Notes: `Lumpsum Auto-Split (${baseRecNo})${remarks ? ' • ' + remarks : ''}`,
+          });
+        });
+
+        const tuitionPaidSum = tuitionAllocs.reduce((sum, a) => sum + a.allocatedAmount, 0) + multiMonthResult.advanceExcess;
+        const tuitionSettledSum = tuitionAllocs.reduce(
+          (sum, a) => sum + Math.max(0, a.billedAmount - a.remainingDue),
+          0
+        ) + multiMonthResult.advanceExcess;
+        const tuitionDiscSum = Math.max(0, tuitionSettledSum - tuitionPaidSum);
+        const tuitionBilledSum = tuitionAllocs.reduce((sum, a) => sum + a.billedAmount, 0);
+        const tuitionFullMonths = tuitionAllocs.filter((a) => a.status === 'SETTLED').map((a) => a.periodName);
+        const tuitionPartial = tuitionAllocs.find((a) => a.status === 'PARTIAL');
+
+        if (tuitionPaidSum > 0 || tuitionDiscSum > 0 || recordsToSave.length === 0) {
+          const tuitionMonthLabel =
+            tuitionFullMonths.length > 0
+              ? tuitionFullMonths.join(', ')
+              : tuitionPartial?.periodName || (multiMonthResult.advanceExcess > 0 ? 'Advance Deposit' : month);
+          const tuitionNet = Math.max(0, tuitionBilledSum - tuitionDiscSum);
+          recordsToSave.push({
+            Receipt_Number: baseRecNo,
+            Student_ID: studentIdStr,
+            Date: date,
+            Fee_Type: cleanFeeType,
+            Month: tuitionMonthLabel,
+            Total_Amount: tuitionBilledSum,
+            Discount_Amount: tuitionDiscSum,
+            Net_Payable: tuitionNet,
+            Amount_Paid: tuitionPaidSum,
+            Balance_Amount: tuitionNet - tuitionPaidSum,
+            Payment_Mode: finalPaymentMode,
+            Received_By: recBy,
+            Allocations_Summary: multiMonthResult.coveredMonthsSummary,
+            Notes:
+              multiMonthResult.partialMonthNote ||
+              remarks ||
+              (settledOtherAllocs.length > 0 ? `Lumpsum Tuition (Admission अलग सेव)` : undefined),
+          });
+        }
+
+        for (let i = 0; i < recordsToSave.length; i++) {
+          const isLast = i === recordsToSave.length - 1;
+          await onFeeAdded(recordsToSave[i], isLast ? sendWhatsAppImmediate : false);
+        }
+        onClose();
+        return;
+      }
+
+      const receiptMonth = month;
 
       const newRec: FeeCollectionRecord = {
-        Receipt_Number: receiptNumber.trim(),
-        Student_ID: String(selectedStudent.Student_ID || '').trim(),
+        Receipt_Number: baseRecNo,
+        Student_ID: studentIdStr,
         Date: date,
         Fee_Type: cleanFeeType,
         Month: receiptMonth,
@@ -737,7 +831,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
         Amount_Paid: numPaidAmount,
         Balance_Amount: calculatedBalance,
         Payment_Mode: finalPaymentMode,
-        Received_By: receivedBy.trim(),
+        Received_By: recBy,
         Allocations_Summary: multiMonthResult ? multiMonthResult.coveredMonthsSummary : undefined,
         Notes: multiMonthResult?.partialMonthNote || remarks || (numPaidAmount === 0 ? `${cleanFeeType} Due (बकाया)` : (freeStudentInfo.isFree && isTuitionMode ? '100% Tuition Waived' : undefined)),
       };
@@ -1542,7 +1636,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
 
                   {/* Summary of covered months */}
                   {multiMonthResult && (
-                    <div className="p-2.5 rounded-lg bg-white border border-indigo-200 text-xs space-y-1">
+                    <div className="p-2.5 rounded-lg bg-white border border-indigo-200 text-xs space-y-1.5">
                       <div className="font-bold text-indigo-950 flex items-center justify-between">
                         <span>रसीद में शामिल माह:</span>
                         <span className="text-emerald-700 font-black">
@@ -1552,6 +1646,13 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       <div className="text-[11px] text-slate-700">
                         {multiMonthResult.coveredMonthsSummary}
                       </div>
+                      {multiMonthResult.allocations.some(
+                        (a) => a.headType !== 'Monthly Tuition Fee' && a.allocatedAmount > 0
+                      ) && (
+                        <div className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-900">
+                          ✨ Auto-Split सक्रिय: Admission/अन्य शुल्क अलग मद में और ट्यूशन अलग मद में सेव होगी (April में नहीं जुड़ेगा)।
+                        </div>
+                      )}
                     </div>
                   )}
                 </>

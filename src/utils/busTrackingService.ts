@@ -463,6 +463,8 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "Class_Sections", ["Class Sections", "ClassSections"], ["Section_Key", "Class_Key", "Section_Name", "Room_Number", "Class_Teacher_ID", "Class_Teacher_Name", "Subject_IDs_JSON", "Subject_Teachers_JSON"], added);
   ensureTabSafe_(ss, "Class_Timetable", ["Class Timetable", "ClassTimetable", "Timetable"], ["Slot_ID", "Session_ID", "Class_Key", "Section_Name", "Day", "Period_ID", "Subject_ID", "Subject_Name", "Teacher_ID", "Teacher_Name", "Room_Number"], added);
   ensureTabSafe_(ss, "Teacher_Substitutions", ["Teacher Substitutions", "Substitutions"], ["Sub_ID", "Session_ID", "Date", "Day", "Period_ID", "Period_Label", "Class_Key", "Section_Name", "Subject_Name", "Original_Teacher_ID", "Original_Teacher_Name", "Substitute_Teacher_ID", "Substitute_Teacher_Name", "Reason", "Created_At"], added);
+  ensureTabSafe_(ss, "Teacher_Period_Proposals", ["Teacher Period Proposals", "Period_Proposals", "TeacherProposals"], ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"], added);
+  ensureTabSafe_(ss, "Teacher_Assignments", ["Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"], ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"], added);
   ensureTabSafe_(ss, "Fee_Promises", ["Fee Promises", "FeePromises", "Fee_Commitments"], ["Promise_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Total_Due_At_Promise", "Promised_Amount", "Promised_Date", "Notes", "Status", "Created_By", "Created_At", "Updated_At", "Fulfilled_At", "Last_Reminded_Date"], added);
   ensureTabSafe_(ss, "Student_Skill_Tags", ["Student Skill Tags", "Skill_Tags", "Student_Skills"], ["Tag_ID", "Student_ID", "Student_Name", "Class", "Tag_Type", "Subject", "Topic_Or_Skill", "Note", "Tagged_By", "Tagged_By_ID", "Created_At", "Updated_At"], added);
   return added;
@@ -772,7 +774,7 @@ function doGet(e) {
   }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag") {
+  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag") {
     return doPost(e);
   }
 
@@ -1533,9 +1535,15 @@ function doPost(e) {
       return handleDeleteRowById_(ss, "Parent_Reviews", data.reviewId || data.id);
     }
 
-    // 19. ACADEMICS, SESSIONS, SECTIONS, TIMETABLE & PROMOTION (4-Tab 2-Way Sync)
+    // 19. ACADEMICS, SESSIONS, SECTIONS, TIMETABLE & PROMOTION (5-Tab 2-Way Sync)
     if (action === "saveAcademicsConfig") {
       return handleSaveAcademicsConfig(ss, data);
+    }
+    if (action === "saveTeacherPeriodProposals") {
+      return handleSaveTeacherPeriodProposals(ss, data);
+    }
+    if (action === "submitTeacherAssignment") {
+      return handleSubmitTeacherAssignment(ss, data);
     }
 
     // 20. FEE PROMISES & COMMITMENTS (2-Way Sync)
@@ -5193,6 +5201,61 @@ function handleGetAcademicsConfig(ss) {
     }
   }
 
+  var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
+  var teacherProposals = [];
+  if (propSheet && propSheet.getLastRow() >= 2) {
+    var propRows = propSheet.getDataRange().getValues();
+    for (var m = 1; m < propRows.length; m++) {
+      var pr = propRows[m];
+      if (!pr[0] && !pr[2]) continue;
+      teacherProposals.push({
+        id: String(pr[0] || ""),
+        sessionId: String(pr[1] || "2026-27"),
+        teacherId: String(pr[2] || ""),
+        teacherName: String(pr[3] || ""),
+        periodId: String(pr[4] || ""),
+        periodLabel: String(pr[5] || ""),
+        classKeys: parseJsonSafe(pr[6], []),
+        sectionName: String(pr[7] || "A"),
+        subjectId: String(pr[8] || ""),
+        subjectName: String(pr[9] || ""),
+        days: parseJsonSafe(pr[10], ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]),
+        roomNumber: String(pr[11] || ""),
+        note: String(pr[12] || ""),
+        status: String(pr[13] || "pending"),
+        managerNote: String(pr[14] || ""),
+        submittedAt: String(pr[15] || ""),
+        verifiedBy: String(pr[16] || ""),
+        verifiedAt: String(pr[17] || "")
+      });
+    }
+  }
+
+  var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
+  var teacherAssignments = [];
+  if (assignSheet && assignSheet.getLastRow() >= 2) {
+    var assignRows = assignSheet.getDataRange().getValues();
+    for (var n = 1; n < assignRows.length; n++) {
+      var ar = assignRows[n];
+      if (!ar[0] && !ar[2]) continue;
+      teacherAssignments.push({
+        id: String(ar[0] || ""),
+        sessionId: String(ar[1] || "2026-27"),
+        title: String(ar[2] || ""),
+        description: String(ar[3] || ""),
+        category: String(ar[4] || "custom"),
+        priority: String(ar[5] || "normal"),
+        dueDate: String(ar[6] || ""),
+        dueLabel: String(ar[7] || ""),
+        targetTeacherIds: parseJsonSafe(ar[8], ["ALL"]),
+        createdBy: String(ar[9] || "Manager"),
+        createdAt: String(ar[10] || ""),
+        isClosed: String(ar[11] || "").toLowerCase() === "true",
+        submissions: parseJsonSafe(ar[12], {})
+      });
+    }
+  }
+
   var resultCfg = {
     activeSessionId: String(cfgRow[1] || "2026-27"),
     sessions: parseJsonSafe(cfgRow[2], []),
@@ -5203,6 +5266,8 @@ function handleGetAcademicsConfig(ss) {
     sections: sections,
     timetable: timetable,
     substitutions: substitutions,
+    teacherProposals: teacherProposals,
+    teacherAssignments: teacherAssignments,
     updatedAt: String(cfgRow[7] || ""),
     updatedBy: String(cfgRow[8] || "")
   };
@@ -5316,6 +5381,69 @@ function handleSaveAcademicsConfig(ss, data) {
     subSheet.getRange(2, 1, subRows.length, subHeader.length).setValues(subRows);
   }
 
+  // 4B. Replace Teacher_Period_Proposals rows
+  var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
+  if (propSheet) {
+    var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"];
+    propSheet.clearContents();
+    propSheet.appendRow(propHeader);
+    var proposalsList = Array.isArray(cfg.teacherProposals) ? cfg.teacherProposals : [];
+    if (proposalsList.length > 0) {
+      var propRowsOut = proposalsList.map(function(p) {
+        return [
+          String(p.id || ""),
+          String(p.sessionId || "2026-27"),
+          String(p.teacherId || ""),
+          String(p.teacherName || ""),
+          String(p.periodId || ""),
+          String(p.periodLabel || ""),
+          JSON.stringify(Array.isArray(p.classKeys) ? p.classKeys : []),
+          String(p.sectionName || "A"),
+          String(p.subjectId || ""),
+          String(p.subjectName || ""),
+          JSON.stringify(Array.isArray(p.days) ? p.days : []),
+          String(p.roomNumber || ""),
+          String(p.note || ""),
+          String(p.status || "pending"),
+          String(p.managerNote || ""),
+          String(p.submittedAt || nowIst),
+          String(p.verifiedBy || ""),
+          String(p.verifiedAt || "")
+        ];
+      });
+      propSheet.getRange(2, 1, propRowsOut.length, propHeader.length).setValues(propRowsOut);
+    }
+  }
+
+  // 4C. Replace Teacher_Assignments rows
+  var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
+  if (assignSheet) {
+    var assignHeader = ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"];
+    assignSheet.clearContents();
+    assignSheet.appendRow(assignHeader);
+    var assignList = Array.isArray(cfg.teacherAssignments) ? cfg.teacherAssignments : [];
+    if (assignList.length > 0) {
+      var assignRowsOut = assignList.map(function(a) {
+        return [
+          String(a.id || ""),
+          String(a.sessionId || "2026-27"),
+          String(a.title || ""),
+          String(a.description || ""),
+          String(a.category || "custom"),
+          String(a.priority || "normal"),
+          String(a.dueDate || ""),
+          String(a.dueLabel || ""),
+          JSON.stringify(Array.isArray(a.targetTeacherIds) ? a.targetTeacherIds : ["ALL"]),
+          String(a.createdBy || "Manager"),
+          String(a.createdAt || nowIst),
+          a.isClosed ? "true" : "false",
+          JSON.stringify((a.submissions && typeof a.submissions === "object") ? a.submissions : {})
+        ];
+      });
+      assignSheet.getRange(2, 1, assignRowsOut.length, assignHeader.length).setValues(assignRowsOut);
+    }
+  }
+
   // 5. Also sync promoted student Class updates back into master Students tab if present
   try {
     var overrides = cfg.studentOverrides;
@@ -5349,7 +5477,112 @@ function handleSaveAcademicsConfig(ss, data) {
 
   return ContentService.createTextOutput(JSON.stringify({
     status: "success",
-    message: "Academics_Config, Class_Sections, Class_Timetable & Teacher_Substitutions saved to Google Sheet!"
+    message: "Academics_Config, Class_Sections, Class_Timetable, Teacher_Substitutions & Teacher_Period_Proposals saved to Google Sheet!"
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveTeacherPeriodProposals(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
+  var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"];
+  if (!propSheet) {
+    propSheet = ss.insertSheet("Teacher_Period_Proposals");
+    propSheet.appendRow(propHeader);
+  }
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var sessionId = String(data.sessionId || "2026-27").trim();
+  var teacherId = String(data.teacherId || "").trim();
+  var teacherName = String(data.teacherName || "").trim();
+  var incoming = data.proposals;
+  if (typeof incoming === "string") {
+    try { incoming = JSON.parse(incoming); } catch (e) { incoming = []; }
+  }
+  if (!Array.isArray(incoming)) incoming = [];
+
+  var existingVals = propSheet.getLastRow() >= 2 ? propSheet.getDataRange().getValues() : [];
+  var keptRows = [];
+  var tidLower = teacherId.toLowerCase();
+  for (var i = 1; i < existingVals.length; i++) {
+    var row = existingVals[i];
+    if (!row[0] && !row[2]) continue;
+    var rSess = String(row[1] || "").trim();
+    var rTid = String(row[2] || "").trim().toLowerCase();
+    if (rSess === sessionId && rTid === tidLower) continue;
+    keptRows.push(row.slice(0, propHeader.length));
+  }
+
+  for (var j = 0; j < incoming.length; j++) {
+    var p = incoming[j];
+    if (!p) continue;
+    keptRows.push([
+      String(p.id || ("prop_" + j)),
+      sessionId,
+      teacherId,
+      teacherName || String(p.teacherName || ""),
+      String(p.periodId || ""),
+      String(p.periodLabel || ""),
+      JSON.stringify(Array.isArray(p.classKeys) ? p.classKeys : []),
+      String(p.sectionName || "A"),
+      String(p.subjectId || ""),
+      String(p.subjectName || ""),
+      JSON.stringify(Array.isArray(p.days) ? p.days : []),
+      String(p.roomNumber || ""),
+      String(p.note || ""),
+      String(p.status || "pending"),
+      String(p.managerNote || ""),
+      String(p.submittedAt || nowIst),
+      String(p.verifiedBy || ""),
+      String(p.verifiedAt || "")
+    ]);
+  }
+
+  propSheet.clearContents();
+  propSheet.appendRow(propHeader);
+  if (keptRows.length > 0) {
+    propSheet.getRange(2, 1, keptRows.length, propHeader.length).setValues(keptRows);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    count: incoming.length,
+    message: "Teacher period proposals saved to Google Sheet!"
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSubmitTeacherAssignment(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
+  if (!assignSheet || assignSheet.getLastRow() < 2) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", updated: false })).setMimeType(ContentService.MimeType.JSON);
+  }
+  var assignId = String(data.assignmentId || "").trim();
+  var teacherId = String(data.teacherId || "").trim();
+  var teacherName = String(data.teacherName || "").trim();
+  var note = String(data.note || "").trim();
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var submittedAt = String(data.submittedAt || nowIst);
+  var vals = assignSheet.getDataRange().getValues();
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === assignId) {
+      var subs = {};
+      try {
+        if (vals[i][12] && String(vals[i][12]).trim()) subs = JSON.parse(String(vals[i][12]));
+      } catch (e) {}
+      var tKey = teacherId.toLowerCase();
+      subs[tKey] = {
+        teacherId: teacherId,
+        teacherName: teacherName || (subs[tKey] && subs[tKey].teacherName) || "",
+        status: "submitted",
+        note: note || "कार्य पूरा करके भेजा गया",
+        submittedAt: submittedAt
+      };
+      assignSheet.getRange(i + 1, 13).setValue(JSON.stringify(subs));
+      break;
+    }
+  }
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    updated: true
   })).setMimeType(ContentService.MimeType.JSON);
 }
 

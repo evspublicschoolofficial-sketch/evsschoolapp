@@ -5658,6 +5658,18 @@ async function startServer() {
             ? sc.studentOverrides
             : academicsConfigStore?.studentOverrides || {},
         promotionLogs: Array.isArray(sc.promotionLogs) ? sc.promotionLogs : academicsConfigStore?.promotionLogs || [],
+        teacherProposals:
+          Array.isArray(sc.teacherProposals) && sc.teacherProposals.length > 0
+            ? sc.teacherProposals
+            : Array.isArray(academicsConfigStore?.teacherProposals)
+            ? academicsConfigStore.teacherProposals
+            : [],
+        teacherAssignments:
+          Array.isArray(sc.teacherAssignments) && sc.teacherAssignments.length > 0
+            ? sc.teacherAssignments
+            : Array.isArray(academicsConfigStore?.teacherAssignments)
+            ? academicsConfigStore.teacherAssignments
+            : [],
         updatedAt: sc.updatedAt || academicsConfigStore?.updatedAt || '',
         updatedBy: sc.updatedBy || academicsConfigStore?.updatedBy || '',
       };
@@ -5684,7 +5696,14 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const incoming = req.body?.config || req.body || {};
       academicsConfigStore = {
+        ...(academicsConfigStore || {}),
         ...incoming,
+        teacherProposals: Array.isArray(incoming.teacherProposals)
+          ? incoming.teacherProposals
+          : academicsConfigStore?.teacherProposals || [],
+        teacherAssignments: Array.isArray(incoming.teacherAssignments)
+          ? incoming.teacherAssignments
+          : academicsConfigStore?.teacherAssignments || [],
         updatedAt: getLocalTimestampIST(),
       };
       saveAcademicsConfigCache();
@@ -5713,6 +5732,163 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Could not save academics config' });
+    }
+  });
+
+  app.post('/api/teacher-period-proposals', async (req, res) => {
+    try {
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const sessionId = String(req.body?.sessionId || academicsConfigStore?.activeSessionId || '2026-27').trim();
+      const teacherId = String(req.body?.teacherId || '').trim();
+      const teacherName = String(req.body?.teacherName || '').trim();
+      const incomingProposals = Array.isArray(req.body?.proposals) ? req.body.proposals : [];
+
+      if (!teacherId) {
+        return res.status(400).json({ success: false, error: 'teacherId is required' });
+      }
+
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
+        await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
+      }
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
+        academicsConfigStore = { activeSessionId: sessionId, teacherProposals: [], teacherAssignments: [] };
+      }
+
+      const tidLower = teacherId.toLowerCase();
+      const existingAll = Array.isArray(academicsConfigStore.teacherProposals)
+        ? academicsConfigStore.teacherProposals
+        : [];
+      const preservedOthers = existingAll.filter(
+        (p: any) =>
+          !(
+            String(p?.sessionId || '').trim() === sessionId &&
+            String(p?.teacherId || '').trim().toLowerCase() === tidLower
+          )
+      );
+
+      const sanitizedIncoming = incomingProposals.map((p: any) => ({
+        ...p,
+        sessionId,
+        teacherId,
+        teacherName: teacherName || String(p?.teacherName || '').trim(),
+        submittedAt: String(p?.submittedAt || getLocalTimestampIST()),
+      }));
+
+      academicsConfigStore = {
+        ...academicsConfigStore,
+        teacherProposals: [...preservedOthers, ...sanitizedIncoming],
+        updatedAt: getLocalTimestampIST(),
+      };
+      saveAcademicsConfigCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveTeacherPeriodProposals',
+        sessionId,
+        teacherId,
+        teacherName,
+        proposals: sanitizedIncoming,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'academics',
+        action: 'teacherProposalSubmitted',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        config: academicsConfigStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save teacher proposals' });
+    }
+  });
+
+  app.post('/api/teacher-assignments/submit', async (req, res) => {
+    try {
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const assignmentId = String(req.body?.assignmentId || '').trim();
+      const teacherId = String(req.body?.teacherId || '').trim();
+      const teacherName = String(req.body?.teacherName || '').trim();
+      const note = String(req.body?.note || '').trim();
+      const submittedAt = String(req.body?.submittedAt || getLocalTimestampIST());
+
+      if (!assignmentId || !teacherId) {
+        return res.status(400).json({ success: false, error: 'assignmentId and teacherId are required' });
+      }
+
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
+        await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
+      }
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
+        academicsConfigStore = { activeSessionId: '2026-27', teacherAssignments: [] };
+      }
+
+      const tKey = teacherId.toLowerCase();
+      const currentList = Array.isArray(academicsConfigStore.teacherAssignments)
+        ? academicsConfigStore.teacherAssignments
+        : [];
+      const nextList = currentList.map((a: any) => {
+        if (String(a?.id || '') !== assignmentId) return a;
+        const prevSubs = a?.submissions && typeof a.submissions === 'object' ? a.submissions : {};
+        return {
+          ...a,
+          submissions: {
+            ...prevSubs,
+            [tKey]: {
+              ...(prevSubs[tKey] || {}),
+              teacherId,
+              teacherName: teacherName || prevSubs[tKey]?.teacherName || '',
+              status: 'submitted',
+              note: note || prevSubs[tKey]?.note || 'कार्य पूरा करके भेजा गया',
+              submittedAt,
+            },
+          },
+        };
+      });
+
+      academicsConfigStore = {
+        ...academicsConfigStore,
+        teacherAssignments: nextList,
+        updatedAt: getLocalTimestampIST(),
+      };
+      saveAcademicsConfigCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'submitTeacherAssignment',
+        assignmentId,
+        teacherId,
+        teacherName,
+        note,
+        submittedAt,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'academics',
+        action: 'teacherAssignmentSubmitted',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        config: academicsConfigStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not submit teacher assignment' });
     }
   });
 

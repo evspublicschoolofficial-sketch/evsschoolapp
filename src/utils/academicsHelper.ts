@@ -3,12 +3,15 @@ import {
   AcademicSubject,
   AcademicsConfigSnapshot,
   ClassSectionConfig,
+  ManagerTeacherAssignment,
   PeriodSetConfig,
   PeriodSlot,
   PromotionLogEntry,
   SchoolUser,
   Student,
   StudentAcademicOverride,
+  TeacherAssignmentSubmission,
+  TeacherPeriodProposal,
   TeacherSubstitution,
   TimetableEntry,
   WeekdayKey,
@@ -83,7 +86,7 @@ export const DEFAULT_ACADEMIC_SUBJECTS: AcademicSubject[] = [
   { id: 'sub_gk', name: 'GK / Moral Education', code: 'GK', colorHex: '#d97706' },
   { id: 'sub_art', name: 'Drawing / Art', code: 'ART', isElective: true, colorHex: '#db2777' },
   { id: 'sub_sanskrit', name: 'Sanskrit', code: 'SAN', isElective: true, colorHex: '#ea580c' },
-  { id: 'sub_pe', name: 'Games / PT', code: 'PT', isElective: true, colorHex: '#16a34a' },
+  { id: 'sub_pe', name: 'PT & Conversation', code: 'PT', isElective: true, colorHex: '#16a34a' },
 ];
 
 export const DEFAULT_PERIOD_SLOTS: PeriodSlot[] = [
@@ -147,9 +150,107 @@ export const DEFAULT_ACADEMICS_CONFIG: AcademicsConfigSnapshot = {
   substitutions: [],
   studentOverrides: {},
   promotionLogs: [],
+  teacherProposals: [],
+  teacherAssignments: [],
 };
 
 let cachedAcademicsConfig: AcademicsConfigSnapshot | null = null;
+
+export const normalizeTeacherAssignments = (raw: any): ManagerTeacherAssignment[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: ManagerTeacherAssignment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const title = String(item.title || '').trim();
+    if (!id || !title) continue;
+    const targetTeacherIds = Array.isArray(item.targetTeacherIds)
+      ? item.targetTeacherIds.map((x: any) => String(x || '').trim()).filter(Boolean)
+      : ['ALL'];
+    const rawSubs = item.submissions && typeof item.submissions === 'object' ? item.submissions : {};
+    const subs: Record<string, TeacherAssignmentSubmission> = {};
+    for (const [k, v] of Object.entries(rawSubs)) {
+      if (!v || typeof v !== 'object') continue;
+      const subObj = v as any;
+      const tId = String(subObj.teacherId || k || '').trim();
+      if (!tId) continue;
+      const stRaw = String(subObj.status || 'assigned').toLowerCase();
+      const status: TeacherAssignmentSubmission['status'] =
+        stRaw === 'submitted' || stRaw === 'verified' || stRaw === 'revision' ? stRaw : 'assigned';
+      subs[tId.toLowerCase()] = {
+        teacherId: tId,
+        teacherName: String(subObj.teacherName || '').trim(),
+        status,
+        note: subObj.note ? String(subObj.note).trim() : '',
+        submittedAt: subObj.submittedAt ? String(subObj.submittedAt).trim() : '',
+        verifiedBy: subObj.verifiedBy ? String(subObj.verifiedBy).trim() : '',
+        verifiedAt: subObj.verifiedAt ? String(subObj.verifiedAt).trim() : '',
+        managerFeedback: subObj.managerFeedback ? String(subObj.managerFeedback).trim() : '',
+      };
+    }
+    out.push({
+      id,
+      sessionId: String(item.sessionId || '2026-27').trim(),
+      title,
+      description: item.description ? String(item.description).trim() : '',
+      category: (item.category || 'custom') as ManagerTeacherAssignment['category'],
+      priority: item.priority === 'urgent' ? 'urgent' : 'normal',
+      dueDate: item.dueDate ? String(item.dueDate).trim() : '',
+      dueLabel: item.dueLabel ? String(item.dueLabel).trim() : '',
+      targetTeacherIds: targetTeacherIds.length > 0 ? targetTeacherIds : ['ALL'],
+      createdBy: String(item.createdBy || 'Manager').trim(),
+      createdAt: String(item.createdAt || '').trim(),
+      isClosed: Boolean(item.isClosed),
+      submissions: subs,
+    });
+  }
+  return out;
+};
+
+export const normalizeTeacherProposals = (raw: any): TeacherPeriodProposal[] => {
+  if (!Array.isArray(raw)) return [];
+  const validDays = new Set<string>(WEEKDAYS);
+  const out: TeacherPeriodProposal[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const teacherId = String(item.teacherId || '').trim();
+    const periodId = String(item.periodId || '').trim();
+    if (!id || !teacherId || !periodId) continue;
+    const classKeys = Array.isArray(item.classKeys)
+      ? item.classKeys.map((c: any) => String(c || '').trim()).filter(Boolean)
+      : item.classKey
+      ? [String(item.classKey).trim()]
+      : [];
+    const days = Array.isArray(item.days)
+      ? (item.days.map((d: any) => String(d || '').trim()).filter((d: string) => validDays.has(d)) as WeekdayKey[])
+      : [...WEEKDAYS];
+    const statusRaw = String(item.status || 'pending').toLowerCase();
+    const status: TeacherPeriodProposal['status'] =
+      statusRaw === 'approved' ? 'approved' : statusRaw === 'rejected' ? 'rejected' : 'pending';
+    out.push({
+      id,
+      sessionId: String(item.sessionId || '2026-27').trim(),
+      teacherId,
+      teacherName: String(item.teacherName || '').trim(),
+      periodId,
+      periodLabel: String(item.periodLabel || periodId).trim(),
+      classKeys,
+      sectionName: String(item.sectionName || 'A').trim() || 'A',
+      subjectId: String(item.subjectId || '').trim(),
+      subjectName: String(item.subjectName || '').trim(),
+      days: days.length > 0 ? days : [...WEEKDAYS],
+      roomNumber: item.roomNumber ? String(item.roomNumber).trim() : '',
+      note: item.note ? String(item.note).trim() : '',
+      status,
+      managerNote: item.managerNote ? String(item.managerNote).trim() : '',
+      submittedAt: String(item.submittedAt || '').trim(),
+      verifiedBy: item.verifiedBy ? String(item.verifiedBy).trim() : '',
+      verifiedAt: item.verifiedAt ? String(item.verifiedAt).trim() : '',
+    });
+  }
+  return out;
+};
 
 export const normalizeAcademicsConfig = (raw: any): AcademicsConfigSnapshot => {
   const base = raw && typeof raw === 'object' ? raw : {};
@@ -162,13 +263,24 @@ export const normalizeAcademicsConfig = (raw: any): AcademicsConfigSnapshot => {
     sessions.find((s) => s.isActive) ||
     sessions[0];
 
+  const normalizedSubjects: AcademicSubject[] =
+    Array.isArray(base.subjects) && base.subjects.length > 0
+      ? base.subjects.map((sub: AcademicSubject) => {
+          if (
+            sub &&
+            sub.id === 'sub_pe' &&
+            /^(games\s*\/\s*pt|pt|conversation)$/i.test(String(sub.name || '').trim())
+          ) {
+            return { ...sub, name: 'PT & Conversation' };
+          }
+          return sub;
+        })
+      : DEFAULT_ACADEMIC_SUBJECTS;
+
   return {
     sessions: sessions.map((s) => ({ ...s, isActive: s.id === activeSession.id })),
     activeSessionId: activeSession.id,
-    subjects:
-      Array.isArray(base.subjects) && base.subjects.length > 0
-        ? base.subjects
-        : DEFAULT_ACADEMIC_SUBJECTS,
+    subjects: normalizedSubjects,
     sections:
       Array.isArray(base.sections) && base.sections.length > 0
         ? base.sections
@@ -184,6 +296,8 @@ export const normalizeAcademicsConfig = (raw: any): AcademicsConfigSnapshot => {
         ? base.studentOverrides
         : {},
     promotionLogs: Array.isArray(base.promotionLogs) ? base.promotionLogs : [],
+    teacherProposals: normalizeTeacherProposals(base.teacherProposals),
+    teacherAssignments: normalizeTeacherAssignments(base.teacherAssignments),
     updatedAt: base.updatedAt ? String(base.updatedAt) : undefined,
     updatedBy: base.updatedBy ? String(base.updatedBy) : undefined,
   };
@@ -407,6 +521,76 @@ export const getPeriodSetForClass = (
   return fallbackAll || config.periodSets[0] || DEFAULT_PERIOD_SETS[0];
 };
 
+const normSubjMatchToken = (subjectId?: string, subjectName?: string): string => {
+  const nameClean = String(subjectName || '').trim().toLowerCase();
+  if (nameClean) return nameClean.replace(/\s+/g, ' ');
+  return String(subjectId || '').trim().toLowerCase();
+};
+
+const toTargetKey = (classKey: string, sectionName: string): string =>
+  `${String(classKey || '').trim().toLowerCase()}::${String(sectionName || 'A').trim().toLowerCase()}`;
+
+export const isCombinedPeerSlot = (
+  entry: TimetableEntry,
+  target: {
+    classKey: string;
+    sectionName: string;
+    teacherId?: string;
+    subjectId?: string;
+    subjectName?: string;
+    combinedWith?: string[];
+  }
+): boolean => {
+  const entryTarget = toTargetKey(entry.classKey, entry.sectionName);
+  const selfTarget = toTargetKey(target.classKey, target.sectionName);
+  if (entryTarget === selfTarget) return false;
+
+  const tId = String(target.teacherId || '').trim().toLowerCase();
+  const eTId = String(entry.teacherId || '').trim().toLowerCase();
+  if (!tId || !eTId || tId !== eTId) return false;
+
+  const targetCombinedSet = new Set(
+    (target.combinedWith || []).map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const entryCombinedSet = new Set(
+    (entry.combinedWith || []).map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
+  );
+  if (targetCombinedSet.has(entryTarget) || entryCombinedSet.has(selfTarget)) {
+    return true;
+  }
+
+  // Same teacher + same subject at the exact same slot is treated as a combined class seamlessly
+  // (works even after Google Sheet reloads that do not store an explicit Combined_With column)
+  const targetSubId = String(target.subjectId || '').trim().toLowerCase();
+  const entrySubId = String(entry.subjectId || '').trim().toLowerCase();
+  if (targetSubId && entrySubId && targetSubId === entrySubId) return true;
+
+  const targetSubName = normSubjMatchToken(target.subjectId, target.subjectName);
+  const entrySubName = normSubjMatchToken(entry.subjectId, entry.subjectName);
+  return Boolean(targetSubName && entrySubName && targetSubName === entrySubName);
+};
+
+export const getCombinedPeerTargets = (
+  timetable: TimetableEntry[],
+  cell?: TimetableEntry | null
+): TimetableEntry[] => {
+  if (!cell || !cell.teacherId) return [];
+  return timetable.filter(
+    (other) =>
+      other.sessionId === cell.sessionId &&
+      other.day === cell.day &&
+      other.periodId === cell.periodId &&
+      isCombinedPeerSlot(other, {
+        classKey: cell.classKey,
+        sectionName: cell.sectionName,
+        teacherId: cell.teacherId,
+        subjectId: cell.subjectId,
+        subjectName: cell.subjectName,
+        combinedWith: cell.combinedWith,
+      })
+  );
+};
+
 export const findTeacherConflictsAtSlot = (
   timetable: TimetableEntry[],
   params: {
@@ -416,6 +600,9 @@ export const findTeacherConflictsAtSlot = (
     teacherId: string;
     ignoreClassKey?: string;
     ignoreSectionName?: string;
+    subjectId?: string;
+    subjectName?: string;
+    combinedWith?: string[];
   }
 ): TimetableEntry[] => {
   const tId = String(params.teacherId || '').trim().toLowerCase();
@@ -429,6 +616,20 @@ export const findTeacherConflictsAtSlot = (
       params.ignoreSectionName &&
       entry.classKey.toLowerCase() === params.ignoreClassKey.toLowerCase() &&
       entry.sectionName.toLowerCase() === params.ignoreSectionName.toLowerCase()
+    ) {
+      return false;
+    }
+    if (
+      params.ignoreClassKey &&
+      params.ignoreSectionName &&
+      isCombinedPeerSlot(entry, {
+        classKey: params.ignoreClassKey,
+        sectionName: params.ignoreSectionName,
+        teacherId: params.teacherId,
+        subjectId: params.subjectId,
+        subjectName: params.subjectName,
+        combinedWith: params.combinedWith,
+      })
     ) {
       return false;
     }
@@ -465,11 +666,12 @@ export const computeTeacherWorkloadMap = (
         const eName = String(e.teacherName || '').trim().toLowerCase();
         return (tId && eId === tId) || (tName && eName === tName);
       });
+      const uniqueSlotKeys = new Set(mine.map((m) => `${m.day}::${m.periodId}`));
       const classes = Array.from(new Set(mine.map((m) => `${m.classKey}-${m.sectionName}`)));
       const subjects = Array.from(new Set(mine.map((m) => m.subjectName).filter(Boolean)));
       return {
         teacher,
-        periodsPerWeek: mine.length,
+        periodsPerWeek: uniqueSlotKeys.size,
         classes,
         subjects,
         entries: mine,
@@ -495,7 +697,7 @@ export const findFreeAndBusyTeachersAtSlot = (
 
   for (const teacher of teachers) {
     const tId = String(teacher.User_ID || '').trim().toLowerCase();
-    const regular = timetable.find(
+    const regularList = timetable.filter(
       (e) =>
         e.sessionId === sessionId &&
         e.day === day &&
@@ -514,10 +716,12 @@ export const findFreeAndBusyTeachersAtSlot = (
         teacher,
         assignmentLabel: `Substitution: ${sub.classKey}-${sub.sectionName} (${sub.subjectName})`,
       });
-    } else if (regular) {
+    } else if (regularList.length > 0) {
+      const first = regularList[0];
+      const classLabel = regularList.map((r) => `${r.classKey}-${r.sectionName}`).join(' + ');
       busyTeachers.push({
         teacher,
-        assignmentLabel: `${regular.classKey}-${regular.sectionName} (${regular.subjectName})`,
+        assignmentLabel: `${classLabel} (${first.subjectName})`,
       });
     } else {
       freeTeachers.push(teacher);
@@ -560,3 +764,399 @@ export const getTodayDateString = (): string => getLocalDateYMD();
 
 export const createPromotionLogId = (): string =>
   `promo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+export const createTeacherProposalId = (teacherId: string, periodId: string): string =>
+  `prop_${String(teacherId || 't').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)}_${String(periodId || 'p')}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+
+export const submitTeacherPeriodProposalsToServer = async (params: {
+  sessionId: string;
+  teacherId: string;
+  teacherName: string;
+  proposals: TeacherPeriodProposal[];
+}): Promise<{
+  success: boolean;
+  sheetSynced: boolean;
+  sheetError?: string;
+  config: AcademicsConfigSnapshot;
+}> => {
+  const activeUrl = (getAppsScriptUrl() || '').trim();
+  const normalizedList = normalizeTeacherProposals(params.proposals);
+
+  const syncRes = await dualSyncWriteToSheet({
+    apiPath: '/api/teacher-period-proposals',
+    apiBody: {
+      sessionId: params.sessionId,
+      teacherId: params.teacherId,
+      teacherName: params.teacherName,
+      proposals: normalizedList,
+    },
+    directPayload: {
+      action: 'saveTeacherPeriodProposals',
+      sessionId: params.sessionId,
+      teacherId: params.teacherId,
+      teacherName: params.teacherName,
+      proposals: normalizedList,
+    },
+    overrideUrl: activeUrl,
+  });
+
+  const localCurrent = loadLocalAcademicsConfig();
+  const tidLower = String(params.teacherId || '').trim().toLowerCase();
+  const otherProposals = (localCurrent.teacherProposals || []).filter(
+    (p) =>
+      !(
+        p.sessionId === params.sessionId &&
+        String(p.teacherId || '').trim().toLowerCase() === tidLower
+      )
+  );
+
+  const nextConfig = syncRes.data?.config
+    ? normalizeAcademicsConfig(syncRes.data.config)
+    : normalizeAcademicsConfig({
+        ...localCurrent,
+        teacherProposals: [...otherProposals, ...normalizedList],
+      });
+
+  const savedLocal = saveLocalAcademicsConfig(nextConfig);
+  realtimeSync.broadcastUpdate('academics', 'teacherProposalSubmitted', {
+    teacherId: params.teacherId,
+    sessionId: params.sessionId,
+  });
+
+  return {
+    success: syncRes.serverOk || syncRes.sheetSynced,
+    sheetSynced: syncRes.sheetSynced,
+    sheetError: syncRes.sheetError,
+    config: savedLocal,
+  };
+};
+
+export interface ProposalConflictDetail {
+  type: 'other_proposal' | 'existing_timetable' | 'self_overlap';
+  otherTeacherName: string;
+  classKey: string;
+  sectionName: string;
+  day: WeekdayKey;
+  periodId: string;
+  subjectName: string;
+}
+
+export const detectProposalConflicts = (
+  proposal: TeacherPeriodProposal,
+  allProposals: TeacherPeriodProposal[],
+  timetable: TimetableEntry[]
+): ProposalConflictDetail[] => {
+  const conflicts: ProposalConflictDetail[] = [];
+  const pTid = String(proposal.teacherId || '').trim().toLowerCase();
+  const pSec = String(proposal.sectionName || 'A').trim().toLowerCase();
+  const pClassSet = new Set(proposal.classKeys.map((c) => c.trim().toLowerCase()));
+  const pDaySet = new Set(proposal.days);
+  const seenKeys = new Set<string>();
+
+  // 1. Check against other active (non-rejected) proposals
+  for (const other of allProposals) {
+    if (other.id === proposal.id) continue;
+    if (other.sessionId !== proposal.sessionId) continue;
+    if (other.status === 'rejected') continue;
+    if (other.periodId !== proposal.periodId) continue;
+
+    const oTid = String(other.teacherId || '').trim().toLowerCase();
+    const oSec = String(other.sectionName || 'A').trim().toLowerCase();
+    const overlappingDays = other.days.filter((d) => pDaySet.has(d));
+    if (overlappingDays.length === 0) continue;
+
+    if (oTid === pTid) {
+      // Same teacher in same period & same day -> check if different subject (non-combined double work)
+      const sameSub =
+        (other.subjectId && proposal.subjectId && other.subjectId === proposal.subjectId) ||
+        normSubjMatchToken(other.subjectId, other.subjectName) ===
+          normSubjMatchToken(proposal.subjectId, proposal.subjectName);
+      if (!sameSub) {
+        const d = overlappingDays[0];
+        const key = `self::${other.id}::${d}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          conflicts.push({
+            type: 'self_overlap',
+            otherTeacherName: other.teacherName,
+            classKey: other.classKeys[0] || '',
+            sectionName: other.sectionName,
+            day: d,
+            periodId: proposal.periodId,
+            subjectName: other.subjectName,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (oSec !== pSec) continue;
+    for (const oc of other.classKeys) {
+      if (pClassSet.has(oc.trim().toLowerCase())) {
+        const d = overlappingDays[0];
+        const key = `prop::${other.id}::${oc.toLowerCase()}::${d}`;
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          conflicts.push({
+            type: 'other_proposal',
+            otherTeacherName: other.teacherName,
+            classKey: oc,
+            sectionName: other.sectionName,
+            day: d,
+            periodId: proposal.periodId,
+            subjectName: other.subjectName,
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Check against existing Timetable entries belonging to a DIFFERENT teacher
+  for (const tt of timetable) {
+    if (tt.sessionId !== proposal.sessionId) continue;
+    if (tt.periodId !== proposal.periodId) continue;
+    if (!pDaySet.has(tt.day)) continue;
+    if (String(tt.sectionName || 'A').trim().toLowerCase() !== pSec) continue;
+    if (!pClassSet.has(String(tt.classKey || '').trim().toLowerCase())) continue;
+
+    const ttTid = String(tt.teacherId || '').trim().toLowerCase();
+    if (!ttTid || ttTid === pTid) continue;
+
+    const key = `tt::${tt.classKey.toLowerCase()}::${tt.day}::${ttTid}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      conflicts.push({
+        type: 'existing_timetable',
+        otherTeacherName: tt.teacherName || 'Other Teacher',
+        classKey: tt.classKey,
+        sectionName: tt.sectionName,
+        day: tt.day,
+        periodId: tt.periodId,
+        subjectName: tt.subjectName,
+      });
+    }
+  }
+
+  return conflicts;
+};
+
+export const applyTeacherProposalsToTimetableAndSections = (
+  config: AcademicsConfigSnapshot,
+  proposalIdsToApprove: string[],
+  verifierName: string
+): AcademicsConfigSnapshot => {
+  const idSet = new Set(proposalIdsToApprove);
+  const nowTs = getLocalTimestamp();
+  const currentProposals = normalizeTeacherProposals(config.teacherProposals);
+  const approvedList: TeacherPeriodProposal[] = [];
+
+  const nextProposals = currentProposals.map((p) => {
+    if (!idSet.has(p.id)) return p;
+    const upd: TeacherPeriodProposal = {
+      ...p,
+      status: 'approved',
+      managerNote: '',
+      verifiedBy: verifierName,
+      verifiedAt: nowTs,
+    };
+    approvedList.push(upd);
+    return upd;
+  });
+
+  if (approvedList.length === 0) {
+    return { ...config, teacherProposals: nextProposals };
+  }
+
+  // Track exact cell IDs to replace in timetable
+  const replaceIds = new Set<string>();
+  const generatedEntries: TimetableEntry[] = [];
+
+  for (const prop of approvedList) {
+    const cleanClasses = Array.from(new Set(prop.classKeys.map((c) => c.trim()).filter(Boolean)));
+    const secName = String(prop.sectionName || 'A').trim() || 'A';
+    const targetKeys = cleanClasses.map((ck) => `${ck}::${secName}`);
+
+    for (const day of prop.days) {
+      for (const ck of cleanClasses) {
+        const selfTarget = `${ck}::${secName}`;
+        const peers = targetKeys.filter((k) => k.toLowerCase() !== selfTarget.toLowerCase());
+        const entryId = `${prop.sessionId}::${ck}::${secName}::${day}::${prop.periodId}`;
+        replaceIds.add(entryId.toLowerCase());
+        generatedEntries.push({
+          id: entryId,
+          sessionId: prop.sessionId,
+          classKey: ck,
+          sectionName: secName,
+          day,
+          periodId: prop.periodId,
+          subjectId: prop.subjectId,
+          subjectName: prop.subjectName,
+          teacherId: prop.teacherId,
+          teacherName: prop.teacherName,
+          roomNumber: prop.roomNumber || '',
+          combinedWith: peers.length > 0 ? peers : undefined,
+        });
+      }
+    }
+  }
+
+  // Preserve unaffected timetable cells, and merge generated cells (last wins if duplicate in batch)
+  const mergedMap = new Map<string, TimetableEntry>();
+  for (const existing of config.timetable) {
+    const k = `${existing.sessionId}::${existing.classKey}::${existing.sectionName}::${existing.day}::${existing.periodId}`.toLowerCase();
+    if (!replaceIds.has(k)) {
+      mergedMap.set(k, existing);
+    }
+  }
+  for (const gen of generatedEntries) {
+    const k = gen.id.toLowerCase();
+    mergedMap.set(k, gen);
+  }
+
+  // Sync Class_Sections subjectIds & subjectTeachers
+  const nextSections = [...config.sections];
+  for (const prop of approvedList) {
+    if (!prop.subjectId || !prop.teacherId) continue;
+    const secName = String(prop.sectionName || 'A').trim() || 'A';
+    for (const ck of prop.classKeys) {
+      const idx = nextSections.findIndex(
+        (s) =>
+          s.classKey.toLowerCase() === ck.toLowerCase() &&
+          s.sectionName.toLowerCase() === secName.toLowerCase()
+      );
+      if (idx >= 0) {
+        const cur = nextSections[idx];
+        const prevSubIds = Array.isArray(cur.subjectIds) ? cur.subjectIds : [];
+        const nextSubIds = prevSubIds.includes(prop.subjectId)
+          ? prevSubIds
+          : [...prevSubIds, prop.subjectId];
+        nextSections[idx] = {
+          ...cur,
+          subjectIds: nextSubIds,
+          subjectTeachers: {
+            ...(cur.subjectTeachers || {}),
+            [prop.subjectId]: prop.teacherId,
+          },
+        };
+      } else {
+        nextSections.push({
+          id: `${ck}::${secName}`,
+          classKey: ck,
+          sectionName: secName,
+          roomNumber: prop.roomNumber || '',
+          subjectIds: [prop.subjectId],
+          subjectTeachers: { [prop.subjectId]: prop.teacherId },
+        });
+      }
+    }
+  }
+
+  return normalizeAcademicsConfig({
+    ...config,
+    timetable: Array.from(mergedMap.values()),
+    sections: nextSections,
+    teacherProposals: nextProposals,
+  });
+};
+
+export const createTeacherAssignmentId = (): string =>
+  `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+export const isAssignmentTargetedToTeacher = (
+  assignment: ManagerTeacherAssignment,
+  teacherUser: Pick<SchoolUser, 'User_ID' | 'Username' | 'Name'>
+): boolean => {
+  const targets = (assignment.targetTeacherIds || []).map((t) => String(t || '').trim().toLowerCase());
+  if (targets.includes('all') || targets.length === 0) return true;
+  const uid = String(teacherUser.User_ID || '').trim().toLowerCase();
+  const uname = String(teacherUser.Username || '').trim().toLowerCase();
+  const name = String(teacherUser.Name || '').trim().toLowerCase();
+  return (Boolean(uid) && targets.includes(uid)) || (Boolean(uname) && targets.includes(uname)) || (Boolean(name) && targets.includes(name));
+};
+
+export const getTeacherAssignmentSubmission = (
+  assignment: ManagerTeacherAssignment,
+  teacherUser: Pick<SchoolUser, 'User_ID' | 'Username' | 'Name'>
+): TeacherAssignmentSubmission => {
+  const uid = String(teacherUser.User_ID || '').trim();
+  const uidLower = uid.toLowerCase();
+  const existing = assignment.submissions?.[uidLower];
+  if (existing) return existing;
+  return {
+    teacherId: uid,
+    teacherName: teacherUser.Name || '',
+    status: 'assigned',
+  };
+};
+
+export const submitTeacherAssignmentCompletionToServer = async (params: {
+  assignmentId: string;
+  teacherId: string;
+  teacherName: string;
+  note?: string;
+}): Promise<{
+  success: boolean;
+  sheetSynced: boolean;
+  config: AcademicsConfigSnapshot;
+}> => {
+  const activeUrl = (getAppsScriptUrl() || '').trim();
+  const nowTs = getLocalTimestamp();
+
+  const syncRes = await dualSyncWriteToSheet({
+    apiPath: '/api/teacher-assignments/submit',
+    apiBody: {
+      assignmentId: params.assignmentId,
+      teacherId: params.teacherId,
+      teacherName: params.teacherName,
+      note: params.note || '',
+      submittedAt: nowTs,
+    },
+    directPayload: {
+      action: 'submitTeacherAssignment',
+      assignmentId: params.assignmentId,
+      teacherId: params.teacherId,
+      teacherName: params.teacherName,
+      note: params.note || '',
+      submittedAt: nowTs,
+    },
+    overrideUrl: activeUrl,
+  });
+
+  const localCurrent = loadLocalAcademicsConfig();
+  const tKey = String(params.teacherId || '').trim().toLowerCase();
+  const nextAssignments = (localCurrent.teacherAssignments || []).map((a) => {
+    if (a.id !== params.assignmentId) return a;
+    return {
+      ...a,
+      submissions: {
+        ...(a.submissions || {}),
+        [tKey]: {
+          ...(a.submissions?.[tKey] || {}),
+          teacherId: params.teacherId,
+          teacherName: params.teacherName,
+          status: 'submitted' as const,
+          note: params.note || a.submissions?.[tKey]?.note || 'कार्य पूरा करके भेजा गया',
+          submittedAt: nowTs,
+        },
+      },
+    };
+  });
+
+  const nextConfig = syncRes.data?.config
+    ? normalizeAcademicsConfig(syncRes.data.config)
+    : normalizeAcademicsConfig({ ...localCurrent, teacherAssignments: nextAssignments });
+
+  const savedLocal = saveLocalAcademicsConfig(nextConfig);
+  realtimeSync.broadcastUpdate('academics', 'teacherAssignmentSubmitted', {
+    assignmentId: params.assignmentId,
+    teacherId: params.teacherId,
+  });
+
+  return {
+    success: syncRes.serverOk || syncRes.sheetSynced,
+    sheetSynced: syncRes.sheetSynced,
+    config: savedLocal,
+  };
+};
+
+

@@ -43,6 +43,8 @@ export const REPORT_CARD_SUBJECTS = [
   'उर्दू / अरबी (Urdu / Arabic)',
   'कंप्यूटर (Computer)',
   'सामान्य ज्ञान (GK)',
+  'पीटी व कन्वर्सेशन (PT & Conversation)',
+  'चित्रकला (Drawing)',
 ];
 
 export const ENGLISH_SUBJECT_LABELS: Record<string, string> = {
@@ -814,7 +816,7 @@ export const normalizeSubjectKey = (subj: string): string => {
   if (s.includes('urdu') || s.includes('arabic') || s.includes('उर्दू') || s.includes('अरबी')) return 'urdu';
   if (s.includes('comp') || s.includes('कंप्यूटर')) return 'computer';
   if (s.includes('gk') || s.includes('सामान्य ज्ञान') || s.includes('general')) return 'gk';
-  if (/\bpt\b|\bp\.t\.?\b|conversation|physical\s*ed|games/i.test(s)) return 'pt';
+  if (/\bpt\b|\bp\.t\.?\b|conversation|physical\s*ed|games|पीटी|कन्वर्सेशन|कनवर्सेशन/i.test(s)) return 'pt';
   if (s.includes('draw') || /\bart\b/.test(s) || s.includes('चित्र')) return 'drawing';
   return s.replace(/[^a-z0-9\u0900-\u097f]/g, '');
 };

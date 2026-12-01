@@ -9,6 +9,7 @@ export type ManagerTabId =
   | 'reportCards'
   | 'hallPass'
   | 'academics'
+  | 'teacherAssignments'
   | 'fees'
   | 'autoTransport'
   | 'users'
@@ -111,6 +112,16 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     keywords: 'academics timetable session section subject period promote टाइमटेबल सेक्शन प्रमोशन',
   },
   {
+    id: 'teacherAssignments',
+    category: 'academics',
+    title: 'टीचर असाइनमेंट (कार्य सौंपें)',
+    subtitle: 'शिक्षकों को कार्य भेजें व लाइव प्रगति देखें',
+    iconClass: 'fa-solid fa-thumbtack',
+    accentBg: 'bg-rose-50',
+    accentText: 'text-rose-700',
+    keywords: 'teacher assignments tasks assign deadline timetable marks कार्य असाइनमेंट',
+  },
+  {
     id: 'fees',
     category: 'finance',
     title: 'Fee Collection & Accounts',
@@ -210,6 +221,8 @@ interface ManagerLeftSidebarProps {
     notices: number;
     parentReviews: number;
     reportCardsPending: number;
+    academicsPendingProposals?: number;
+    teacherAssignmentsSubmitted?: number;
   };
 }
 
@@ -269,7 +282,13 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
       case 'hallPass':
         return '9/A4';
       case 'academics':
-        return 'ERP';
+        return (counts.academicsPendingProposals || 0) > 0
+          ? `${counts.academicsPendingProposals} Pending`
+          : 'ERP';
+      case 'teacherAssignments':
+        return (counts.teacherAssignmentsSubmitted || 0) > 0
+          ? `${counts.teacherAssignmentsSubmitted} Review`
+          : 'Assign';
       case 'parentReviews':
         return `${counts.parentReviews}`;
       default:

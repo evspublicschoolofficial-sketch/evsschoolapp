@@ -29,6 +29,7 @@ import {
   computeWaivedStudentsSummary,
   computeDiscountedStudentsSummary,
   getStudentHeadPaymentStatus,
+  isAdmissionFeeRecord,
 } from '../utils/feeCalculation';
 import {
   buildFamilyGroups,
@@ -42,6 +43,7 @@ import {
   tagStudentWaiver,
   tagStudentMonthlyDiscount,
   getStudentMonthlyDiscount,
+  getStandardFeeAmount,
   isFreeStudent,
   syncFeeWaiversWithServer,
 } from '../utils/feeMaster';
@@ -299,6 +301,7 @@ interface ManagerFeeDashboardProps {
   onClearBalance?: (student: StudentRecordForScan, currentDue: number) => void;
   onEditFee?: (updatedRecord: FeeCollectionRecord, originalReceiptNo: string) => Promise<void> | void;
   onDeleteFee?: (receiptNo: string, studentId: string) => Promise<boolean | void> | void;
+  onAddFeeRecord?: (newRec: FeeCollectionRecord, sendWhatsApp: boolean) => Promise<void> | void;
   onApproveUpiPayment?: (newRec: FeeCollectionRecord, sendWhatsApp: boolean) => Promise<void> | void;
   externalFamilyTarget?: FamilyFeeSummary | null;
   onClearExternalFamilyTarget?: () => void;
@@ -321,6 +324,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   onClearBalance,
   onEditFee,
   onDeleteFee,
+  onAddFeeRecord,
   onApproveUpiPayment,
   externalFamilyTarget = null,
   onClearExternalFamilyTarget,
@@ -402,6 +406,13 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   // Delete Fee Modal State for Manager
   const [deletingFee, setDeletingFee] = useState<FeeCollectionRecord | null>(null);
   const [deleteIsSubmitting, setDeleteIsSubmitting] = useState<boolean>(false);
+
+  // Split Lumpsum Receipt -> Separate Admission Fee Modal State
+  const [splittingFee, setSplittingFee] = useState<FeeCollectionRecord | null>(null);
+  const [splitAdmAmount, setSplitAdmAmount] = useState<string>('1000');
+  const [splitTuitionMonth, setSplitTuitionMonth] = useState<string>('');
+  const [splitIsSubmitting, setSplitIsSubmitting] = useState<boolean>(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
 
   // Monthly Fee Trends state controls
   const [trendsMetricFilter, setTrendsMetricFilter] = useState<'all' | 'collectionOnly' | 'collectionVsDue'>('all');
@@ -726,6 +737,148 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       console.error('Error deleting fee record:', err);
     } finally {
       setDeleteIsSubmitting(false);
+    }
+  };
+
+  const addRecordFn = onAddFeeRecord || onApproveUpiPayment;
+
+  const handleStartSplitFee = (fee: FeeCollectionRecord) => {
+    const matchedStudent = students.find(
+      (s) => String(s.Student_ID || '').toLowerCase() === String(fee.Student_ID || '').toLowerCase()
+    );
+    const paidAmt = Math.max(0, Number(fee.Amount_Paid) || 0);
+    const headSt = matchedStudent ? getStudentHeadPaymentStatus(matchedStudent as Student, feeRecords) : null;
+    const stdAdm = matchedStudent
+      ? getStandardFeeAmount(matchedStudent.Class, 'Admission Fee', matchedStudent as any) || 1000
+      : 1000;
+    const suggestedAdm = headSt
+      ? headSt.admission.remaining > 0
+        ? Math.min(paidAmt, headSt.admission.remaining)
+        : Math.min(paidAmt, stdAdm)
+      : Math.min(paidAmt, stdAdm);
+
+    // Strip "April" cleanly if user had multi-month list containing April alongside others
+    const rawMonth = String(fee.Month || '').trim();
+    const monthParts = rawMonth
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const withoutApril = monthParts.filter((p) => !/^april$/i.test(p));
+    const suggestedTuitionMonth =
+      withoutApril.length > 0 && monthParts.length > 1
+        ? withoutApril.join(', ')
+        : rawMonth || 'Multi-Month Tuition';
+
+    setSplittingFee(fee);
+    setSplitAdmAmount(String(Math.max(1, suggestedAdm)));
+    setSplitTuitionMonth(suggestedTuitionMonth);
+    setSplitError(null);
+  };
+
+  const handleConfirmSplitFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!splittingFee || !onEditFee) return;
+    setSplitError(null);
+
+    const origPaid = Math.max(0, Number(splittingFee.Amount_Paid) || 0);
+    const origTotal = Math.max(0, Number(splittingFee.Total_Amount) || 0);
+    const origDisc = Math.max(0, Number((splittingFee as any).Discount_Amount || (splittingFee as any).Discount || 0) || 0);
+    const admAmt = parseFloat(splitAdmAmount);
+
+    if (!Number.isFinite(admAmt) || admAmt <= 0) {
+      setSplitError('कृपया Admission Fee की सही राशि दर्ज करें (₹1 या अधिक)।');
+      return;
+    }
+    if (admAmt > origPaid) {
+      setSplitError(`Admission राशि रसीद में जमा कुल ₹${origPaid.toLocaleString('en-IN')} से अधिक नहीं हो सकती।`);
+      return;
+    }
+
+    const matchedStudent = students.find(
+      (s) => String(s.Student_ID || '').toLowerCase() === String(splittingFee.Student_ID || '').toLowerCase()
+    );
+    const admStandard = matchedStudent
+      ? getStandardFeeAmount(matchedStudent.Class, 'Admission Fee', matchedStudent as any) || admAmt
+      : admAmt;
+    const origReceiptNo = String(splittingFee.Receipt_Number || '').trim();
+    const isFullAdmission = admAmt >= origPaid;
+
+    if (!isFullAdmission && !addRecordFn) {
+      setSplitError('सिस्टम में नई रसीद जोड़ने का हैंडलर उपलब्ध नहीं है।');
+      return;
+    }
+
+    setSplitIsSubmitting(true);
+    try {
+      if (isFullAdmission) {
+        // Entire receipt was actually Admission Fee (no tuition remaining)
+        const nextTotal = Math.max(admStandard, admAmt);
+        const updatedAdm: FeeCollectionRecord = {
+          ...splittingFee,
+          Fee_Type: 'Admission Fee',
+          Month: 'Session / One-Time',
+          Total_Amount: nextTotal,
+          Net_Payable: Math.max(0, nextTotal - origDisc),
+          Amount_Paid: admAmt,
+          Balance_Amount: Math.max(0, nextTotal - origDisc - admAmt),
+          Notes: `${splittingFee.Notes ? splittingFee.Notes + ' • ' : ''}Reallocated from ${splittingFee.Fee_Type} (${splittingFee.Month}) to Admission Fee`,
+        };
+        await onEditFee(updatedAdm, origReceiptNo);
+      } else {
+        // Partial split: reduce Tuition receipt by admAmt and add separate Admission Fee receipt
+        const remTuitionPaid = Math.max(0, origPaid - admAmt);
+        const remTuitionTotal = origTotal > admAmt ? origTotal - admAmt : remTuitionPaid + origDisc;
+        const tuitionNet = Math.max(0, remTuitionTotal - origDisc);
+        const cleanTuMonth = splitTuitionMonth.trim() || splittingFee.Month || 'Multi-Month Tuition';
+
+        const updatedTuition: FeeCollectionRecord = {
+          ...splittingFee,
+          Month: cleanTuMonth,
+          Total_Amount: remTuitionTotal,
+          Net_Payable: tuitionNet,
+          Amount_Paid: remTuitionPaid,
+          Balance_Amount: tuitionNet - remTuitionPaid,
+          Notes: `${splittingFee.Notes ? splittingFee.Notes + ' • ' : ''}₹${admAmt} Admission अलग किया गया`,
+        };
+        await onEditFee(updatedTuition, origReceiptNo);
+
+        // Generate unique Admission receipt number derived from original
+        const existingRecSet = new Set(
+          feeRecords.map((r) => String(r.Receipt_Number || '').trim().toLowerCase())
+        );
+        let admRecNo = `${origReceiptNo}-ADM`;
+        let suffixIdx = 2;
+        while (existingRecSet.has(admRecNo.toLowerCase())) {
+          admRecNo = `${origReceiptNo}-ADM${suffixIdx++}`;
+        }
+
+        const admTotal = Math.max(admStandard, admAmt);
+        const admRecord: FeeCollectionRecord = {
+          Receipt_Number: admRecNo,
+          Student_ID: String(splittingFee.Student_ID || '').trim(),
+          Date: splittingFee.Date || getLocalDateYMD(),
+          Fee_Type: 'Admission Fee',
+          Month: 'Session / One-Time',
+          Total_Amount: admTotal,
+          Discount_Amount: 0,
+          Net_Payable: admTotal,
+          Amount_Paid: admAmt,
+          Balance_Amount: Math.max(0, admTotal - admAmt),
+          Payment_Mode: splittingFee.Payment_Mode || 'Cash',
+          Received_By: splittingFee.Received_By || managerName,
+          Notes: `Lumpsum रसीद #${origReceiptNo} से अलग किया गया प्रवेश शुल्क`,
+        };
+        await addRecordFn!(admRecord, false);
+      }
+
+      setSplittingFee(null);
+      if (editingFee && editingFee.Receipt_Number === splittingFee.Receipt_Number) {
+        setEditingFee(null);
+      }
+    } catch (err: any) {
+      setSplitError(err?.message || 'रसीद विभाजन में त्रुटि हुई।');
+    } finally {
+      setSplitIsSubmitting(false);
     }
   };
 
@@ -2847,6 +3000,17 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       <span>एडिट</span>
                                     </button>
                                   )}
+                                  {onEditFee && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartSplitFee(fee)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                      title="इस रसीद में से Admission Fee अलग करें"
+                                    >
+                                      <i className="fa-solid fa-scissors text-xs"></i>
+                                      <span>एडमिशन अलग करें</span>
+                                    </button>
+                                  )}
                                   {onDeleteFee && (
                                     <button
                                       type="button"
@@ -3112,6 +3276,17 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               >
                                 <i className="fa-solid fa-pen-to-square text-xs"></i>
                                 <span>एडिट</span>
+                              </button>
+                            )}
+                            {onEditFee && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartSplitFee(fee)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                title="इस रसीद में से Admission Fee अलग करें"
+                              >
+                                <i className="fa-solid fa-scissors text-xs"></i>
+                                <span>एडमिशन अलग</span>
                               </button>
                             )}
                             {onDeleteFee && (
@@ -4357,6 +4532,22 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
               )}
 
+              {!isAdmissionFeeRecord(editingFee.Fee_Type) && (Number(editingFee.Amount_Paid) || 0) > 0 && (
+                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-indigo-950">
+                    ✂️ क्या इस लमसम/ट्यूशन रसीद में Admission Fee भी जुड़ी हुई थी?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleStartSplitFee(editingFee)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] cursor-pointer flex items-center gap-1"
+                  >
+                    <i className="fa-solid fa-scissors"></i>
+                    <span>Admission अलग करें (Split)</span>
+                  </button>
+                </div>
+              )}
+
               {/* Student Info Card */}
               {(() => {
                 const matched = students.find((s) => String(s.Student_ID).toLowerCase() === String(editingFee.Student_ID).toLowerCase());
@@ -4578,6 +4769,151 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   )}
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Split Lumpsum Receipt -> Separate Admission Fee Modal */}
+      {splittingFee && (
+        <div className="fixed inset-0 z-[60] bg-black/75 flex items-start justify-center p-3 sm:p-4 backdrop-blur-xs animate-fadeIn overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 my-auto max-h-[92vh] flex flex-col">
+            <div className="bg-indigo-950 px-5 py-4 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold text-base shadow-sm">
+                  <i className="fa-solid fa-scissors"></i>
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-amber-300 leading-tight">
+                    रसीद से Admission Fee अलग करें (Split Receipt)
+                  </h3>
+                  <p className="text-[11px] text-indigo-200">
+                    रसीद #{splittingFee.Receipt_Number} • कुल जमा ₹{(Number(splittingFee.Amount_Paid) || 0).toLocaleString('en-IN')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSplittingFee(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSplitFee} className="p-5 overflow-y-auto space-y-4 text-slate-800 text-xs">
+              {splitError && (
+                <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 font-semibold">
+                  {splitError}
+                </div>
+              )}
+
+              {(() => {
+                const matched = students.find(
+                  (s) => String(s.Student_ID).toLowerCase() === String(splittingFee.Student_ID).toLowerCase()
+                );
+                const headSt = matched ? getStudentHeadPaymentStatus(matched as Student, feeRecords) : null;
+                const origPaid = Math.max(0, Number(splittingFee.Amount_Paid) || 0);
+                const admVal = Math.max(0, parseFloat(splitAdmAmount) || 0);
+                const remTuition = Math.max(0, origPaid - admVal);
+                const isFullAdm = admVal >= origPaid && origPaid > 0;
+                return (
+                  <>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <strong className="text-sm text-slate-900">
+                          {matched?.Student_Name || splittingFee.Student_ID}
+                        </strong>
+                        <span className="font-mono text-[11px] text-slate-600">
+                          {matched?.Class ? getClassName(matched.Class) : ''}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        वर्तमान रसीद: <strong>{splittingFee.Fee_Type}</strong> ({splittingFee.Month || '—'}) • जमा: <strong>₹{origPaid.toLocaleString('en-IN')}</strong>
+                      </div>
+                      {headSt && (
+                        <div className="text-[11px] font-bold text-indigo-900">
+                          प्रवेश शुल्क स्थिति: मानक ₹{headSt.admission.standardFee.toLocaleString('en-IN')} • बाकी ₹{headSt.admission.remaining.toLocaleString('en-IN')}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        इस रसीद में से Admission Fee कितनी थी? (₹) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={origPaid}
+                        step="1"
+                        value={splitAdmAmount}
+                        onChange={(e) => setSplitAdmAmount(e.target.value)}
+                        required
+                        className="w-full px-3 py-2 rounded-xl border border-indigo-300 text-sm font-black text-indigo-950 outline-none focus:border-indigo-700"
+                      />
+                    </div>
+
+                    {!isFullAdm && (
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          बची हुई Tuition राशि (₹{remTuition.toLocaleString('en-IN')}) के लिए माह (Month Label):
+                        </label>
+                        <input
+                          type="text"
+                          value={splitTuitionMonth}
+                          onChange={(e) => setSplitTuitionMonth(e.target.value)}
+                          placeholder="जैसे: May, June या Multi-Month Tuition"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none focus:border-indigo-700"
+                        />
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          यदि इस बच्चे की अप्रैल की फीस नहीं थी और आप अप्रैल से जुड़ा लेबल हटाना चाहते हैं, तो यहाँ सही महीना लिख दें।
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                      <div className="font-black text-emerald-950">सेव होने के बाद परिणाम:</div>
+                      {isFullAdm ? (
+                        <div className="text-[11px] text-emerald-900">
+                          • यह पूरी रसीद (#{splittingFee.Receipt_Number}) <strong>Admission Fee (₹{admVal.toLocaleString('en-IN')})</strong> में बदल जाएगी — April/Tuition से अपने आप हट जाएगी!
+                        </div>
+                      ) : (
+                        <>
+                          <div className="text-[11px] text-emerald-900">
+                            1. रसीद #{splittingFee.Receipt_Number}: <strong>Tuition ₹{remTuition.toLocaleString('en-IN')}</strong> रह जाएगी।
+                          </div>
+                          <div className="text-[11px] text-emerald-900">
+                            2. नई प्रविष्टि #{splittingFee.Receipt_Number}-ADM: <strong>Admission Fee ₹{admVal.toLocaleString('en-IN')}</strong> दर्ज होगी।
+                          </div>
+                          <div className="text-[10px] font-bold text-emerald-800 pt-0.5">
+                            कुल जमा राशि वही (₹{origPaid.toLocaleString('en-IN')}) रहेगी — केवल Admission व Tuition का हिसाब सही हो जाएगा!
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSplittingFee(null)}
+                        disabled={splitIsSubmitting}
+                        className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
+                      >
+                        रद्द करें
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={splitIsSubmitting}
+                        className="px-5 py-2 rounded-xl bg-indigo-900 hover:bg-indigo-950 text-amber-300 font-black shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      >
+                        <i className={`fa-solid ${splitIsSubmitting ? 'fa-spinner fa-spin' : 'fa-check'}`}></i>
+                        <span>{splitIsSubmitting ? 'अपडेट हो रहा है...' : 'Admission अलग कर सेव करें'}</span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
             </form>
           </div>
         </div>
