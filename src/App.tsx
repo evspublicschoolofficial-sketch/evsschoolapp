@@ -2239,11 +2239,15 @@ export default function App() {
     loadLocalAcademicsConfig()
   );
 
-  const handleSaveAcademicsConfig = async (nextConfig: AcademicsConfigSnapshot) => {
+  const handleSaveAcademicsConfig = async (
+    nextConfig: AcademicsConfigSnapshot,
+    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
+  ) => {
     setAcademicsConfig(nextConfig);
     const res = await saveAcademicsConfigToServer(
       nextConfig,
-      managerUser?.Name || teacherUser?.Name || 'Manager'
+      managerUser?.Name || teacherUser?.Name || 'Manager',
+      options
     );
     if (res?.config) {
       setAcademicsConfig(res.config);
@@ -3409,6 +3413,16 @@ export default function App() {
         syncTeacherQrAttendanceAccess(true, false),
         fetchReportCardAllData(true),
         refreshTeacherSeatingDuty(true),
+        fetchAcademicsConfigFromServer(true)
+          .then((cfg) => {
+            if (cfg) {
+              setAcademicsConfig(cfg);
+              if (cfg.studentOverrides && Object.keys(cfg.studentOverrides).length > 0) {
+                setStudents((prev) => applyAcademicOverridesToStudents(prev, cfg.studentOverrides));
+              }
+            }
+          })
+          .catch(() => null),
       ]);
       setSyncToastMessage('✅ टीचर पोर्टल (हाजिरी, अनुमतियाँ, रिपोर्ट कार्ड व छात्र डेटा) ताज़ा हो गया!');
       setTimeout(() => setSyncToastMessage(null), 3500);
@@ -4031,7 +4045,17 @@ export default function App() {
           fetchUsers(),
           fetchStaffAttendance(true),
           fetchReportCardAllData(true),
-          syncSchoolLocationFromServer().catch(() => null)
+          syncSchoolLocationFromServer().catch(() => null),
+          fetchAcademicsConfigFromServer(true)
+            .then((cfg) => {
+              if (cfg) {
+                setAcademicsConfig(cfg);
+                if (cfg.studentOverrides && Object.keys(cfg.studentOverrides).length > 0) {
+                  setStudents((prev) => applyAcademicOverridesToStudents(prev, cfg.studentOverrides));
+                }
+              }
+            })
+            .catch(() => null)
         );
       }
 
@@ -4678,6 +4702,37 @@ export default function App() {
       setQuickQrAttendanceOpen(false);
     }
   }, [activeTab, teacherQrAttendanceAllowed, quickQrAttendanceOpen]);
+
+  // Live refresh & 15s polling while viewing Manager Assignments / Academics Inbox or Teacher Assignments / Timetable
+  useEffect(() => {
+    const isManagerLiveInbox =
+      activeTab === 'manager' &&
+      (managerTab === 'teacherAssignments' || managerTab === 'academics');
+    const isTeacherLiveInbox =
+      activeTab === 'teacher' &&
+      Boolean(teacherUser) &&
+      (teacherPortalTab === 'assignments' || teacherPortalTab === 'timetable');
+    if (!isManagerLiveInbox && !isTeacherLiveInbox) return;
+
+    let alive = true;
+    const pullLatestAcademics = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      fetchAcademicsConfigFromServer(true)
+        .then((cfg) => {
+          if (alive && cfg) {
+            setAcademicsConfig(cfg);
+          }
+        })
+        .catch(() => {});
+    };
+
+    pullLatestAcademics();
+    const timer = window.setInterval(pullLatestAcademics, 15000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [activeTab, managerTab, teacherPortalTab, teacherUser]);
 
   // Parse Date string into comparable timestamp at midnight (00:00:00)
   const parseDateToTimestamp = (dateStr: string | null | undefined): number => {
@@ -12163,7 +12218,11 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
 
             {/* Flush Left-Wall Slide-Out Drawer & Single Sticky Menu Trigger Bar */}
             {(() => {
-              const myTeacherIdLower = String(teacherUser.User_ID || '').trim().toLowerCase();
+              const myTeacherTokens = new Set(
+                [teacherUser.User_ID, teacherUser.Username, teacherUser.Mobile_number, teacherUser.Name]
+                  .map((v) => String(v || '').trim().toLowerCase())
+                  .filter(Boolean)
+              );
               const myOpenManagerTasks = (academicsConfig.teacherAssignments || []).filter(
                 (a) =>
                   a.sessionId === academicsConfig.activeSessionId &&
@@ -12173,11 +12232,12 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     getTeacherAssignmentSubmission(a, teacherUser).status
                   )
               );
-              const myTeacherProposals = (academicsConfig.teacherProposals || []).filter(
-                (p) =>
-                  p.sessionId === academicsConfig.activeSessionId &&
-                  String(p.teacherId || '').trim().toLowerCase() === myTeacherIdLower
-              );
+              const myTeacherProposals = (academicsConfig.teacherProposals || []).filter((p) => {
+                if (p.sessionId !== academicsConfig.activeSessionId) return false;
+                const pId = String(p.teacherId || '').trim().toLowerCase();
+                const pName = String(p.teacherName || '').trim().toLowerCase();
+                return Boolean((pId && myTeacherTokens.has(pId)) || (pName && myTeacherTokens.has(pName)));
+              });
               const hasRejectedProposal = myTeacherProposals.some((p) => p.status === 'rejected');
               const hasManagerTimetableTask = myOpenManagerTasks.some(
                 (a) => a.category === 'timetable_periods'
@@ -16464,6 +16524,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   users={usersList}
                   managerName={managerUser?.Name || 'प्रबंधक'}
                   onSaveConfig={handleSaveAcademicsConfig}
+                  onRefreshFromServer={handleRefreshAcademicsFromSheet}
                   onOpenTimetableInbox={() => handleSelectManagerTab('academics')}
                 />
               </Suspense>

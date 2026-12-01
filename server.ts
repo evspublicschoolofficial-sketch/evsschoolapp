@@ -698,6 +698,52 @@ async function forwardToGoogleAppsScript(payload: any) {
           if (gRes.ok && gCheck.ok) return { ok: true, response: gText };
         }
       } catch {}
+    } else if (formattedPayload.action === 'submitTeacherAssignment') {
+      try {
+        const params = new URLSearchParams({
+          action: 'submitTeacherAssignment',
+          assignmentId: String(formattedPayload.assignmentId || ''),
+          teacherId: String(formattedPayload.teacherId || ''),
+          teacherName: String(formattedPayload.teacherName || ''),
+          note: String(formattedPayload.note || ''),
+          submittedAt: String(formattedPayload.submittedAt || ''),
+        });
+        if (formattedPayload.assignmentMeta) {
+          params.set(
+            'assignmentMeta',
+            typeof formattedPayload.assignmentMeta === 'string'
+              ? formattedPayload.assignmentMeta
+              : JSON.stringify(formattedPayload.assignmentMeta)
+          );
+        }
+        const getUrl = `${targetUrl}?${params.toString()}`;
+        if (getUrl.length < 7500) {
+          const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+          const gText = await gRes.text();
+          const gCheck = parseAppsScriptResponse(gText);
+          if (gRes.ok && gCheck.ok) return { ok: true, response: gText };
+        }
+      } catch {}
+    } else if (formattedPayload.action === 'saveTeacherPeriodProposals') {
+      try {
+        const propStr = typeof formattedPayload.proposals === 'string'
+          ? formattedPayload.proposals
+          : JSON.stringify(formattedPayload.proposals || []);
+        const params = new URLSearchParams({
+          action: 'saveTeacherPeriodProposals',
+          sessionId: String(formattedPayload.sessionId || '2026-27'),
+          teacherId: String(formattedPayload.teacherId || ''),
+          teacherName: String(formattedPayload.teacherName || ''),
+          proposals: propStr,
+        });
+        const getUrl = `${targetUrl}?${params.toString()}`;
+        if (getUrl.length < 7500) {
+          const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+          const gText = await gRes.text();
+          const gCheck = parseAppsScriptResponse(gText);
+          if (gRes.ok && gCheck.ok) return { ok: true, response: gText };
+        }
+      } catch {}
     } else if (formattedPayload.action === 'saveFeeWaiver') {
       try {
         const getUrl = `${targetUrl}?action=saveFeeWaiver&studentId=${encodeURIComponent(formattedPayload.studentId || '')}&isFree=${encodeURIComponent(String(Boolean(formattedPayload.isFree)))}&reason=${encodeURIComponent(formattedPayload.reason || '')}&monthlyDiscount=${encodeURIComponent(String(Math.max(0, Math.round(Number(formattedPayload.monthlyDiscount) || 0))))}&updatedAt=${encodeURIComponent(String(formattedPayload.updatedAt || Date.now()))}`;
@@ -5628,9 +5674,131 @@ async function startServer() {
     }
   };
 
+  const deletedAssignmentIdsSet = new Set<string>();
+  const deletedProposalIdsSet = new Set<string>();
+
+  const statusRankMap: Record<string, number> = {
+    assigned: 1,
+    submitted: 2,
+    revision: 3,
+    verified: 4,
+  };
+
+  function mergeSubmissionObj(a: any, b: any): any {
+    if (!a) return b;
+    if (!b) return a;
+    const stA = String(a.status || 'assigned').toLowerCase();
+    const stB = String(b.status || 'assigned').toLowerCase();
+    if (stA === 'assigned' && stB !== 'assigned') return b;
+    if (stB === 'assigned' && stA !== 'assigned') return a;
+
+    const tsA = String(a.verifiedAt || a.submittedAt || '');
+    const tsB = String(b.verifiedAt || b.submittedAt || '');
+    let pickB = false;
+    if (tsA && tsB && tsA !== tsB) {
+      pickB = tsB > tsA;
+    } else if ((statusRankMap[stB] || 1) !== (statusRankMap[stA] || 1)) {
+      pickB = (statusRankMap[stB] || 1) > (statusRankMap[stA] || 1);
+    }
+    const primary = pickB ? b : a;
+    const secondary = pickB ? a : b;
+    return {
+      ...secondary,
+      ...primary,
+      teacherId: primary.teacherId || secondary.teacherId || '',
+      teacherName: primary.teacherName || secondary.teacherName || '',
+      note: primary.note || secondary.note || '',
+      submittedAt: primary.submittedAt || secondary.submittedAt || '',
+    };
+  }
+
+  function mergeTeacherAssignmentsArrays(
+    baseList: any[],
+    overlayList: any[],
+    preferOverlayMeta = true
+  ): any[] {
+    const map = new Map<string, any>();
+    const addOrMerge = (item: any, isOverlay: boolean) => {
+      if (!item || typeof item !== 'object') return;
+      const id = String(item.id || '').trim();
+      if (!id || deletedAssignmentIdsSet.has(id)) return;
+      const prev = map.get(id);
+      if (!prev) {
+        map.set(id, {
+          ...item,
+          submissions: item.submissions && typeof item.submissions === 'object' ? { ...item.submissions } : {},
+        });
+        return;
+      }
+      const prevSubs = prev.submissions && typeof prev.submissions === 'object' ? prev.submissions : {};
+      const nextSubs = item.submissions && typeof item.submissions === 'object' ? item.submissions : {};
+      const mergedSubs: Record<string, any> = {};
+      for (const [k, v] of Object.entries(prevSubs)) {
+        const cleanK = String((v as any)?.teacherId || k || '').trim().toLowerCase();
+        if (cleanK) mergedSubs[cleanK] = v;
+      }
+      for (const [k, v] of Object.entries(nextSubs)) {
+        const cleanK = String((v as any)?.teacherId || k || '').trim().toLowerCase();
+        if (!cleanK) continue;
+        mergedSubs[cleanK] = mergeSubmissionObj(mergedSubs[cleanK], v);
+      }
+      const metaWinner = isOverlay && preferOverlayMeta ? item : prev;
+      const metaFallback = isOverlay && preferOverlayMeta ? prev : item;
+      map.set(id, {
+        ...metaFallback,
+        ...metaWinner,
+        isClosed:
+          isOverlay && preferOverlayMeta && item.isClosed !== undefined
+            ? Boolean(item.isClosed)
+            : Boolean(prev.isClosed || item.isClosed),
+        submissions: mergedSubs,
+      });
+    };
+    (Array.isArray(baseList) ? baseList : []).forEach((x) => addOrMerge(x, false));
+    (Array.isArray(overlayList) ? overlayList : []).forEach((x) => addOrMerge(x, true));
+    return Array.from(map.values());
+  }
+
+  function mergeTeacherProposalsArrays(
+    baseList: any[],
+    overlayList: any[],
+    preferOverlayMeta = true
+  ): any[] {
+    const map = new Map<string, any>();
+    const addOrMerge = (item: any, isOverlay: boolean) => {
+      if (!item || typeof item !== 'object') return;
+      const id = String(item.id || '').trim();
+      if (!id || deletedProposalIdsSet.has(id)) return;
+      const prev = map.get(id);
+      if (!prev) {
+        map.set(id, item);
+        return;
+      }
+      const prevTs = String(prev.verifiedAt || prev.submittedAt || '');
+      const itemTs = String(item.verifiedAt || item.submittedAt || '');
+      if (isOverlay && preferOverlayMeta) {
+        // Keep prev only if teacher re-submitted strictly after overlay's verification/timestamp
+        if (prev.status === 'pending' && String(prev.submittedAt || '') > itemTs && !item.verifiedAt) {
+          map.set(id, prev);
+        } else if (prevTs && itemTs && prevTs > itemTs && item.status === 'pending') {
+          map.set(id, prev);
+        } else {
+          map.set(id, item);
+        }
+      } else {
+        if (itemTs && (!prevTs || itemTs > prevTs)) {
+          map.set(id, item);
+        }
+      }
+    };
+    (Array.isArray(baseList) ? baseList : []).forEach((x) => addOrMerge(x, false));
+    (Array.isArray(overlayList) ? overlayList : []).forEach((x) => addOrMerge(x, true));
+    return Array.from(map.values());
+  }
+
   async function syncAcademicsConfigFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
     const now = Date.now();
-    if (!force && now - lastAcademicsSheetSync < 25000) return false;
+    if (!force && now - lastAcademicsSheetSync < 8000) return false;
     lastAcademicsSheetSync = now;
     try {
       const baseUrl = overrideUrl || currentAppsScriptUrl;
@@ -5644,6 +5812,15 @@ async function startServer() {
         return false;
       }
       const sc = json.config;
+      const existingProposals = Array.isArray(academicsConfigStore?.teacherProposals)
+        ? academicsConfigStore.teacherProposals
+        : [];
+      const sheetProposals = Array.isArray(sc.teacherProposals) ? sc.teacherProposals : [];
+      const existingAssignments = Array.isArray(academicsConfigStore?.teacherAssignments)
+        ? academicsConfigStore.teacherAssignments
+        : [];
+      const sheetAssignments = Array.isArray(sc.teacherAssignments) ? sc.teacherAssignments : [];
+
       academicsConfigStore = {
         ...(academicsConfigStore || {}),
         activeSessionId: sc.activeSessionId || academicsConfigStore?.activeSessionId || '2026-27',
@@ -5651,25 +5828,15 @@ async function startServer() {
         subjects: Array.isArray(sc.subjects) && sc.subjects.length > 0 ? sc.subjects : academicsConfigStore?.subjects || [],
         periodSets: Array.isArray(sc.periodSets) && sc.periodSets.length > 0 ? sc.periodSets : academicsConfigStore?.periodSets || [],
         sections: Array.isArray(sc.sections) && sc.sections.length > 0 ? sc.sections : academicsConfigStore?.sections || [],
-        timetable: Array.isArray(sc.timetable) ? sc.timetable : academicsConfigStore?.timetable || [],
+        timetable: Array.isArray(sc.timetable) && sc.timetable.length > 0 ? sc.timetable : academicsConfigStore?.timetable || [],
         substitutions: Array.isArray(sc.substitutions) ? sc.substitutions : academicsConfigStore?.substitutions || [],
         studentOverrides:
           sc.studentOverrides && typeof sc.studentOverrides === 'object'
             ? sc.studentOverrides
             : academicsConfigStore?.studentOverrides || {},
         promotionLogs: Array.isArray(sc.promotionLogs) ? sc.promotionLogs : academicsConfigStore?.promotionLogs || [],
-        teacherProposals:
-          Array.isArray(sc.teacherProposals) && sc.teacherProposals.length > 0
-            ? sc.teacherProposals
-            : Array.isArray(academicsConfigStore?.teacherProposals)
-            ? academicsConfigStore.teacherProposals
-            : [],
-        teacherAssignments:
-          Array.isArray(sc.teacherAssignments) && sc.teacherAssignments.length > 0
-            ? sc.teacherAssignments
-            : Array.isArray(academicsConfigStore?.teacherAssignments)
-            ? academicsConfigStore.teacherAssignments
-            : [],
+        teacherProposals: mergeTeacherProposalsArrays(existingProposals, sheetProposals, false),
+        teacherAssignments: mergeTeacherAssignmentsArrays(existingAssignments, sheetAssignments, false),
         updatedAt: sc.updatedAt || academicsConfigStore?.updatedAt || '',
         updatedBy: sc.updatedBy || academicsConfigStore?.updatedBy || '',
       };
@@ -5695,15 +5862,39 @@ async function startServer() {
     try {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const incoming = req.body?.config || req.body || {};
+      const delAssignments = Array.isArray(req.body?.deletedAssignmentIds)
+        ? req.body.deletedAssignmentIds
+        : [];
+      const delProposals = Array.isArray(req.body?.deletedProposalIds)
+        ? req.body.deletedProposalIds
+        : [];
+      delAssignments.forEach((id: any) => {
+        if (id) deletedAssignmentIdsSet.add(String(id).trim());
+      });
+      delProposals.forEach((id: any) => {
+        if (id) deletedProposalIdsSet.add(String(id).trim());
+      });
+
+      const mergedProposals = Array.isArray(incoming.teacherProposals)
+        ? mergeTeacherProposalsArrays(
+            academicsConfigStore?.teacherProposals || [],
+            incoming.teacherProposals,
+            true
+          )
+        : academicsConfigStore?.teacherProposals || [];
+      const mergedAssignments = Array.isArray(incoming.teacherAssignments)
+        ? mergeTeacherAssignmentsArrays(
+            academicsConfigStore?.teacherAssignments || [],
+            incoming.teacherAssignments,
+            true
+          )
+        : academicsConfigStore?.teacherAssignments || [];
+
       academicsConfigStore = {
         ...(academicsConfigStore || {}),
         ...incoming,
-        teacherProposals: Array.isArray(incoming.teacherProposals)
-          ? incoming.teacherProposals
-          : academicsConfigStore?.teacherProposals || [],
-        teacherAssignments: Array.isArray(incoming.teacherAssignments)
-          ? incoming.teacherAssignments
-          : academicsConfigStore?.teacherAssignments || [],
+        teacherProposals: mergedProposals,
+        teacherAssignments: mergedAssignments,
         updatedAt: getLocalTimestampIST(),
       };
       saveAcademicsConfigCache();
@@ -5755,24 +5946,30 @@ async function startServer() {
       }
 
       const tidLower = teacherId.toLowerCase();
+      const tNameLower = teacherName.toLowerCase();
       const existingAll = Array.isArray(academicsConfigStore.teacherProposals)
         ? academicsConfigStore.teacherProposals
         : [];
-      const preservedOthers = existingAll.filter(
-        (p: any) =>
-          !(
-            String(p?.sessionId || '').trim() === sessionId &&
-            String(p?.teacherId || '').trim().toLowerCase() === tidLower
-          )
-      );
+      const preservedOthers = existingAll.filter((p: any) => {
+        if (String(p?.sessionId || '').trim() !== sessionId) return true;
+        const pTid = String(p?.teacherId || '').trim().toLowerCase();
+        const pName = String(p?.teacherName || '').trim().toLowerCase();
+        if (pTid === tidLower) return false;
+        if (!pTid && tNameLower && pName === tNameLower) return false;
+        return true;
+      });
 
-      const sanitizedIncoming = incomingProposals.map((p: any) => ({
-        ...p,
-        sessionId,
-        teacherId,
-        teacherName: teacherName || String(p?.teacherName || '').trim(),
-        submittedAt: String(p?.submittedAt || getLocalTimestampIST()),
-      }));
+      const sanitizedIncoming = incomingProposals.map((p: any) => {
+        const pid = String(p?.id || '').trim();
+        if (pid) deletedProposalIdsSet.delete(pid);
+        return {
+          ...p,
+          sessionId,
+          teacherId,
+          teacherName: teacherName || String(p?.teacherName || '').trim(),
+          submittedAt: String(p?.submittedAt || getLocalTimestampIST()),
+        };
+      });
 
       academicsConfigStore = {
         ...academicsConfigStore,
@@ -5819,8 +6016,12 @@ async function startServer() {
       const teacherName = String(req.body?.teacherName || '').trim();
       const note = String(req.body?.note || '').trim();
       const submittedAt = String(req.body?.submittedAt || getLocalTimestampIST());
+      const assignmentMeta =
+        req.body?.assignmentMeta && typeof req.body.assignmentMeta === 'object'
+          ? req.body.assignmentMeta
+          : null;
 
-      if (!assignmentId || !teacherId) {
+      if (!assignmentId || (!teacherId && !teacherName)) {
         return res.status(400).json({ success: false, error: 'assignmentId and teacherId are required' });
       }
 
@@ -5831,28 +6032,70 @@ async function startServer() {
         academicsConfigStore = { activeSessionId: '2026-27', teacherAssignments: [] };
       }
 
-      const tKey = teacherId.toLowerCase();
-      const currentList = Array.isArray(academicsConfigStore.teacherAssignments)
+      const effectiveTeacherId = teacherId || teacherName;
+      const tKey = effectiveTeacherId.toLowerCase();
+      let currentList = Array.isArray(academicsConfigStore.teacherAssignments)
         ? academicsConfigStore.teacherAssignments
         : [];
-      const nextList = currentList.map((a: any) => {
-        if (String(a?.id || '') !== assignmentId) return a;
-        const prevSubs = a?.submissions && typeof a.submissions === 'object' ? a.submissions : {};
-        return {
-          ...a,
-          submissions: {
-            ...prevSubs,
-            [tKey]: {
-              ...(prevSubs[tKey] || {}),
-              teacherId,
-              teacherName: teacherName || prevSubs[tKey]?.teacherName || '',
-              status: 'submitted',
-              note: note || prevSubs[tKey]?.note || 'कार्य पूरा करके भेजा गया',
-              submittedAt,
+
+      let foundAssignment = currentList.some((a: any) => String(a?.id || '') === assignmentId);
+      if (!foundAssignment) {
+        await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
+        currentList = Array.isArray(academicsConfigStore.teacherAssignments)
+          ? academicsConfigStore.teacherAssignments
+          : [];
+        foundAssignment = currentList.some((a: any) => String(a?.id || '') === assignmentId);
+      }
+
+      const submissionRecord = {
+        teacherId: effectiveTeacherId,
+        teacherName: teacherName || '',
+        status: 'submitted',
+        note: note || 'कार्य पूरा करके भेजा गया',
+        submittedAt,
+      };
+
+      let nextList: any[];
+      if (foundAssignment) {
+        nextList = currentList.map((a: any) => {
+          if (String(a?.id || '') !== assignmentId) return a;
+          const prevSubs = a?.submissions && typeof a.submissions === 'object' ? a.submissions : {};
+          return {
+            ...a,
+            submissions: {
+              ...prevSubs,
+              [tKey]: {
+                ...(prevSubs[tKey] || {}),
+                ...submissionRecord,
+                teacherName: submissionRecord.teacherName || prevSubs[tKey]?.teacherName || '',
+                note: note || prevSubs[tKey]?.note || 'कार्य पूरा करके भेजा गया',
+              },
             },
+          };
+        });
+      } else {
+        deletedAssignmentIdsSet.delete(assignmentId);
+        const restoredTask = {
+          id: assignmentId,
+          sessionId: String(assignmentMeta?.sessionId || academicsConfigStore?.activeSessionId || '2026-27'),
+          title: String(assignmentMeta?.title || 'प्रबंधन असाइनमेंट'),
+          description: String(assignmentMeta?.description || ''),
+          category: String(assignmentMeta?.category || 'custom'),
+          priority: assignmentMeta?.priority === 'urgent' ? 'urgent' : 'normal',
+          dueDate: String(assignmentMeta?.dueDate || ''),
+          dueLabel: String(assignmentMeta?.dueLabel || ''),
+          targetTeacherIds: Array.isArray(assignmentMeta?.targetTeacherIds)
+            ? assignmentMeta.targetTeacherIds
+            : ['ALL'],
+          createdBy: String(assignmentMeta?.createdBy || 'Manager'),
+          createdAt: String(assignmentMeta?.createdAt || submittedAt),
+          isClosed: false,
+          submissions: {
+            [tKey]: submissionRecord,
           },
         };
-      });
+        nextList = [restoredTask, ...currentList];
+      }
 
       academicsConfigStore = {
         ...academicsConfigStore,
@@ -5864,10 +6107,11 @@ async function startServer() {
       const gasResult = await forwardToGoogleAppsScript({
         action: 'submitTeacherAssignment',
         assignmentId,
-        teacherId,
+        teacherId: effectiveTeacherId,
         teacherName,
         note,
         submittedAt,
+        assignmentMeta: assignmentMeta || nextList.find((a: any) => String(a?.id || '') === assignmentId),
         appsScriptUrl: targetUrl,
       });
 

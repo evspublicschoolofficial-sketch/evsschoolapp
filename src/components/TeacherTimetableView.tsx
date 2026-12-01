@@ -21,6 +21,7 @@ import {
   getTodayWeekdayKey,
   isAssignmentTargetedToTeacher,
   parseHHMMToMinutes,
+  resolveTeacherCanonicalId,
   submitTeacherAssignmentCompletionToServer,
   submitTeacherPeriodProposalsToServer,
 } from '../utils/academicsHelper';
@@ -76,7 +77,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     defaultPeriodSet?.slots.find((s) => !s.isBreak)?.id || 'p1'
   );
 
-  const myTeacherId = String(teacherUser.User_ID || '').trim().toLowerCase();
+  const canonicalTeacherId = resolveTeacherCanonicalId(teacherUser);
+  const myTeacherId = String(teacherUser.User_ID || canonicalTeacherId || '').trim().toLowerCase();
+  const myTeacherUsername = String(teacherUser.Username || '').trim().toLowerCase();
   const myTeacherName = String(teacherUser.Name || '').trim().toLowerCase();
 
   const allClassKeys = useMemo(() => {
@@ -95,17 +98,21 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       if (e.sessionId !== config.activeSessionId) return false;
       const eId = String(e.teacherId || '').trim().toLowerCase();
       const eName = String(e.teacherName || '').trim().toLowerCase();
-      return (myTeacherId && eId === myTeacherId) || (myTeacherName && eName === myTeacherName);
+      return (
+        (myTeacherId && eId === myTeacherId) ||
+        (myTeacherUsername && eId === myTeacherUsername) ||
+        (myTeacherName && eName === myTeacherName)
+      );
     });
-  }, [config.timetable, config.activeSessionId, myTeacherId, myTeacherName]);
+  }, [config.timetable, config.activeSessionId, myTeacherId, myTeacherUsername, myTeacherName]);
 
   const myTodaySubstitutions = useMemo(() => {
     return config.substitutions.filter((s) => {
       if (s.sessionId !== config.activeSessionId || s.date !== todayDate) return false;
       const sId = String(s.substituteTeacherId || '').trim().toLowerCase();
-      return sId === myTeacherId;
+      return (myTeacherId && sId === myTeacherId) || (myTeacherUsername && sId === myTeacherUsername);
     });
-  }, [config.substitutions, config.activeSessionId, todayDate, myTeacherId]);
+  }, [config.substitutions, config.activeSessionId, todayDate, myTeacherId, myTeacherUsername]);
 
   const myWorkload = useMemo(() => {
     const list = computeTeacherWorkloadMap(config.timetable, config.activeSessionId, [teacherUser]);
@@ -145,9 +152,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     return (config.teacherProposals || []).filter((p) => {
       if (p.sessionId !== config.activeSessionId) return false;
       const pId = String(p.teacherId || '').trim().toLowerCase();
-      return (myTeacherId && pId === myTeacherId);
+      const pName = String(p.teacherName || '').trim().toLowerCase();
+      return (
+        (myTeacherId && pId === myTeacherId) ||
+        (myTeacherUsername && pId === myTeacherUsername) ||
+        (myTeacherName && pName === myTeacherName)
+      );
     });
-  }, [config.teacherProposals, config.activeSessionId, myTeacherId]);
+  }, [config.teacherProposals, config.activeSessionId, myTeacherId, myTeacherUsername, myTeacherName]);
 
   const [draftProposals, setDraftProposals] = useState<TeacherPeriodProposal[]>(myServerProposals);
   const [isDirty, setIsDirty] = useState(false);
@@ -180,9 +192,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       allClassKeys[0] ||
       'C1';
     const nextRow: TeacherPeriodProposal = {
-      id: createTeacherProposalId(teacherUser.User_ID, slotId),
+      id: createTeacherProposalId(canonicalTeacherId || teacherUser.Name, slotId),
       sessionId: config.activeSessionId,
-      teacherId: teacherUser.User_ID,
+      teacherId: canonicalTeacherId || teacherUser.Name,
       teacherName: teacherUser.Name,
       periodId: slotId,
       periodLabel: slotLabel,
@@ -358,10 +370,11 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     setIsSubmitting(true);
     setSubmitBanner(null);
     const nowTs = getLocalTimestamp();
+    const effectiveTeacherId = canonicalTeacherId || teacherUser.Name;
     const prepared: TeacherPeriodProposal[] = draftProposals.map((row) => ({
       ...row,
       sessionId: config.activeSessionId,
-      teacherId: teacherUser.User_ID,
+      teacherId: effectiveTeacherId,
       teacherName: teacherUser.Name,
       submittedAt: nowTs,
       status: row.status === 'approved' ? 'approved' : 'pending',
@@ -370,10 +383,17 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     try {
       const res = await submitTeacherPeriodProposalsToServer({
         sessionId: config.activeSessionId,
-        teacherId: teacherUser.User_ID,
+        teacherId: effectiveTeacherId,
         teacherName: teacherUser.Name,
         proposals: prepared,
       });
+      if (!res.success) {
+        setSubmitBanner({
+          type: 'error',
+          text: `⚠️ प्रस्ताव सर्वर/शीट तक नहीं पहुंचा: ${res.sheetError || 'इंटरनेट जांचकर पुनः प्रयास करें'}`,
+        });
+        return;
+      }
       let latestConfig = res.config;
       const openTimetableAssignments = (latestConfig.teacherAssignments || []).filter(
         (a) =>
@@ -387,11 +407,25 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         try {
           const assignRes = await submitTeacherAssignmentCompletionToServer({
             assignmentId: task.id,
-            teacherId: teacherUser.User_ID,
+            teacherId: effectiveTeacherId,
             teacherName: teacherUser.Name,
             note: `पीरियड व विषय शेड्यूल (${prepared.length} स्लॉट) सबमिट किया गया`,
+            assignmentMeta: {
+              sessionId: task.sessionId,
+              title: task.title,
+              description: task.description,
+              category: task.category,
+              priority: task.priority,
+              dueDate: task.dueDate,
+              dueLabel: task.dueLabel,
+              targetTeacherIds: task.targetTeacherIds,
+              createdBy: task.createdBy,
+              createdAt: task.createdAt,
+            },
           });
-          latestConfig = assignRes.config;
+          if (assignRes.success) {
+            latestConfig = assignRes.config;
+          }
         } catch {}
       }
       setDraftProposals(prepared);

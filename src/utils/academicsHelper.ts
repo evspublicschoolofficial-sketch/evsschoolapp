@@ -338,31 +338,69 @@ export const fetchAcademicsConfigFromServer = async (
     return cachedAcademicsConfig;
   }
   const activeUrl = (getAppsScriptUrl() || '').trim();
+  let serverCfg: AcademicsConfigSnapshot | null = null;
+  let serverSheetSynced = false;
   try {
     const res = await fetch(
       forceRefresh ? '/api/academics-config?refresh=1' : '/api/academics-config',
       {
         headers: activeUrl ? { 'x-apps-script-url': activeUrl } : undefined,
-        signal: AbortSignal.timeout(9000),
+        signal: AbortSignal.timeout(9500),
       }
     );
     if (res.ok) {
       const data = await res.json();
       if (data?.config) {
-        const normalized = normalizeAcademicsConfig(data.config);
-        return saveLocalAcademicsConfig(normalized);
+        serverCfg = normalizeAcademicsConfig(data.config);
+        serverSheetSynced = Boolean(data.sheetSynced);
       }
     }
   } catch {}
 
-  if (activeUrl) {
+  if ((!serverCfg || (forceRefresh && !serverSheetSynced)) && activeUrl) {
     try {
       const directRes = await directGetFromSheet('getAcademicsConfig', activeUrl);
       if (directRes.ok && directRes.json?.config) {
-        const normalized = normalizeAcademicsConfig(directRes.json.config);
-        return saveLocalAcademicsConfig(normalized);
+        const directCfg = normalizeAcademicsConfig(directRes.json.config);
+        if (!serverCfg) {
+          return saveLocalAcademicsConfig(directCfg);
+        }
+        // Merge direct Sheet proposals/assignments into serverCfg if server could not reach Sheet
+        const propMap = new Map<string, TeacherPeriodProposal>();
+        serverCfg.teacherProposals?.forEach((p) => propMap.set(p.id, p));
+        directCfg.teacherProposals?.forEach((p) => {
+          const prev = propMap.get(p.id);
+          if (!prev) {
+            propMap.set(p.id, p);
+          } else {
+            const pTs = String(prev.verifiedAt || prev.submittedAt || '');
+            const dTs = String(p.verifiedAt || p.submittedAt || '');
+            if (dTs > pTs) propMap.set(p.id, p);
+          }
+        });
+        const assignMap = new Map<string, ManagerTeacherAssignment>();
+        serverCfg.teacherAssignments?.forEach((a) => assignMap.set(a.id, a));
+        directCfg.teacherAssignments?.forEach((a) => {
+          const prev = assignMap.get(a.id);
+          if (!prev) {
+            assignMap.set(a.id, a);
+          } else {
+            assignMap.set(a.id, {
+              ...prev,
+              submissions: { ...(a.submissions || {}), ...(prev.submissions || {}) },
+            });
+          }
+        });
+        return saveLocalAcademicsConfig({
+          ...serverCfg,
+          teacherProposals: Array.from(propMap.values()),
+          teacherAssignments: Array.from(assignMap.values()),
+        });
       }
     } catch {}
+  }
+  if (serverCfg) {
+    return saveLocalAcademicsConfig(serverCfg);
   }
   return local;
 };
@@ -405,7 +443,8 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
 
 export const saveAcademicsConfigToServer = async (
   nextConfig: AcademicsConfigSnapshot,
-  updatedBy = 'Manager'
+  updatedBy = 'Manager',
+  options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
 ): Promise<{
   success: boolean;
   sheetSynced: boolean;
@@ -422,7 +461,11 @@ export const saveAcademicsConfigToServer = async (
 
   const syncRes = await dualSyncWriteToSheet({
     apiPath: '/api/academics-config',
-    apiBody: { config: payloadConfig },
+    apiBody: {
+      config: payloadConfig,
+      deletedAssignmentIds: options?.deletedAssignmentIds,
+      deletedProposalIds: options?.deletedProposalIds,
+    },
     directPayload: {
       action: 'saveAcademicsConfig',
       config: payloadConfig,
@@ -1059,31 +1102,91 @@ export const applyTeacherProposalsToTimetableAndSections = (
   });
 };
 
+export const resolveTeacherCanonicalId = (
+  teacherUser?: Partial<Pick<SchoolUser, 'User_ID' | 'Username' | 'Mobile_number' | 'Name'>> | null
+): string => {
+  if (!teacherUser) return '';
+  return String(
+    teacherUser.User_ID ||
+      teacherUser.Username ||
+      teacherUser.Mobile_number ||
+      teacherUser.Name ||
+      ''
+  ).trim();
+};
+
 export const createTeacherAssignmentId = (): string =>
   `task_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
 export const isAssignmentTargetedToTeacher = (
   assignment: ManagerTeacherAssignment,
-  teacherUser: Pick<SchoolUser, 'User_ID' | 'Username' | 'Name'>
+  teacherUser: Partial<Pick<SchoolUser, 'User_ID' | 'Username' | 'Mobile_number' | 'Name'>>
 ): boolean => {
   const targets = (assignment.targetTeacherIds || []).map((t) => String(t || '').trim().toLowerCase());
   if (targets.includes('all') || targets.length === 0) return true;
   const uid = String(teacherUser.User_ID || '').trim().toLowerCase();
   const uname = String(teacherUser.Username || '').trim().toLowerCase();
+  const mobile = String(teacherUser.Mobile_number || '').trim().toLowerCase();
   const name = String(teacherUser.Name || '').trim().toLowerCase();
-  return (Boolean(uid) && targets.includes(uid)) || (Boolean(uname) && targets.includes(uname)) || (Boolean(name) && targets.includes(name));
+  return (
+    (Boolean(uid) && targets.includes(uid)) ||
+    (Boolean(uname) && targets.includes(uname)) ||
+    (Boolean(mobile) && targets.includes(mobile)) ||
+    (Boolean(name) && targets.includes(name))
+  );
 };
 
 export const getTeacherAssignmentSubmission = (
   assignment: ManagerTeacherAssignment,
-  teacherUser: Pick<SchoolUser, 'User_ID' | 'Username' | 'Name'>
+  teacherUser: Partial<Pick<SchoolUser, 'User_ID' | 'Username' | 'Mobile_number' | 'Name'>>
 ): TeacherAssignmentSubmission => {
-  const uid = String(teacherUser.User_ID || '').trim();
-  const uidLower = uid.toLowerCase();
-  const existing = assignment.submissions?.[uidLower];
-  if (existing) return existing;
+  const canonicalId = resolveTeacherCanonicalId(teacherUser);
+  const subs = assignment.submissions || {};
+  const keysToTry = Array.from(
+    new Set(
+      [
+        teacherUser.User_ID,
+        teacherUser.Username,
+        teacherUser.Mobile_number,
+        teacherUser.Name,
+      ]
+        .map((x) => String(x || '').trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+
+  const rank: Record<string, number> = { assigned: 1, submitted: 2, revision: 3, verified: 4 };
+  let best: TeacherAssignmentSubmission | null = null;
+  const consider = (cand?: TeacherAssignmentSubmission) => {
+    if (!cand) return;
+    if (!best) {
+      best = cand;
+      return;
+    }
+    const bTs = String(best.verifiedAt || best.submittedAt || '');
+    const cTs = String(cand.verifiedAt || cand.submittedAt || '');
+    if (cTs && bTs && cTs !== bTs) {
+      if (cTs > bTs) best = cand;
+    } else if ((rank[cand.status] || 1) > (rank[best.status] || 1)) {
+      best = cand;
+    }
+  };
+
+  for (const k of keysToTry) {
+    if (subs[k]) consider(subs[k]);
+  }
+  const keySet = new Set(keysToTry);
+  for (const val of Object.values(subs)) {
+    const vTid = String(val?.teacherId || '').trim().toLowerCase();
+    const vName = String(val?.teacherName || '').trim().toLowerCase();
+    if ((vTid && keySet.has(vTid)) || (vName && keySet.has(vName))) {
+      consider(val);
+    }
+  }
+
+  if (best) return best;
   return {
-    teacherId: uid,
+    teacherId: canonicalId,
     teacherName: teacherUser.Name || '',
     status: 'assigned',
   };
@@ -1094,36 +1197,50 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
   teacherId: string;
   teacherName: string;
   note?: string;
+  assignmentMeta?: Partial<ManagerTeacherAssignment>;
 }): Promise<{
   success: boolean;
   sheetSynced: boolean;
+  sheetError?: string;
   config: AcademicsConfigSnapshot;
 }> => {
   const activeUrl = (getAppsScriptUrl() || '').trim();
   const nowTs = getLocalTimestamp();
+  const effectiveId = String(params.teacherId || params.teacherName || '').trim();
 
   const syncRes = await dualSyncWriteToSheet({
     apiPath: '/api/teacher-assignments/submit',
     apiBody: {
       assignmentId: params.assignmentId,
-      teacherId: params.teacherId,
+      teacherId: effectiveId,
       teacherName: params.teacherName,
       note: params.note || '',
       submittedAt: nowTs,
+      assignmentMeta: params.assignmentMeta,
     },
     directPayload: {
       action: 'submitTeacherAssignment',
       assignmentId: params.assignmentId,
-      teacherId: params.teacherId,
+      teacherId: effectiveId,
       teacherName: params.teacherName,
       note: params.note || '',
       submittedAt: nowTs,
+      assignmentMeta: params.assignmentMeta,
     },
     overrideUrl: activeUrl,
   });
 
   const localCurrent = loadLocalAcademicsConfig();
-  const tKey = String(params.teacherId || '').trim().toLowerCase();
+  if (!syncRes.serverOk && !syncRes.sheetSynced) {
+    return {
+      success: false,
+      sheetSynced: false,
+      sheetError: syncRes.sheetError || 'सर्वर व Google Sheet से संपर्क नहीं हो सका',
+      config: localCurrent,
+    };
+  }
+
+  const tKey = effectiveId.toLowerCase();
   const nextAssignments = (localCurrent.teacherAssignments || []).map((a) => {
     if (a.id !== params.assignmentId) return a;
     return {
@@ -1132,7 +1249,7 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
         ...(a.submissions || {}),
         [tKey]: {
           ...(a.submissions?.[tKey] || {}),
-          teacherId: params.teacherId,
+          teacherId: effectiveId,
           teacherName: params.teacherName,
           status: 'submitted' as const,
           note: params.note || a.submissions?.[tKey]?.note || 'कार्य पूरा करके भेजा गया',
@@ -1149,12 +1266,13 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
   const savedLocal = saveLocalAcademicsConfig(nextConfig);
   realtimeSync.broadcastUpdate('academics', 'teacherAssignmentSubmitted', {
     assignmentId: params.assignmentId,
-    teacherId: params.teacherId,
+    teacherId: effectiveId,
   });
 
   return {
-    success: syncRes.serverOk || syncRes.sheetSynced,
+    success: true,
     sheetSynced: syncRes.sheetSynced,
+    sheetError: syncRes.sheetError,
     config: savedLocal,
   };
 };

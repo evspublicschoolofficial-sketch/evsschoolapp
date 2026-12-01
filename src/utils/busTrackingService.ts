@@ -5279,6 +5279,9 @@ function handleGetAcademicsConfig(ss) {
 }
 
 function handleSaveAcademicsConfig(ss, data) {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(15000); } catch (eLock) {}
+  try {
   ensureFeatureBackupTabs(ss);
   var cfg = data.config ? (typeof data.config === "string" ? JSON.parse(data.config) : data.config) : data;
   if (typeof cfg === "string") {
@@ -5415,17 +5418,55 @@ function handleSaveAcademicsConfig(ss, data) {
     }
   }
 
-  // 4C. Replace Teacher_Assignments rows
+  // 4C. Merge & Update Teacher_Assignments rows (never lose concurrent teacher submissions)
   var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
   if (assignSheet) {
     var assignHeader = ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"];
+    var existingAssignSubsMap = {};
+    if (assignSheet.getLastRow() >= 2) {
+      var prevAssignVals = assignSheet.getDataRange().getValues();
+      for (var pa = 1; pa < prevAssignVals.length; pa++) {
+        var paId = String(prevAssignVals[pa][0] || "").trim();
+        if (!paId) continue;
+        try {
+          existingAssignSubsMap[paId] = prevAssignVals[pa][12] ? JSON.parse(String(prevAssignVals[pa][12])) : {};
+        } catch (ePa) {
+          existingAssignSubsMap[paId] = {};
+        }
+      }
+    }
     assignSheet.clearContents();
     assignSheet.appendRow(assignHeader);
     var assignList = Array.isArray(cfg.teacherAssignments) ? cfg.teacherAssignments : [];
     if (assignList.length > 0) {
       var assignRowsOut = assignList.map(function(a) {
+        var aId = String(a.id || "");
+        var incSubs = (a.submissions && typeof a.submissions === "object") ? a.submissions : {};
+        var oldSubs = existingAssignSubsMap[aId] || {};
+        var mergedSubs = {};
+        for (var ok in oldSubs) {
+          if (oldSubs.hasOwnProperty(ok)) mergedSubs[ok] = oldSubs[ok];
+        }
+        for (var ik in incSubs) {
+          if (!incSubs.hasOwnProperty(ik)) continue;
+          var prevS = mergedSubs[ik];
+          var newS = incSubs[ik];
+          if (!prevS) {
+            mergedSubs[ik] = newS;
+          } else {
+            var pTs = String(prevS.verifiedAt || prevS.submittedAt || "");
+            var nTs = String(newS.verifiedAt || newS.submittedAt || "");
+            if (prevS.status === "submitted" && newS.status === "assigned") {
+              mergedSubs[ik] = prevS;
+            } else if (pTs && nTs && pTs > nTs && prevS.status === "submitted" && newS.status !== "verified" && newS.status !== "revision") {
+              mergedSubs[ik] = prevS;
+            } else {
+              mergedSubs[ik] = newS;
+            }
+          }
+        }
         return [
-          String(a.id || ""),
+          aId,
           String(a.sessionId || "2026-27"),
           String(a.title || ""),
           String(a.description || ""),
@@ -5437,7 +5478,7 @@ function handleSaveAcademicsConfig(ss, data) {
           String(a.createdBy || "Manager"),
           String(a.createdAt || nowIst),
           a.isClosed ? "true" : "false",
-          JSON.stringify((a.submissions && typeof a.submissions === "object") ? a.submissions : {})
+          JSON.stringify(mergedSubs)
         ];
       });
       assignSheet.getRange(2, 1, assignRowsOut.length, assignHeader.length).setValues(assignRowsOut);
@@ -5475,13 +5516,20 @@ function handleSaveAcademicsConfig(ss, data) {
     }
   } catch (eStSync) {}
 
+  SpreadsheetApp.flush();
   return ContentService.createTextOutput(JSON.stringify({
     status: "success",
     message: "Academics_Config, Class_Sections, Class_Timetable, Teacher_Substitutions & Teacher_Period_Proposals saved to Google Sheet!"
   })).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    try { lock.releaseLock(); } catch (eRel) {}
+  }
 }
 
 function handleSaveTeacherPeriodProposals(ss, data) {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(15000); } catch (eLock) {}
+  try {
   ensureFeatureBackupTabs(ss);
   var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
   var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"];
@@ -5502,12 +5550,14 @@ function handleSaveTeacherPeriodProposals(ss, data) {
   var existingVals = propSheet.getLastRow() >= 2 ? propSheet.getDataRange().getValues() : [];
   var keptRows = [];
   var tidLower = teacherId.toLowerCase();
+  var tNameLower = teacherName.toLowerCase();
   for (var i = 1; i < existingVals.length; i++) {
     var row = existingVals[i];
     if (!row[0] && !row[2]) continue;
     var rSess = String(row[1] || "").trim();
     var rTid = String(row[2] || "").trim().toLowerCase();
-    if (rSess === sessionId && rTid === tidLower) continue;
+    var rName = String(row[3] || "").trim().toLowerCase();
+    if (rSess === sessionId && (rTid === tidLower || (!rTid && tNameLower && rName === tNameLower))) continue;
     keptRows.push(row.slice(0, propHeader.length));
   }
 
@@ -5541,19 +5591,28 @@ function handleSaveTeacherPeriodProposals(ss, data) {
   if (keptRows.length > 0) {
     propSheet.getRange(2, 1, keptRows.length, propHeader.length).setValues(keptRows);
   }
+  SpreadsheetApp.flush();
 
   return ContentService.createTextOutput(JSON.stringify({
     status: "success",
     count: incoming.length,
     message: "Teacher period proposals saved to Google Sheet!"
   })).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    try { lock.releaseLock(); } catch (eRel2) {}
+  }
 }
 
 function handleSubmitTeacherAssignment(ss, data) {
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(15000); } catch (eLock) {}
+  try {
   ensureFeatureBackupTabs(ss);
   var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
-  if (!assignSheet || assignSheet.getLastRow() < 2) {
-    return ContentService.createTextOutput(JSON.stringify({ status: "success", updated: false })).setMimeType(ContentService.MimeType.JSON);
+  var assignHeader = ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"];
+  if (!assignSheet) {
+    assignSheet = ss.insertSheet("Teacher_Assignments");
+    assignSheet.appendRow(assignHeader);
   }
   var assignId = String(data.assignmentId || "").trim();
   var teacherId = String(data.teacherId || "").trim();
@@ -5561,29 +5620,71 @@ function handleSubmitTeacherAssignment(ss, data) {
   var note = String(data.note || "").trim();
   var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
   var submittedAt = String(data.submittedAt || nowIst);
-  var vals = assignSheet.getDataRange().getValues();
-  for (var i = 1; i < vals.length; i++) {
-    if (String(vals[i][0] || "").trim() === assignId) {
-      var subs = {};
-      try {
-        if (vals[i][12] && String(vals[i][12]).trim()) subs = JSON.parse(String(vals[i][12]));
-      } catch (e) {}
-      var tKey = teacherId.toLowerCase();
-      subs[tKey] = {
-        teacherId: teacherId,
-        teacherName: teacherName || (subs[tKey] && subs[tKey].teacherName) || "",
-        status: "submitted",
-        note: note || "कार्य पूरा करके भेजा गया",
-        submittedAt: submittedAt
-      };
-      assignSheet.getRange(i + 1, 13).setValue(JSON.stringify(subs));
-      break;
+  var tKey = (teacherId || teacherName).toLowerCase();
+  var subEntry = {
+    teacherId: teacherId || teacherName,
+    teacherName: teacherName || "",
+    status: "submitted",
+    note: note || "कार्य पूरा करके भेजा गया",
+    submittedAt: submittedAt
+  };
+
+  var found = false;
+  if (assignSheet.getLastRow() >= 2) {
+    var vals = assignSheet.getDataRange().getValues();
+    for (var i = 1; i < vals.length; i++) {
+      if (String(vals[i][0] || "").trim() === assignId) {
+        var subs = {};
+        try {
+          if (vals[i][12] && String(vals[i][12]).trim()) subs = JSON.parse(String(vals[i][12]));
+        } catch (e) {}
+        subs[tKey] = {
+          teacherId: subEntry.teacherId,
+          teacherName: subEntry.teacherName || (subs[tKey] && subs[tKey].teacherName) || "",
+          status: "submitted",
+          note: note || (subs[tKey] && subs[tKey].note) || "कार्य पूरा करके भेजा गया",
+          submittedAt: submittedAt
+        };
+        assignSheet.getRange(i + 1, 13).setValue(JSON.stringify(subs));
+        found = true;
+        break;
+      }
     }
   }
+
+  if (!found && assignId) {
+    var meta = data.assignmentMeta || {};
+    if (typeof meta === "string") {
+      try { meta = JSON.parse(meta); } catch (eM) { meta = {}; }
+    }
+    var newSubs = {};
+    newSubs[tKey] = subEntry;
+    assignSheet.appendRow([
+      assignId,
+      String(meta.sessionId || "2026-27"),
+      String(meta.title || data.title || "प्रबंधन असाइनमेंट"),
+      String(meta.description || ""),
+      String(meta.category || "custom"),
+      String(meta.priority || "normal"),
+      String(meta.dueDate || ""),
+      String(meta.dueLabel || ""),
+      JSON.stringify(Array.isArray(meta.targetTeacherIds) ? meta.targetTeacherIds : ["ALL"]),
+      String(meta.createdBy || "Manager"),
+      String(meta.createdAt || submittedAt),
+      "false",
+      JSON.stringify(newSubs)
+    ]);
+    found = true;
+  }
+
+  SpreadsheetApp.flush();
   return ContentService.createTextOutput(JSON.stringify({
     status: "success",
-    updated: true
+    updated: found
   })).setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    try { lock.releaseLock(); } catch (eRel3) {}
+  }
 }
 
 // =========================================================================

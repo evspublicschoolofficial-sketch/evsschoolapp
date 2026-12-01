@@ -42,7 +42,8 @@ type AcademicsSubTab = 'timetable' | 'proposals' | 'sections' | 'periods' | 'wor
 interface AcademicsManagerViewProps {
   config: AcademicsConfigSnapshot;
   onSaveConfig: (
-    next: AcademicsConfigSnapshot
+    next: AcademicsConfigSnapshot,
+    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
   ) => Promise<{ sheetSynced?: boolean; sheetError?: string } | void> | void;
   onRefreshFromSheet?: () => Promise<boolean | void> | void;
   onOpenSheetSetup?: () => void;
@@ -104,10 +105,14 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const commitConfig = async (next: AcademicsConfigSnapshot, msg?: string) => {
+  const commitConfig = async (
+    next: AcademicsConfigSnapshot,
+    msg?: string,
+    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
+  ) => {
     setSaving(true);
     try {
-      const res = await onSaveConfig(next);
+      const res = await onSaveConfig(next, options);
       if (res && typeof res === 'object') {
         if (res.sheetSynced) {
           setLastSheetSyncState('synced');
@@ -240,7 +245,11 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
   const handleDeleteProposal = async (proposalId: string) => {
     const nextList = (config.teacherProposals || []).filter((p) => p.id !== proposalId);
-    await commitConfig({ ...config, teacherProposals: nextList }, '🗑️ प्रस्ताव हटाया गया');
+    await commitConfig(
+      { ...config, teacherProposals: nextList },
+      '🗑️ प्रस्ताव हटाया गया',
+      { deletedProposalIds: [proposalId] }
+    );
   };
 
   // =========================================================================
@@ -1311,6 +1320,20 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onRefreshFromSheet && (
+                    <button
+                      type="button"
+                      onClick={handleManualSheetRefresh}
+                      disabled={isSheetSyncing}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-sm"
+                    >
+                      <i
+                        className={`fa-solid ${isSheetSyncing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
+                        aria-hidden="true"
+                      ></i>
+                      <span>{isSheetSyncing ? 'रिफ्रेश हो रहा...' : '🔄 लाइव रिफ्रेश'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>

@@ -5,12 +5,15 @@ import {
   SchoolUser,
   TeacherAssignmentCategory,
   TeacherAssignmentPriority,
+  TeacherAssignmentSubmission,
 } from '../types';
 import {
   createTeacherAssignmentId,
+  fetchAcademicsConfigFromServer,
   getTeacherAssignmentSubmission,
   getTeachersOnly,
   isAssignmentTargetedToTeacher,
+  resolveTeacherCanonicalId,
 } from '../utils/academicsHelper';
 import { getLocalTimestamp } from '../utils/localTime';
 
@@ -19,8 +22,10 @@ interface ManagerTeacherAssignmentsViewProps {
   users: SchoolUser[];
   managerName: string;
   onSaveConfig: (
-    next: AcademicsConfigSnapshot
+    next: AcademicsConfigSnapshot,
+    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
   ) => Promise<{ sheetSynced?: boolean; sheetError?: string } | void> | void;
+  onRefreshFromServer?: () => Promise<boolean | void> | void;
   onOpenTimetableInbox?: () => void;
 }
 
@@ -92,6 +97,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   users,
   managerName,
   onSaveConfig,
+  onRefreshFromServer,
   onOpenTimetableInbox,
 }) => {
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
@@ -104,6 +110,8 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   const [targetAll, setTargetAll] = useState<boolean>(true);
   const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [sheetSyncBanner, setSheetSyncBanner] = useState<'idle' | 'synced' | 'server_only'>('idle');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [revisionBox, setRevisionBox] = useState<{ taskId: string; teacherKey: string; text: string } | null>(null);
@@ -120,6 +128,30 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  const handleManualRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      let synced = false;
+      if (onRefreshFromServer) {
+        const res = await onRefreshFromServer();
+        synced = res !== false;
+      } else {
+        await fetchAcademicsConfigFromServer(true);
+      }
+      setSheetSyncBanner(synced ? 'synced' : 'server_only');
+      showToast(
+        synced
+          ? '🔄 सभी शिक्षकों के ताज़ा असाइनमेंट व Sheet डेटा अपडेट हो गए!'
+          : '🔄 सर्वर से ताज़ा असाइनमेंट अपडेट हो गए (अन्य डिवाइस से सिंक के लिए Apps Script Deploy जांचें)'
+      );
+    } catch {
+      showToast('⚠️ रिफ्रेश करने में समस्या आई, कृपया पुनः प्रयास करें');
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const applyPreset = (preset: (typeof ASSIGNMENT_PRESETS)[number]) => {
@@ -163,15 +195,17 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
         teacherAssignments: [newTask, ...(config.teacherAssignments || [])],
       };
       const res = await onSaveConfig(nextCfg);
+      const synced = Boolean(res && typeof res === 'object' && res.sheetSynced);
+      setSheetSyncBanner(synced ? 'synced' : 'server_only');
       setExpandedTaskId(newTask.id);
       if (category === 'custom') {
         setTitle('');
         setDescription('');
       }
       showToast(
-        res && typeof res === 'object' && res.sheetSynced
+        synced
           ? '✅ असाइनमेंट सभी चयनित शिक्षकों के पोर्टल पर भेज दिया गया व Sheet में सेव हुआ!'
-          : '✅ असाइनमेंट शिक्षकों के पोर्टल पर लाइव भेज दिया गया!'
+          : '✅ असाइनमेंट पोर्टल पर सेव हुआ (2-वे Sheet सिंक के लिए Apps Script New Version Deploy करें)'
       );
     } finally {
       setSaving(false);
@@ -184,28 +218,52 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
     status: 'verified' | 'revision',
     feedback?: string
   ) => {
-    const tKey = String(teacher.User_ID || '').trim().toLowerCase();
+    const canonicalId = resolveTeacherCanonicalId(teacher) || String(teacher.Name || '').trim();
+    const tKey = canonicalId.toLowerCase();
+    const aliasTokens = new Set(
+      [teacher.User_ID, teacher.Username, teacher.Mobile_number, teacher.Name, canonicalId]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
     const nowTs = getLocalTimestamp();
     const nextList = (config.teacherAssignments || []).map((a) => {
       if (a.id !== taskId) return a;
       const existingSub = getTeacherAssignmentSubmission(a, teacher);
+      const cleanedSubs: Record<string, TeacherAssignmentSubmission> = {};
+      (Object.entries(a.submissions || {}) as Array<[string, TeacherAssignmentSubmission]>).forEach(
+        ([k, val]) => {
+          const keyLower = k.trim().toLowerCase();
+          const valIdLower = String(val?.teacherId || '').trim().toLowerCase();
+          const valNameLower = String(val?.teacherName || '').trim().toLowerCase();
+          if (
+            keyLower !== tKey &&
+            (aliasTokens.has(keyLower) ||
+              (valIdLower && aliasTokens.has(valIdLower)) ||
+              (valNameLower && aliasTokens.has(valNameLower)))
+          ) {
+            return;
+          }
+          cleanedSubs[k] = val;
+        }
+      );
+      cleanedSubs[tKey] = {
+        ...existingSub,
+        teacherId: canonicalId,
+        teacherName: teacher.Name || existingSub.teacherName || canonicalId,
+        status,
+        verifiedBy: managerName || 'Manager',
+        verifiedAt: nowTs,
+        managerFeedback: status === 'revision' ? feedback || 'कृपया सुधार करके पुनः भेजें' : '',
+      };
       return {
         ...a,
-        submissions: {
-          ...(a.submissions || {}),
-          [tKey]: {
-            ...existingSub,
-            teacherId: teacher.User_ID,
-            teacherName: teacher.Name,
-            status,
-            verifiedBy: managerName || 'Manager',
-            verifiedAt: nowTs,
-            managerFeedback: status === 'revision' ? feedback || 'कृपया सुधार करके पुनः भेजें' : '',
-          },
-        },
+        submissions: cleanedSubs,
       };
     });
-    await onSaveConfig({ ...config, teacherAssignments: nextList });
+    const res = await onSaveConfig({ ...config, teacherAssignments: nextList });
+    if (res && typeof res === 'object') {
+      setSheetSyncBanner(res.sheetSynced ? 'synced' : 'server_only');
+    }
     setRevisionBox(null);
     showToast(
       status === 'verified'
@@ -219,11 +277,16 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
     const targetTeachers = teachers.filter((t) => isAssignmentTargetedToTeacher(task, t));
     const nextSubs = { ...(task.submissions || {}) };
     let count = 0;
+
     for (const t of targetTeachers) {
-      const k = String(t.User_ID || '').trim().toLowerCase();
-      if (nextSubs[k]?.status === 'submitted') {
+      const sub = getTeacherAssignmentSubmission(task, t);
+      if (sub.status === 'submitted') {
+        const canonicalId = resolveTeacherCanonicalId(t) || String(t.Name || '').trim();
+        const k = canonicalId.toLowerCase();
         nextSubs[k] = {
-          ...nextSubs[k],
+          ...sub,
+          teacherId: canonicalId,
+          teacherName: t.Name || sub.teacherName || canonicalId,
           status: 'verified',
           verifiedBy: managerName || 'Manager',
           verifiedAt: nowTs,
@@ -231,6 +294,20 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
         count++;
       }
     }
+
+    // Also verify any submitted entries stored under keys not matching targetTeachers directly
+    Object.entries(nextSubs).forEach(([k, val]) => {
+      if (val?.status === 'submitted') {
+        nextSubs[k] = {
+          ...val,
+          status: 'verified',
+          verifiedBy: managerName || 'Manager',
+          verifiedAt: nowTs,
+        };
+        count++;
+      }
+    });
+
     if (count === 0) return;
     const nextList = (config.teacherAssignments || []).map((a) =>
       a.id === task.id ? { ...a, submissions: nextSubs } : a
@@ -248,7 +325,10 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
 
   const handleDeleteTask = async (taskId: string) => {
     const nextList = (config.teacherAssignments || []).filter((a) => a.id !== taskId);
-    await onSaveConfig({ ...config, teacherAssignments: nextList });
+    await onSaveConfig(
+      { ...config, teacherAssignments: nextList },
+      { deletedAssignmentIds: [taskId] }
+    );
     showToast('🗑️ असाइनमेंट हटाया गया');
   };
 
@@ -261,28 +341,51 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       )}
 
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#0c2340] text-amber-300 flex items-center justify-center text-lg shrink-0">
-            <i className="fa-solid fa-thumbtack" aria-hidden="true"></i>
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#0c2340] text-amber-300 flex items-center justify-center text-lg shrink-0">
+              <i className="fa-solid fa-thumbtack" aria-hidden="true"></i>
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-black text-slate-900">
+                📌 शिक्षकों को कार्य सौंपें व ट्रैक करें (Teacher Assignments)
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                यहाँ से जो भी कार्य भेजेंगे वह हर शिक्षक के पोर्टल में सबसे ऊपर Urgent Assignment की तरह दिखेगा ताकि वे तुरंत पूरा करके भेजें।
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base sm:text-lg font-black text-slate-900">
-              📌 शिक्षकों को कार्य सौंपें व ट्रैक करें (Teacher Assignments)
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              यहाँ से जो भी कार्य भेजेंगे वह हर शिक्षक के पोर्टल में सबसे ऊपर Urgent Assignment की तरह दिखेगा ताकि वे तुरंत पूरा करके भेजें।
-            </p>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-xs"
+            >
+              <i
+                className={`fa-solid ${refreshing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
+                aria-hidden="true"
+              ></i>
+              <span>{refreshing ? 'रिफ्रेश हो रहा...' : '🔄 लाइव रिफ्रेश (Sync)'}</span>
+            </button>
+            {onOpenTimetableInbox && (
+              <button
+                type="button"
+                onClick={onOpenTimetableInbox}
+                className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-xs font-black cursor-pointer"
+              >
+                📅 टीचर पीरियड वेरिफाई इनबॉक्स →
+              </button>
+            )}
           </div>
         </div>
-        {onOpenTimetableInbox && (
-          <button
-            type="button"
-            onClick={onOpenTimetableInbox}
-            className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-xs font-black cursor-pointer shrink-0"
-          >
-            📅 टीचर पीरियड वेरिफाई इनबॉक्स →
-          </button>
+        {sheetSyncBanner === 'server_only' && (
+          <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950">
+            ⚠️ अन्य मोबाइल या Shared Link से आने वाले असाइनमेंट भी एक साथ दिखने के लिए कृपया{' '}
+            <span className="underline">Sheet Sync → ⚙️ Apps Script कोड</span> को एक बार{' '}
+            <span className="font-black">New Version Deploy</span> करें।
+          </div>
         )}
       </div>
 
@@ -395,15 +498,16 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
 
           {!targetAll && (
             <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-              {teachers.map((t) => {
-                const checked = selectedTeacherIds.includes(t.User_ID);
+              {teachers.map((t, tIdx) => {
+                const tid = resolveTeacherCanonicalId(t) || String(t.Name || `teacher_${tIdx}`);
+                const checked = selectedTeacherIds.includes(tid);
                 return (
                   <button
-                    key={t.User_ID}
+                    key={tid}
                     type="button"
                     onClick={() =>
                       setSelectedTeacherIds((prev) =>
-                        checked ? prev.filter((id) => id !== t.User_ID) : [...prev, t.User_ID]
+                        checked ? prev.filter((id) => id !== tid) : [...prev, tid]
                       )
                     }
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
@@ -445,17 +549,55 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
         ) : (
           assignments.map((task) => {
             const targetTeachers = teachers.filter((t) => isAssignmentTargetedToTeacher(task, t));
-            const subRows = targetTeachers.map((t) => ({
-              teacher: t,
-              sub: getTeacherAssignmentSubmission(task, t),
-            }));
+            const matchedTokens = new Set<string>();
+            const subRows = targetTeachers.map((t) => {
+              const sub = getTeacherAssignmentSubmission(task, t);
+              [t.User_ID, t.Username, t.Mobile_number, t.Name, sub.teacherId, sub.teacherName]
+                .map((v) => String(v || '').trim().toLowerCase())
+                .filter(Boolean)
+                .forEach((tok) => matchedTokens.add(tok));
+              return { teacher: t, sub };
+            });
+
+            // Include any submissions stored under unmapped keys/IDs so no teacher submission is ever hidden
+            (Object.entries(task.submissions || {}) as Array<[string, TeacherAssignmentSubmission]>).forEach(
+              ([k, entrySub]) => {
+                if (!entrySub || entrySub.status === 'assigned') return;
+                const kLow = k.trim().toLowerCase();
+                const idLow = String(entrySub.teacherId || '').trim().toLowerCase();
+                const nameLow = String(entrySub.teacherName || '').trim().toLowerCase();
+                if (
+                  (kLow && matchedTokens.has(kLow)) ||
+                  (idLow && matchedTokens.has(idLow)) ||
+                  (nameLow && matchedTokens.has(nameLow))
+                ) {
+                  return;
+                }
+                if (kLow) matchedTokens.add(kLow);
+                if (idLow) matchedTokens.add(idLow);
+                if (nameLow) matchedTokens.add(nameLow);
+                subRows.push({
+                  teacher: {
+                    User_ID: entrySub.teacherId || k,
+                    Name: entrySub.teacherName || entrySub.teacherId || k,
+                    Username: entrySub.teacherId || k,
+                    Password: '',
+                    Mobile_number: '',
+                    Designation: 'Teacher',
+                  } as SchoolUser,
+                  sub: entrySub,
+                });
+              }
+            );
+
             const submittedCount = subRows.filter((r) => r.sub.status === 'submitted').length;
             const verifiedCount = subRows.filter((r) => r.sub.status === 'verified').length;
             const pendingCount = subRows.filter(
               (r) => r.sub.status === 'assigned' || r.sub.status === 'revision'
             ).length;
             const doneTotal = submittedCount + verifiedCount;
-            const pct = targetTeachers.length > 0 ? Math.round((doneTotal / targetTeachers.length) * 100) : 0;
+            const totalTargetCount = subRows.length;
+            const pct = totalTargetCount > 0 ? Math.round((doneTotal / totalTargetCount) * 100) : 0;
             const isExpanded = expandedTaskId === task.id;
 
             return (
@@ -509,7 +651,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                         onClick={() => setExpandedTaskId(isExpanded ? null : task.id)}
                         className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer border border-indigo-200"
                       >
-                        {isExpanded ? 'सूची छुपाएं ▲' : `शिक्षक स्थिति (${doneTotal}/${targetTeachers.length}) ▼`}
+                        {isExpanded ? 'सूची छुपाएं ▲' : `शिक्षक स्थिति (${doneTotal}/${totalTargetCount}) ▼`}
                       </button>
                       <button
                         type="button"
@@ -533,7 +675,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-slate-600">
                       <span>
-                        प्रगति: {doneTotal}/{targetTeachers.length} पूर्ण ({pct}%) ·{' '}
+                        प्रगति: {doneTotal}/{totalTargetCount} पूर्ण ({pct}%) ·{' '}
                         <span className="text-amber-700">{pendingCount} बाकी</span> ·{' '}
                         <span className="text-indigo-700">{submittedCount} वेरिफिकेशन बाकी</span> ·{' '}
                         <span className="text-emerald-700">{verifiedCount} स्वीकृत</span>
@@ -551,12 +693,14 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                 {/* Teacher-by-Teacher Status Table */}
                 {isExpanded && (
                   <div className="border-t border-slate-200 bg-slate-50/70 divide-y divide-slate-200">
-                    {subRows.map(({ teacher, sub }) => {
-                      const tKey = String(teacher.User_ID || '').trim().toLowerCase();
+                    {subRows.map(({ teacher, sub }, rowIdx) => {
+                      const tKey = (resolveTeacherCanonicalId(teacher) || String(teacher.Name || `row_${rowIdx}`))
+                        .trim()
+                        .toLowerCase();
                       const isRev =
                         revisionBox?.taskId === task.id && revisionBox?.teacherKey === tKey;
                       return (
-                        <div key={teacher.User_ID} className="px-4 py-2.5 space-y-2">
+                        <div key={`${tKey}_${rowIdx}`} className="px-4 py-2.5 space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div className="space-y-0.5">
                               <div className="flex flex-wrap items-center gap-2">

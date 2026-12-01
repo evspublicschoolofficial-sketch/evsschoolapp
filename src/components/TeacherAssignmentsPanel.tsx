@@ -6,8 +6,10 @@ import {
   TeacherAssignmentCategory,
 } from '../types';
 import {
+  fetchAcademicsConfigFromServer,
   getTeacherAssignmentSubmission,
   isAssignmentTargetedToTeacher,
+  resolveTeacherCanonicalId,
   submitTeacherAssignmentCompletionToServer,
 } from '../utils/academicsHelper';
 import type { TeacherTabId } from './TeacherLeftSidebar';
@@ -96,12 +98,24 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState<string>('');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [fullFilter, setFullFilter] = useState<'actionable' | 'submitted' | 'verified' | 'all'>(
     'actionable'
   );
 
-  const myTeacherId = String(teacherUser.User_ID || '').trim().toLowerCase();
+  const teacherMatchKeys = useMemo(() => {
+    return new Set(
+      [
+        teacherUser.User_ID,
+        teacherUser.Username,
+        teacherUser.Mobile_number,
+        teacherUser.Name,
+      ]
+        .map((v) => String(v || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+  }, [teacherUser]);
 
   // Direct Manager-assigned tasks targeting this teacher
   const myManagerAssignments = useMemo(() => {
@@ -119,12 +133,13 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
 
   // Existing period proposals for this teacher
   const myProposals = useMemo(() => {
-    return (config.teacherProposals || []).filter(
-      (p) =>
-        p.sessionId === config.activeSessionId &&
-        String(p.teacherId || '').trim().toLowerCase() === myTeacherId
-    );
-  }, [config.teacherProposals, config.activeSessionId, myTeacherId]);
+    return (config.teacherProposals || []).filter((p) => {
+      if (p.sessionId !== config.activeSessionId) return false;
+      const pTid = String(p.teacherId || '').trim().toLowerCase();
+      const pName = String(p.teacherName || '').trim().toLowerCase();
+      return (pTid && teacherMatchKeys.has(pTid)) || (pName && teacherMatchKeys.has(pName));
+    });
+  }, [config.teacherProposals, config.activeSessionId, teacherMatchKeys]);
 
   const rejectedProposalsCount = useMemo(
     () => myProposals.filter((p) => p.status === 'rejected').length,
@@ -229,19 +244,61 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
 
   const totalActionRequired = categorizedManagerTasks.actionable.length + autoSystemTasks.length;
 
+  const handleRefreshTasks = async () => {
+    setRefreshing(true);
+    try {
+      const fresh = await fetchAcademicsConfigFromServer(true);
+      onConfigUpdated(fresh);
+      setToastMsg({ type: 'success', text: '🔄 असाइनमेंट सूची ताज़ा हो गई!' });
+      setTimeout(() => setToastMsg(null), 2500);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const handleMarkCompleteAndSend = async (assignment: ManagerTeacherAssignment) => {
+    const canonicalId = resolveTeacherCanonicalId(teacherUser);
+    if (!canonicalId) {
+      setToastMsg({
+        type: 'error',
+        text: '⚠️ आपकी टीचर आईडी नहीं मिली — कृपया दोबारा लॉगिन करें।',
+      });
+      return;
+    }
     setSubmittingId(assignment.id);
     try {
       const res = await submitTeacherAssignmentCompletionToServer({
         assignmentId: assignment.id,
-        teacherId: teacherUser.User_ID,
+        teacherId: canonicalId,
         teacherName: teacherUser.Name,
         note: completionNote.trim() || 'कार्य पूरा करके मैनेजर सर को भेज दिया गया है',
+        assignmentMeta: {
+          sessionId: assignment.sessionId,
+          title: assignment.title,
+          description: assignment.description,
+          category: assignment.category,
+          priority: assignment.priority,
+          dueDate: assignment.dueDate,
+          dueLabel: assignment.dueLabel,
+          targetTeacherIds: assignment.targetTeacherIds,
+          createdBy: assignment.createdBy,
+          createdAt: assignment.createdAt,
+        },
       });
+      if (!res.success) {
+        setToastMsg({
+          type: 'error',
+          text: `⚠️ भेजा नहीं जा सका: ${res.sheetError || 'इंटरनेट जांचकर दोबारा भेजें'}`,
+        });
+        return;
+      }
       onConfigUpdated(res.config);
       setCompletingId(null);
       setCompletionNote('');
-      setToastMsg(`✅ "${assignment.title}" पूरा करके मैनेजर को भेज दिया गया!`);
+      setToastMsg({
+        type: 'success',
+        text: `✅ "${assignment.title}" पूरा करके मैनेजर को भेज दिया गया!`,
+      });
       setTimeout(() => setToastMsg(null), 4000);
     } finally {
       setSubmittingId(null);
@@ -284,18 +341,35 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenTargetModule('assignments')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 text-xs font-bold border border-white/20 cursor-pointer whitespace-nowrap self-start sm:self-auto"
-          >
-            सभी असाइनमेंट ({myManagerAssignments.length + autoSystemTasks.length}) →
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={handleRefreshTasks}
+              disabled={refreshing}
+              className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/20 cursor-pointer whitespace-nowrap"
+              title="ताज़ा असाइनमेंट लोड करें"
+            >
+              <i className={`fa-solid fa-rotate-right ${refreshing ? 'fa-spin' : ''}`}></i>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenTargetModule('assignments')}
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 text-xs font-bold border border-white/20 cursor-pointer whitespace-nowrap"
+            >
+              सभी असाइनमेंट ({myManagerAssignments.length + autoSystemTasks.length}) →
+            </button>
+          </div>
         </div>
 
         {toastMsg && (
-          <div className="mx-4 mt-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-black">
-            {toastMsg}
+          <div
+            className={`mx-4 mt-3 p-2.5 rounded-xl border text-xs font-black ${
+              toastMsg.type === 'error'
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            }`}
+          >
+            {toastMsg.text}
           </div>
         )}
 

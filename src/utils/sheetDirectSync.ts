@@ -148,6 +148,39 @@ export async function directPostToSheet(
       if (candidate.length < 7500 && !photoVal.startsWith('data:')) {
         getUrl = candidate;
       }
+    } else if (action === 'submitTeacherAssignment') {
+      const params = new URLSearchParams({
+        action: 'submitTeacherAssignment',
+        assignmentId: String(payload.assignmentId || ''),
+        teacherId: String(payload.teacherId || ''),
+        teacherName: String(payload.teacherName || ''),
+        note: String(payload.note || ''),
+        submittedAt: String(payload.submittedAt || ''),
+      });
+      if (payload.assignmentMeta) {
+        params.set(
+          'assignmentMeta',
+          typeof payload.assignmentMeta === 'string'
+            ? payload.assignmentMeta
+            : JSON.stringify(payload.assignmentMeta)
+        );
+      }
+      const candidate = `${targetUrl}?${params.toString()}`;
+      if (candidate.length < 7500) getUrl = candidate;
+    } else if (action === 'saveTeacherPeriodProposals') {
+      const propStr =
+        typeof payload.proposals === 'string'
+          ? payload.proposals
+          : JSON.stringify(payload.proposals || []);
+      const params = new URLSearchParams({
+        action: 'saveTeacherPeriodProposals',
+        sessionId: String(payload.sessionId || '2026-27'),
+        teacherId: String(payload.teacherId || ''),
+        teacherName: String(payload.teacherName || ''),
+        proposals: propStr,
+      });
+      const candidate = `${targetUrl}?${params.toString()}`;
+      if (candidate.length < 7500) getUrl = candidate;
     }
 
     if (getUrl) {
