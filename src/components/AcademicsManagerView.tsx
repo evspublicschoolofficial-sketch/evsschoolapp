@@ -39,7 +39,14 @@ import {
   isManagerDesignation,
   parseTimestampMs,
   resolveStudentClassAndSection,
+  scanTimetableConflicts,
 } from '../utils/academicsHelper';
+import {
+  buildStaffGroupPendingWhatsappMessage,
+  buildTeacherTaskWhatsappMessage,
+  buildWhatsappUrl,
+  logWhatsappAlertBackup,
+} from '../utils/whatsappReminders';
 import { getLocalTimestamp } from '../utils/localTime';
 import { TeacherTimetableView } from './TeacherTimetableView';
 import { TeacherAssignmentsPanel } from './TeacherAssignmentsPanel';
@@ -416,11 +423,106 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [masterAxis, setMasterAxis] = useState<'class_by_period' | 'teacher_by_period'>('class_by_period');
   const [masterHighlightTeacherId, setMasterHighlightTeacherId] = useState<string>('');
   const [masterPeriodSetId, setMasterPeriodSetId] = useState<string>(config.periodSets[0]?.id || 'pset_morning');
+  const [showConflictResolver, setShowConflictResolver] = useState<boolean>(false);
+  const [showMissingStaffWa, setShowMissingStaffWa] = useState<boolean>(false);
 
   const masterPeriodSet = useMemo(
     () => config.periodSets.find((p) => p.id === masterPeriodSetId) || config.periodSets[0],
     [config.periodSets, masterPeriodSetId]
   );
+
+  const allWeekConflicts = useMemo(
+    () => scanTimetableConflicts(config, teachers),
+    [config, teachers]
+  );
+
+  const handleQuickSwapConflictTeacher = async (
+    entry: TimetableEntry,
+    newTeacher: SchoolUser
+  ) => {
+    const nextTimetable = config.timetable.map((e) => {
+      if (e.id === entry.id) {
+        return {
+          ...e,
+          teacherId: newTeacher.User_ID || newTeacher.Name,
+          teacherName: newTeacher.Name,
+          combinedWith: undefined,
+        };
+      }
+      return e;
+    });
+    await commitConfig(
+      { ...config, timetable: nextTimetable },
+      `✅ ${getClassName(entry.classKey)}-${entry.sectionName} (${WEEKDAY_LABELS_HI[entry.day]}) अब ${newTeacher.Name} को दे दिया गया!`
+    );
+  };
+
+  const handleQuickMoveConflictSlot = async (
+    entry: TimetableEntry,
+    targetSlot: PeriodSlot
+  ) => {
+    const currentKeyLower = `${entry.classKey}::${entry.sectionName}`.toLowerCase();
+    const newId = `${config.activeSessionId}::${entry.classKey}::${entry.sectionName}::${entry.day}::${targetSlot.id}`;
+    const nextTimetable = config.timetable
+      .filter((e) => e.id !== entry.id && e.id !== newId)
+      .map((e) => {
+        if (
+          e.sessionId === config.activeSessionId &&
+          e.day === entry.day &&
+          e.periodId === entry.periodId &&
+          Array.isArray(e.combinedWith)
+        ) {
+          const filtered = e.combinedWith.filter((k) => k.toLowerCase() !== currentKeyLower);
+          return { ...e, combinedWith: filtered.length > 0 ? filtered : undefined };
+        }
+        return e;
+      });
+    nextTimetable.push({
+      ...entry,
+      id: newId,
+      periodId: targetSlot.id,
+      combinedWith: undefined,
+    });
+    await commitConfig(
+      { ...config, timetable: nextTimetable },
+      `✅ ${getClassName(entry.classKey)}-${entry.sectionName} (${entry.subjectName}) को ${targetSlot.label} में शिफ्ट किया गया!`
+    );
+  };
+
+  const handleQuickDeleteConflictEntry = async (entry: TimetableEntry) => {
+    const currentKeyLower = `${entry.classKey}::${entry.sectionName}`.toLowerCase();
+    const nextTimetable = config.timetable
+      .filter((e) => e.id !== entry.id)
+      .map((e) => {
+        if (
+          e.sessionId === config.activeSessionId &&
+          e.day === entry.day &&
+          e.periodId === entry.periodId &&
+          Array.isArray(e.combinedWith)
+        ) {
+          const filtered = e.combinedWith.filter((k) => k.toLowerCase() !== currentKeyLower);
+          return { ...e, combinedWith: filtered.length > 0 ? filtered : undefined };
+        }
+        return e;
+      });
+    await commitConfig(
+      { ...config, timetable: nextTimetable },
+      `🗑️ ${getClassName(entry.classKey)}-${entry.sectionName} (${WEEKDAY_LABELS_HI[entry.day]}) हटाया गया`
+    );
+  };
+
+  const handleCopyWaText = async (text: string, msg = '📋 WhatsApp संदेश कॉपी हो गया!') => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast(msg);
+      } else {
+        showToast('⚠️ कॉपी सपोर्ट उपलब्ध नहीं — सीधे WhatsApp बटन दबाएं');
+      }
+    } catch {
+      showToast('⚠️ कॉपी नहीं हो सका — सीधे WhatsApp बटन दबाएं');
+    }
+  };
 
   // Cell Editor Modal State (shared between Single-Class Grid & Master School Grid)
   const [editingCell, setEditingCell] = useState<{
@@ -1256,19 +1358,34 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-black">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-black tabular-nums">
                   ✅ {filledCount} / {totalPossibleSlots} पीरियड सेट
                 </span>
                 {combinedSlotCount > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-black">
+                  <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-black tabular-nums">
                     🔗 {combinedSlotCount} Combined
                   </span>
                 )}
                 {conflictSlotCount > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 text-[11px] font-black">
-                    ⚠️ {conflictSlotCount} टकराव (Double Booked)
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowConflictResolver((v) => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 text-[11px] font-black cursor-pointer tabular-nums"
+                  >
+                    ⚠️ {conflictSlotCount} आज टकराव
+                  </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setShowConflictResolver((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer no-print transition-colors ${
+                    allWeekConflicts.length > 0
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
+                  }`}
+                >
+                  🔧 {allWeekConflicts.length > 0 ? `1-क्लिक टकराव समाधान (${allWeekConflicts.length})` : 'टकराव जांचें (0)'}
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -1278,6 +1395,140 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* 1-CLICK SMART CONFLICT RESOLVER PANEL */}
+            {showConflictResolver && (
+              <div className="p-4 rounded-2xl border border-rose-200 bg-rose-50/50 space-y-3 no-print">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                      🔧 1-क्लिक टकराव समाधान (Smart Conflict Resolver · Mon–Sat)
+                    </h4>
+                    <p className="text-[11px] text-slate-600">
+                      जहाँ एक ही शिक्षक एक साथ 2 अलग कक्षाओं में बुक हैं, वहाँ नीचे से खाली शिक्षक को दें या खाली पीरियड में 1 क्लिक में शिफ्ट करें।
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowConflictResolver(false)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    बंद करें ✕
+                  </button>
+                </div>
+
+                {allWeekConflicts.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-black text-emerald-900 text-center">
+                    ✅ बहुत बढ़िया! पूरे सप्ताह (सोमवार से शनिवार) में कोई भी टीचर टकराव नहीं है।
+                  </div>
+                ) : (
+                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                    {allWeekConflicts
+                      .slice()
+                      .sort((a, b) => (a.day === masterDay ? -1 : b.day === masterDay ? 1 : 0))
+                      .map((cg) => (
+                        <div
+                          key={cg.id}
+                          className="bg-white rounded-xl border border-rose-300 p-3 space-y-2.5 shadow-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                            <div className="text-xs font-black text-rose-900">
+                              📅 {WEEKDAY_LABELS_HI[cg.day]} · {cg.slot.label} ({formatTime12Hr(cg.slot.startTime)}) —{' '}
+                              <span className="text-slate-900">{cg.teacherName}</span> एक साथ{' '}
+                              {cg.entries.length} कक्षाओं में हैं
+                            </div>
+                            <span className="text-[11px] font-bold text-emerald-800">
+                              {cg.freeTeachers.length} खाली शिक्षक उपलब्ध
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                            {cg.entries.map(({ entry, freeShiftSlots }) => (
+                              <div
+                                key={entry.id}
+                                className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="font-black text-slate-900">
+                                    {getClassName(entry.classKey)}-{entry.sectionName} ·{' '}
+                                    <span className="text-indigo-800">{entry.subjectName}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openTimetableCellEditor(
+                                          cg.day,
+                                          cg.slot,
+                                          entry.classKey,
+                                          entry.sectionName
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 cursor-pointer"
+                                    >
+                                      ✏️ एडिट
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={saving}
+                                      onClick={() => handleQuickDeleteConflictEntry(entry)}
+                                      className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700 cursor-pointer"
+                                    >
+                                      🗑️ हटाएं
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {cg.freeTeachers.length > 0 && (
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] font-bold text-slate-600">
+                                      1-क्लिक में खाली शिक्षक को दें:
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">
+                                      {cg.freeTeachers.slice(0, 5).map((ft) => (
+                                        <button
+                                          key={ft.User_ID || ft.Name}
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => handleQuickSwapConflictTeacher(entry, ft)}
+                                          className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10px] font-black cursor-pointer"
+                                        >
+                                          → {ft.Name.split(' ')[0]}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {freeShiftSlots.length > 0 && (
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] font-bold text-slate-600">
+                                      या {cg.teacherName.split(' ')[0]} के खाली पीरियड में शिफ्ट करें:
+                                    </div>
+                                    <div className="flex flex-wrap gap-1">
+                                      {freeShiftSlots.slice(0, 4).map((fs) => (
+                                        <button
+                                          key={fs.id}
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => handleQuickMoveConflictSlot(entry, fs)}
+                                          className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[10px] font-black cursor-pointer"
+                                        >
+                                          ⏰ {fs.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Day Tabs + View Mode + Teacher Highlight */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1695,6 +1946,50 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                     </button>
                   );
                 })}
+                {(() => {
+                  const otherPartner = teachingManagers.find(
+                    (m) =>
+                      String(m.User_ID || m.Name || '')
+                        .trim()
+                        .toLowerCase() !==
+                      String(activeTeachingManager.User_ID || activeTeachingManager.Name || '')
+                        .trim()
+                        .toLowerCase()
+                  );
+                  if (!otherPartner) return null;
+                  const waMsg = buildTeacherTaskWhatsappMessage({
+                    teacherName: otherPartner.Name,
+                    taskTitle: 'अपनी कक्षाएं, विषय व पीरियड टाइमटेबल में सेट/अपडेट करें',
+                    dueLabel: 'आज ही',
+                    instructions:
+                      'कृपया Manager Portal -> Academics -> मेरी क्लासेस / टीचिंग में जाकर अपने पीरियड सेव कर दें ताकि मास्टर टाइमटेबल पूरा हो सके।',
+                    senderName: managerName || 'Manager',
+                  });
+                  return (
+                    <a
+                      href={buildWhatsappUrl(otherPartner.Mobile_number, waMsg)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        logWhatsappAlertBackup({
+                          alertType: 'WhatsApp Alert',
+                          recipientType: 'Staff',
+                          recipientId: otherPartner.User_ID || otherPartner.Name,
+                          recipientName: otherPartner.Name,
+                          classOrRole: 'Partner Manager',
+                          mobile: otherPartner.Mobile_number || '',
+                          summary: `Partner Manager Timetable Reminder: ${otherPartner.Name}`,
+                          sentBy: managerName || 'Manager',
+                        }).catch(() => {})
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 whitespace-nowrap"
+                      title={`${otherPartner.Name} को WhatsApp पर याद दिलाएं`}
+                    >
+                      <i className="fa-brands fa-whatsapp"></i>
+                      <span>{otherPartner.Name.split(' ')[0]} को याद दिलाएं</span>
+                    </a>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -1799,6 +2094,18 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                 >
                   🏫 पूरा स्कूल एक साथ देखें (Master View) →
                 </button>
+                {allWeekConflicts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowConflictResolver(true);
+                      setSubTab('master');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                  >
+                    🔧 टकराव ठीक करें ({allWeekConflicts.length}) →
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2017,6 +2324,32 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           .filter((p) => p.status === 'pending' && (proposalConflictsMap.get(p.id)?.length || 0) === 0)
           .map((p) => p.id);
 
+        const staffWithoutPeriods = teachers.filter((t) => {
+          const tUid = String(t.User_ID || '').trim().toLowerCase();
+          const tUname = String(t.Username || '').trim().toLowerCase();
+          const tName = String(t.Name || '').trim().toLowerCase();
+          const hasProposal = sessionProposals.some((p) => {
+            const pId = String(p.teacherId || '').trim().toLowerCase();
+            const pName = String(p.teacherName || '').trim().toLowerCase();
+            return (tUid && pId === tUid) || (tUname && pId === tUname) || (tName && pName === tName);
+          });
+          if (hasProposal) return false;
+          const hasTimetable = config.timetable.some((e) => {
+            if (e.sessionId !== config.activeSessionId) return false;
+            const eId = String(e.teacherId || '').trim().toLowerCase();
+            const eName = String(e.teacherName || '').trim().toLowerCase();
+            return (tUid && eId === tUid) || (tUname && eId === tUname) || (tName && eName === tName);
+          });
+          return !hasTimetable;
+        });
+
+        const missingStaffGroupWaMsg = buildStaffGroupPendingWhatsappMessage({
+          taskTitle: 'अपने सभी पीरियड, कक्षाएं और विषय चुनकर भेजें (Timetable Submission)',
+          dueLabel: 'आज शाम तक',
+          pendingTeacherNames: staffWithoutPeriods.map((u) => u.Name),
+          senderName: managerName || 'Manager',
+        });
+
         return (
           <div className="space-y-4">
             {/* Top Summary & Master Actions */}
@@ -2058,6 +2391,16 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   >
                     ⚡ सभी सुरक्षित ({cleanPendingIds.length}) Verify &amp; Timetable Save करें
                   </button>
+                  {staffWithoutPeriods.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowMissingStaffWa((v) => !v)}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-black cursor-pointer flex items-center gap-1.5"
+                    >
+                      <i className="fa-brands fa-whatsapp text-emerald-600 text-sm"></i>
+                      <span>बाकी स्टाफ को याद दिलाएं ({staffWithoutPeriods.length})</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSubTab('timetable')}
@@ -2067,6 +2410,83 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Staff Who Still Haven't Submitted Periods + WhatsApp Reminder */}
+              {showMissingStaffWa && staffWithoutPeriods.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-300 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="text-xs font-black text-emerald-950">
+                      📲 इन {staffWithoutPeriods.length} शिक्षकों ने अभी तक अपने पीरियड नहीं भेजे हैं:
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={buildWhatsappUrl('', missingStaffGroupWaMsg)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() =>
+                          logWhatsappAlertBackup({
+                            alertType: 'WhatsApp Alert',
+                            recipientType: 'Staff',
+                            recipientId: 'STAFF_GROUP',
+                            recipientName: 'School Staff Group',
+                            classOrRole: 'Teachers',
+                            summary: `Staff Group Timetable Reminder (${staffWithoutPeriods.length} pending)`,
+                            sentBy: managerName || 'Manager',
+                          }).catch(() => {})
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5"
+                      >
+                        <i className="fa-brands fa-whatsapp"></i>
+                        <span>ग्रुप में पूरी लिस्ट भेजें</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyWaText(missingStaffGroupWaMsg)}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-emerald-300 text-emerald-900 text-xs font-bold cursor-pointer"
+                      >
+                        📋 लिस्ट कॉपी करें
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {staffWithoutPeriods.map((u) => {
+                      const singleMsg = buildTeacherTaskWhatsappMessage({
+                        teacherName: u.Name,
+                        taskTitle: 'अपने पीरियड, कक्षाएं और विषय चुनकर भेजें',
+                        dueLabel: 'आज शाम तक',
+                        instructions:
+                          'कृपया Teacher Portal -> मेरा टाइमटेबल व कक्षाएं -> अपना पीरियड भेजें खोलकर अपनी सभी कक्षाएं सबमिट करें।',
+                        senderName: managerName || 'Manager',
+                      });
+                      return (
+                        <a
+                          key={u.User_ID || u.Name}
+                          href={buildWhatsappUrl(u.Mobile_number, singleMsg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            logWhatsappAlertBackup({
+                              alertType: 'WhatsApp Alert',
+                              recipientType: 'Staff',
+                              recipientId: u.User_ID || u.Name,
+                              recipientName: u.Name,
+                              classOrRole: u.Designation || 'Teacher',
+                              mobile: u.Mobile_number || '',
+                              summary: `Timetable Pending Reminder: ${u.Name}`,
+                              sentBy: managerName || 'Manager',
+                            }).catch(() => {})
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-slate-900 flex items-center gap-1.5"
+                          title={u.Mobile_number ? `WhatsApp: ${u.Mobile_number}` : 'WhatsApp पर भेजें'}
+                        >
+                          <i className="fa-brands fa-whatsapp text-emerald-600"></i>
+                          <span>{u.Name}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Filter Tabs */}
               <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">

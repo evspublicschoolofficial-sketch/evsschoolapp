@@ -1495,4 +1495,121 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
   };
 };
 
+export interface TimetableConflictEntrySuggestion {
+  entry: TimetableEntry;
+  freeShiftSlots: PeriodSlot[];
+}
+
+export interface TimetableConflictGroup {
+  id: string;
+  day: WeekdayKey;
+  periodId: string;
+  slot: PeriodSlot;
+  teacherId: string;
+  teacherName: string;
+  entries: TimetableConflictEntrySuggestion[];
+  freeTeachers: SchoolUser[];
+}
+
+export const scanTimetableConflicts = (
+  config: AcademicsConfigSnapshot,
+  teachers: SchoolUser[],
+  dayFilter?: WeekdayKey
+): TimetableConflictGroup[] => {
+  const sessionId = config.activeSessionId;
+  const todayDate = getTodayDateString();
+  const targetDays = dayFilter ? [dayFilter] : WEEKDAYS;
+  const allKnownSlots = config.periodSets.flatMap((ps) => ps.slots);
+  const groups: TimetableConflictGroup[] = [];
+
+  for (const day of targetDays) {
+    const dayEntries = config.timetable.filter(
+      (e) => e.sessionId === sessionId && e.day === day
+    );
+    const bySlotTeacher = new Map<string, TimetableEntry[]>();
+    for (const entry of dayEntries) {
+      const tId = String(entry.teacherId || '').trim();
+      if (!tId) continue;
+      const key = `${entry.periodId}::${tId.toLowerCase()}`;
+      const list = bySlotTeacher.get(key) || [];
+      list.push(entry);
+      bySlotTeacher.set(key, list);
+    }
+
+    bySlotTeacher.forEach((entries, key) => {
+      if (entries.length < 2) return;
+      const periodId = entries[0].periodId;
+      const hasRealConflict = entries.some(
+        (entry) =>
+          findTeacherConflictsAtSlot(config.timetable, {
+            sessionId,
+            day,
+            periodId,
+            teacherId: entry.teacherId,
+            ignoreClassKey: entry.classKey,
+            ignoreSectionName: entry.sectionName,
+            subjectId: entry.subjectId,
+            subjectName: entry.subjectName,
+            combinedWith: entry.combinedWith,
+          }).length > 0
+      );
+      if (!hasRealConflict) return;
+
+      const slot: PeriodSlot =
+        allKnownSlots.find((s) => s.id === periodId) || {
+          id: periodId,
+          periodNumber: 0,
+          label: periodId,
+          startTime: '08:00',
+          endTime: '08:40',
+        };
+      const freeBusy = findFreeAndBusyTeachersAtSlot(
+        config.timetable,
+        config.substitutions,
+        sessionId,
+        day,
+        periodId,
+        todayDate,
+        teachers
+      );
+
+      const tIdLower = String(entries[0].teacherId || '').trim().toLowerCase();
+      const entrySuggestions: TimetableConflictEntrySuggestion[] = entries.map((entry) => {
+        const classPeriodSet = getPeriodSetForClass(config, entry.classKey);
+        const freeShiftSlots = classPeriodSet.slots.filter((candSlot) => {
+          if (candSlot.isBreak || candSlot.id === periodId) return false;
+          const teacherBusyThere = dayEntries.some(
+            (other) =>
+              other.periodId === candSlot.id &&
+              String(other.teacherId || '').trim().toLowerCase() === tIdLower
+          );
+          if (teacherBusyThere) return false;
+          const classBusyThere = dayEntries.some(
+            (other) =>
+              other.periodId === candSlot.id &&
+              other.classKey.toLowerCase() === entry.classKey.toLowerCase() &&
+              other.sectionName.toLowerCase() === entry.sectionName.toLowerCase()
+          );
+          return !classBusyThere;
+        });
+        return { entry, freeShiftSlots };
+      });
+
+      groups.push({
+        id: `${day}::${key}`,
+        day,
+        periodId,
+        slot,
+        teacherId: entries[0].teacherId,
+        teacherName: entries[0].teacherName || 'Teacher',
+        entries: entrySuggestions,
+        freeTeachers: freeBusy.freeTeachers,
+      });
+    });
+  }
+
+  return groups;
+};
+
+
 

@@ -263,3 +263,65 @@ export const buildFeePromiseReminderMessage = (params: {
   );
 };
 
+export const buildTeacherTaskWhatsappMessage = (params: {
+  teacherName: string;
+  taskTitle: string;
+  dueLabel?: string;
+  instructions?: string;
+  isRevision?: boolean;
+  revisionNote?: string;
+  senderName?: string;
+}): string => {
+  const { teacherName, taskTitle, dueLabel, instructions, isRevision, revisionNote, senderName } = params;
+  const dueLine = dueLabel ? `⏰ *अंतिम समय:* ${dueLabel}\n` : '';
+  const instrLine = instructions ? `📋 *निर्देश:* ${instructions}\n` : '';
+  const revLine =
+    isRevision && revisionNote
+      ? `⚠️ *सुधार हेतु टिप्पणी:* ${revisionNote}\n`
+      : '';
+
+  return (
+    `*E.V.S. PUBLIC SCHOOL — स्टाफ कार्य स्मरण (Reminder)*\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `आदरणीय *${teacherName}*,\n\n` +
+    `${
+      isRevision
+        ? 'आपके भेजे गए कार्य में सुधार के लिए पुनः भेजा गया है:'
+        : 'स्कूल पोर्टल पर आपका यह कार्य अभी *लंबित (Pending)* है:'
+    }\n\n` +
+    `📌 *कार्य:* *${taskTitle}*\n` +
+    dueLine +
+    instrLine +
+    revLine +
+    `\nकृपया *Teacher Portal* खोलकर इसे आज ही पूरा करके *Submit* करें ताकि स्कूल का रिकॉर्ड व टाइमटेबल समय पर पूरा हो सके।\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `_${senderName || 'प्रबंधक'} — ई.वी.एस. पब्लिक स्कूल_`
+  );
+};
+
+export const buildStaffGroupPendingWhatsappMessage = (params: {
+  taskTitle: string;
+  dueLabel?: string;
+  pendingTeacherNames: string[];
+  senderName?: string;
+}): string => {
+  const { taskTitle, dueLabel, pendingTeacherNames, senderName } = params;
+  const listLines = pendingTeacherNames
+    .map((name, idx) => `${idx + 1}. *${name}*`)
+    .join('\n');
+
+  return (
+    `*E.V.S. PUBLIC SCHOOL — आवश्यक स्टाफ सूचना*\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `सभी आदरणीय शिक्षक एवं स्टाफ ध्यान दें:\n\n` +
+    `📌 *लंबित कार्य:* *${taskTitle}*\n` +
+    (dueLabel ? `⏰ *अंतिम समय:* ${dueLabel}\n` : '') +
+    `\n⏳ *निम्नलिखित स्टाफ का सबमिशन अभी बाकी है (${pendingTeacherNames.length}):*\n` +
+    `${listLines}\n\n` +
+    `कृपया *Teacher Portal* में लॉगिन करके इसे तुरंत पूरा कर दें।\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `_${senderName || 'प्रबंधक'} — ई.वी.एस. पब्लिक स्कूल_`
+  );
+};
+
+

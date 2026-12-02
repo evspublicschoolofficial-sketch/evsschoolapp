@@ -16,6 +16,12 @@ import {
   isManagerDesignation,
   resolveTeacherCanonicalId,
 } from '../utils/academicsHelper';
+import {
+  buildStaffGroupPendingWhatsappMessage,
+  buildTeacherTaskWhatsappMessage,
+  buildWhatsappUrl,
+  logWhatsappAlertBackup,
+} from '../utils/whatsappReminders';
 import { getLocalTimestamp } from '../utils/localTime';
 
 interface ManagerTeacherAssignmentsViewProps {
@@ -606,13 +612,23 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
 
             const submittedCount = subRows.filter((r) => r.sub.status === 'submitted').length;
             const verifiedCount = subRows.filter((r) => r.sub.status === 'verified').length;
-            const pendingCount = subRows.filter(
+            const pendingRows = subRows.filter(
               (r) => r.sub.status === 'assigned' || r.sub.status === 'revision'
-            ).length;
+            );
+            const pendingCount = pendingRows.length;
             const doneTotal = submittedCount + verifiedCount;
             const totalTargetCount = subRows.length;
             const pct = totalTargetCount > 0 ? Math.round((doneTotal / totalTargetCount) * 100) : 0;
             const isExpanded = expandedTaskId === task.id;
+            const groupWaMsg =
+              pendingCount > 0
+                ? buildStaffGroupPendingWhatsappMessage({
+                    taskTitle: task.title,
+                    dueLabel: task.dueLabel,
+                    pendingTeacherNames: pendingRows.map((r) => r.teacher.Name),
+                    senderName: managerName || 'Manager',
+                  })
+                : '';
 
             return (
               <div
@@ -659,6 +675,46 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                         >
                           ✅ भेजे गए ({submittedCount}) Verify करें
                         </button>
+                      )}
+                      {!task.isClosed && pendingCount > 0 && (
+                        <>
+                          <a
+                            href={buildWhatsappUrl('', groupWaMsg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              logWhatsappAlertBackup({
+                                alertType: 'WhatsApp Alert',
+                                recipientType: 'Staff',
+                                recipientId: 'STAFF_GROUP',
+                                recipientName: 'School Staff Group',
+                                classOrRole: 'Teachers',
+                                summary: `Assignment Group Reminder: ${task.title} (${pendingCount} pending)`,
+                                sentBy: managerName || 'Manager',
+                              }).catch(() => {})
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-black flex items-center gap-1.5"
+                            title="सभी Pending टीचर्स के नाम की लिस्ट Staff Group में भेजें"
+                          >
+                            <i className="fa-brands fa-whatsapp text-emerald-600 text-sm"></i>
+                            <span>ग्रुप रिमाइंडर ({pendingCount})</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard?.writeText(groupWaMsg);
+                                showToast('📋 Pending शिक्षकों की WhatsApp लिस्ट कॉपी हो गई!');
+                              } catch {
+                                showToast('⚠️ कॉपी नहीं हो सका — सीधे ग्रुप रिमाइंडर दबाएं');
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                            title="WhatsApp रिमाइंडर संदेश कॉपी करें"
+                          >
+                            📋 कॉपी
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -748,6 +804,45 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                             </div>
 
                             <div className="flex flex-wrap gap-1.5 shrink-0">
+                              {(sub.status === 'assigned' || sub.status === 'revision') && (() => {
+                                const singleMsg = buildTeacherTaskWhatsappMessage({
+                                  teacherName: teacher.Name,
+                                  taskTitle: task.title,
+                                  dueLabel: task.dueLabel,
+                                  instructions: task.description,
+                                  isRevision: sub.status === 'revision',
+                                  revisionNote: sub.managerFeedback,
+                                  senderName: managerName || 'Manager',
+                                });
+                                return (
+                                  <a
+                                    href={buildWhatsappUrl(teacher.Mobile_number, singleMsg)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() =>
+                                      logWhatsappAlertBackup({
+                                        alertType: 'WhatsApp Alert',
+                                        recipientType: 'Staff',
+                                        recipientId: teacher.User_ID || teacher.Name,
+                                        recipientName: teacher.Name,
+                                        classOrRole: teacher.Designation || 'Teacher',
+                                        mobile: teacher.Mobile_number || '',
+                                        summary: `Assignment Reminder (${task.title}): ${teacher.Name}`,
+                                        sentBy: managerName || 'Manager',
+                                      }).catch(() => {})
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-black flex items-center gap-1"
+                                    title={
+                                      teacher.Mobile_number
+                                        ? `${teacher.Mobile_number} पर WhatsApp रिमाइंडर भेजें`
+                                        : 'WhatsApp पर रिमाइंडर भेजें'
+                                    }
+                                  >
+                                    <i className="fa-brands fa-whatsapp text-emerald-600"></i>
+                                    <span>याद दिलाएं</span>
+                                  </a>
+                                );
+                              })()}
                               {sub.status !== 'verified' && (
                                 <button
                                   type="button"
