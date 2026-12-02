@@ -24,20 +24,35 @@ import {
   computeTeacherWorkloadMap,
   createPromotionLogId,
   detectProposalConflicts,
+  ensureCustomSubjectInList,
   findFreeAndBusyTeachersAtSlot,
   findTeacherConflictsAtSlot,
   formatTime12Hr,
   getCombinedPeerTargets,
   getNextClassSuggestion,
   getPeriodSetForClass,
+  getTeacherAssignmentSubmission,
   getTeachersOnly,
   getTodayDateString,
   getTodayWeekdayKey,
+  isAssignmentTargetedToTeacher,
+  isManagerDesignation,
+  parseTimestampMs,
   resolveStudentClassAndSection,
 } from '../utils/academicsHelper';
 import { getLocalTimestamp } from '../utils/localTime';
+import { TeacherTimetableView } from './TeacherTimetableView';
+import { TeacherAssignmentsPanel } from './TeacherAssignmentsPanel';
 
-type AcademicsSubTab = 'master' | 'timetable' | 'proposals' | 'sections' | 'periods' | 'workload' | 'sessions';
+type AcademicsSubTab =
+  | 'master'
+  | 'timetable'
+  | 'my_teaching'
+  | 'proposals'
+  | 'sections'
+  | 'periods'
+  | 'workload'
+  | 'sessions';
 
 interface AcademicsManagerViewProps {
   config: AcademicsConfigSnapshot;
@@ -45,6 +60,7 @@ interface AcademicsManagerViewProps {
     next: AcademicsConfigSnapshot,
     options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
   ) => Promise<{ sheetSynced?: boolean; sheetError?: string } | void> | void;
+  onLocalConfigUpdated?: (nextConfig: AcademicsConfigSnapshot) => void;
   onRefreshFromSheet?: () => Promise<boolean | void> | void;
   onOpenSheetSetup?: () => void;
   students: Student[];
@@ -53,6 +69,7 @@ interface AcademicsManagerViewProps {
   classMap: Record<string, string>;
   getClassName: (cls: string) => string;
   managerName: string;
+  managerUser?: SchoolUser | null;
   initialSubTab?: AcademicsSubTab;
   onPromoteStudentsApplied?: (
     overrides: Record<string, any>
@@ -62,6 +79,7 @@ interface AcademicsManagerViewProps {
 export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   config,
   onSaveConfig,
+  onLocalConfigUpdated,
   onRefreshFromSheet,
   onOpenSheetSetup,
   students,
@@ -70,6 +88,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   classMap,
   getClassName,
   managerName,
+  managerUser,
   initialSubTab,
   onPromoteStudentsApplied,
 }) => {
@@ -85,6 +104,66 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
+
+  const teachingManagers = useMemo(() => {
+    const mgrs = users.filter((u) => isManagerDesignation(u));
+    if (mgrs.length > 0) return mgrs;
+    return managerUser
+      ? [managerUser]
+      : [
+          {
+            Name: managerName || 'Manager',
+            Designation: 'Manager',
+            User_ID: 'MGR1',
+            Username: 'mgr1',
+            Mobile_number: '',
+          } as SchoolUser,
+        ];
+  }, [users, managerUser, managerName]);
+
+  const [selectedTeachingMgrKey, setSelectedTeachingMgrKey] = useState<string>(() => {
+    if (managerUser) {
+      return String(managerUser.User_ID || managerUser.Username || managerUser.Name || '').trim();
+    }
+    return '';
+  });
+
+  const activeTeachingManager = useMemo<SchoolUser>(() => {
+    const keyLower = selectedTeachingMgrKey.trim().toLowerCase();
+    if (keyLower) {
+      const matched = teachingManagers.find(
+        (m) =>
+          String(m.User_ID || '').trim().toLowerCase() === keyLower ||
+          String(m.Username || '').trim().toLowerCase() === keyLower ||
+          String(m.Name || '').trim().toLowerCase() === keyLower
+      );
+      if (matched) return matched;
+    }
+    if (managerUser) {
+      const mUid = String(managerUser.User_ID || '').trim().toLowerCase();
+      const mName = String(managerUser.Name || '').trim().toLowerCase();
+      const fromUsers = teachingManagers.find(
+        (m) =>
+          (mUid && String(m.User_ID || '').trim().toLowerCase() === mUid) ||
+          (mName && String(m.Name || '').trim().toLowerCase() === mName)
+      );
+      if (fromUsers) return fromUsers;
+      return managerUser;
+    }
+    return teachingManagers[0];
+  }, [teachingManagers, selectedTeachingMgrKey, managerUser]);
+
+  const activeManagerPendingAssignmentsCount = useMemo(() => {
+    const targetUser = activeTeachingManager;
+    if (!targetUser) return 0;
+    return (config.teacherAssignments || []).filter(
+      (a) =>
+        a.sessionId === config.activeSessionId &&
+        !a.isClosed &&
+        isAssignmentTargetedToTeacher(a, targetUser) &&
+        ['assigned', 'revision'].includes(getTeacherAssignmentSubmission(a, targetUser).status)
+    ).length;
+  }, [config.teacherAssignments, config.activeSessionId, activeTeachingManager]);
 
   const allClassKeys = useMemo(() => {
     const keys = new Set<string>(STANDARD_CLASS_ORDER);
@@ -216,19 +295,36 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       showToast('⚠️ कम से कम 1 कक्षा चुनें');
       return;
     }
+    let workingSubjects = [...config.subjects];
+    let resolvedProp = { ...editingProposal };
+    const foundSub = workingSubjects.find((s) => s.id === resolvedProp.subjectId);
+    if (!foundSub || resolvedProp.subjectId === '__custom__') {
+      if (!String(resolvedProp.subjectName || '').trim()) {
+        showToast('⚠️ कृपया विषय चुनें या विषय का नाम लिखें');
+        return;
+      }
+      const ensured = ensureCustomSubjectInList(workingSubjects, resolvedProp.subjectName);
+      workingSubjects = ensured.subjects;
+      resolvedProp = {
+        ...resolvedProp,
+        subjectId: ensured.subject.id,
+        subjectName: ensured.subject.name,
+      };
+    }
+
     const updatedList = (config.teacherProposals || []).map((p) =>
-      p.id === editingProposal.id ? { ...editingProposal, status: 'pending' as const } : p
+      p.id === resolvedProp.id ? { ...resolvedProp, status: 'pending' as const } : p
     );
-    const baseNext = { ...config, teacherProposals: updatedList };
+    const baseNext = { ...config, subjects: workingSubjects, teacherProposals: updatedList };
     if (andApprove) {
       const finalNext = applyTeacherProposalsToTimetableAndSections(
         baseNext,
-        [editingProposal.id],
+        [resolvedProp.id],
         managerName || 'Manager'
       );
-      await commitConfig(finalNext, `✅ ${editingProposal.teacherName} का पीरियड अपडेट व टाइमटेबल में सेव हो गया!`);
+      await commitConfig(finalNext, `✅ ${resolvedProp.teacherName} का पीरियड अपडेट व टाइमटेबल में सेव हो गया!`);
     } else {
-      await commitConfig(baseNext, `✏️ ${editingProposal.teacherName} का प्रस्ताव अपडेट किया गया`);
+      await commitConfig(baseNext, `✏️ ${resolvedProp.teacherName} का प्रस्ताव अपडेट किया गया`);
     }
     setEditingProposal(null);
   };
@@ -333,6 +429,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     day: WeekdayKey;
     slot: PeriodSlot;
     subjectId: string;
+    customSubjectName: string;
     teacherId: string;
     roomNumber: string;
     combinedTargets: string[];
@@ -376,6 +473,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         s.sectionName.toLowerCase() === targetSection.toLowerCase()
     );
     const defaultSubjectId = existing?.subjectId || secCfg?.subjectIds?.[0] || config.subjects[0]?.id || '';
+    const isKnownSub = config.subjects.some((s) => s.id === defaultSubjectId);
     const mappedTeacher =
       existing?.teacherId ||
       (defaultSubjectId && secCfg?.subjectTeachers?.[defaultSubjectId]) ||
@@ -396,7 +494,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       sectionName: targetSection,
       day,
       slot,
-      subjectId: defaultSubjectId,
+      subjectId: isKnownSub ? defaultSubjectId : '__custom__',
+      customSubjectName: isKnownSub ? '' : existing?.subjectName || '',
       teacherId: mappedTeacher,
       roomNumber: existing?.roomNumber || secCfg?.roomNumber || '',
       combinedTargets: initialCombined,
@@ -408,6 +507,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const editingCellConflicts = useMemo(() => {
     if (!editingCell || !editingCell.teacherId) return [];
     const subjObj = config.subjects.find((s) => s.id === editingCell.subjectId);
+    const resolvedSubName =
+      editingCell.subjectId === '__custom__' ? editingCell.customSubjectName : subjObj?.name;
     const selectedSet = new Set(editingCell.combinedTargets.map((k) => k.toLowerCase()));
     return findTeacherConflictsAtSlot(config.timetable, {
       sessionId: config.activeSessionId,
@@ -417,19 +518,25 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       ignoreClassKey: editingCell.classKey,
       ignoreSectionName: editingCell.sectionName,
       subjectId: editingCell.subjectId,
-      subjectName: subjObj?.name,
+      subjectName: resolvedSubName,
       combinedWith: editingCell.combinedTargets,
     }).filter((c) => !selectedSet.has(`${c.classKey}::${c.sectionName}`.toLowerCase()));
   }, [editingCell, config.timetable, config.subjects, config.activeSessionId]);
 
   const handleSaveTimetableCell = async () => {
     if (!editingCell) return;
-    const subj = config.subjects.find((s) => s.id === editingCell.subjectId);
-    const teacher = teachers.find((t) => t.User_ID === editingCell.teacherId);
-    if (!subj) {
-      showToast('⚠️ कृपया विषय चुनें');
-      return;
+    let workingSubjects = [...config.subjects];
+    let subj = workingSubjects.find((s) => s.id === editingCell.subjectId);
+    if (editingCell.subjectId === '__custom__' || !subj) {
+      if (!editingCell.customSubjectName.trim()) {
+        showToast('⚠️ कृपया विषय चुनें या नया विषय लिखें');
+        return;
+      }
+      const ensured = ensureCustomSubjectInList(workingSubjects, editingCell.customSubjectName);
+      subj = ensured.subject;
+      workingSubjects = ensured.subjects;
     }
+    const teacher = teachers.find((t) => t.User_ID === editingCell.teacherId);
 
     const currentTarget = `${editingCell.classKey}::${editingCell.sectionName}`;
     const selectedTargets = Array.from(
@@ -511,7 +618,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
     const combinedCount = selectedTargets.length;
     await commitConfig(
-      { ...config, timetable: [...preserved, ...newEntries], sections: nextSections },
+      { ...config, subjects: workingSubjects, timetable: [...preserved, ...newEntries], sections: nextSections },
       combinedCount > 1
         ? `✅ ${WEEKDAY_LABELS_HI[editingCell.day]} (${editingCell.slot.label}) — ${combinedCount} Combined कक्षाओं के लिए सेव हो गया!`
         : `✅ ${WEEKDAY_LABELS_HI[editingCell.day]} (${editingCell.slot.label}) सेव हो गया`
@@ -1036,6 +1143,12 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
             { id: 'master', label: '🏫 मास्टर टाइमटेबल (पूरा स्कूल)', icon: 'fa-border-all', badge: 0 },
             { id: 'timetable', label: 'कक्षा-वार टाइमटेबल (Class-wise)', icon: 'fa-table-cells', badge: 0 },
             {
+              id: 'my_teaching',
+              label: '👨‍🏫 मेरी क्लासेस / टीचिंग (Manager)',
+              icon: 'fa-chalkboard-user',
+              badge: activeManagerPendingAssignmentsCount,
+            },
+            {
               id: 'proposals',
               label: 'टीचर प्रस्ताव व वेरिफाई (Teacher Inbox)',
               icon: 'fa-inbox',
@@ -1060,6 +1173,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300'
                   : tab.id === 'master'
                   ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200'
+                  : tab.id === 'my_teaching'
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200'
               }`}
             >
@@ -1536,6 +1651,88 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           </div>
         );
       })()}
+
+      {/* ================================================================= */}
+      {/* SUB-TAB 1T: TEACHING MANAGERS (MY CLASSES, SUBJECTS & PERIODS)    */}
+      {/* ================================================================= */}
+      {subTab === 'my_teaching' && activeTeachingManager && (
+        <div className="space-y-4">
+          {/* Teaching Manager Switcher Card (Supports Both / Multiple Managers) */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900">
+                👨‍🏫 मैनेजर टीचिंग शेड्यूल (Manager Classes &amp; Period Setup)
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                स्कूल के दोनों मैनेजर यहाँ से अपनी कक्षाएं, पीरियड व विषय (EVS, SST या कोई भी कस्टम विषय जैसे English Grammar) सीधे मास्टर टाइमटेबल में जोड़ सकते हैं।
+              </p>
+            </div>
+
+            {teachingManagers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 p-1.5 rounded-xl border border-slate-200 shrink-0">
+                <span className="text-[11px] font-bold text-slate-600 px-1.5">मैनेजर चुनें:</span>
+                {teachingManagers.map((mgr) => {
+                  const mgrKey = String(mgr.User_ID || mgr.Username || mgr.Name || '').trim();
+                  const isActive =
+                    String(activeTeachingManager.User_ID || activeTeachingManager.Name || '')
+                      .trim()
+                      .toLowerCase() ===
+                    String(mgr.User_ID || mgr.Name || '')
+                      .trim()
+                      .toLowerCase();
+                  return (
+                    <button
+                      key={mgrKey || mgr.Name}
+                      type="button"
+                      onClick={() => setSelectedTeachingMgrKey(mgrKey)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-all ${
+                        isActive
+                          ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                      }`}
+                    >
+                      👔 {mgr.Name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <TeacherAssignmentsPanel
+            config={config}
+            teacherUser={activeTeachingManager}
+            mode="home_banner"
+            onOpenTargetModule={(_tab, openPeriodSubmission) => {
+              if (openPeriodSubmission) {
+                setSubTab('my_teaching');
+              }
+            }}
+            onConfigUpdated={(nextCfg) => {
+              if (onLocalConfigUpdated) {
+                onLocalConfigUpdated(nextCfg);
+              }
+            }}
+            currentLang="hi"
+          />
+
+          <TeacherTimetableView
+            config={config}
+            teacherUser={activeTeachingManager}
+            allUsers={users}
+            classMap={classMap}
+            getClassName={getClassName}
+            currentLang="hi"
+            isTeachingManager={true}
+            initialViewMode="submit_periods"
+            onConfigUpdated={(nextCfg) => {
+              if (onLocalConfigUpdated) {
+                onLocalConfigUpdated(nextCfg);
+              }
+            }}
+          />
+        </div>
+      )}
 
       {/* ================================================================= */}
       {/* SUB-TAB 1: WEEKLY CLASS TIMETABLE BUILDER                         */}
@@ -2170,24 +2367,58 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">विषय (Subject)</label>
-                        <select
-                          value={editingProposal.subjectId}
-                          onChange={(e) => {
-                            const sub = config.subjects.find((s) => s.id === e.target.value);
-                            setEditingProposal({
-                              ...editingProposal,
-                              subjectId: e.target.value,
-                              subjectName: sub?.name || e.target.value,
-                            });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
-                        >
-                          {config.subjects.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name} ({s.code})
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const isKnownSub = config.subjects.some((s) => s.id === editingProposal.subjectId);
+                          const isCustomMode =
+                            editingProposal.subjectId === '__custom__' ||
+                            (!isKnownSub && Boolean(editingProposal.subjectName));
+                          return (
+                            <div className="space-y-1.5">
+                              <select
+                                value={isCustomMode ? '__custom__' : editingProposal.subjectId}
+                                onChange={(e) => {
+                                  if (e.target.value === '__custom__') {
+                                    setEditingProposal({
+                                      ...editingProposal,
+                                      subjectId: '__custom__',
+                                      subjectName: isKnownSub ? '' : editingProposal.subjectName,
+                                    });
+                                  } else {
+                                    const sub = config.subjects.find((s) => s.id === e.target.value);
+                                    setEditingProposal({
+                                      ...editingProposal,
+                                      subjectId: e.target.value,
+                                      subjectName: sub?.name || e.target.value,
+                                    });
+                                  }
+                                }}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                              >
+                                {config.subjects.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.name} ({s.code})
+                                  </option>
+                                ))}
+                                <option value="__custom__">✍️ अन्य / खुद विषय लिखें</option>
+                              </select>
+                              {isCustomMode && (
+                                <input
+                                  type="text"
+                                  value={editingProposal.subjectName}
+                                  onChange={(e) =>
+                                    setEditingProposal({
+                                      ...editingProposal,
+                                      subjectId: '__custom__',
+                                      subjectName: e.target.value,
+                                    })
+                                  }
+                                  placeholder="जैसे: English Grammar, EVS, SST"
+                                  className="w-full px-3 py-1.5 rounded-xl border-2 border-indigo-400 bg-white text-xs font-bold"
+                                />
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -3440,26 +3671,51 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
             <div className="p-4 space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">विषय (Subject)</label>
-                <select
-                  value={editingCell.subjectId}
-                  onChange={(e) => {
-                    const sid = e.target.value;
-                    const secCfg = config.sections.find(
-                      (s) =>
-                        s.classKey.toLowerCase() === editingCell.classKey.toLowerCase() &&
-                        s.sectionName.toLowerCase() === editingCell.sectionName.toLowerCase()
-                    );
-                    const autoTeacher = secCfg?.subjectTeachers?.[sid] || editingCell.teacherId;
-                    setEditingCell({ ...editingCell, subjectId: sid, teacherId: autoTeacher });
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
-                >
-                  {config.subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.code})
+                <div className="space-y-1.5">
+                  <select
+                    value={editingCell.subjectId}
+                    onChange={(e) => {
+                      const sid = e.target.value;
+                      if (sid === '__custom__') {
+                        setEditingCell({ ...editingCell, subjectId: '__custom__' });
+                        return;
+                      }
+                      const secCfg = config.sections.find(
+                        (s) =>
+                          s.classKey.toLowerCase() === editingCell.classKey.toLowerCase() &&
+                          s.sectionName.toLowerCase() === editingCell.sectionName.toLowerCase()
+                      );
+                      const autoTeacher = secCfg?.subjectTeachers?.[sid] || editingCell.teacherId;
+                      setEditingCell({
+                        ...editingCell,
+                        subjectId: sid,
+                        customSubjectName: '',
+                        teacherId: autoTeacher,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                  >
+                    {config.subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.code})
+                      </option>
+                    ))}
+                    <option value="__custom__">
+                      ✍️ अन्य / खुद विषय लिखें (जैसे: English Grammar...)
                     </option>
-                  ))}
-                </select>
+                  </select>
+                  {editingCell.subjectId === '__custom__' && (
+                    <input
+                      type="text"
+                      value={editingCell.customSubjectName}
+                      onChange={(e) =>
+                        setEditingCell({ ...editingCell, customSubjectName: e.target.value })
+                      }
+                      placeholder="विषय का नाम लिखें (जैसे: English Grammar, EVS, SST)"
+                      className="w-full px-3 py-2 rounded-xl border-2 border-indigo-400 bg-white text-xs font-bold text-slate-900 focus:outline-none"
+                    />
+                  )}
+                </div>
               </div>
 
               <div>

@@ -187,10 +187,13 @@ export const DEFAULT_ACADEMIC_SESSIONS: AcademicSession[] = [
 
 export const DEFAULT_ACADEMIC_SUBJECTS: AcademicSubject[] = [
   { id: 'sub_hindi', name: 'Hindi', code: 'HIN', colorHex: '#e11d48' },
+  { id: 'sub_hin_grammar', name: 'Hindi Grammar', code: 'HGR', colorHex: '#be123c' },
   { id: 'sub_english', name: 'English', code: 'ENG', colorHex: '#2563eb' },
+  { id: 'sub_eng_grammar', name: 'English Grammar', code: 'EGR', colorHex: '#1d4ed8' },
   { id: 'sub_math', name: 'Mathematics', code: 'MATH', colorHex: '#7c3aed' },
   { id: 'sub_science', name: 'Science', code: 'SCI', colorHex: '#059669' },
-  { id: 'sub_evs', name: 'EVS / Social Science', code: 'EVS', colorHex: '#0d9488' },
+  { id: 'sub_evs', name: 'EVS', code: 'EVS', colorHex: '#0d9488' },
+  { id: 'sub_sst', name: 'Social Science (SST)', code: 'SST', colorHex: '#0284c7' },
   { id: 'sub_urdu', name: 'Urdu / Arabic', code: 'URD', colorHex: '#b45309' },
   { id: 'sub_computer', name: 'Computer', code: 'CMP', colorHex: '#4f46e5' },
   { id: 'sub_gk', name: 'GK / Moral Education', code: 'GK', colorHex: '#d97706' },
@@ -245,8 +248,8 @@ export const DEFAULT_CLASS_SECTIONS: ClassSectionConfig[] = STANDARD_CLASS_ORDER
   classTeacherName: '',
   subjectIds:
     idx <= 3
-      ? ['sub_hindi', 'sub_english', 'sub_math', 'sub_gk', 'sub_art', 'sub_pe']
-      : ['sub_hindi', 'sub_english', 'sub_math', 'sub_science', 'sub_evs', 'sub_computer', 'sub_gk'],
+      ? ['sub_hindi', 'sub_english', 'sub_math', 'sub_evs', 'sub_gk', 'sub_art', 'sub_pe']
+      : ['sub_hindi', 'sub_english', 'sub_math', 'sub_science', 'sub_evs', 'sub_sst', 'sub_computer', 'sub_gk'],
   subjectTeachers: {},
 }));
 
@@ -383,14 +386,36 @@ export const normalizeAcademicsConfig = (raw: any): AcademicsConfigSnapshot => {
           ) {
             return { ...sub, name: 'PT & Conversation' };
           }
+          if (
+            sub &&
+            sub.id === 'sub_evs' &&
+            /^evs\s*\/\s*social\s*science$/i.test(String(sub.name || '').trim())
+          ) {
+            return { ...sub, name: 'EVS', code: 'EVS' };
+          }
           return sub;
         })
       : DEFAULT_ACADEMIC_SUBJECTS;
 
+  const finalSubjects: AcademicSubject[] = [...normalizedSubjects];
+  if (
+    !finalSubjects.some(
+      (s) => s.id === 'sub_sst' || /^(sst|social\s*science|social\s*studies)/i.test(String(s.name || '').trim())
+    )
+  ) {
+    const evsIdx = finalSubjects.findIndex((s) => s.id === 'sub_evs');
+    const sstObj: AcademicSubject = { id: 'sub_sst', name: 'Social Science (SST)', code: 'SST', colorHex: '#0284c7' };
+    if (evsIdx >= 0) {
+      finalSubjects.splice(evsIdx + 1, 0, sstObj);
+    } else {
+      finalSubjects.push(sstObj);
+    }
+  }
+
   return {
     sessions: sessions.map((s) => ({ ...s, isActive: s.id === activeSession.id })),
     activeSessionId: activeSession.id,
-    subjects: normalizedSubjects,
+    subjects: finalSubjects,
     sections:
       Array.isArray(base.sections) && base.sections.length > 0
         ? base.sections
@@ -764,6 +789,58 @@ export const findTeacherConflictsAtSlot = (
     }
     return true;
   });
+};
+
+export const isManagerDesignation = (user?: Partial<SchoolUser> | null): boolean => {
+  if (!user) return false;
+  const des = String(user.Designation || '').toLowerCase();
+  const uid = String(user.User_ID || '').toLowerCase();
+  const uname = String(user.Username || '').toLowerCase();
+  return (
+    /manager|admin|principal|director|प्रबंधक/.test(des) ||
+    uid.startsWith('mgr') ||
+    uname.startsWith('mgr')
+  );
+};
+
+export const ensureCustomSubjectInList = (
+  subjects: AcademicSubject[],
+  rawName: string
+): { subject: AcademicSubject; subjects: AcademicSubject[]; added: boolean } => {
+  const cleanName = String(rawName || '').trim().replace(/\s+/g, ' ');
+  const existing = subjects.find(
+    (s) =>
+      String(s.name || '').trim().toLowerCase() === cleanName.toLowerCase() ||
+      (cleanName.length <= 5 && String(s.code || '').trim().toLowerCase() === cleanName.toLowerCase())
+  );
+  if (existing) {
+    return { subject: existing, subjects, added: false };
+  }
+  const slug = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18);
+  const words = cleanName.split(/\s+/).filter(Boolean);
+  const derivedCode =
+    words.length >= 2
+      ? words
+          .slice(0, 3)
+          .map((w) => w.charAt(0).toUpperCase())
+          .join('')
+      : cleanName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'SUB';
+  const palette = ['#2563eb', '#0d9488', '#7c3aed', '#0284c7', '#e11d48', '#d97706', '#059669'];
+  const created: AcademicSubject = {
+    id: `sub_custom_${slug || 'x'}_${Date.now().toString(36).slice(-4)}`,
+    name: cleanName,
+    code: derivedCode,
+    colorHex: palette[subjects.length % palette.length],
+  };
+  return {
+    subject: created,
+    subjects: [...subjects, created],
+    added: true,
+  };
 };
 
 export const getTeachersOnly = (users: SchoolUser[]): SchoolUser[] => {

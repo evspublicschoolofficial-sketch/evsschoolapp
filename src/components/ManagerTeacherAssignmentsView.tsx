@@ -13,6 +13,7 @@ import {
   getTeacherAssignmentSubmission,
   getTeachersOnly,
   isAssignmentTargetedToTeacher,
+  isManagerDesignation,
   resolveTeacherCanonicalId,
 } from '../utils/academicsHelper';
 import { getLocalTimestamp } from '../utils/localTime';
@@ -27,6 +28,7 @@ interface ManagerTeacherAssignmentsViewProps {
   ) => Promise<{ sheetSynced?: boolean; sheetError?: string } | void> | void;
   onRefreshFromServer?: () => Promise<boolean | void> | void;
   onOpenTimetableInbox?: () => void;
+  onOpenManagerTeaching?: () => void;
 }
 
 const ASSIGNMENT_PRESETS: Array<{
@@ -99,6 +101,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   onSaveConfig,
   onRefreshFromServer,
   onOpenTimetableInbox,
+  onOpenManagerTeaching,
 }) => {
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
 
@@ -369,6 +372,15 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
               ></i>
               <span>{refreshing ? 'रिफ्रेश हो रहा...' : '🔄 लाइव रिफ्रेश (Sync)'}</span>
             </button>
+            {onOpenManagerTeaching && (
+              <button
+                type="button"
+                onClick={onOpenManagerTeaching}
+                className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs"
+              >
+                👨‍🏫 मेरी क्लासेस जोड़ें (Manager Teaching) →
+              </button>
+            )}
             {onOpenTimetableInbox && (
               <button
                 type="button"
@@ -481,7 +493,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              👥 सभी शिक्षक ({teachers.length})
+              👥 सभी शिक्षक व टीचिंग मैनेजर ({teachers.length})
             </button>
             <button
               type="button"
@@ -501,6 +513,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
               {teachers.map((t, tIdx) => {
                 const tid = resolveTeacherCanonicalId(t) || String(t.Name || `teacher_${tIdx}`);
                 const checked = selectedTeacherIds.includes(tid);
+                const isMgr = isManagerDesignation(t);
                 return (
                   <button
                     key={tid}
@@ -518,6 +531,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   >
                     {checked ? '✓ ' : ''}
                     {t.Name}
+                    {isMgr ? ' (Manager)' : ''}
                   </button>
                 );
               })}

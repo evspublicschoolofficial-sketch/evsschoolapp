@@ -9,8 +9,10 @@ import {
   STANDARD_CLASS_ORDER,
   WEEKDAYS,
   WEEKDAY_LABELS_HI,
+  applyTeacherProposalsToTimetableAndSections,
   computeTeacherWorkloadMap,
   createTeacherProposalId,
+  ensureCustomSubjectInList,
   fetchAcademicsConfigFromServer,
   findFreeAndBusyTeachersAtSlot,
   formatTime12Hr,
@@ -23,6 +25,7 @@ import {
   isAssignmentTargetedToTeacher,
   parseHHMMToMinutes,
   resolveTeacherCanonicalId,
+  saveAcademicsConfigToServer,
   submitTeacherAssignmentCompletionToServer,
   submitTeacherPeriodProposalsToServer,
 } from '../utils/academicsHelper';
@@ -37,6 +40,7 @@ interface TeacherTimetableViewProps {
   currentLang: 'en' | 'hi';
   onConfigUpdated?: (nextConfig: AcademicsConfigSnapshot) => void;
   initialViewMode?: 'my_schedule' | 'submit_periods' | 'class_timetable' | 'free_teachers';
+  isTeachingManager?: boolean;
 }
 
 const SHORT_DAY_HI: Record<WeekdayKey, string> = {
@@ -57,6 +61,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   currentLang,
   onConfigUpdated,
   initialViewMode,
+  isTeachingManager = false,
 }) => {
   const [viewMode, setViewMode] = useState<
     'my_schedule' | 'submit_periods' | 'class_timetable' | 'free_teachers'
@@ -163,6 +168,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   }, [config.teacherProposals, config.activeSessionId, myTeacherId, myTeacherUsername, myTeacherName]);
 
   const [draftProposals, setDraftProposals] = useState<TeacherPeriodProposal[]>(myServerProposals);
+  const [customSubRows, setCustomSubRows] = useState<Record<string, boolean>>({});
   const [isDirty, setIsDirty] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -170,6 +176,13 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     type: 'success' | 'warning' | 'error';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    setIsDirty(false);
+    setCustomSubRows({});
+    setSubmitBanner(null);
+    setDraftProposals(myServerProposals);
+  }, [myTeacherId, myTeacherName, config.activeSessionId]);
 
   useEffect(() => {
     if (!isDirty) {
@@ -361,7 +374,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     }
   };
 
-  const handleSubmitAllToManager = async () => {
+  const handleSubmitAllToManager = async (directApprove = false) => {
     if (draftProposals.length === 0) {
       setSubmitBanner({
         type: 'error',
@@ -377,10 +390,10 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         });
         return;
       }
-      if (!row.subjectId && !row.subjectName) {
+      if (!String(row.subjectName || '').trim()) {
         setSubmitBanner({
           type: 'error',
-          text: `${row.periodLabel}: कृपया विषय (Subject) चुनें।`,
+          text: `${row.periodLabel}: कृपया विषय (Subject) चुनें या कस्टम विषय का नाम लिखें।`,
         });
         return;
       }
@@ -397,16 +410,103 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     setSubmitBanner(null);
     const nowTs = getLocalTimestamp();
     const effectiveTeacherId = canonicalTeacherId || teacherUser.Name;
-    const prepared: TeacherPeriodProposal[] = draftProposals.map((row) => ({
-      ...row,
-      sessionId: config.activeSessionId,
-      teacherId: effectiveTeacherId,
-      teacherName: teacherUser.Name,
-      submittedAt: nowTs,
-      status: row.status === 'approved' ? 'approved' : 'pending',
-    }));
+
+    let workingSubjects = [...config.subjects];
+    let subjectsAdded = false;
+    const prepared: TeacherPeriodProposal[] = draftProposals.map((row) => {
+      let resolvedSubId = row.subjectId;
+      let resolvedSubName = String(row.subjectName || '').trim();
+      const existingById = workingSubjects.find((s) => s.id === resolvedSubId);
+      if (!existingById || resolvedSubId === '__custom__') {
+        const ensured = ensureCustomSubjectInList(workingSubjects, resolvedSubName);
+        workingSubjects = ensured.subjects;
+        if (ensured.added) subjectsAdded = true;
+        resolvedSubId = ensured.subject.id;
+        resolvedSubName = ensured.subject.name;
+      } else {
+        resolvedSubName = existingById.name;
+      }
+      return {
+        ...row,
+        subjectId: resolvedSubId,
+        subjectName: resolvedSubName,
+        sessionId: config.activeSessionId,
+        teacherId: effectiveTeacherId,
+        teacherName: teacherUser.Name,
+        submittedAt: nowTs,
+        status:
+          directApprove && isTeachingManager
+            ? 'approved'
+            : row.status === 'approved'
+            ? 'approved'
+            : 'pending',
+        verifiedBy: directApprove && isTeachingManager ? teacherUser.Name || 'Manager' : row.verifiedBy,
+        verifiedAt: directApprove && isTeachingManager ? nowTs : row.verifiedAt,
+      };
+    });
 
     try {
+      if (directApprove && isTeachingManager) {
+        const tidLower = String(effectiveTeacherId || '').trim().toLowerCase();
+        const tNameLower = String(teacherUser.Name || '').trim().toLowerCase();
+        const otherProposals = (config.teacherProposals || []).filter((p) => {
+          if (p.sessionId !== config.activeSessionId) return true;
+          const pTid = String(p.teacherId || '').trim().toLowerCase();
+          const pName = String(p.teacherName || '').trim().toLowerCase();
+          if (tidLower && pTid === tidLower) return false;
+          if (!pTid && tNameLower && pName === tNameLower) return false;
+          return true;
+        });
+
+        const baseForApply: AcademicsConfigSnapshot = {
+          ...config,
+          subjects: workingSubjects,
+          teacherProposals: [...otherProposals, ...prepared],
+        };
+        const appliedConfig = applyTeacherProposalsToTimetableAndSections(
+          baseForApply,
+          prepared.map((p) => p.id),
+          teacherUser.Name || 'Manager'
+        );
+
+        const saveRes = await saveAcademicsConfigToServer(appliedConfig, teacherUser.Name || 'Manager');
+        let latestConfig = saveRes.config;
+
+        const openTimetableAssignments = (latestConfig.teacherAssignments || []).filter(
+          (a) =>
+            a.sessionId === config.activeSessionId &&
+            !a.isClosed &&
+            a.category === 'timetable_periods' &&
+            isAssignmentTargetedToTeacher(a, teacherUser) &&
+            ['assigned', 'revision'].includes(getTeacherAssignmentSubmission(a, teacherUser).status)
+        );
+        for (const task of openTimetableAssignments) {
+          try {
+            const assignRes = await submitTeacherAssignmentCompletionToServer({
+              assignmentId: task.id,
+              teacherId: effectiveTeacherId,
+              teacherName: teacherUser.Name,
+              note: `मैनेजर टीचिंग शेड्यूल (${prepared.length} स्लॉट) सीधे टाइमटेबल में सेव किया गया`,
+            });
+            if (assignRes.success) {
+              latestConfig = assignRes.config;
+            }
+          } catch {}
+        }
+
+        setDraftProposals(prepared);
+        setCustomSubRows({});
+        setIsDirty(false);
+        onConfigUpdated?.(latestConfig);
+        setSubmitBanner({
+          type: saveRes.sheetSynced ? 'success' : 'warning',
+          text: saveRes.sheetSynced
+            ? `✅ ${teacherUser.Name} के ${prepared.length} पीरियड सीधे स्कूल व मास्टर टाइमटेबल में सेव और Google Sheet में सिंक हो गए!`
+            : `✅ ${teacherUser.Name} के ${prepared.length} पीरियड स्कूल टाइमटेबल में सेव हो गए! (Google Sheet सिंक के लिए Apps Script जांचें)`,
+        });
+        return;
+      }
+
       const res = await submitTeacherPeriodProposalsToServer({
         sessionId: config.activeSessionId,
         teacherId: effectiveTeacherId,
@@ -421,6 +521,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         return;
       }
       let latestConfig = res.config;
+      if (subjectsAdded) {
+        try {
+          const subSaveRes = await saveAcademicsConfigToServer(
+            { ...latestConfig, subjects: workingSubjects },
+            teacherUser.Name || 'Teacher'
+          );
+          latestConfig = subSaveRes.config;
+        } catch {}
+      }
       const openTimetableAssignments = (latestConfig.teacherAssignments || []).filter(
         (a) =>
           a.sessionId === config.activeSessionId &&
@@ -455,6 +564,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         } catch {}
       }
       setDraftProposals(prepared);
+      setCustomSubRows({});
       setIsDirty(false);
       onConfigUpdated?.(latestConfig);
       setSubmitBanner({
@@ -745,10 +855,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
-                  <span>📝 अपने पीरियड, कक्षा और विषय चुनकर मैनेजर को भेजें</span>
+                  <span>
+                    {isTeachingManager
+                      ? `👨‍🏫 ${teacherUser.Name} — अपनी कक्षाएं, विषय व पीरियड सेट करें`
+                      : '📝 अपने पीरियड, कक्षा और विषय चुनकर मैनेजर को भेजें'}
+                  </span>
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  हर पीरियड (Period 1 से {teachingSlots.length}) में अपनी कक्षा(एं) और विषय चुनें। अगर एक ही पीरियड में 2 कक्षाएं (जैसे M1 + M2 या 7th + 8th) एक साथ पढ़ाते हैं, तो दोनों पर क्लिक करें।
+                  हर पीरियड (Period 1 से {teachingSlots.length}) में अपनी कक्षा(एं) और विषय चुनें (या ड्रॉपडाउन में "अन्य / खुद विषय लिखें" चुनकर English Grammar, EVS, SST आदि लिखें)।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -762,18 +876,33 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     मौजूदा टाइमटेबल से भरें
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={handleSubmitAllToManager}
-                  disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm flex items-center gap-1.5"
-                >
-                  <i
-                    className={`fa-solid ${isSubmitting ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}
-                    aria-hidden="true"
-                  ></i>
-                  <span>{isSubmitting ? 'भेजा जा रहा है...' : 'मैनेजर को भेजें (Submit)'}</span>
-                </button>
+                {isTeachingManager ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitAllToManager(true)}
+                    disabled={isSubmitting}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm flex items-center gap-1.5"
+                  >
+                    <i
+                      className={`fa-solid ${isSubmitting ? 'fa-circle-notch fa-spin' : 'fa-check-double'}`}
+                      aria-hidden="true"
+                    ></i>
+                    <span>{isSubmitting ? 'सेव हो रहा है...' : '✅ सीधे टाइमटेबल में सेव करें'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleSubmitAllToManager(false)}
+                    disabled={isSubmitting}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm flex items-center gap-1.5"
+                  >
+                    <i
+                      className={`fa-solid ${isSubmitting ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}
+                      aria-hidden="true"
+                    ></i>
+                    <span>{isSubmitting ? 'भेजा जा रहा है...' : 'मैनेजर को भेजें (Submit)'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -929,23 +1058,61 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                                   विषय (Subject) *
                                 </label>
-                                <select
-                                  value={row.subjectId}
-                                  onChange={(e) => {
-                                    const subObj = config.subjects.find((s) => s.id === e.target.value);
-                                    handleUpdateProposalRow(row.id, {
-                                      subjectId: e.target.value,
-                                      subjectName: subObj?.name || e.target.value,
-                                    });
-                                  }}
-                                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
-                                >
-                                  {config.subjects.map((sub) => (
-                                    <option key={sub.id} value={sub.id}>
-                                      {sub.name} ({sub.code})
-                                    </option>
-                                  ))}
-                                </select>
+                                {(() => {
+                                  const isKnownSub = config.subjects.some((s) => s.id === row.subjectId);
+                                  const isCustomMode =
+                                    Boolean(customSubRows[row.id]) ||
+                                    row.subjectId === '__custom__' ||
+                                    (!isKnownSub && Boolean(row.subjectName));
+                                  return (
+                                    <div className="space-y-1.5">
+                                      <select
+                                        value={isCustomMode ? '__custom__' : row.subjectId}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          if (val === '__custom__') {
+                                            setCustomSubRows((prev) => ({ ...prev, [row.id]: true }));
+                                            handleUpdateProposalRow(row.id, {
+                                              subjectId: '__custom__',
+                                              subjectName: isKnownSub ? '' : row.subjectName,
+                                            });
+                                          } else {
+                                            setCustomSubRows((prev) => ({ ...prev, [row.id]: false }));
+                                            const subObj = config.subjects.find((s) => s.id === val);
+                                            handleUpdateProposalRow(row.id, {
+                                              subjectId: val,
+                                              subjectName: subObj?.name || val,
+                                            });
+                                          }
+                                        }}
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                      >
+                                        {config.subjects.map((sub) => (
+                                          <option key={sub.id} value={sub.id}>
+                                            {sub.name} ({sub.code})
+                                          </option>
+                                        ))}
+                                        <option value="__custom__">
+                                          ✍️ अन्य / खुद विषय लिखें (जैसे: English Grammar...)
+                                        </option>
+                                      </select>
+                                      {isCustomMode && (
+                                        <input
+                                          type="text"
+                                          value={row.subjectName}
+                                          onChange={(e) =>
+                                            handleUpdateProposalRow(row.id, {
+                                              subjectId: '__custom__',
+                                              subjectName: e.target.value,
+                                            })
+                                          }
+                                          placeholder="विषय का नाम लिखें (जैसे: English Grammar, EVS, SST)"
+                                          className="w-full px-3 py-1.5 rounded-xl border-2 border-indigo-400 bg-white text-xs font-bold text-slate-900 focus:outline-none"
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               <div>

@@ -2049,7 +2049,9 @@ export default function App() {
     return 'home';
   });
   const [timetableInitialMode, setTimetableInitialMode] = useState<'my_schedule' | 'submit_periods'>('my_schedule');
-  const [academicsInitialSubTab, setAcademicsInitialSubTab] = useState<'timetable' | 'proposals'>('timetable');
+  const [academicsInitialSubTab, setAcademicsInitialSubTab] = useState<
+    'master' | 'timetable' | 'my_teaching' | 'proposals'
+  >('timetable');
   const [isTeacherMenuOpen, setIsTeacherMenuOpen] = useState<boolean>(false);
 
   // Staff Attendance States (School QR Code scanning & presence records)
@@ -14494,13 +14496,25 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
 
                 {/* Essential Daily Shortcuts on Home Page */}
                 <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-4 sm:p-5 space-y-3">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                      आज के मुख्य कार्य (Quick Access)
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      तुरंत खोलने के लिए किसी भी कार्ड पर क्लिक करें
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                        आज के मुख्य कार्य (Quick Access)
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        तुरंत खोलने के लिए किसी भी कार्ड पर क्लिक करें
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAcademicsInitialSubTab('my_teaching');
+                        handleSelectManagerTab('academics', true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 self-start sm:self-auto"
+                    >
+                      👨‍🏫 मेरी क्लासेस / विषय सेट करें (Manager Teaching) →
+                    </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -16514,6 +16528,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                 <AcademicsManagerView
                   config={academicsConfig}
                   onSaveConfig={handleSaveAcademicsConfig}
+                  onLocalConfigUpdated={setAcademicsConfig}
                   onRefreshFromSheet={handleRefreshAcademicsFromSheet}
                   onOpenSheetSetup={() => setSheetSyncModalOpen(true)}
                   students={students}
@@ -16522,6 +16537,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   classMap={classMap}
                   getClassName={getClassName}
                   managerName={managerUser?.Name || 'प्रबंधक'}
+                  managerUser={managerUser}
                   initialSubTab={academicsInitialSubTab}
                   onPromoteStudentsApplied={handleApplyAcademicOverridesToStudents}
                 />
@@ -16546,6 +16562,10 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   onRefreshFromServer={handleRefreshAcademicsFromSheet}
                   onOpenTimetableInbox={() => {
                     setAcademicsInitialSubTab('proposals');
+                    handleSelectManagerTab('academics', true);
+                  }}
+                  onOpenManagerTeaching={() => {
+                    setAcademicsInitialSubTab('my_teaching');
                     handleSelectManagerTab('academics', true);
                   }}
                 />
