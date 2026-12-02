@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AcademicSession,
   AcademicSubject,
@@ -37,7 +37,7 @@ import {
 } from '../utils/academicsHelper';
 import { getLocalTimestamp } from '../utils/localTime';
 
-type AcademicsSubTab = 'timetable' | 'proposals' | 'sections' | 'periods' | 'workload' | 'sessions';
+type AcademicsSubTab = 'master' | 'timetable' | 'proposals' | 'sections' | 'periods' | 'workload' | 'sessions';
 
 interface AcademicsManagerViewProps {
   config: AcademicsConfigSnapshot;
@@ -53,6 +53,7 @@ interface AcademicsManagerViewProps {
   classMap: Record<string, string>;
   getClassName: (cls: string) => string;
   managerName: string;
+  initialSubTab?: AcademicsSubTab;
   onPromoteStudentsApplied?: (
     overrides: Record<string, any>
   ) => void;
@@ -69,9 +70,15 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   classMap,
   getClassName,
   managerName,
+  initialSubTab,
   onPromoteStudentsApplied,
 }) => {
-  const [subTab, setSubTab] = useState<AcademicsSubTab>('timetable');
+  const [subTab, setSubTab] = useState<AcademicsSubTab>(initialSubTab || 'timetable');
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
   const [saving, setSaving] = useState(false);
   const [isSheetSyncing, setIsSheetSyncing] = useState(false);
   const [lastSheetSyncState, setLastSheetSyncState] = useState<'idle' | 'synced' | 'local_only'>('idle');
@@ -306,8 +313,23 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     return out;
   }, [allClassKeys, config.sections, classMap]);
 
-  // Cell Editor Modal State
+  // =========================================================================
+  // TAB 1M STATE: MASTER SCHOOL TIMETABLE (ALL CLASSES x ALL PERIODS)
+  // =========================================================================
+  const [masterDay, setMasterDay] = useState<WeekdayKey>(getTodayWeekdayKey());
+  const [masterAxis, setMasterAxis] = useState<'class_by_period' | 'teacher_by_period'>('class_by_period');
+  const [masterHighlightTeacherId, setMasterHighlightTeacherId] = useState<string>('');
+  const [masterPeriodSetId, setMasterPeriodSetId] = useState<string>(config.periodSets[0]?.id || 'pset_morning');
+
+  const masterPeriodSet = useMemo(
+    () => config.periodSets.find((p) => p.id === masterPeriodSetId) || config.periodSets[0],
+    [config.periodSets, masterPeriodSetId]
+  );
+
+  // Cell Editor Modal State (shared between Single-Class Grid & Master School Grid)
   const [editingCell, setEditingCell] = useState<{
+    classKey: string;
+    sectionName: string;
     day: WeekdayKey;
     slot: PeriodSlot;
     subjectId: string;
@@ -321,20 +343,38 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [copySourceDay, setCopySourceDay] = useState<WeekdayKey>('Monday');
   const [copyTargetMode, setCopyTargetMode] = useState<'all' | WeekdayKey>('all');
 
-  const getTimetableCell = (day: WeekdayKey, periodId: string): TimetableEntry | undefined => {
+  const getTimetableCell = (
+    day: WeekdayKey,
+    periodId: string,
+    classKeyOverride?: string,
+    sectionOverride?: string
+  ): TimetableEntry | undefined => {
+    const ck = (classKeyOverride || ttClassKey).toLowerCase();
+    const sec = (sectionOverride || effectiveTtSection).toLowerCase();
     return config.timetable.find(
       (e) =>
         e.sessionId === config.activeSessionId &&
-        e.classKey.toLowerCase() === ttClassKey.toLowerCase() &&
-        e.sectionName.toLowerCase() === effectiveTtSection.toLowerCase() &&
+        e.classKey.toLowerCase() === ck &&
+        e.sectionName.toLowerCase() === sec &&
         e.day === day &&
         e.periodId === periodId
     );
   };
 
-  const openTimetableCellEditor = (day: WeekdayKey, slot: PeriodSlot) => {
-    const existing = getTimetableCell(day, slot.id);
-    const secCfg = availableSectionsForTt.find((s) => s.sectionName === effectiveTtSection);
+  const openTimetableCellEditor = (
+    day: WeekdayKey,
+    slot: PeriodSlot,
+    classKeyOverride?: string,
+    sectionOverride?: string
+  ) => {
+    const targetClassKey = classKeyOverride || ttClassKey;
+    const targetSection = sectionOverride || effectiveTtSection;
+    const existing = getTimetableCell(day, slot.id, targetClassKey, targetSection);
+    const secCfg = config.sections.find(
+      (s) =>
+        s.classKey.toLowerCase() === targetClassKey.toLowerCase() &&
+        s.sectionName.toLowerCase() === targetSection.toLowerCase()
+    );
     const defaultSubjectId = existing?.subjectId || secCfg?.subjectIds?.[0] || config.subjects[0]?.id || '';
     const mappedTeacher =
       existing?.teacherId ||
@@ -344,7 +384,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     const existingPeers = getCombinedPeerTargets(config.timetable, existing).map(
       (p) => `${p.classKey}::${p.sectionName}`
     );
-    const currentKeyLower = `${ttClassKey}::${effectiveTtSection}`.toLowerCase();
+    const currentKeyLower = `${targetClassKey}::${targetSection}`.toLowerCase();
     const initialCombined = Array.from(
       new Set([
         ...existingPeers,
@@ -352,6 +392,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       ])
     );
     setEditingCell({
+      classKey: targetClassKey,
+      sectionName: targetSection,
       day,
       slot,
       subjectId: defaultSubjectId,
@@ -372,13 +414,13 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       day: editingCell.day,
       periodId: editingCell.slot.id,
       teacherId: editingCell.teacherId,
-      ignoreClassKey: ttClassKey,
-      ignoreSectionName: effectiveTtSection,
+      ignoreClassKey: editingCell.classKey,
+      ignoreSectionName: editingCell.sectionName,
       subjectId: editingCell.subjectId,
       subjectName: subjObj?.name,
       combinedWith: editingCell.combinedTargets,
     }).filter((c) => !selectedSet.has(`${c.classKey}::${c.sectionName}`.toLowerCase()));
-  }, [editingCell, config.timetable, config.subjects, config.activeSessionId, ttClassKey, effectiveTtSection]);
+  }, [editingCell, config.timetable, config.subjects, config.activeSessionId]);
 
   const handleSaveTimetableCell = async () => {
     if (!editingCell) return;
@@ -389,7 +431,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       return;
     }
 
-    const currentTarget = `${ttClassKey}::${effectiveTtSection}`;
+    const currentTarget = `${editingCell.classKey}::${editingCell.sectionName}`;
     const selectedTargets = Array.from(
       new Set([currentTarget, ...editingCell.combinedTargets])
     );
@@ -479,8 +521,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
   const handleDeleteTimetableCell = async () => {
     if (!editingCell) return;
-    const currentTarget = `${ttClassKey}::${effectiveTtSection}`.toLowerCase();
-    const entryId = `${config.activeSessionId}::${ttClassKey}::${effectiveTtSection}::${editingCell.day}::${editingCell.slot.id}`;
+    const currentTarget = `${editingCell.classKey}::${editingCell.sectionName}`.toLowerCase();
+    const entryId = `${config.activeSessionId}::${editingCell.classKey}::${editingCell.sectionName}::${editingCell.day}::${editingCell.slot.id}`;
     const filtered = config.timetable
       .filter((e) => e.id !== entryId)
       .map((e) => {
@@ -991,7 +1033,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
         {(
           [
-            { id: 'timetable', label: 'साप्ताहिक टाइमटेबल (Timetable)', icon: 'fa-table-cells', badge: 0 },
+            { id: 'master', label: '🏫 मास्टर टाइमटेबल (पूरा स्कूल)', icon: 'fa-border-all', badge: 0 },
+            { id: 'timetable', label: 'कक्षा-वार टाइमटेबल (Class-wise)', icon: 'fa-table-cells', badge: 0 },
             {
               id: 'proposals',
               label: 'टीचर प्रस्ताव व वेरिफाई (Teacher Inbox)',
@@ -1015,6 +1058,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   ? 'bg-[#0c2340] text-amber-300 shadow-sm'
                   : tab.badge > 0
                   ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300'
+                  : tab.id === 'master'
+                  ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200'
               }`}
             >
@@ -1029,6 +1074,468 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           );
         })}
       </div>
+
+      {/* ================================================================= */}
+      {/* SUB-TAB 1M: MASTER SCHOOL TIMETABLE (ALL CLASSES + ALL PERIODS)   */}
+      {/* ================================================================= */}
+      {subTab === 'master' && (() => {
+        const teachingSlots = masterPeriodSet.slots.filter((s) => !s.isBreak);
+        const totalPossibleSlots = allClassSectionTargets.length * teachingSlots.length;
+        let filledCount = 0;
+        let combinedSlotCount = 0;
+        let conflictSlotCount = 0;
+
+        for (const target of allClassSectionTargets) {
+          for (const slot of teachingSlots) {
+            const cell = getTimetableCell(masterDay, slot.id, target.classKey, target.sectionName);
+            if (cell) {
+              filledCount++;
+              const peers = getCombinedPeerTargets(config.timetable, cell);
+              if (peers.length > 0) combinedSlotCount++;
+              if (
+                cell.teacherId &&
+                findTeacherConflictsAtSlot(config.timetable, {
+                  sessionId: config.activeSessionId,
+                  day: masterDay,
+                  periodId: slot.id,
+                  teacherId: cell.teacherId,
+                  ignoreClassKey: target.classKey,
+                  ignoreSectionName: target.sectionName,
+                  subjectId: cell.subjectId,
+                  subjectName: cell.subjectName,
+                  combinedWith: cell.combinedWith,
+                }).length > 0
+              ) {
+                conflictSlotCount++;
+              }
+            }
+          }
+        }
+
+        const highlightTeacherNorm = masterHighlightTeacherId.trim().toLowerCase();
+        const freeTeachersByPeriod = new Map<string, SchoolUser[]>();
+        for (const slot of teachingSlots) {
+          const fb = findFreeAndBusyTeachersAtSlot(
+            config.timetable,
+            config.substitutions,
+            config.activeSessionId,
+            masterDay,
+            slot.id,
+            getTodayDateString(),
+            teachers
+          );
+          freeTeachersByPeriod.set(slot.id, fb.freeTeachers);
+        }
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+            {/* Master Header + Summary */}
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                  <span>🏫 पूरे स्कूल का मास्टर टाइमटेबल (Master School Timetable)</span>
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  सभी कक्षाएं ({allClassSectionTargets.length}) और सभी पीरियड ({teachingSlots.length}) एक ही स्क्रीन पर — किसी भी बॉक्स पर क्लिक करके सीधे एडिट भी कर सकते हैं।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-black">
+                  ✅ {filledCount} / {totalPossibleSlots} पीरियड सेट
+                </span>
+                {combinedSlotCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-black">
+                    🔗 {combinedSlotCount} Combined
+                  </span>
+                )}
+                {conflictSlotCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 text-[11px] font-black">
+                    ⚠️ {conflictSlotCount} टकराव (Double Booked)
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer no-print"
+                >
+                  <i className="fa-solid fa-print mr-1.5"></i>प्रिंट चार्ट
+                </button>
+              </div>
+            </div>
+
+            {/* Day Tabs + View Mode + Teacher Highlight */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Day Selector */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {WEEKDAYS.map((wd) => {
+                  const isActive = masterDay === wd;
+                  const isToday = getTodayWeekdayKey() === wd;
+                  return (
+                    <button
+                      key={wd}
+                      type="button"
+                      onClick={() => setMasterDay(wd)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+                        isActive
+                          ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {WEEKDAY_LABELS_HI[wd]}
+                      {isToday && (
+                        <span className={`ml-1 text-[9px] px-1 rounded ${isActive ? 'bg-amber-400 text-slate-950' : 'bg-emerald-100 text-emerald-800'}`}>
+                          आज
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Matrix Axis Toggle + Highlight Filter */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setMasterAxis('class_by_period')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-colors ${
+                      masterAxis === 'class_by_period'
+                        ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    🏫 कक्षा × पीरियड
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMasterAxis('teacher_by_period')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-colors ${
+                      masterAxis === 'teacher_by_period'
+                        ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    👩‍🏫 शिक्षक × पीरियड
+                  </button>
+                </div>
+
+                {config.periodSets.length > 1 && (
+                  <select
+                    value={masterPeriodSet.id}
+                    onChange={(e) => setMasterPeriodSetId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800"
+                  >
+                    {config.periodSets.map((ps) => (
+                      <option key={ps.id} value={ps.id}>
+                        {ps.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {masterAxis === 'class_by_period' && (
+                  <select
+                    value={masterHighlightTeacherId}
+                    onChange={(e) => setMasterHighlightTeacherId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-950"
+                  >
+                    <option value="">🔍 शिक्षक हाइलाइट (सभी)</option>
+                    {teachers.map((t) => (
+                      <option key={t.User_ID} value={t.User_ID}>
+                        {t.Name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {/* AXIS 1: CLASS x PERIOD MASTER GRID */}
+            {masterAxis === 'class_by_period' && (
+              <div className="overflow-x-auto rounded-xl border border-slate-300 shadow-xs">
+                <table className="w-full min-w-[980px] border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#0c2340] text-white">
+                      <th className="p-2.5 text-left font-black border-r border-white/15 sticky left-0 z-20 bg-[#0c2340] min-w-[120px]">
+                        कक्षा / सेक्शन
+                      </th>
+                      {masterPeriodSet.slots.map((slot) => (
+                        <th
+                          key={slot.id}
+                          className={`p-2 text-center font-bold border-r border-white/15 last:border-r-0 ${
+                            slot.isBreak ? 'bg-amber-900/60 text-amber-200 w-24' : 'min-w-[125px]'
+                          }`}
+                        >
+                          <div className="font-black">{slot.label}</div>
+                          <div className="text-[10px] font-medium text-amber-300 whitespace-nowrap">
+                            {formatTime12Hr(slot.startTime)}–{formatTime12Hr(slot.endTime)}
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allClassSectionTargets.map((target, rIdx) => (
+                      <tr
+                        key={target.id}
+                        className={`border-b border-slate-200 ${rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}`}
+                      >
+                        <td className="p-2 font-black text-slate-900 bg-slate-100 border-r border-slate-300 sticky left-0 z-10 whitespace-nowrap">
+                          <div>{target.label}</div>
+                          <div className="text-[10px] font-semibold text-slate-500">
+                            {target.classKey} · Sec {target.sectionName}
+                          </div>
+                        </td>
+                        {masterPeriodSet.slots.map((slot) => {
+                          if (slot.isBreak) {
+                            return (
+                              <td
+                                key={slot.id}
+                                className="p-1.5 text-center bg-amber-50/70 border-r border-amber-200 text-[10px] font-bold text-amber-900"
+                              >
+                                Break
+                              </td>
+                            );
+                          }
+                          const cell = getTimetableCell(masterDay, slot.id, target.classKey, target.sectionName);
+                          const peers = getCombinedPeerTargets(config.timetable, cell);
+                          const hasConflict =
+                            cell &&
+                            cell.teacherId &&
+                            findTeacherConflictsAtSlot(config.timetable, {
+                              sessionId: config.activeSessionId,
+                              day: masterDay,
+                              periodId: slot.id,
+                              teacherId: cell.teacherId,
+                              ignoreClassKey: target.classKey,
+                              ignoreSectionName: target.sectionName,
+                              subjectId: cell.subjectId,
+                              subjectName: cell.subjectName,
+                              combinedWith: cell.combinedWith,
+                            }).length > 0;
+                          const matchesHighlight =
+                            Boolean(highlightTeacherNorm) &&
+                            cell &&
+                            (String(cell.teacherId || '').trim().toLowerCase() === highlightTeacherNorm ||
+                              String(cell.teacherName || '').trim().toLowerCase() === highlightTeacherNorm);
+                          const dimmedByHighlight = Boolean(highlightTeacherNorm) && !matchesHighlight;
+
+                          return (
+                            <td
+                              key={slot.id}
+                              className="p-1 border-r border-slate-200 last:border-r-0 align-top"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openTimetableCellEditor(masterDay, slot, target.classKey, target.sectionName)
+                                }
+                                title={`${target.label} · ${slot.label} — क्लिक करके एडिट करें`}
+                                className={`w-full min-h-[58px] p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                                  hasConflict
+                                    ? 'bg-rose-50 border-rose-400 hover:bg-rose-100'
+                                    : matchesHighlight
+                                    ? 'bg-amber-100 border-amber-500 ring-2 ring-amber-400 shadow-xs'
+                                    : peers.length > 0
+                                    ? 'bg-emerald-50/80 border-emerald-300 hover:bg-emerald-100'
+                                    : cell
+                                    ? 'bg-indigo-50/70 border-indigo-200 hover:bg-indigo-100'
+                                    : 'bg-white border-dashed border-slate-200 hover:border-indigo-300 text-slate-400'
+                                } ${dimmedByHighlight ? 'opacity-35' : ''}`}
+                              >
+                                {cell ? (
+                                  <>
+                                    <div className="font-black text-[11px] text-slate-900 leading-tight flex items-center justify-between gap-1">
+                                      <span className="truncate">{cell.subjectName}</span>
+                                      {hasConflict && (
+                                        <i
+                                          className="fa-solid fa-triangle-exclamation text-rose-600 shrink-0"
+                                          title="Double Booking Conflict!"
+                                        ></i>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] font-bold text-indigo-800 truncate mt-0.5">
+                                      {cell.teacherName}
+                                    </div>
+                                    {peers.length > 0 && (
+                                      <div className="text-[9px] font-black text-emerald-900 bg-emerald-100 border border-emerald-300 rounded px-1 mt-0.5 truncate">
+                                        🔗 +{peers.map((p) => getClassName(p.classKey)).join(', ')}
+                                      </div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <div className="flex-1 flex items-center justify-center text-[10px] font-semibold">
+                                    + सेट
+                                  </div>
+                                )}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+
+                    {/* Bottom Summary Row: Free Teachers in Each Period */}
+                    <tr className="bg-emerald-50 border-t-2 border-emerald-300">
+                      <td className="p-2 font-black text-emerald-950 sticky left-0 z-10 bg-emerald-100 border-r border-emerald-300">
+                        <div>🆓 खाली शिक्षक</div>
+                        <div className="text-[10px] font-semibold text-emerald-800">(Free Teachers)</div>
+                      </td>
+                      {masterPeriodSet.slots.map((slot) => {
+                        if (slot.isBreak) {
+                          return (
+                            <td key={slot.id} className="p-1.5 text-center bg-amber-50 border-r border-amber-200 text-[10px] font-bold text-amber-800">
+                              सभी फ्री
+                            </td>
+                          );
+                        }
+                        const freeList = freeTeachersByPeriod.get(slot.id) || [];
+                        return (
+                          <td
+                            key={slot.id}
+                            className="p-1.5 border-r border-emerald-200 last:border-r-0 align-top"
+                          >
+                            <div className="text-[10px] font-black text-emerald-900 mb-0.5">
+                              {freeList.length} Free:
+                            </div>
+                            <div className="text-[10px] text-emerald-800 leading-snug">
+                              {freeList.length > 0
+                                ? freeList.map((t) => t.Name.split(' ')[0]).join(', ')
+                                : 'कोई नहीं'}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* AXIS 2: TEACHER x PERIOD MASTER GRID */}
+            {masterAxis === 'teacher_by_period' && (
+              <div className="overflow-x-auto rounded-xl border border-slate-300 shadow-xs">
+                <table className="w-full min-w-[980px] border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#0c2340] text-white">
+                      <th className="p-2.5 text-left font-black border-r border-white/15 sticky left-0 z-20 bg-[#0c2340] min-w-[150px]">
+                        शिक्षक (Teacher)
+                      </th>
+                      {masterPeriodSet.slots.map((slot) => (
+                        <th
+                          key={slot.id}
+                          className={`p-2 text-center font-bold border-r border-white/15 last:border-r-0 ${
+                            slot.isBreak ? 'bg-amber-900/60 text-amber-200 w-24' : 'min-w-[130px]'
+                          }`}
+                        >
+                          <div className="font-black">{slot.label}</div>
+                          <div className="text-[10px] font-medium text-amber-300 whitespace-nowrap">
+                            {formatTime12Hr(slot.startTime)}–{formatTime12Hr(slot.endTime)}
+                          </div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {teachers.map((teacher, tIdx) => {
+                      const tUid = String(teacher.User_ID || '').trim().toLowerCase();
+                      const tUname = String(teacher.Username || '').trim().toLowerCase();
+                      const tName = String(teacher.Name || '').trim().toLowerCase();
+                      const isMatchTeacher = (e: TimetableEntry) => {
+                        const eId = String(e.teacherId || '').trim().toLowerCase();
+                        const eNm = String(e.teacherName || '').trim().toLowerCase();
+                        return (tUid && eId === tUid) || (tUname && eId === tUname) || (tName && eNm === tName);
+                      };
+
+                      const teacherDayEntries = config.timetable.filter(
+                        (e) =>
+                          e.sessionId === config.activeSessionId &&
+                          e.day === masterDay &&
+                          isMatchTeacher(e)
+                      );
+
+                      return (
+                        <tr
+                          key={teacher.User_ID || teacher.Name}
+                          className={`border-b border-slate-200 ${tIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}`}
+                        >
+                          <td className="p-2 font-black text-slate-900 bg-slate-100 border-r border-slate-300 sticky left-0 z-10 whitespace-nowrap">
+                            <div>{teacher.Name}</div>
+                            <div className="text-[10px] font-semibold text-indigo-700">
+                              आज {teacherDayEntries.length} कक्षा एंट्री
+                            </div>
+                          </td>
+                          {masterPeriodSet.slots.map((slot) => {
+                            if (slot.isBreak) {
+                              return (
+                                <td
+                                  key={slot.id}
+                                  className="p-1.5 text-center bg-amber-50/70 border-r border-amber-200 text-[10px] font-bold text-amber-900"
+                                >
+                                  Break
+                                </td>
+                              );
+                            }
+                            const slotCells = teacherDayEntries.filter((e) => e.periodId === slot.id);
+                            const distinctSubs = new Set(slotCells.map((c) => c.subjectName.trim().toLowerCase()));
+                            const isConflict = slotCells.length > 1 && distinctSubs.size > 1;
+                            const firstCell = slotCells[0];
+
+                            return (
+                              <td
+                                key={slot.id}
+                                className="p-1 border-r border-slate-200 last:border-r-0 align-top"
+                              >
+                                {firstCell ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openTimetableCellEditor(
+                                        masterDay,
+                                        slot,
+                                        firstCell.classKey,
+                                        firstCell.sectionName
+                                      )
+                                    }
+                                    className={`w-full min-h-[54px] p-1.5 rounded-lg border text-left cursor-pointer transition-all ${
+                                      isConflict
+                                        ? 'bg-rose-50 border-rose-400'
+                                        : slotCells.length > 1
+                                        ? 'bg-emerald-50 border-emerald-300'
+                                        : 'bg-indigo-50/80 border-indigo-200 hover:bg-indigo-100'
+                                    }`}
+                                  >
+                                    <div className="font-black text-[11px] text-slate-900 leading-tight">
+                                      {slotCells.map((c) => getClassName(c.classKey)).join(' + ')}
+                                    </div>
+                                    <div className="text-[10px] font-bold text-indigo-800 truncate mt-0.5">
+                                      {Array.from(new Set(slotCells.map((c) => c.subjectName))).join(' / ')}
+                                    </div>
+                                    {isConflict && (
+                                      <div className="text-[9px] font-black text-rose-700 mt-0.5">
+                                        ⚠️ 2 अलग विषय!
+                                      </div>
+                                    )}
+                                  </button>
+                                ) : (
+                                  <div className="w-full min-h-[54px] p-1.5 rounded-lg bg-emerald-50/40 border border-dashed border-emerald-200 flex items-center justify-center text-[10px] font-bold text-emerald-700">
+                                    Free (खाली)
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ================================================================= */}
       {/* SUB-TAB 1: WEEKLY CLASS TIMETABLE BUILDER                         */}
@@ -1083,11 +1590,18 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   ))}
                 </select>
               </div>
-              <div className="pt-4 sm:pt-5">
+              <div className="pt-4 sm:pt-5 flex flex-wrap items-center gap-2">
                 <span className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-900 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5">
                   <i className="fa-solid fa-clock text-blue-700"></i>
                   {activePeriodSet.name}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('master')}
+                  className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs"
+                >
+                  🏫 पूरा स्कूल एक साथ देखें (Master View) →
+                </button>
               </div>
             </div>
 
@@ -2907,7 +3421,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
             <div className="bg-[#0c2340] text-white px-4 py-3 flex items-center justify-between">
               <div>
                 <h4 className="font-black text-sm text-amber-300">
-                  {getClassName(ttClassKey)} - Section {effectiveTtSection}
+                  {getClassName(editingCell.classKey)} - Section {editingCell.sectionName}
                 </h4>
                 <p className="text-[11px] text-blue-100">
                   {WEEKDAY_LABELS_HI[editingCell.day]} · {editingCell.slot.label} (
@@ -2930,7 +3444,11 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   value={editingCell.subjectId}
                   onChange={(e) => {
                     const sid = e.target.value;
-                    const secCfg = availableSectionsForTt.find((s) => s.sectionName === effectiveTtSection);
+                    const secCfg = config.sections.find(
+                      (s) =>
+                        s.classKey.toLowerCase() === editingCell.classKey.toLowerCase() &&
+                        s.sectionName.toLowerCase() === editingCell.sectionName.toLowerCase()
+                    );
                     const autoTeacher = secCfg?.subjectTeachers?.[sid] || editingCell.teacherId;
                     setEditingCell({ ...editingCell, subjectId: sid, teacherId: autoTeacher });
                   }}
@@ -3005,7 +3523,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   {allClassSectionTargets
                     .filter(
                       (t) =>
-                        t.id.toLowerCase() !== `${ttClassKey}::${effectiveTtSection}`.toLowerCase()
+                        t.id.toLowerCase() !== `${editingCell.classKey}::${editingCell.sectionName}`.toLowerCase()
                     )
                     .map((target) => {
                       const isChecked = editingCell.combinedTargets.some(

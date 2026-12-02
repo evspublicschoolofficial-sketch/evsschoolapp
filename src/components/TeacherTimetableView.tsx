@@ -11,6 +11,7 @@ import {
   WEEKDAY_LABELS_HI,
   computeTeacherWorkloadMap,
   createTeacherProposalId,
+  fetchAcademicsConfigFromServer,
   findFreeAndBusyTeachersAtSlot,
   formatTime12Hr,
   getCurrentTimeMinutesIST,
@@ -164,8 +165,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   const [draftProposals, setDraftProposals] = useState<TeacherPeriodProposal[]>(myServerProposals);
   const [isDirty, setIsDirty] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [submitBanner, setSubmitBanner] = useState<{
-    type: 'success' | 'error';
+    type: 'success' | 'warning' | 'error';
     text: string;
   } | null>(null);
 
@@ -312,13 +314,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       g.days.add(e.day);
     }
 
+    const effectiveTeacherId = canonicalTeacherId || teacherUser.Name;
     const imported: TeacherPeriodProposal[] = [];
     groupMap.forEach((g) => {
       const slot = teachingSlots.find((s) => s.id === g.periodId);
       imported.push({
-        id: createTeacherProposalId(teacherUser.User_ID, g.periodId),
+        id: createTeacherProposalId(effectiveTeacherId, g.periodId),
         sessionId: config.activeSessionId,
-        teacherId: teacherUser.User_ID,
+        teacherId: effectiveTeacherId,
         teacherName: teacherUser.Name,
         periodId: g.periodId,
         periodLabel: slot?.label || g.periodId,
@@ -342,7 +345,30 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     });
   };
 
+  const handleRefreshTimetableData = async () => {
+    setIsRefreshing(true);
+    try {
+      const fresh = await fetchAcademicsConfigFromServer(true);
+      onConfigUpdated?.(fresh);
+      setSubmitBanner({
+        type: 'success',
+        text: isDirty
+          ? '🔄 नया डेटा लोड हो गया (आपके अनसेव बदलाव सुरक्षित रखे गए हैं)।'
+          : '🔄 टाइमटेबल और पीरियड स्थिति ताज़ा हो गई!',
+      });
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   const handleSubmitAllToManager = async () => {
+    if (draftProposals.length === 0) {
+      setSubmitBanner({
+        type: 'error',
+        text: 'कृपया पहले कम से कम 1 पीरियड चुनें ("+ इस पीरियड में क्लास सेट करें" बटन दबाएं)। खाली प्रविष्टि नहीं भेजी जा सकती।',
+      });
+      return;
+    }
     for (const row of draftProposals) {
       if (row.classKeys.length === 0) {
         setSubmitBanner({
@@ -432,10 +458,10 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       setIsDirty(false);
       onConfigUpdated?.(latestConfig);
       setSubmitBanner({
-        type: 'success',
+        type: res.sheetSynced ? 'success' : 'warning',
         text: res.sheetSynced
           ? `✅ आपके ${prepared.length} पीरियड प्रस्ताव मैनेजर को भेज दिए गए हैं और Google Sheet में सिंक हो गए!`
-          : `✅ आपके ${prepared.length} पीरियड प्रस्ताव मैनेजर के पास वेरिफिकेशन के लिए पहुंच गए हैं! (मैनेजर के Verify करते ही Sheet Timetable में सेव हो जाएंगे)`,
+          : `⚠️ आपके ${prepared.length} पीरियड प्रस्ताव ऐप सर्वर पर सेव हो गए हैं, लेकिन Google Sheet में सिंक नहीं हो सके (${res.sheetError || 'Sheet कनेक्शन त्रुटि'})। कृपया कुछ देर बाद "ताज़ा करें" या पुनः सबमिट करें।`,
       });
     } catch {
       setSubmitBanner({
@@ -509,6 +535,16 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               {btn.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={handleRefreshTimetableData}
+            disabled={isRefreshing}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 cursor-pointer flex items-center gap-1.5"
+            title="ताज़ा टाइमटेबल व स्थिति लोड करें"
+          >
+            <i className={`fa-solid fa-rotate-right ${isRefreshing ? 'fa-spin' : ''}`}></i>
+            <span>{isRefreshing ? 'ताज़ा हो रहा है...' : 'ताज़ा करें'}</span>
+          </button>
         </div>
       </div>
 
@@ -769,6 +805,8 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                 className={`p-3 rounded-xl border text-xs font-bold ${
                   submitBanner.type === 'success'
                     ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : submitBanner.type === 'warning'
+                    ? 'bg-amber-50 border-amber-300 text-amber-950'
                     : 'bg-rose-50 border-rose-300 text-rose-900'
                 }`}
               >

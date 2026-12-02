@@ -501,8 +501,11 @@ function parseAppsScriptResponse(text: string): { ok: boolean; error?: string } 
   }
   try {
     const parsed = JSON.parse(trimmed);
-    if (parsed && (parsed.status === 'error' || parsed.error)) {
-      return { ok: false, error: String(parsed.message || parsed.error || 'Apps Script error') };
+    if (parsed && (parsed.status === 'error' || parsed.error || parsed.updated === false || parsed.ok === false)) {
+      return {
+        ok: false,
+        error: String(parsed.message || parsed.error || (parsed.updated === false ? 'Google Sheet में पंक्ति अपडेट नहीं हुई (updated: false)' : 'Apps Script error')),
+      };
     }
     if (parsed && (parsed.status === 'success' || parsed.success === true || parsed.updated || parsed.created)) {
       return { ok: true };
@@ -5677,6 +5680,37 @@ async function startServer() {
   const deletedAssignmentIdsSet = new Set<string>();
   const deletedProposalIdsSet = new Set<string>();
 
+  function parseTimestampMs(val: any): number {
+    if (val === null || val === undefined) return 0;
+    if (typeof val === 'number' && !Number.isNaN(val)) return val;
+    const raw = String(val).trim();
+    if (!raw) return 0;
+    // Bare "YYYY-MM-DD HH:mm:ss" or "YYYY-MM-DD" generated in IST
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const ms = Date.parse(`${raw}T00:00:00+05:30`);
+      return Number.isNaN(ms) ? 0 : ms;
+    }
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+      const iso = raw.replace(' ', 'T') + (raw.length === 16 ? ':00' : '') + '+05:30';
+      const ms = Date.parse(iso);
+      return Number.isNaN(ms) ? 0 : ms;
+    }
+    // DD/MM/YYYY[ HH:mm[:ss]]
+    const dmy = raw.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (dmy) {
+      const yyyy = dmy[3];
+      const mm = dmy[2].padStart(2, '0');
+      const dd = dmy[1].padStart(2, '0');
+      const hh = (dmy[4] || '00').padStart(2, '0');
+      const mi = (dmy[5] || '00').padStart(2, '0');
+      const ss = (dmy[6] || '00').padStart(2, '0');
+      const ms = Date.parse(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}+05:30`);
+      return Number.isNaN(ms) ? 0 : ms;
+    }
+    const ms = Date.parse(raw);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
   const statusRankMap: Record<string, number> = {
     assigned: 1,
     submitted: 2,
@@ -5692,13 +5726,15 @@ async function startServer() {
     if (stA === 'assigned' && stB !== 'assigned') return b;
     if (stB === 'assigned' && stA !== 'assigned') return a;
 
-    const tsA = String(a.verifiedAt || a.submittedAt || '');
-    const tsB = String(b.verifiedAt || b.submittedAt || '');
+    const msA = parseTimestampMs(a.verifiedAt || a.submittedAt);
+    const msB = parseTimestampMs(b.verifiedAt || b.submittedAt);
     let pickB = false;
-    if (tsA && tsB && tsA !== tsB) {
-      pickB = tsB > tsA;
+    if (msA > 0 && msB > 0 && msA !== msB) {
+      pickB = msB > msA;
     } else if ((statusRankMap[stB] || 1) !== (statusRankMap[stA] || 1)) {
       pickB = (statusRankMap[stB] || 1) > (statusRankMap[stA] || 1);
+    } else if (msB > 0 && msA === 0) {
+      pickB = true;
     }
     const primary = pickB ? b : a;
     const secondary = pickB ? a : b;
@@ -5735,7 +5771,7 @@ async function startServer() {
       const mergedSubs: Record<string, any> = {};
       for (const [k, v] of Object.entries(prevSubs)) {
         const cleanK = String((v as any)?.teacherId || k || '').trim().toLowerCase();
-        if (cleanK) mergedSubs[cleanK] = v;
+        if (cleanK) mergedSubs[cleanK] = mergeSubmissionObj(mergedSubs[cleanK], v);
       }
       for (const [k, v] of Object.entries(nextSubs)) {
         const cleanK = String((v as any)?.teacherId || k || '').trim().toLowerCase();
@@ -5774,19 +5810,22 @@ async function startServer() {
         map.set(id, item);
         return;
       }
-      const prevTs = String(prev.verifiedAt || prev.submittedAt || '');
-      const itemTs = String(item.verifiedAt || item.submittedAt || '');
+      const prevMs = parseTimestampMs(prev.verifiedAt || prev.submittedAt);
+      const itemMs = parseTimestampMs(item.verifiedAt || item.submittedAt);
+      const prevSubMs = parseTimestampMs(prev.submittedAt);
       if (isOverlay && preferOverlayMeta) {
-        // Keep prev only if teacher re-submitted strictly after overlay's verification/timestamp
-        if (prev.status === 'pending' && String(prev.submittedAt || '') > itemTs && !item.verifiedAt) {
+        // Keep prev only if teacher re-submitted strictly after overlay's timestamp
+        if (prev.status === 'pending' && prevSubMs > itemMs && !item.verifiedAt) {
           map.set(id, prev);
-        } else if (prevTs && itemTs && prevTs > itemTs && item.status === 'pending') {
+        } else if (prevMs > 0 && itemMs > 0 && prevMs > itemMs && item.status === 'pending') {
           map.set(id, prev);
         } else {
           map.set(id, item);
         }
       } else {
-        if (itemTs && (!prevTs || itemTs > prevTs)) {
+        if (itemMs > prevMs) {
+          map.set(id, item);
+        } else if (itemMs === prevMs && prev.status === 'pending' && (item.status === 'approved' || item.status === 'rejected')) {
           map.set(id, item);
         }
       }
@@ -5796,52 +5835,161 @@ async function startServer() {
     return Array.from(map.values());
   }
 
+  async function fetchGvizTableRowsServer(tabNames: string[]): Promise<any[][]> {
+    const safeJson = (val: any, fb: any) => {
+      try {
+        if (val && String(val).trim()) return JSON.parse(String(val));
+      } catch {}
+      return fb;
+    };
+    for (const tab of tabNames) {
+      try {
+        const gvizUrl = `https://docs.google.com/spreadsheets/d/${SERVER_SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tab)}&_t=${Date.now()}`;
+        const res = await fetch(gvizUrl, { signal: AbortSignal.timeout(7000) });
+        if (!res.ok) continue;
+        const text = await res.text();
+        const m = text.match(/setResponse\(([\s\S]*)\);?\s*$/);
+        if (!m) continue;
+        const json: any = JSON.parse(m[1]);
+        const cols = Array.isArray(json?.table?.cols) ? json.table.cols : [];
+        const rows = Array.isArray(json?.table?.rows) ? json.table.rows : [];
+        if (rows.length === 0) continue;
+        const hasColLabels = cols.some((c: any) => String(c?.label || '').trim().length > 0);
+        const dataRows = hasColLabels ? rows : rows.slice(1);
+        const parsedRows = dataRows.map((r: any) =>
+          (Array.isArray(r?.c) ? r.c : []).map((cell: any) => {
+            if (!cell) return '';
+            if (cell.f && String(cell.f).trim()) return String(cell.f).trim();
+            return cell.v !== null && cell.v !== undefined ? String(cell.v).trim() : '';
+          })
+        );
+        if (parsedRows.length > 0) return parsedRows;
+      } catch {
+        void safeJson;
+      }
+    }
+    return [];
+  }
+
+  async function fetchGvizAcademicsFallback(): Promise<{
+    teacherProposals: any[];
+    teacherAssignments: any[];
+  }> {
+    const safeJson = (val: any, fb: any) => {
+      try {
+        if (val && String(val).trim()) return JSON.parse(String(val));
+      } catch {}
+      return fb;
+    };
+    const [propRows, assignRows] = await Promise.all([
+      fetchGvizTableRowsServer(['Teacher_Period_Proposals', 'Teacher Period Proposals']),
+      fetchGvizTableRowsServer(['Teacher_Assignments', 'Teacher Assignments']),
+    ]);
+    const teacherProposals = propRows
+      .filter((pr) => pr[0] || pr[2])
+      .map((pr) => ({
+        id: String(pr[0] || ''),
+        sessionId: String(pr[1] || '2026-27'),
+        teacherId: String(pr[2] || ''),
+        teacherName: String(pr[3] || ''),
+        periodId: String(pr[4] || ''),
+        periodLabel: String(pr[5] || ''),
+        classKeys: safeJson(pr[6], []),
+        sectionName: String(pr[7] || 'A'),
+        subjectId: String(pr[8] || ''),
+        subjectName: String(pr[9] || ''),
+        days: safeJson(pr[10], ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+        roomNumber: String(pr[11] || ''),
+        note: String(pr[12] || ''),
+        status: String(pr[13] || 'pending'),
+        managerNote: String(pr[14] || ''),
+        submittedAt: String(pr[15] || ''),
+        verifiedBy: String(pr[16] || ''),
+        verifiedAt: String(pr[17] || ''),
+      }));
+    const teacherAssignments = assignRows
+      .filter((ar) => ar[0] || ar[2])
+      .map((ar) => ({
+        id: String(ar[0] || ''),
+        sessionId: String(ar[1] || '2026-27'),
+        title: String(ar[2] || ''),
+        description: String(ar[3] || ''),
+        category: String(ar[4] || 'custom'),
+        priority: String(ar[5] || 'normal'),
+        dueDate: String(ar[6] || ''),
+        dueLabel: String(ar[7] || ''),
+        targetTeacherIds: safeJson(ar[8], ['ALL']),
+        createdBy: String(ar[9] || 'Manager'),
+        createdAt: String(ar[10] || ''),
+        isClosed: String(ar[11] || '').toLowerCase() === 'true',
+        submissions: safeJson(ar[12], {}),
+      }));
+    return { teacherProposals, teacherAssignments };
+  }
+
   async function syncAcademicsConfigFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
     const now = Date.now();
-    if (!force && now - lastAcademicsSheetSync < 8000) return false;
+    if (!force && now - lastAcademicsSheetSync < 6000) return false;
     lastAcademicsSheetSync = now;
     try {
       const baseUrl = overrideUrl || currentAppsScriptUrl;
       const url = `${baseUrl}?action=getAcademicsConfig&_t=${now}`;
-      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
-      if (!res.ok) return false;
-      const text = await res.text();
-      if (!text || text.trim().startsWith('<')) return false;
-      const json: any = JSON.parse(text);
-      if (!json || json.status === 'error' || !json.config || typeof json.config !== 'object') {
+      let sc: any = null;
+      try {
+        const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
+        if (res.ok) {
+          const text = await res.text();
+          if (text && !text.trim().startsWith('<')) {
+            const json: any = JSON.parse(text);
+            if (json && json.status !== 'error' && json.config && typeof json.config === 'object') {
+              sc = json.config;
+            }
+          }
+        }
+      } catch {}
+
+      let gvizFallback: { teacherProposals: any[]; teacherAssignments: any[] } | null = null;
+      if (!sc || (!Array.isArray(sc.teacherProposals) && !Array.isArray(sc.teacherAssignments))) {
+        gvizFallback = await fetchGvizAcademicsFallback().catch(() => null);
+      }
+      if (!sc && (!gvizFallback || (gvizFallback.teacherProposals.length === 0 && gvizFallback.teacherAssignments.length === 0))) {
         return false;
       }
-      const sc = json.config;
+
       const existingProposals = Array.isArray(academicsConfigStore?.teacherProposals)
         ? academicsConfigStore.teacherProposals
         : [];
-      const sheetProposals = Array.isArray(sc.teacherProposals) ? sc.teacherProposals : [];
+      const sheetProposals = Array.isArray(sc?.teacherProposals)
+        ? sc.teacherProposals
+        : gvizFallback?.teacherProposals || [];
       const existingAssignments = Array.isArray(academicsConfigStore?.teacherAssignments)
         ? academicsConfigStore.teacherAssignments
         : [];
-      const sheetAssignments = Array.isArray(sc.teacherAssignments) ? sc.teacherAssignments : [];
+      const sheetAssignments = Array.isArray(sc?.teacherAssignments)
+        ? sc.teacherAssignments
+        : gvizFallback?.teacherAssignments || [];
 
       academicsConfigStore = {
         ...(academicsConfigStore || {}),
-        activeSessionId: sc.activeSessionId || academicsConfigStore?.activeSessionId || '2026-27',
-        sessions: Array.isArray(sc.sessions) && sc.sessions.length > 0 ? sc.sessions : academicsConfigStore?.sessions || [],
-        subjects: Array.isArray(sc.subjects) && sc.subjects.length > 0 ? sc.subjects : academicsConfigStore?.subjects || [],
-        periodSets: Array.isArray(sc.periodSets) && sc.periodSets.length > 0 ? sc.periodSets : academicsConfigStore?.periodSets || [],
-        sections: Array.isArray(sc.sections) && sc.sections.length > 0 ? sc.sections : academicsConfigStore?.sections || [],
-        timetable: Array.isArray(sc.timetable) && sc.timetable.length > 0 ? sc.timetable : academicsConfigStore?.timetable || [],
-        substitutions: Array.isArray(sc.substitutions) ? sc.substitutions : academicsConfigStore?.substitutions || [],
+        activeSessionId: sc?.activeSessionId || academicsConfigStore?.activeSessionId || '2026-27',
+        sessions: Array.isArray(sc?.sessions) && sc.sessions.length > 0 ? sc.sessions : academicsConfigStore?.sessions || [],
+        subjects: Array.isArray(sc?.subjects) && sc.subjects.length > 0 ? sc.subjects : academicsConfigStore?.subjects || [],
+        periodSets: Array.isArray(sc?.periodSets) && sc.periodSets.length > 0 ? sc.periodSets : academicsConfigStore?.periodSets || [],
+        sections: Array.isArray(sc?.sections) && sc.sections.length > 0 ? sc.sections : academicsConfigStore?.sections || [],
+        timetable: Array.isArray(sc?.timetable) && sc.timetable.length > 0 ? sc.timetable : academicsConfigStore?.timetable || [],
+        substitutions: Array.isArray(sc?.substitutions) ? sc.substitutions : academicsConfigStore?.substitutions || [],
         studentOverrides:
-          sc.studentOverrides && typeof sc.studentOverrides === 'object'
+          sc?.studentOverrides && typeof sc.studentOverrides === 'object'
             ? sc.studentOverrides
             : academicsConfigStore?.studentOverrides || {},
-        promotionLogs: Array.isArray(sc.promotionLogs) ? sc.promotionLogs : academicsConfigStore?.promotionLogs || [],
+        promotionLogs: Array.isArray(sc?.promotionLogs) ? sc.promotionLogs : academicsConfigStore?.promotionLogs || [],
         teacherProposals: mergeTeacherProposalsArrays(existingProposals, sheetProposals, false),
         teacherAssignments: mergeTeacherAssignmentsArrays(existingAssignments, sheetAssignments, false),
-        updatedAt: sc.updatedAt || academicsConfigStore?.updatedAt || '',
-        updatedBy: sc.updatedBy || academicsConfigStore?.updatedBy || '',
+        updatedAt: sc?.updatedAt || academicsConfigStore?.updatedAt || '',
+        updatedBy: sc?.updatedBy || academicsConfigStore?.updatedBy || '',
       };
       saveAcademicsConfigCache();
-      return true;
+      return Boolean(sc);
     } catch {
       return false;
     }
@@ -5863,17 +6011,17 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const incoming = req.body?.config || req.body || {};
       const delAssignments = Array.isArray(req.body?.deletedAssignmentIds)
-        ? req.body.deletedAssignmentIds
+        ? req.body.deletedAssignmentIds.map((id: any) => String(id || '').trim()).filter(Boolean)
         : [];
       const delProposals = Array.isArray(req.body?.deletedProposalIds)
-        ? req.body.deletedProposalIds
+        ? req.body.deletedProposalIds.map((id: any) => String(id || '').trim()).filter(Boolean)
         : [];
-      delAssignments.forEach((id: any) => {
-        if (id) deletedAssignmentIdsSet.add(String(id).trim());
-      });
-      delProposals.forEach((id: any) => {
-        if (id) deletedProposalIdsSet.add(String(id).trim());
-      });
+      delAssignments.forEach((id: string) => deletedAssignmentIdsSet.add(id));
+      delProposals.forEach((id: string) => deletedProposalIdsSet.add(id));
+
+      if (!academicsConfigStore || Date.now() - lastAcademicsSheetSync > 5000) {
+        await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
+      }
 
       const mergedProposals = Array.isArray(incoming.teacherProposals)
         ? mergeTeacherProposalsArrays(
@@ -5881,14 +6029,14 @@ async function startServer() {
             incoming.teacherProposals,
             true
           )
-        : academicsConfigStore?.teacherProposals || [];
+        : (academicsConfigStore?.teacherProposals || []).filter((p: any) => !deletedProposalIdsSet.has(String(p?.id || '').trim()));
       const mergedAssignments = Array.isArray(incoming.teacherAssignments)
         ? mergeTeacherAssignmentsArrays(
             academicsConfigStore?.teacherAssignments || [],
             incoming.teacherAssignments,
             true
           )
-        : academicsConfigStore?.teacherAssignments || [];
+        : (academicsConfigStore?.teacherAssignments || []).filter((a: any) => !deletedAssignmentIdsSet.has(String(a?.id || '').trim()));
 
       academicsConfigStore = {
         ...(academicsConfigStore || {}),
@@ -5902,6 +6050,8 @@ async function startServer() {
       const gasResult = await forwardToGoogleAppsScript({
         action: 'saveAcademicsConfig',
         config: academicsConfigStore,
+        deletedAssignmentIds: delAssignments,
+        deletedProposalIds: delProposals,
         appsScriptUrl: targetUrl,
       });
 
@@ -5938,7 +6088,7 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'teacherId is required' });
       }
 
-      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object' || Date.now() - lastAcademicsSheetSync > 5000) {
         await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
       }
       if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
@@ -5978,7 +6128,7 @@ async function startServer() {
       };
       saveAcademicsConfigCache();
 
-      const gasResult = await forwardToGoogleAppsScript({
+      let gasResult = await forwardToGoogleAppsScript({
         action: 'saveTeacherPeriodProposals',
         sessionId,
         teacherId,
@@ -5986,6 +6136,15 @@ async function startServer() {
         proposals: sanitizedIncoming,
         appsScriptUrl: targetUrl,
       });
+
+      if (!gasResult.ok) {
+        const fallbackRes = await forwardToGoogleAppsScript({
+          action: 'saveAcademicsConfig',
+          config: academicsConfigStore,
+          appsScriptUrl: targetUrl,
+        });
+        if (fallbackRes.ok) gasResult = fallbackRes;
+      }
 
       const broadcastMsg = JSON.stringify({
         type: 'APP_DATA_UPDATED',
@@ -6025,7 +6184,7 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'assignmentId and teacherId are required' });
       }
 
-      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object' || Date.now() - lastAcademicsSheetSync > 5000) {
         await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
       }
       if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
@@ -6104,7 +6263,7 @@ async function startServer() {
       };
       saveAcademicsConfigCache();
 
-      const gasResult = await forwardToGoogleAppsScript({
+      let gasResult = await forwardToGoogleAppsScript({
         action: 'submitTeacherAssignment',
         assignmentId,
         teacherId: effectiveTeacherId,
@@ -6114,6 +6273,18 @@ async function startServer() {
         assignmentMeta: assignmentMeta || nextList.find((a: any) => String(a?.id || '') === assignmentId),
         appsScriptUrl: targetUrl,
       });
+
+      // Fallback for older Apps Script deployments (e.g. if submitTeacherAssignment returned updated: false because row didn't exist in Sheet yet)
+      if (!gasResult.ok) {
+        const fallbackRes = await forwardToGoogleAppsScript({
+          action: 'saveAcademicsConfig',
+          config: academicsConfigStore,
+          appsScriptUrl: targetUrl,
+        });
+        if (fallbackRes.ok) {
+          gasResult = fallbackRes;
+        }
+      }
 
       const broadcastMsg = JSON.stringify({
         type: 'APP_DATA_UPDATED',

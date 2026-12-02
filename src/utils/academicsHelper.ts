@@ -20,10 +20,120 @@ import { getLocalDateYMD, getLocalTimestamp } from './localTime';
 import { saveToPhoneMemory } from './phoneMemoryCache';
 import { realtimeSync } from './realtimeSync';
 import { getAppsScriptUrl } from './busTrackingService';
-import { directGetFromSheet, dualSyncWriteToSheet } from './sheetDirectSync';
+import { directGetFromSheet, directPostToSheet, dualSyncWriteToSheet } from './sheetDirectSync';
 
 export const ACADEMICS_CONFIG_STORAGE_KEY = 'evs_academics_config_v1';
 export const ACADEMICS_UPDATED_EVENT = 'evs-academics-updated';
+
+export const parseTimestampMs = (val?: unknown): number => {
+  if (val === null || val === undefined) return 0;
+  if (typeof val === 'number' && !Number.isNaN(val)) return val;
+  const raw = String(val).trim();
+  if (!raw) return 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const ms = Date.parse(`${raw}T00:00:00+05:30`);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+    const iso = raw.replace(' ', 'T') + (raw.length === 16 ? ':00' : '') + '+05:30';
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  const dmy = raw.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (dmy) {
+    const yyyy = dmy[3];
+    const mm = dmy[2].padStart(2, '0');
+    const dd = dmy[1].padStart(2, '0');
+    const hh = (dmy[4] || '00').padStart(2, '0');
+    const mi = (dmy[5] || '00').padStart(2, '0');
+    const ss = (dmy[6] || '00').padStart(2, '0');
+    const ms = Date.parse(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}+05:30`);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+const pickNewerSubmission = (
+  a?: TeacherAssignmentSubmission,
+  b?: TeacherAssignmentSubmission
+): TeacherAssignmentSubmission | undefined => {
+  if (!a) return b;
+  if (!b) return a;
+  if (a.status === 'assigned' && b.status !== 'assigned') return b;
+  if (b.status === 'assigned' && a.status !== 'assigned') return a;
+  const msA = parseTimestampMs(a.verifiedAt || a.submittedAt);
+  const msB = parseTimestampMs(b.verifiedAt || b.submittedAt);
+  if (msA > 0 && msB > 0 && msA !== msB) return msB > msA ? b : a;
+  const rank: Record<string, number> = { assigned: 1, submitted: 2, revision: 3, verified: 4 };
+  if ((rank[b.status] || 1) !== (rank[a.status] || 1)) {
+    return (rank[b.status] || 1) > (rank[a.status] || 1) ? b : a;
+  }
+  return msB > msA ? b : a;
+};
+
+const mergeAcademicsConfigsSafely = (
+  baseCfg: AcademicsConfigSnapshot,
+  sheetCfg: AcademicsConfigSnapshot
+): AcademicsConfigSnapshot => {
+  const propMap = new Map<string, TeacherPeriodProposal>();
+  (baseCfg.teacherProposals || []).forEach((p) => propMap.set(p.id, p));
+  (sheetCfg.teacherProposals || []).forEach((p) => {
+    const prev = propMap.get(p.id);
+    if (!prev) {
+      propMap.set(p.id, p);
+      return;
+    }
+    const pMs = parseTimestampMs(prev.verifiedAt || prev.submittedAt);
+    const dMs = parseTimestampMs(p.verifiedAt || p.submittedAt);
+    if (dMs > pMs) {
+      propMap.set(p.id, p);
+    } else if (dMs === pMs && prev.status === 'pending' && p.status !== 'pending') {
+      propMap.set(p.id, p);
+    }
+  });
+
+  const assignMap = new Map<string, ManagerTeacherAssignment>();
+  (baseCfg.teacherAssignments || []).forEach((a) => assignMap.set(a.id, a));
+  (sheetCfg.teacherAssignments || []).forEach((a) => {
+    const prev = assignMap.get(a.id);
+    if (!prev) {
+      assignMap.set(a.id, a);
+      return;
+    }
+    const mergedSubs: Record<string, TeacherAssignmentSubmission> = {};
+    for (const [k, v] of Object.entries(prev.submissions || {})) {
+      const ck = String(v?.teacherId || k || '').trim().toLowerCase();
+      if (ck) {
+        const picked = pickNewerSubmission(mergedSubs[ck], v);
+        if (picked) mergedSubs[ck] = picked;
+      }
+    }
+    for (const [k, v] of Object.entries(a.submissions || {})) {
+      const ck = String(v?.teacherId || k || '').trim().toLowerCase();
+      if (ck) {
+        const picked = pickNewerSubmission(mergedSubs[ck], v);
+        if (picked) mergedSubs[ck] = picked;
+      }
+    }
+    assignMap.set(a.id, {
+      ...prev,
+      submissions: mergedSubs,
+    });
+  });
+
+  return {
+    ...baseCfg,
+    sessions: sheetCfg.sessions?.length ? sheetCfg.sessions : baseCfg.sessions,
+    subjects: sheetCfg.subjects?.length ? sheetCfg.subjects : baseCfg.subjects,
+    periodSets: sheetCfg.periodSets?.length ? sheetCfg.periodSets : baseCfg.periodSets,
+    sections: sheetCfg.sections?.length ? sheetCfg.sections : baseCfg.sections,
+    timetable: sheetCfg.timetable?.length ? sheetCfg.timetable : baseCfg.timetable,
+    substitutions: sheetCfg.substitutions?.length ? sheetCfg.substitutions : baseCfg.substitutions,
+    teacherProposals: Array.from(propMap.values()),
+    teacherAssignments: Array.from(assignMap.values()),
+  };
+};
 
 export const WEEKDAYS: WeekdayKey[] = [
   'Monday',
@@ -365,37 +475,7 @@ export const fetchAcademicsConfigFromServer = async (
         if (!serverCfg) {
           return saveLocalAcademicsConfig(directCfg);
         }
-        // Merge direct Sheet proposals/assignments into serverCfg if server could not reach Sheet
-        const propMap = new Map<string, TeacherPeriodProposal>();
-        serverCfg.teacherProposals?.forEach((p) => propMap.set(p.id, p));
-        directCfg.teacherProposals?.forEach((p) => {
-          const prev = propMap.get(p.id);
-          if (!prev) {
-            propMap.set(p.id, p);
-          } else {
-            const pTs = String(prev.verifiedAt || prev.submittedAt || '');
-            const dTs = String(p.verifiedAt || p.submittedAt || '');
-            if (dTs > pTs) propMap.set(p.id, p);
-          }
-        });
-        const assignMap = new Map<string, ManagerTeacherAssignment>();
-        serverCfg.teacherAssignments?.forEach((a) => assignMap.set(a.id, a));
-        directCfg.teacherAssignments?.forEach((a) => {
-          const prev = assignMap.get(a.id);
-          if (!prev) {
-            assignMap.set(a.id, a);
-          } else {
-            assignMap.set(a.id, {
-              ...prev,
-              submissions: { ...(a.submissions || {}), ...(prev.submissions || {}) },
-            });
-          }
-        });
-        return saveLocalAcademicsConfig({
-          ...serverCfg,
-          teacherProposals: Array.from(propMap.values()),
-          teacherAssignments: Array.from(assignMap.values()),
-        });
+        return saveLocalAcademicsConfig(mergeAcademicsConfigsSafely(serverCfg, directCfg));
       }
     } catch {}
   }
@@ -412,6 +492,7 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
   invalidateAcademicsCache();
   const local = loadLocalAcademicsConfig();
   const activeUrl = (getAppsScriptUrl() || '').trim();
+  let serverCfg: AcademicsConfigSnapshot | null = null;
   try {
     const res = await fetch('/api/academics-config?refresh=1', {
       headers: activeUrl ? { 'x-apps-script-url': activeUrl } : undefined,
@@ -419,11 +500,11 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
     });
     if (res.ok) {
       const data = await res.json();
-      const resolvedCfg = data?.config
-        ? saveLocalAcademicsConfig(data.config)
-        : local;
-      if (data?.sheetSynced) {
-        return { sheetSynced: true, config: resolvedCfg };
+      if (data?.config) {
+        serverCfg = saveLocalAcademicsConfig(data.config);
+      }
+      if (data?.sheetSynced && serverCfg) {
+        return { sheetSynced: true, config: serverCfg };
       }
     }
   } catch {}
@@ -432,13 +513,16 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
     try {
       const directRes = await directGetFromSheet('getAcademicsConfig', activeUrl);
       if (directRes.ok && directRes.json?.config) {
-        const resolvedCfg = saveLocalAcademicsConfig(directRes.json.config);
+        const directCfg = normalizeAcademicsConfig(directRes.json.config);
+        const resolvedCfg = saveLocalAcademicsConfig(
+          serverCfg ? mergeAcademicsConfigsSafely(serverCfg, directCfg) : directCfg
+        );
         return { sheetSynced: true, config: resolvedCfg };
       }
     } catch {}
   }
 
-  return { sheetSynced: false, config: local };
+  return { sheetSynced: false, config: serverCfg || local };
 };
 
 export const saveAcademicsConfigToServer = async (
@@ -469,6 +553,8 @@ export const saveAcademicsConfigToServer = async (
     directPayload: {
       action: 'saveAcademicsConfig',
       config: payloadConfig,
+      deletedAssignmentIds: options?.deletedAssignmentIds,
+      deletedProposalIds: options?.deletedProposalIds,
     },
     overrideUrl: activeUrl,
   });
@@ -845,13 +931,15 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
 
   const localCurrent = loadLocalAcademicsConfig();
   const tidLower = String(params.teacherId || '').trim().toLowerCase();
-  const otherProposals = (localCurrent.teacherProposals || []).filter(
-    (p) =>
-      !(
-        p.sessionId === params.sessionId &&
-        String(p.teacherId || '').trim().toLowerCase() === tidLower
-      )
-  );
+  const tNameLower = String(params.teacherName || '').trim().toLowerCase();
+  const otherProposals = (localCurrent.teacherProposals || []).filter((p) => {
+    if (p.sessionId !== params.sessionId) return true;
+    const pTid = String(p.teacherId || '').trim().toLowerCase();
+    const pName = String(p.teacherName || '').trim().toLowerCase();
+    if (tidLower && pTid === tidLower) return false;
+    if (!pTid && tNameLower && pName === tNameLower) return false;
+    return true;
+  });
 
   const nextConfig = syncRes.data?.config
     ? normalizeAcademicsConfig(syncRes.data.config)
@@ -860,6 +948,24 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
         teacherProposals: [...otherProposals, ...normalizedList],
       });
 
+  let finalSheetSynced = syncRes.sheetSynced;
+  let finalSheetError = syncRes.sheetError;
+  if (!finalSheetSynced && activeUrl) {
+    const fallbackSave = await directPostToSheet(
+      {
+        action: 'saveAcademicsConfig',
+        config: nextConfig,
+      },
+      activeUrl
+    );
+    if (fallbackSave.ok) {
+      finalSheetSynced = true;
+      finalSheetError = undefined;
+    } else if (fallbackSave.error) {
+      finalSheetError = fallbackSave.error;
+    }
+  }
+
   const savedLocal = saveLocalAcademicsConfig(nextConfig);
   realtimeSync.broadcastUpdate('academics', 'teacherProposalSubmitted', {
     teacherId: params.teacherId,
@@ -867,9 +973,9 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
   });
 
   return {
-    success: syncRes.serverOk || syncRes.sheetSynced,
-    sheetSynced: syncRes.sheetSynced,
-    sheetError: syncRes.sheetError,
+    success: syncRes.serverOk || finalSheetSynced,
+    sheetSynced: finalSheetSynced,
+    sheetError: finalSheetError,
     config: savedLocal,
   };
 };
@@ -1155,21 +1261,10 @@ export const getTeacherAssignmentSubmission = (
     )
   );
 
-  const rank: Record<string, number> = { assigned: 1, submitted: 2, revision: 3, verified: 4 };
   let best: TeacherAssignmentSubmission | null = null;
   const consider = (cand?: TeacherAssignmentSubmission) => {
     if (!cand) return;
-    if (!best) {
-      best = cand;
-      return;
-    }
-    const bTs = String(best.verifiedAt || best.submittedAt || '');
-    const cTs = String(cand.verifiedAt || cand.submittedAt || '');
-    if (cTs && bTs && cTs !== bTs) {
-      if (cTs > bTs) best = cand;
-    } else if ((rank[cand.status] || 1) > (rank[best.status] || 1)) {
-      best = cand;
-    }
+    best = pickNewerSubmission(best || undefined, cand) || cand;
   };
 
   for (const k of keysToTry) {
@@ -1207,6 +1302,7 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
   const activeUrl = (getAppsScriptUrl() || '').trim();
   const nowTs = getLocalTimestamp();
   const effectiveId = String(params.teacherId || params.teacherName || '').trim();
+  const resolvedNote = params.note || 'कार्य पूरा करके भेजा गया';
 
   const syncRes = await dualSyncWriteToSheet({
     apiPath: '/api/teacher-assignments/submit',
@@ -1214,7 +1310,7 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
       assignmentId: params.assignmentId,
       teacherId: effectiveId,
       teacherName: params.teacherName,
-      note: params.note || '',
+      note: resolvedNote,
       submittedAt: nowTs,
       assignmentMeta: params.assignmentMeta,
     },
@@ -1223,7 +1319,7 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
       assignmentId: params.assignmentId,
       teacherId: effectiveId,
       teacherName: params.teacherName,
-      note: params.note || '',
+      note: resolvedNote,
       submittedAt: nowTs,
       assignmentMeta: params.assignmentMeta,
     },
@@ -1231,39 +1327,84 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
   });
 
   const localCurrent = loadLocalAcademicsConfig();
-  if (!syncRes.serverOk && !syncRes.sheetSynced) {
+  const tKey = effectiveId.toLowerCase();
+  const hasLocalAssignment = (localCurrent.teacherAssignments || []).some((a) => a.id === params.assignmentId);
+  const submissionRecord: TeacherAssignmentSubmission = {
+    teacherId: effectiveId,
+    teacherName: params.teacherName,
+    status: 'submitted',
+    note: resolvedNote,
+    submittedAt: nowTs,
+  };
+  const nextAssignments: ManagerTeacherAssignment[] = hasLocalAssignment
+    ? (localCurrent.teacherAssignments || []).map((a) => {
+        if (a.id !== params.assignmentId) return a;
+        return {
+          ...a,
+          submissions: {
+            ...(a.submissions || {}),
+            [tKey]: {
+              ...(a.submissions?.[tKey] || {}),
+              ...submissionRecord,
+            },
+          },
+        };
+      })
+    : [
+        {
+          id: params.assignmentId,
+          sessionId: String(params.assignmentMeta?.sessionId || localCurrent.activeSessionId || '2026-27'),
+          title: String(params.assignmentMeta?.title || 'प्रबंधन असाइनमेंट'),
+          description: String(params.assignmentMeta?.description || ''),
+          category: (params.assignmentMeta?.category as any) || 'custom',
+          priority: params.assignmentMeta?.priority === 'urgent' ? 'urgent' : 'normal',
+          dueDate: String(params.assignmentMeta?.dueDate || ''),
+          dueLabel: String(params.assignmentMeta?.dueLabel || ''),
+          targetTeacherIds: Array.isArray(params.assignmentMeta?.targetTeacherIds)
+            ? params.assignmentMeta.targetTeacherIds
+            : ['ALL'],
+          createdBy: String(params.assignmentMeta?.createdBy || 'Manager'),
+          createdAt: String(params.assignmentMeta?.createdAt || nowTs),
+          isClosed: false,
+          submissions: { [tKey]: submissionRecord },
+        },
+        ...(localCurrent.teacherAssignments || []),
+      ];
+
+  const baseUpdatedConfig = syncRes.data?.config
+    ? normalizeAcademicsConfig(syncRes.data.config)
+    : normalizeAcademicsConfig({ ...localCurrent, teacherAssignments: nextAssignments });
+
+  let finalSheetSynced = syncRes.sheetSynced;
+  let finalSheetError = syncRes.sheetError;
+
+  // Client fallback for older Apps Script deployments when submitTeacherAssignment failed / updated: false
+  if (!finalSheetSynced && activeUrl) {
+    const fallbackSave = await directPostToSheet(
+      {
+        action: 'saveAcademicsConfig',
+        config: baseUpdatedConfig,
+      },
+      activeUrl
+    );
+    if (fallbackSave.ok) {
+      finalSheetSynced = true;
+      finalSheetError = undefined;
+    } else if (fallbackSave.error) {
+      finalSheetError = fallbackSave.error;
+    }
+  }
+
+  if (!syncRes.serverOk && !finalSheetSynced) {
     return {
       success: false,
       sheetSynced: false,
-      sheetError: syncRes.sheetError || 'सर्वर व Google Sheet से संपर्क नहीं हो सका',
+      sheetError: finalSheetError || 'सर्वर व Google Sheet से संपर्क नहीं हो सका',
       config: localCurrent,
     };
   }
 
-  const tKey = effectiveId.toLowerCase();
-  const nextAssignments = (localCurrent.teacherAssignments || []).map((a) => {
-    if (a.id !== params.assignmentId) return a;
-    return {
-      ...a,
-      submissions: {
-        ...(a.submissions || {}),
-        [tKey]: {
-          ...(a.submissions?.[tKey] || {}),
-          teacherId: effectiveId,
-          teacherName: params.teacherName,
-          status: 'submitted' as const,
-          note: params.note || a.submissions?.[tKey]?.note || 'कार्य पूरा करके भेजा गया',
-          submittedAt: nowTs,
-        },
-      },
-    };
-  });
-
-  const nextConfig = syncRes.data?.config
-    ? normalizeAcademicsConfig(syncRes.data.config)
-    : normalizeAcademicsConfig({ ...localCurrent, teacherAssignments: nextAssignments });
-
-  const savedLocal = saveLocalAcademicsConfig(nextConfig);
+  const savedLocal = saveLocalAcademicsConfig(baseUpdatedConfig);
   realtimeSync.broadcastUpdate('academics', 'teacherAssignmentSubmitted', {
     assignmentId: params.assignmentId,
     teacherId: effectiveId,
@@ -1271,8 +1412,8 @@ export const submitTeacherAssignmentCompletionToServer = async (params: {
 
   return {
     success: true,
-    sheetSynced: syncRes.sheetSynced,
-    sheetError: syncRes.sheetError,
+    sheetSynced: finalSheetSynced,
+    sheetError: finalSheetError,
     config: savedLocal,
   };
 };

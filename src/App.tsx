@@ -2049,6 +2049,7 @@ export default function App() {
     return 'home';
   });
   const [timetableInitialMode, setTimetableInitialMode] = useState<'my_schedule' | 'submit_periods'>('my_schedule');
+  const [academicsInitialSubTab, setAcademicsInitialSubTab] = useState<'timetable' | 'proposals'>('timetable');
   const [isTeacherMenuOpen, setIsTeacherMenuOpen] = useState<boolean>(false);
 
   // Staff Attendance States (School QR Code scanning & presence records)
@@ -3764,6 +3765,13 @@ export default function App() {
       setTimetableInitialMode('my_schedule');
     }
     setTeacherPortalTab(tab);
+    if (tab === 'assignments' || tab === 'timetable') {
+      fetchAcademicsConfigFromServer(true)
+        .then((cfg) => {
+          if (cfg) setAcademicsConfig(cfg);
+        })
+        .catch(() => {});
+    }
     if (tab === 'home') return;
     if (tab === 'tracker' && hwTrackerList.length === 0) {
       fetchHomeworkTracker(false, false);
@@ -4703,16 +4711,16 @@ export default function App() {
     }
   }, [activeTab, teacherQrAttendanceAllowed, quickQrAttendanceOpen]);
 
-  // Live refresh & 15s polling while viewing Manager Assignments / Academics Inbox or Teacher Assignments / Timetable
+  // Live refresh & polling across Teacher & Manager portals (15s on Inbox/Timetable tabs, 30s on Portal Home)
   useEffect(() => {
-    const isManagerLiveInbox =
-      activeTab === 'manager' &&
-      (managerTab === 'teacherAssignments' || managerTab === 'academics');
-    const isTeacherLiveInbox =
-      activeTab === 'teacher' &&
-      Boolean(teacherUser) &&
-      (teacherPortalTab === 'assignments' || teacherPortalTab === 'timetable');
-    if (!isManagerLiveInbox && !isTeacherLiveInbox) return;
+    const isManagerPortal = activeTab === 'manager' && Boolean(managerUser);
+    const isTeacherPortal = activeTab === 'teacher' && Boolean(teacherUser);
+    if (!isManagerPortal && !isTeacherPortal) return;
+
+    const isFastInbox =
+      (isManagerPortal && (managerTab === 'teacherAssignments' || managerTab === 'academics')) ||
+      (isTeacherPortal && (teacherPortalTab === 'assignments' || teacherPortalTab === 'timetable'));
+    const pollMs = isFastInbox ? 15000 : 30000;
 
     let alive = true;
     const pullLatestAcademics = () => {
@@ -4727,12 +4735,12 @@ export default function App() {
     };
 
     pullLatestAcademics();
-    const timer = window.setInterval(pullLatestAcademics, 15000);
+    const timer = window.setInterval(pullLatestAcademics, pollMs);
     return () => {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [activeTab, managerTab, teacherPortalTab, teacherUser]);
+  }, [activeTab, managerUser, managerTab, teacherPortalTab, teacherUser]);
 
   // Parse Date string into comparable timestamp at midnight (00:00:00)
   const parseDateToTimestamp = (dateStr: string | null | undefined): number => {
@@ -14238,7 +14246,17 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
         )}
 
         {activeTab === 'manager' && managerUser && (() => {
-          const handleSelectManagerTab = (tab: ManagerTabId) => {
+          const handleSelectManagerTab = (tab: ManagerTabId, preserveAcademicsSubTab = false) => {
+            if (tab === 'academics' && !preserveAcademicsSubTab) {
+              setAcademicsInitialSubTab('timetable');
+            }
+            if (tab === 'academics' || tab === 'teacherAssignments') {
+              fetchAcademicsConfigFromServer(true)
+                .then((cfg) => {
+                  if (cfg) setAcademicsConfig(cfg);
+                })
+                .catch(() => {});
+            }
             if (tab === 'reportCards') {
               fetchReportCardAllData(false);
             } else if (tab === 'hallPass') {
@@ -16504,6 +16522,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   classMap={classMap}
                   getClassName={getClassName}
                   managerName={managerUser?.Name || 'प्रबंधक'}
+                  initialSubTab={academicsInitialSubTab}
                   onPromoteStudentsApplied={handleApplyAcademicOverridesToStudents}
                 />
               </Suspense>
@@ -16525,7 +16544,10 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   managerName={managerUser?.Name || 'प्रबंधक'}
                   onSaveConfig={handleSaveAcademicsConfig}
                   onRefreshFromServer={handleRefreshAcademicsFromSheet}
-                  onOpenTimetableInbox={() => handleSelectManagerTab('academics')}
+                  onOpenTimetableInbox={() => {
+                    setAcademicsInitialSubTab('proposals');
+                    handleSelectManagerTab('academics', true);
+                  }}
                 />
               </Suspense>
             )}

@@ -17,10 +17,16 @@ function parseGasText(text: string): { ok: boolean; error?: string; json?: any }
   }
   try {
     const parsed = JSON.parse(trimmed);
-    if (parsed && (parsed.status === 'error' || parsed.error)) {
+    if (parsed && (parsed.status === 'error' || parsed.error || parsed.updated === false || parsed.ok === false)) {
       return {
         ok: false,
-        error: String(parsed.message || parsed.error || 'Apps Script error'),
+        error: String(
+          parsed.message ||
+            parsed.error ||
+            (parsed.updated === false
+              ? 'Google Sheet में रिकॉर्ड अपडेट नहीं हुआ (updated: false)'
+              : 'Apps Script error')
+        ),
         json: parsed,
       };
     }

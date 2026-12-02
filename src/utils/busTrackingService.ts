@@ -383,7 +383,7 @@ function menuCreateNotices() {
 }
 
 function formatToLocalIST_(val, fallbackNowStr) {
-  var fallback = fallbackNowStr || Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var fallback = fallbackNowStr !== undefined ? fallbackNowStr : Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
   if (!val) return fallback;
   if (Object.prototype.toString.call(val) === "[object Date]") {
     return Utilities.formatDate(val, "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
@@ -397,6 +397,27 @@ function formatToLocalIST_(val, fallbackNowStr) {
     }
   }
   return s;
+}
+
+function parseTsMs_(val) {
+  if (val === null || val === undefined || val === "") return 0;
+  if (typeof val === "number" && !isNaN(val)) return val;
+  if (Object.prototype.toString.call(val) === "[object Date]") {
+    return val.getTime();
+  }
+  var raw = String(val).trim();
+  if (!raw) return 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    var msD = Date.parse(raw + "T00:00:00+05:30");
+    return isNaN(msD) ? 0 : msD;
+  }
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+    var iso = raw.replace(" ", "T") + (raw.length === 16 ? ":00" : "") + "+05:30";
+    var msI = Date.parse(iso);
+    return isNaN(msI) ? 0 : msI;
+  }
+  var ms = Date.parse(raw);
+  return isNaN(ms) ? 0 : ms;
 }
 
 function normalizeSheetKey_(name) {
@@ -5118,8 +5139,17 @@ function handleGetAcademicsConfig(ss) {
   var ttSheet = findExistingSheet_(ss, ["Class_Timetable", "Class Timetable", "ClassTimetable", "Timetable"]);
   var subSheet = findExistingSheet_(ss, ["Teacher_Substitutions", "Teacher Substitutions", "Substitutions"]);
 
+  var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
+  var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
+
   var cfgRows = cfgSheet ? cfgSheet.getDataRange().getValues() : [];
-  if (cfgRows.length < 2 && (!ttSheet || ttSheet.getLastRow() < 2) && (!secSheet || secSheet.getLastRow() < 2)) {
+  if (
+    cfgRows.length < 2 &&
+    (!ttSheet || ttSheet.getLastRow() < 2) &&
+    (!secSheet || secSheet.getLastRow() < 2) &&
+    (!propSheet || propSheet.getLastRow() < 2) &&
+    (!assignSheet || assignSheet.getLastRow() < 2)
+  ) {
     return ContentService.createTextOutput(JSON.stringify({
       status: "success",
       config: null
@@ -5184,7 +5214,7 @@ function handleGetAcademicsConfig(ss) {
       substitutions.push({
         id: String(sr[0] || ""),
         sessionId: String(sr[1] || "2026-27"),
-        date: String(sr[2] || ""),
+        date: Object.prototype.toString.call(sr[2]) === "[object Date]" ? Utilities.formatDate(sr[2], "Asia/Kolkata", "yyyy-MM-dd") : String(sr[2] || ""),
         day: String(sr[3] || "Monday"),
         periodId: String(sr[4] || ""),
         periodLabel: String(sr[5] || ""),
@@ -5196,12 +5226,11 @@ function handleGetAcademicsConfig(ss) {
         substituteTeacherId: String(sr[11] || ""),
         substituteTeacherName: String(sr[12] || ""),
         reason: String(sr[13] || ""),
-        createdAt: String(sr[14] || "")
+        createdAt: formatToLocalIST_(sr[14], "")
       });
     }
   }
 
-  var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
   var teacherProposals = [];
   if (propSheet && propSheet.getLastRow() >= 2) {
     var propRows = propSheet.getDataRange().getValues();
@@ -5224,14 +5253,13 @@ function handleGetAcademicsConfig(ss) {
         note: String(pr[12] || ""),
         status: String(pr[13] || "pending"),
         managerNote: String(pr[14] || ""),
-        submittedAt: String(pr[15] || ""),
+        submittedAt: formatToLocalIST_(pr[15], ""),
         verifiedBy: String(pr[16] || ""),
-        verifiedAt: String(pr[17] || "")
+        verifiedAt: formatToLocalIST_(pr[17], "")
       });
     }
   }
 
-  var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
   var teacherAssignments = [];
   if (assignSheet && assignSheet.getLastRow() >= 2) {
     var assignRows = assignSheet.getDataRange().getValues();
@@ -5245,11 +5273,11 @@ function handleGetAcademicsConfig(ss) {
         description: String(ar[3] || ""),
         category: String(ar[4] || "custom"),
         priority: String(ar[5] || "normal"),
-        dueDate: String(ar[6] || ""),
+        dueDate: Object.prototype.toString.call(ar[6]) === "[object Date]" ? Utilities.formatDate(ar[6], "Asia/Kolkata", "yyyy-MM-dd") : String(ar[6] || ""),
         dueLabel: String(ar[7] || ""),
         targetTeacherIds: parseJsonSafe(ar[8], ["ALL"]),
         createdBy: String(ar[9] || "Manager"),
-        createdAt: String(ar[10] || ""),
+        createdAt: formatToLocalIST_(ar[10], ""),
         isClosed: String(ar[11] || "").toLowerCase() === "true",
         submissions: parseJsonSafe(ar[12], {})
       });
@@ -5268,7 +5296,7 @@ function handleGetAcademicsConfig(ss) {
     substitutions: substitutions,
     teacherProposals: teacherProposals,
     teacherAssignments: teacherAssignments,
-    updatedAt: String(cfgRow[7] || ""),
+    updatedAt: formatToLocalIST_(cfgRow[7], ""),
     updatedBy: String(cfgRow[8] || "")
   };
 
@@ -5384,15 +5412,88 @@ function handleSaveAcademicsConfig(ss, data) {
     subSheet.getRange(2, 1, subRows.length, subHeader.length).setValues(subRows);
   }
 
-  // 4B. Replace Teacher_Period_Proposals rows
+  var delPropMap = {};
+  var rawDelProps = Array.isArray(data.deletedProposalIds) ? data.deletedProposalIds : [];
+  for (var dp = 0; dp < rawDelProps.length; dp++) {
+    if (rawDelProps[dp]) delPropMap[String(rawDelProps[dp]).trim()] = true;
+  }
+  var delAssignMap = {};
+  var rawDelAssigns = Array.isArray(data.deletedAssignmentIds) ? data.deletedAssignmentIds : [];
+  for (var da = 0; da < rawDelAssigns.length; da++) {
+    if (rawDelAssigns[da]) delAssignMap[String(rawDelAssigns[da]).trim()] = true;
+  }
+
+  // 4B. Merge & Update Teacher_Period_Proposals rows (never wipe concurrent teacher submissions)
   var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
   if (propSheet) {
     var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"];
+    var existingPropMap = {};
+    var existingPropOrder = [];
+    if (propSheet.getLastRow() >= 2) {
+      var prevPropVals = propSheet.getDataRange().getValues();
+      for (var ep = 1; ep < prevPropVals.length; ep++) {
+        var pr = prevPropVals[ep];
+        var epId = String(pr[0] || "").trim();
+        if (!epId || delPropMap[epId]) continue;
+        existingPropOrder.push(epId);
+        existingPropMap[epId] = {
+          id: epId,
+          sessionId: String(pr[1] || "2026-27"),
+          teacherId: String(pr[2] || ""),
+          teacherName: String(pr[3] || ""),
+          periodId: String(pr[4] || ""),
+          periodLabel: String(pr[5] || ""),
+          classKeys: (function() { try { return JSON.parse(String(pr[6] || "[]")); } catch (e) { return []; } })(),
+          sectionName: String(pr[7] || "A"),
+          subjectId: String(pr[8] || ""),
+          subjectName: String(pr[9] || ""),
+          days: (function() { try { return JSON.parse(String(pr[10] || "[]")); } catch (e) { return []; } })(),
+          roomNumber: String(pr[11] || ""),
+          note: String(pr[12] || ""),
+          status: String(pr[13] || "pending"),
+          managerNote: String(pr[14] || ""),
+          submittedAt: formatToLocalIST_(pr[15], ""),
+          verifiedBy: String(pr[16] || ""),
+          verifiedAt: formatToLocalIST_(pr[17], "")
+        };
+      }
+    }
+
+    var proposalsList = Array.isArray(cfg.teacherProposals) ? cfg.teacherProposals : [];
+    var mergedPropMap = {};
+    var mergedPropOrder = [];
+    for (var pi = 0; pi < proposalsList.length; pi++) {
+      var np = proposalsList[pi];
+      if (!np || !np.id) continue;
+      var npId = String(np.id).trim();
+      if (delPropMap[npId]) continue;
+      var oldP = existingPropMap[npId];
+      if (!oldP) {
+        mergedPropMap[npId] = np;
+      } else {
+        var oldSubMs = parseTsMs_(oldP.submittedAt);
+        var newMs = parseTsMs_(np.verifiedAt || np.submittedAt);
+        if (oldP.status === "pending" && oldSubMs > newMs && !np.verifiedAt) {
+          mergedPropMap[npId] = oldP;
+        } else {
+          mergedPropMap[npId] = np;
+        }
+      }
+      mergedPropOrder.push(npId);
+    }
+    for (var oi = 0; oi < existingPropOrder.length; oi++) {
+      var oId = existingPropOrder[oi];
+      if (!mergedPropMap[oId] && !delPropMap[oId]) {
+        mergedPropMap[oId] = existingPropMap[oId];
+        mergedPropOrder.push(oId);
+      }
+    }
+
     propSheet.clearContents();
     propSheet.appendRow(propHeader);
-    var proposalsList = Array.isArray(cfg.teacherProposals) ? cfg.teacherProposals : [];
-    if (proposalsList.length > 0) {
-      var propRowsOut = proposalsList.map(function(p) {
+    if (mergedPropOrder.length > 0) {
+      var propRowsOut = mergedPropOrder.map(function(idKey) {
+        var p = mergedPropMap[idKey];
         return [
           String(p.id || ""),
           String(p.sessionId || "2026-27"),
@@ -5409,76 +5510,131 @@ function handleSaveAcademicsConfig(ss, data) {
           String(p.note || ""),
           String(p.status || "pending"),
           String(p.managerNote || ""),
-          String(p.submittedAt || nowIst),
+          formatToLocalIST_(p.submittedAt, nowIst),
           String(p.verifiedBy || ""),
-          String(p.verifiedAt || "")
+          p.verifiedAt ? formatToLocalIST_(p.verifiedAt, "") : ""
         ];
       });
       propSheet.getRange(2, 1, propRowsOut.length, propHeader.length).setValues(propRowsOut);
     }
   }
 
-  // 4C. Merge & Update Teacher_Assignments rows (never lose concurrent teacher submissions)
+  // 4C. Merge & Update Teacher_Assignments rows (never lose concurrent assignments or teacher submissions)
   var assignSheet = findExistingSheet_(ss, ["Teacher_Assignments", "Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"]);
   if (assignSheet) {
     var assignHeader = ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"];
-    var existingAssignSubsMap = {};
+    var existingAssignMap = {};
+    var existingAssignOrder = [];
     if (assignSheet.getLastRow() >= 2) {
       var prevAssignVals = assignSheet.getDataRange().getValues();
       for (var pa = 1; pa < prevAssignVals.length; pa++) {
-        var paId = String(prevAssignVals[pa][0] || "").trim();
-        if (!paId) continue;
+        var arRow = prevAssignVals[pa];
+        var paId = String(arRow[0] || "").trim();
+        if (!paId || delAssignMap[paId]) continue;
+        var parsedSubs = {};
         try {
-          existingAssignSubsMap[paId] = prevAssignVals[pa][12] ? JSON.parse(String(prevAssignVals[pa][12])) : {};
+          parsedSubs = arRow[12] ? JSON.parse(String(arRow[12])) : {};
         } catch (ePa) {
-          existingAssignSubsMap[paId] = {};
+          parsedSubs = {};
         }
+        existingAssignOrder.push(paId);
+        existingAssignMap[paId] = {
+          id: paId,
+          sessionId: String(arRow[1] || "2026-27"),
+          title: String(arRow[2] || ""),
+          description: String(arRow[3] || ""),
+          category: String(arRow[4] || "custom"),
+          priority: String(arRow[5] || "normal"),
+          dueDate: String(arRow[6] || ""),
+          dueLabel: String(arRow[7] || ""),
+          targetTeacherIds: (function() { try { return JSON.parse(String(arRow[8] || '["ALL"]')); } catch (e) { return ["ALL"]; } })(),
+          createdBy: String(arRow[9] || "Manager"),
+          createdAt: formatToLocalIST_(arRow[10], nowIst),
+          isClosed: String(arRow[11] || "").toLowerCase() === "true",
+          submissions: parsedSubs
+        };
       }
     }
-    assignSheet.clearContents();
-    assignSheet.appendRow(assignHeader);
+
     var assignList = Array.isArray(cfg.teacherAssignments) ? cfg.teacherAssignments : [];
-    if (assignList.length > 0) {
-      var assignRowsOut = assignList.map(function(a) {
-        var aId = String(a.id || "");
-        var incSubs = (a.submissions && typeof a.submissions === "object") ? a.submissions : {};
-        var oldSubs = existingAssignSubsMap[aId] || {};
-        var mergedSubs = {};
-        for (var ok in oldSubs) {
-          if (oldSubs.hasOwnProperty(ok)) mergedSubs[ok] = oldSubs[ok];
-        }
-        for (var ik in incSubs) {
-          if (!incSubs.hasOwnProperty(ik)) continue;
-          var prevS = mergedSubs[ik];
-          var newS = incSubs[ik];
-          if (!prevS) {
-            mergedSubs[ik] = newS;
+    var mergedAssignMap = {};
+    var mergedAssignOrder = [];
+
+    for (var ai = 0; ai < assignList.length; ai++) {
+      var a = assignList[ai];
+      if (!a || !a.id) continue;
+      var aId = String(a.id).trim();
+      if (delAssignMap[aId]) continue;
+      var incSubs = (a.submissions && typeof a.submissions === "object") ? a.submissions : {};
+      var oldSubs = existingAssignMap[aId] ? existingAssignMap[aId].submissions : {};
+      var mergedSubs = {};
+      for (var ok in oldSubs) {
+        if (oldSubs.hasOwnProperty(ok)) mergedSubs[String(ok).trim().toLowerCase()] = oldSubs[ok];
+      }
+      for (var ik in incSubs) {
+        if (!incSubs.hasOwnProperty(ik)) continue;
+        var cleanIk = String(ik).trim().toLowerCase();
+        var prevS = mergedSubs[cleanIk];
+        var newS = incSubs[ik];
+        if (!prevS) {
+          mergedSubs[cleanIk] = newS;
+        } else {
+          var pMs = parseTsMs_(prevS.verifiedAt || prevS.submittedAt);
+          var nMs = parseTsMs_(newS.verifiedAt || newS.submittedAt);
+          if (prevS.status === "submitted" && newS.status === "assigned") {
+            mergedSubs[cleanIk] = prevS;
+          } else if (pMs > nMs && prevS.status === "submitted" && newS.status !== "verified" && newS.status !== "revision") {
+            mergedSubs[cleanIk] = prevS;
           } else {
-            var pTs = String(prevS.verifiedAt || prevS.submittedAt || "");
-            var nTs = String(newS.verifiedAt || newS.submittedAt || "");
-            if (prevS.status === "submitted" && newS.status === "assigned") {
-              mergedSubs[ik] = prevS;
-            } else if (pTs && nTs && pTs > nTs && prevS.status === "submitted" && newS.status !== "verified" && newS.status !== "revision") {
-              mergedSubs[ik] = prevS;
-            } else {
-              mergedSubs[ik] = newS;
-            }
+            mergedSubs[cleanIk] = newS;
           }
         }
+      }
+      mergedAssignMap[aId] = {
+        id: aId,
+        sessionId: String(a.sessionId || "2026-27"),
+        title: String(a.title || ""),
+        description: String(a.description || ""),
+        category: String(a.category || "custom"),
+        priority: String(a.priority || "normal"),
+        dueDate: String(a.dueDate || ""),
+        dueLabel: String(a.dueLabel || ""),
+        targetTeacherIds: Array.isArray(a.targetTeacherIds) ? a.targetTeacherIds : ["ALL"],
+        createdBy: String(a.createdBy || "Manager"),
+        createdAt: formatToLocalIST_(a.createdAt, nowIst),
+        isClosed: Boolean(a.isClosed),
+        submissions: mergedSubs
+      };
+      mergedAssignOrder.push(aId);
+    }
+
+    for (var ea = 0; ea < existingAssignOrder.length; ea++) {
+      var eaId = existingAssignOrder[ea];
+      if (!mergedAssignMap[eaId] && !delAssignMap[eaId]) {
+        mergedAssignMap[eaId] = existingAssignMap[eaId];
+        mergedAssignOrder.push(eaId);
+      }
+    }
+
+    assignSheet.clearContents();
+    assignSheet.appendRow(assignHeader);
+    if (mergedAssignOrder.length > 0) {
+      var assignRowsOut = mergedAssignOrder.map(function(idKey) {
+        var item = mergedAssignMap[idKey];
         return [
-          aId,
-          String(a.sessionId || "2026-27"),
-          String(a.title || ""),
-          String(a.description || ""),
-          String(a.category || "custom"),
-          String(a.priority || "normal"),
-          String(a.dueDate || ""),
-          String(a.dueLabel || ""),
-          JSON.stringify(Array.isArray(a.targetTeacherIds) ? a.targetTeacherIds : ["ALL"]),
-          String(a.createdBy || "Manager"),
-          String(a.createdAt || nowIst),
-          a.isClosed ? "true" : "false",
-          JSON.stringify(mergedSubs)
+          String(item.id || ""),
+          String(item.sessionId || "2026-27"),
+          String(item.title || ""),
+          String(item.description || ""),
+          String(item.category || "custom"),
+          String(item.priority || "normal"),
+          String(item.dueDate || ""),
+          String(item.dueLabel || ""),
+          JSON.stringify(Array.isArray(item.targetTeacherIds) ? item.targetTeacherIds : ["ALL"]),
+          String(item.createdBy || "Manager"),
+          formatToLocalIST_(item.createdAt, nowIst),
+          item.isClosed ? "true" : "false",
+          JSON.stringify(item.submissions || {})
         ];
       });
       assignSheet.getRange(2, 1, assignRowsOut.length, assignHeader.length).setValues(assignRowsOut);

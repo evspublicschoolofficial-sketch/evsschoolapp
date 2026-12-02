@@ -9,6 +9,7 @@ import {
   fetchAcademicsConfigFromServer,
   getTeacherAssignmentSubmission,
   isAssignmentTargetedToTeacher,
+  parseTimestampMs,
   resolveTeacherCanonicalId,
   submitTeacherAssignmentCompletionToServer,
 } from '../utils/academicsHelper';
@@ -99,7 +100,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
   const [completionNote, setCompletionNote] = useState<string>('');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [fullFilter, setFullFilter] = useState<'actionable' | 'submitted' | 'verified' | 'all'>(
     'actionable'
   );
@@ -127,7 +128,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     );
     return list.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority === 'urgent' ? -1 : 1;
-      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      return parseTimestampMs(b.createdAt) - parseTimestampMs(a.createdAt);
     });
   }, [config.teacherAssignments, config.activeSessionId, teacherUser]);
 
@@ -265,6 +266,17 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
       });
       return;
     }
+    if (
+      assignment.category === 'timetable_periods' &&
+      myProposals.length === 0 &&
+      !completionNote.trim()
+    ) {
+      setToastMsg({
+        type: 'error',
+        text: '⚠️ आपने अभी कोई पीरियड सबमिट नहीं किया है — पहले "🚀 पीरियड चुनें व भेजें →" खोलकर अपने पीरियड भरें व सबमिट करें।',
+      });
+      return;
+    }
     setSubmittingId(assignment.id);
     try {
       const res = await submitTeacherAssignmentCompletionToServer({
@@ -296,10 +308,12 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
       setCompletingId(null);
       setCompletionNote('');
       setToastMsg({
-        type: 'success',
-        text: `✅ "${assignment.title}" पूरा करके मैनेजर को भेज दिया गया!`,
+        type: res.sheetSynced ? 'success' : 'warning',
+        text: res.sheetSynced
+          ? `✅ "${assignment.title}" पूरा करके मैनेजर को भेज दिया गया और Google Sheet में सेव हो गया!`
+          : `⚠️ "${assignment.title}" ऐप सर्वर पर भेजा गया, लेकिन Google Sheet में सिंक नहीं हो सका (${res.sheetError || 'Sheet त्रुटि'})।`,
       });
-      setTimeout(() => setToastMsg(null), 4000);
+      setTimeout(() => setToastMsg(null), 5000);
     } finally {
       setSubmittingId(null);
     }
@@ -366,6 +380,8 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
             className={`mx-4 mt-3 p-2.5 rounded-xl border text-xs font-black ${
               toastMsg.type === 'error'
                 ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : toastMsg.type === 'warning'
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
                 : 'bg-emerald-50 border-emerald-300 text-emerald-900'
             }`}
           >
@@ -550,7 +566,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
               प्रबंधक द्वारा सौंपे गए सभी कार्य यहाँ दिखते हैं। पूरा होते ही "पूरा करके भेजें" दबाएं।
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 {
@@ -581,12 +597,30 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                 {f.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={handleRefreshTasks}
+              disabled={refreshing}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 cursor-pointer flex items-center gap-1.5"
+              title="ताज़ा असाइनमेंट लोड करें"
+            >
+              <i className={`fa-solid fa-rotate-right ${refreshing ? 'fa-spin' : ''}`}></i>
+              <span>{refreshing ? 'ताज़ा हो रहा है...' : 'ताज़ा करें'}</span>
+            </button>
           </div>
         </div>
 
         {toastMsg && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-black">
-            {toastMsg}
+          <div
+            className={`p-3 rounded-xl border text-xs font-black ${
+              toastMsg.type === 'error'
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : toastMsg.type === 'warning'
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            }`}
+          >
+            {toastMsg.text}
           </div>
         )}
       </div>
