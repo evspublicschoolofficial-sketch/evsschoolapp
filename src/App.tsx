@@ -5121,28 +5121,7 @@ export default function App() {
     const remark = latestBehaviorRecord?.Remark || '';
     const cacheKey = `${sId}_${recordDate}_${isAbsent}_${hwCount}_${remark}`;
 
-    // If already generated/cached (in memory or localStorage), use immediately and don't re-fetch
-    if (greetingCacheRef.current[cacheKey]) {
-      setAiGreeting(greetingCacheRef.current[cacheKey]);
-      setIsAiGenerated(true);
-      setAiGreetingLoading(false);
-      return;
-    }
-    try {
-      const savedGreetingRaw = localStorage.getItem('evs_last_ai_greeting');
-      if (savedGreetingRaw) {
-        const parsedGreeting = JSON.parse(savedGreetingRaw);
-        if (parsedGreeting?.key === cacheKey && parsedGreeting?.text) {
-          greetingCacheRef.current[cacheKey] = parsedGreeting.text;
-          setAiGreeting(parsedGreeting.text);
-          setIsAiGenerated(true);
-          setAiGreetingLoading(false);
-          return;
-        }
-      }
-    } catch {}
-
-    // Instant smart rule-based greeting in pure respectful Islamic/Hindi tone
+    // Instant smart rule-based greeting in pure respectful tone (no redundant AI network call)
     let localGreeting = '';
     if (isAbsent) {
       localGreeting = `अस्सलाम वालेकुम! आज ${sName} स्कूल में गैर-हाज़िर (अनुपस्थित) रहे। अल्लाह से दुआ है कि वे बाखैरियत व सेहतमंद हों। छूटे हुए सबक व गृहकार्य का विवरण नीचे गृहकार्य अनुभाग में देखें।`;
@@ -5161,47 +5140,7 @@ export default function App() {
 
     setAiGreeting(localGreeting);
     setIsAiGenerated(false);
-
-    // Call server Gemini API with fallback for personalized daily AI briefing
-    const controller = new AbortController();
-    setAiGreetingLoading(true);
-    const hasManualBeh = latestBehaviorRecord ? !isAttendanceOnlyRecord(latestBehaviorRecord) : false;
-
-    fetch('/api/ai-student-greeting', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        studentName: sName,
-        attendanceStatus: latestBehaviorRecord?.Is_Present ? 'उपस्थित (Present)' : 'उपस्थित',
-        isAbsent,
-        homeworkSummary: hwCount > 0 ? `${hwCount} विषयों (${hwSubjects}) का कार्य` : '',
-        behaviorSummary: hasManualBeh
-          ? (latestBehaviorRecord?.Good_Manners || (latestBehaviorRecord?.Discipline ? 'उत्कृष्ट' : ''))
-          : '',
-        teacherRemark: hasManualBeh ? remark : '',
-        date: recordDate,
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && data.greeting) {
-          greetingCacheRef.current[cacheKey] = data.greeting;
-          try {
-            localStorage.setItem('evs_last_ai_greeting', JSON.stringify({ key: cacheKey, text: data.greeting }));
-          } catch {}
-          setAiGreeting(data.greeting);
-          setIsAiGenerated(true);
-        }
-      })
-      .catch(() => {
-        // Fallback to local greeting (already set)
-      })
-      .finally(() => {
-        setAiGreetingLoading(false);
-      });
-
-    return () => controller.abort();
+    setAiGreetingLoading(false);
   }, [selectedStudent?.Student_ID, selectedStudent?.Student_Name, parentLoggedIn, latestBehaviorRecord?.Date, latestBehaviorRecord?.Is_Present, latestBehaviorRecord?.Remark, parentHomework.length]);
 
   // Filtered Behavior Records by date (STRICTLY manual behavior entered by teacher for active student)
@@ -9462,156 +9401,36 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                       </div>
                     )}
 
-                    {/* AI DAILY GREETING & ACTIVITY BRIEF CARD */}
+                    {/* DAILY ACTIVITY GREETING CARD (Clean & Focused — no duplicate QR/status badges) */}
                     {selectedStudent && (
                       <div className="bg-[#0c2340] bg-[linear-gradient(135deg,#0c2340_0%,#10316b_50%,#0c2340_100%)] rounded-2xl p-4 sm:p-5 text-white shadow-lg border border-blue-900/60 relative overflow-hidden">
                         <div className="absolute top-0 right-0 w-48 h-48 bg-amber-400/10 rounded-full blur-2xl pointer-events-none -mr-10 -mt-10"></div>
 
-                        <div className="relative z-10">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
-                            <div className="flex items-center gap-3">
-                              <div className="relative shrink-0">
-                                <StudentAvatar
-                                  student={selectedStudent}
-                                  photoUrl={getStudentPhoto(selectedStudent)}
-                                  size="md"
-                                  showUploadBtn={true}
-                                  onUpload={() => handleTriggerPhotoUpload(selectedStudent.Student_ID)}
-                                />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <h3 className="text-base sm:text-lg font-black text-amber-300">
-                                    अस्सलाम वालेकुम, {selectedStudent.Student_Name} के अभिभावक! 🌸
-                                  </h3>
-                                  <span className="text-[10px] bg-amber-400/20 text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-                                    <i className={`fa-solid fa-sparkles text-amber-400 ${aiGreetingLoading ? 'animate-spin' : ''}`}></i>
-                                    <span>{isAiGenerated ? 'AI दैनिक रिपोर्ट' : 'दैनिक गतिविधि सार'}</span>
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-300 mt-0.5">
-                                  ई.वी.एस. पब्लिक स्कूल • रोल नंबर: {selectedStudent.Roll_Number || '1'} • दैनिक प्रगति
-                                </p>
-                              </div>
+                        <div className="relative z-10 space-y-3">
+                          <div className="flex items-center gap-3 pb-3 border-b border-white/10">
+                            <div className="relative shrink-0">
+                              <StudentAvatar
+                                student={selectedStudent}
+                                photoUrl={getStudentPhoto(selectedStudent)}
+                                size="md"
+                                showUploadBtn={true}
+                                onUpload={() => handleTriggerPhotoUpload(selectedStudent.Student_ID)}
+                              />
                             </div>
-
-                            <div className="flex items-center gap-2 self-start sm:self-center">
-                              <button
-                                type="button"
-                                onClick={() => setPreviewQRStudent(selectedStudent)}
-                                className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-amber-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border border-white/20 shadow-xs cursor-pointer"
-                                title="छात्र QR कोड पास देखें"
-                              >
-                                <i className="fa-solid fa-qrcode text-amber-400"></i>
-                                <span>क्यूआर पास</span>
-                              </button>
-
-                              {'speechSynthesis' in window && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    unlockAudioContext();
-                                    speakAnnouncement(aiGreeting, {
-                                      forceLanguage: 'hi',
-                                      englishFallback: `Student daily update: ${aiGreeting}`,
-                                    });
-                                  }}
-                                  className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-xs transition-colors border border-white/20 cursor-pointer"
-                                  title="बोलकर सुनें (Listen Aloud)"
-                                >
-                                  <i className="fa-solid fa-volume-high text-amber-300"></i>
-                                </button>
-                              )}
+                            <div>
+                              <h3 className="text-base sm:text-lg font-black text-amber-300">
+                                अस्सलाम वालेकुम, {selectedStudent.Student_Name} के अभिभावक! 🌸
+                              </h3>
+                              <p className="text-[11px] text-slate-300 mt-0.5">
+                                ई.वी.एस. पब्लिक स्कूल • रोल नंबर: {selectedStudent.Roll_Number || '1'} • दैनिक प्रगति सार
+                              </p>
                             </div>
                           </div>
 
-                          <div className="mt-3.5 bg-black/25 rounded-xl p-3.5 border border-white/10 backdrop-blur-xs">
-                            <div className="flex items-start gap-2.5">
-                              <div className="w-7 h-7 rounded-lg bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 text-sm mt-0.5">
-                                <i className="fa-solid fa-robot"></i>
-                              </div>
-                              <div className="flex-1">
-                                <p className="text-xs sm:text-sm text-slate-100 leading-relaxed font-medium">
-                                  {aiGreeting || 'बच्चे की दैनिक गतिविधि का विश्लेषण हो रहा है...'}
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-white/10 text-[11px]">
-                            <span
-                              className={`px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5 border ${
-                                latestBehaviorRecord?.Is_Present
-                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                  : latestBehaviorRecord && !latestBehaviorRecord.Is_Present
-                                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                                  : 'bg-white/10 text-slate-200 border-white/20'
-                              }`}
-                            >
-                              <i
-                                className={`fa-solid ${
-                                  latestBehaviorRecord?.Is_Present
-                                    ? 'fa-circle-check text-emerald-400'
-                                    : latestBehaviorRecord
-                                    ? 'fa-circle-xmark text-rose-400'
-                                    : 'fa-calendar-check text-amber-400'
-                                }`}
-                              ></i>
-                              <span>
-                                {latestBehaviorRecord?.Is_Present
-                                  ? 'आज: उपस्थित (Present)'
-                                  : latestBehaviorRecord && !latestBehaviorRecord.Is_Present
-                                  ? 'आज: अनुपस्थित (Absent)'
-                                  : 'उपस्थिति: नियमित'}
-                              </span>
-                            </span>
-
-                            <span className="px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 border border-white/20 font-semibold flex items-center gap-1.5">
-                              <i className="fa-solid fa-book-open text-amber-300"></i>
-                              <span>
-                                {parentHomework.length > 0
-                                  ? `${parentHomework.length} गृहकार्य उपलब्ध`
-                                  : 'गृहकार्य: नियमित'}
-                              </span>
-                            </span>
-
-                            {latestBehaviorRecord?.Is_Present &&
-                              !isAttendanceOnlyRecord(latestBehaviorRecord) &&
-                              latestBehaviorRecord.Good_Manners && (
-                                <span className="px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-200 border border-amber-400/30 font-semibold flex items-center gap-1.5">
-                                  <i className="fa-solid fa-star text-amber-400"></i>
-                                  <span>आचरण: {latestBehaviorRecord.Good_Manners}</span>
-                                </span>
-                              )}
-
-                            <span
-                              className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 border transition-colors duration-500 ${
-                                studentFeeSummary.hasDues
-                                  ? 'bg-rose-500/20 text-rose-200 border-rose-500/40'
-                                  : studentFeeSummary.isAdvance
-                                  ? 'bg-purple-500/20 text-purple-200 border-purple-500/40'
-                                  : 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40'
-                              } ${studentFeeSettlement.justSettled ? 'animate-fee-badge-pop ring-2 ring-emerald-300/60' : ''}`}
-                            >
-                              <i
-                                className={`fa-solid ${
-                                  studentFeeSummary.hasDues
-                                    ? 'fa-receipt'
-                                    : studentFeeSummary.isAdvance
-                                    ? 'fa-hand-holding-dollar'
-                                    : 'fa-circle-check'
-                                }`}
-                              ></i>
-                              <span className={`tabular-nums ${studentFeeSettlement.justSettled ? 'animate-fee-text-settle' : ''}`}>
-                                {studentFeeSettlement.justSettled && studentFeeSettlement.isCountingDown
-                                  ? `बकाया चुकता हो रहा है: ₹${studentFeeSettlement.displayAmount.toLocaleString('en-IN')}`
-                                  : studentFeeSummary.hasDues
-                                  ? `बकाया फ़ीस: ₹${studentFeeSummary.balance.toLocaleString('en-IN')}`
-                                  : studentFeeSummary.isAdvance
-                                  ? `अग्रिम फ़ीस: -₹${studentFeeSummary.advanceAmount.toLocaleString('en-IN')} (Advance)`
-                                  : 'फ़ीस: पूर्ण चुकता ✓'}
-                              </span>
-                            </span>
+                          <div className="bg-black/25 rounded-xl p-3.5 border border-white/10 backdrop-blur-xs">
+                            <p className="text-xs sm:text-sm text-slate-100 leading-relaxed font-medium">
+                              {aiGreeting || 'बच्चे की दैनिक गतिविधि लोड हो रही है...'}
+                            </p>
                           </div>
                         </div>
                       </div>
@@ -12420,25 +12239,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     </div>
                   </div>
 
-                  {teacherPortalTab !== 'home' &&
-                    teacherPortalTab !== 'assignments' &&
-                    teacherPendingAssignmentsCount > 0 && (
-                      <div className="bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 border-2 border-amber-300 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-                        <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-                          <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse shrink-0"></span>
-                          <span>
-                            📌 मैनेजर द्वारा सौंपे गए <strong>{teacherPendingAssignmentsCount}</strong> असाइनमेंट अभी बाकी हैं — कृपया इन्हें जल्दी पूरा करके भेजें।
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectTeacherTab('assignments')}
-                          className="px-3 py-1 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
-                        >
-                          असाइनमेंट देखें व भेजें →
-                        </button>
-                      </div>
-                    )}
                 </>
               );
             })()}
@@ -12924,17 +12724,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
 
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => {
-                        setQrScannerTarget('teacherTracker');
-                        setQrScannerSubtitle('टीचर पोर्टल: छात्र का क्यूआर कोड स्कैन करें');
-                        setQrScannerOpen(true);
-                      }}
-                      className="px-3.5 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95"
-                    >
-                      <i className="fa-solid fa-qrcode text-sm"></i>
-                      <span>Scan Student QR</span>
-                    </button>
-                    <button
                       type="button"
                       onClick={() => fetchHomeworkTracker(true, true)}
                       disabled={loadingHwTracker}
@@ -13004,39 +12793,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   </Suspense>
                 ) : (
                   <>
-                {/* PROMINENT QR SCANNER BANNER FOR YESTERDAY'S HOMEWORK TRACKING */}
-                <div className="bg-gradient-to-r from-amber-400 via-amber-300 to-amber-400 p-4 rounded-2xl border-2 border-amber-500/50 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-slate-950 text-amber-300 flex items-center justify-center text-xl shadow-md shrink-0">
-                      <i className="fa-solid fa-qrcode"></i>
-                    </div>
-                    <div>
-                      <div className="font-black text-slate-950 text-sm sm:text-base flex items-center gap-2">
-                        <span>बच्चे का QR स्कैन करके कल का होमवर्क चेक करें</span>
-                        <span className="px-2 py-0.5 rounded-full bg-slate-950 text-amber-300 text-[10px] uppercase font-bold tracking-wider">
-                          QR Tracker
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-900 mt-0.5">
-                        कैमरा खोलकर छात्र का QR कोड स्कैन करें — कल दिए गए सभी विषयों का कार्य खुल जाएगा, एक टच में Complete / Incomplete मार्क करें!
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQrScannerTarget('teacherTracker');
-                      setQrScannerSubtitle('कल का होमवर्क चेक करने हेतु छात्र का QR कोड स्कैन करें');
-                      setQrScannerOpen(true);
-                    }}
-                    className="px-4 py-2.5 bg-slate-950 hover:bg-slate-900 text-amber-300 font-black rounded-xl text-xs flex items-center gap-2 shadow-md cursor-pointer shrink-0 transition-all active:scale-95"
-                  >
-                    <i className="fa-solid fa-camera text-sm"></i>
-                    <span>📷 QR स्कैन शुरू करें</span>
-                  </button>
-                </div>
-
                 {/* Tracker Stats Cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -13516,25 +13272,13 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                       </span>
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5"
-                        title="मैनेजर डैशबोर्ड से अनुमति चालू होने पर ही टीचर QR हाजिरी स्कैनर उपयोग कर सकते हैं"
-                      >
-                        <i className="fa-solid fa-lock text-slate-400"></i>
-                        <span>{currentLang === 'en' ? 'QR Attendance Locked (Manager Control)' : 'QR हाजिरी लॉक (मैनेजर अनुमति बंद)'}</span>
-                      </span>
-                      <button
-                        type="button"
-                        disabled={teacherQrStatusChecking}
-                        onClick={() => syncTeacherQrAttendanceAccess(true, true)}
-                        className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all active:scale-95 disabled:opacity-60"
-                        title="मैनेजर द्वारा दी गई अनुमति की ताज़ा स्थिति जांचें"
-                      >
-                        <i className={`fa-solid fa-rotate ${teacherQrStatusChecking ? 'animate-spin' : ''}`}></i>
-                        <span>{currentLang === 'en' ? 'Check Status' : 'स्थिति जांचें'}</span>
-                      </button>
-                    </div>
+                    <span
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5"
+                      title="मैनेजर डैशबोर्ड से अनुमति चालू होने पर ही टीचर QR हाजिरी स्कैनर उपयोग कर सकते हैं"
+                    >
+                      <i className="fa-solid fa-lock text-slate-400"></i>
+                      <span>{currentLang === 'en' ? 'QR Attendance Locked (Manager Control)' : 'QR हाजिरी लॉक (मैनेजर अनुमति बंद)'}</span>
+                    </span>
                   )}
                 </div>
 
@@ -14582,19 +14326,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 text-xs outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQrScannerTarget('managerStudents');
-                        setQrScannerSubtitle('प्रबंधक: छात्र का क्यूआर कोड स्कैन करके खोजें');
-                        setQrScannerOpen(true);
-                      }}
-                      className="px-3 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
-                      title="Scan QR Code to search student"
-                    >
-                      <i className="fa-solid fa-camera"></i>
-                      <span className="hidden sm:inline">QR Scan</span>
-                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
@@ -14642,17 +14373,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     >
                       <i className="fa-solid fa-user-plus"></i>
                       <span>नया छात्र जोड़ें</span>
-                    </button>
-
-                    {/* Google Sheet Sync Button */}
-                    <button
-                      type="button"
-                      onClick={() => setSheetSyncModalOpen(true)}
-                      className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0 transition-colors"
-                      title="Google Sheet Sync सेटिंग्स व स्थिति"
-                    >
-                      <i className="fa-solid fa-cloud-arrow-up text-blue-600"></i>
-                      <span className="hidden sm:inline">Sheet Sync</span>
                     </button>
                   </div>
                 </div>
@@ -14783,29 +14503,11 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
-                      <div className="flex items-center gap-2 text-slate-600 font-medium">
-                        <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span>
-                          <span>Paid</span>
-                        </span>
-                        <span className="text-slate-300">|</span>
-                        <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span>
-                          <span>1 Mo/Partial</span>
-                        </span>
-                        <span className="text-slate-300">|</span>
-                        <span className="inline-flex items-center gap-1">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-rose-600 inline-block"></span>
-                          <span>2+ Mo Overdue</span>
-                        </span>
+                    {studentListFeeMonitoring.totalDueAmount > 0 && (
+                      <div className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 font-extrabold text-[11px] tabular-nums self-start xl:self-auto">
+                        कुल बकाया: ₹{studentListFeeMonitoring.totalDueAmount.toLocaleString('en-IN')}
                       </div>
-                      {studentListFeeMonitoring.totalDueAmount > 0 && (
-                        <div className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 font-extrabold tabular-nums">
-                          कुल बकाया: ₹{studentListFeeMonitoring.totalDueAmount.toLocaleString('en-IN')}
-                        </div>
-                      )}
-                    </div>
+                    )}
                   </div>
 
                   {/* Smart Sorting & Recovery Filters Row */}
@@ -15135,19 +14837,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 text-xs outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQrScannerTarget('managerHomework');
-                        setQrScannerSubtitle('प्रबंधक: गृहकार्य खोजने हेतु छात्र का क्यूआर कोड स्कैन करें');
-                        setQrScannerOpen(true);
-                      }}
-                      className="px-3 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
-                      title="Scan QR Code to search homework"
-                    >
-                      <i className="fa-solid fa-camera"></i>
-                      <span className="hidden sm:inline">QR Scan</span>
-                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
@@ -15166,24 +14855,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                         ))}
                       </select>
                     </div>
-
-                    {/* Date Sort Toggle Button */}
-                    <button
-                      id="hw-date-sort-toggle-btn"
-                      type="button"
-                      onClick={() => setHwDateSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors shadow-sm cursor-pointer"
-                      title={`Date order: currently ${hwDateSortOrder === 'asc' ? 'Ascending (Oldest first)' : 'Descending (Newest first)'}. Click to toggle.`}
-                    >
-                      <i
-                        className={`fa-solid ${
-                          hwDateSortOrder === 'asc'
-                            ? 'fa-arrow-up-wide-short text-blue-900'
-                            : 'fa-arrow-down-wide-short text-amber-600'
-                        }`}
-                      ></i>
-                      <span>Date: {hwDateSortOrder === 'asc' ? 'Oldest First (Asc)' : 'Newest First (Desc)'}</span>
-                    </button>
                   </div>
                 </div>
 
@@ -15311,19 +14982,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 text-xs outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQrScannerTarget('managerBehavior');
-                        setQrScannerSubtitle('प्रबंधक: व्यवहार व स्वच्छता जांच हेतु छात्र का क्यूआर कोड स्कैन करें');
-                        setQrScannerOpen(true);
-                      }}
-                      className="px-3 py-2 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
-                      title="Scan QR Code to search student behavior"
-                    >
-                      <i className="fa-solid fa-camera"></i>
-                      <span className="hidden sm:inline">QR Scan</span>
-                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -16239,16 +15897,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => setQuickQrAttendanceOpen(true)}
-                      className="px-3.5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-800 hover:to-indigo-800 text-white flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95 ring-2 ring-blue-300/60"
-                      title="छात्र का QR कोड स्कैन करते ही तुरंत हाजिरी लगाएं (सिर्फ मैनेजर)"
-                    >
-                      <i className="fa-solid fa-qrcode text-amber-300"></i>
-                      <span>📷 तुरंत QR हाजिरी स्कैनर</span>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => {
                         setBulkAttendanceInitialClass('all');
                         setBulkAttendanceModalOpen(true);
@@ -16288,18 +15936,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     >
                       <i className="fa-solid fa-user-xmark"></i>
                       <span>अनुपस्थित छात्र (WhatsApp)</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsAttendanceCalendarOpen(true);
-                      }}
-                      className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0c2340] hover:bg-[#10316b] text-amber-300 flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
-                      title="पूरी स्क्रीन में खोलें"
-                    >
-                      <i className="fa-solid fa-expand"></i>
-                      <span>फुल स्क्रीन (Full Screen)</span>
                     </button>
                   </div>
                 </div>

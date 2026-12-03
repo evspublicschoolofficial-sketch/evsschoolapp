@@ -421,6 +421,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   const [showAppsScriptModal, setShowAppsScriptModal] = useState<boolean>(false);
   const [appsScriptCopied, setAppsScriptCopied] = useState<boolean>(false);
   const [isFeeMasterModalOpen, setIsFeeMasterModalOpen] = useState<boolean>(false);
+  const [showFeeSettingsMenu, setShowFeeSettingsMenu] = useState<boolean>(false);
 
   // School Ledger section ref for auto-scrolling
   const ledgerSectionRef = useRef<HTMLDivElement | null>(null);
@@ -1387,9 +1388,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden space-y-6 animate-fadeIn">
+    <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-visible space-y-6 animate-fadeIn">
       {/* 1. TOP HEADER & PRIMARY ACTIONS */}
-      <div className="bg-gradient-to-r from-[#0c2340] via-[#10316b] to-[#0c2340] p-6 text-white">
+      <div className="bg-gradient-to-r from-[#0c2340] via-[#10316b] to-[#0c2340] rounded-t-3xl p-6 text-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center text-2xl font-black shadow-lg shadow-amber-500/20 border-2 border-amber-300 shrink-0">
@@ -1413,17 +1414,8 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             </div>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onTriggerQRScan}
-              className="px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all active:scale-95"
-            >
-              <i className="fa-solid fa-qrcode text-base"></i>
-              <span>📷 छात्र QR स्कैन करें</span>
-            </button>
-
+          {/* Quick Action Buttons (Daily Actions + Consolidated Settings Menu) */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 relative">
             <button
               type="button"
               onClick={() => onOpenAddFeeModal(selectedStudent?.Student_ID)}
@@ -1443,7 +1435,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               title="मोबाइल नंबर से एक परिवार के सभी बच्चों की कुल फीस देखें व 1 जगह से जमा करें"
             >
               <i className="fa-solid fa-people-roof text-amber-300"></i>
-              <span>परिवार / मोबाइल फीस</span>
+              <span>परिवार फीस</span>
             </button>
 
             <button
@@ -1457,47 +1449,71 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               title="मासिक फीस वसूली ट्रेंड्स एवं सारांश चार्ट देखें"
             >
               <i className="fa-solid fa-chart-line text-sm text-amber-300"></i>
-              <span>मासिक ट्रेंड्स सारांश</span>
+              <span>मासिक ट्रेंड्स</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowAppsScriptModal(true)}
-              className="px-3.5 py-2.5 bg-indigo-600/70 hover:bg-indigo-600 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border border-indigo-400/40 shadow-xs"
-              title="Google Apps Script मासिक फीस ऑटो जेनरेशन ट्रिगर कोड देखें"
-            >
-              <i className="fa-solid fa-code text-amber-300"></i>
-              <span>ऑटो मासिक फीस (Apps Script)</span>
-            </button>
+            {/* Single Consolidated Settings Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowFeeSettingsMenu((v) => !v)}
+                className={`px-3.5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all border ${
+                  showFeeSettingsMenu
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
+                    : 'bg-white/10 hover:bg-white/20 text-amber-200 border-white/20'
+                }`}
+                title="फीस मास्टर, UPI QR और Apps Script सेटिंग्स"
+              >
+                <i className="fa-solid fa-gear"></i>
+                <span>फीस सेटिंग्स</span>
+                <i className={`fa-solid fa-chevron-${showFeeSettingsMenu ? 'up' : 'down'} text-[10px]`}></i>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsFeeMasterModalOpen(true)}
-              className="px-3.5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-md"
-              title="हर क्लास की फीस (मासिक, एडमिशन, एग्जाम, ऑटो/वाहन) निर्धारित करें"
-            >
-              <i className="fa-solid fa-sliders text-sm"></i>
-              <span>⚙️ फीस मास्टर सेटिंग्स</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setUpiSettingsForm(upiSettings);
-                setShowUpiSettingsModal(true);
-              }}
-              className="px-3.5 py-2.5 bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
-              title="स्कूल का UPI ID व QR पेमेंट सेटअप करें"
-            >
-              <i className="fa-solid fa-qrcode text-emerald-300"></i>
-              <span>UPI QR सेटिंग्स</span>
-            </button>
+              {showFeeSettingsMenu && (
+                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white text-slate-900 shadow-2xl border border-slate-200 p-2 z-50 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFeeSettingsMenu(false);
+                      setIsFeeMasterModalOpen(true);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-amber-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-sliders text-amber-600 w-4 text-center"></i>
+                    <span>फीस मास्टर सेटिंग्स (Class Fees)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFeeSettingsMenu(false);
+                      setUpiSettingsForm(upiSettings);
+                      setShowUpiSettingsModal(true);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-emerald-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-qrcode text-emerald-600 w-4 text-center"></i>
+                    <span>UPI QR पेमेंट सेटिंग्स</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFeeSettingsMenu(false);
+                      setShowAppsScriptModal(true);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-indigo-50 text-left text-xs font-bold text-slate-800 flex items-center gap-2.5 cursor-pointer border-t border-slate-100 pt-2.5"
+                  >
+                    <i className="fa-solid fa-code text-indigo-600 w-4 text-center"></i>
+                    <span>ऑटो मासिक फीस (Apps Script)</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
               onClick={onRefreshFees}
               disabled={loadingFees}
-              className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              className="px-3 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
               title="Refresh Fee Records"
             >
               <i className={`fa-solid fa-rotate-right ${loadingFees ? 'fa-spin' : ''}`}></i>

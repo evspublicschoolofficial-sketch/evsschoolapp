@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { ExamTermType, FeeCollectionRecord, HallPassCardLayout, HallPassConfig, HallPassDatesheetRow, SchoolUser, Student } from '../types';
 import {
   chunkIntoPages,
@@ -352,35 +351,6 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
     };
   }, [printableItems, qrMap]);
 
-  const handlePrintMode = (mode: 'front' | 'back' | 'duplex') => {
-    if (printableItems.length === 0) return;
-
-    flushSync(() => {
-      setActiveSideView(mode);
-    });
-
-    // Force @page margin to minimal 2.5mm so 9 cards fill A4 edge-to-edge without wasted white borders
-    let pageStyleEl = document.getElementById('evs-hallpass-print-page-style') as HTMLStyleElement | null;
-    if (!pageStyleEl) {
-      pageStyleEl = document.createElement('style');
-      pageStyleEl.id = 'evs-hallpass-print-page-style';
-      document.head.appendChild(pageStyleEl);
-    }
-    pageStyleEl.textContent = `@media print { @page { size: A4 portrait; margin: 2.5mm !important; } }`;
-
-    document.body.classList.add('printing-hall-passes');
-    const cleanup = () => {
-      document.body.classList.remove('printing-hall-passes');
-      document.getElementById('evs-hallpass-print-page-style')?.remove();
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-    setTimeout(() => {
-      window.print();
-      setTimeout(cleanup, 2000);
-    }, 80);
-  };
-
   const handleDownloadPdf = async (mode: HallPassPdfMode) => {
     if (printableItems.length === 0 || downloadingPdf) return;
     setDownloadingPdf(mode);
@@ -550,16 +520,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               title="Google Sheet के Exam_Datesheet टैब से ताज़ा Datesheet सीधे ऐप में लाएं"
             >
               <i className={`fa-solid fa-arrows-rotate ${importingSheetDatesheet ? 'fa-spin' : ''}`}></i>
-              <span>{importingSheetDatesheet ? 'Import हो रही है...' : 'शीट से Datesheet Import करें'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSheetSetupModal(true)}
-              className="px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5"
-              title="Google Sheet में Hall_Pass_Config और Exam_Datesheet टैब जोड़ने का Apps Script कोड देखें"
-            >
-              <i className="fa-solid fa-table"></i>
-              <span>शीट टैब सेटअप</span>
+              <span>{importingSheetDatesheet ? 'Import हो रही है...' : 'शीट से Datesheet Import'}</span>
             </button>
             <button
               type="button"
@@ -567,7 +528,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               disabled={savingConfig}
               className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer transition-colors"
             >
-              {savingConfig ? 'सेव हो रहा है...' : 'सेटिंग्स सेव करें'}
+              {savingConfig ? 'सेव हो रहा है...' : 'सेटिंग्स सेव'}
             </button>
             <button
               type="button"
@@ -579,7 +540,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               <span className="tabular-nums">
                 {downloadingPdf === 'front'
                   ? 'PDF बन रही है...'
-                  : `Step 1: आगे PDF डाउनलोड (${a4Pages.length} पेज)`}
+                  : `Step 1: आगे PDF (${a4Pages.length})`}
               </span>
             </button>
             <button
@@ -592,7 +553,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               <span className="tabular-nums">
                 {downloadingPdf === 'back'
                   ? 'PDF बन रही है...'
-                  : `Step 2: पीछे Datesheet PDF (${a4Pages.length} पेज)`}
+                  : `Step 2: पीछे PDF (${a4Pages.length})`}
               </span>
             </button>
             <button
@@ -608,85 +569,35 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
           </div>
         </div>
 
-        {/* DIRECT BROWSER PRINT + 1-SIDED PRINTER FLIP & PAPER FEED GUIDE */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-3.5 space-y-2.5">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="space-y-1 text-xs">
-              <div className="font-black text-slate-900 flex items-center gap-1.5">
-                <i className="fa-solid fa-print text-[#0c2340]"></i>
-                <span>प्रिंट और PDF डाउनलोड तरीका (1-साइड प्रिंटर के लिए):</span>
-              </div>
-              <p className="text-slate-700 leading-relaxed">
-                1. ऊपर नीले <strong>Step 1 (आगे PDF डाउनलोड)</strong> बटन से फ़ाइल डाउनलोड करें व प्रिंट निकालें (या नीचे <strong>प्रिंट आगे</strong> दबाएं)।{' '}
-                2. निकले कागज़ को{' '}
-                <strong>
-                  {flipMode === 'book_flip'
-                    ? 'किताब की तरह बायाँ ↔ दायाँ पलटकर वापस ट्रे में डालें (ऊपर वाला हिस्सा ऊपर रहे)'
-                    : 'ऊपर से नीचे (↑↓) पलटकर वापस ट्रे में डालें'}
-                </strong>
-                । 3. पीले <strong>Step 2 (पीछे Datesheet PDF)</strong> से प्रिंट करें — हर कार्ड के ठीक पीछे उसी बच्चे की Datesheet आ जाएगी।
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0 bg-white p-1 rounded-xl border border-slate-200">
-              <button
-                type="button"
-                onClick={() => handleSaveSettings({ backsideFlipMode: 'book_flip' })}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
-                  flipMode === 'book_flip'
-                    ? 'bg-[#0c2340] text-amber-300'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                बायाँ ↔ दायाँ पलटें (किताब जैसा)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSaveSettings({ backsideFlipMode: 'row_flip' })}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
-                  flipMode === 'row_flip'
-                    ? 'bg-[#0c2340] text-amber-300'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                ऊपर ↕ नीचे पलटें
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-[11px]">
-            <span className="text-slate-600 font-semibold">
-              कंप्यूटर से सीधे प्रिंट करने के लिए (डायरेक्ट ब्राउज़र प्रिंट):
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => handlePrintMode('front')}
-                disabled={printableItems.length === 0}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-800 font-bold cursor-pointer inline-flex items-center gap-1"
-              >
-                <i className="fa-solid fa-print"></i>
-                <span>प्रिंट आगे</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrintMode('back')}
-                disabled={printableItems.length === 0}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-800 font-bold cursor-pointer inline-flex items-center gap-1"
-              >
-                <i className="fa-solid fa-print"></i>
-                <span>प्रिंट पीछे (Datesheet)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrintMode('duplex')}
-                disabled={printableItems.length === 0}
-                className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-800 font-bold cursor-pointer inline-flex items-center gap-1"
-              >
-                <i className="fa-solid fa-copy"></i>
-                <span>प्रिंट दोनों</span>
-              </button>
-            </div>
+        {/* Compact Backside Flip Mode Bar */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+            <i className="fa-solid fa-print text-[#0c2340]"></i>
+            <span>Step 1 प्रिंट कर कागज़ पलटें, फिर Step 2 प्रिंट करें (बैकसाइड दिशा):</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => handleSaveSettings({ backsideFlipMode: 'book_flip' })}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                flipMode === 'book_flip'
+                  ? 'bg-[#0c2340] text-amber-300'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              बायाँ ↔ दायाँ (किताब जैसा)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSaveSettings({ backsideFlipMode: 'row_flip' })}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                flipMode === 'row_flip'
+                  ? 'bg-[#0c2340] text-amber-300'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              ऊपर ↕ नीचे पलटें
+            </button>
           </div>
         </div>
 

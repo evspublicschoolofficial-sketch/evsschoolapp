@@ -11,7 +11,6 @@ import {
   testGoogleSheetSync,
   DEFAULT_SCHOOL_COORDS,
 } from '../utils/busTrackingService';
-import { GoogleSheetSyncModal } from './GoogleSheetSyncModal';
 
 interface DriverPortalProps {
   users?: SchoolUser[];
@@ -84,7 +83,6 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     return '121212';
   });
   const [loadingSheet, setLoadingSheet] = useState<boolean>(true);
-  const [showScriptModal, setShowScriptModal] = useState<boolean>(false);
   const [sheetSyncState, setSheetSyncState] = useState<'idle' | 'success' | 'needs_setup'>('idle');
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'acquiring' | 'locked' | 'permission_denied' | 'signal_error'>('idle');
   const hasRealGpsFixRef = useRef<boolean>(false);
@@ -1171,15 +1169,6 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowScriptModal(true)}
-              className="px-3.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 text-xs font-bold transition-all border border-amber-400/40 flex items-center gap-1.5 cursor-pointer backdrop-blur-sm"
-              title="गूगल शीट Apps Script कोड देखें"
-            >
-              <i className="fa-solid fa-code"></i>
-              <span>शीट सिंक कोड</span>
-            </button>
 
             {(onOpenManagerTracker || onBackToApp || onBackToHome) && (
               <button
@@ -1282,20 +1271,9 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
 
                 {/* Google Sheet Sync Status Indicator */}
                 {sheetSyncState === 'needs_setup' && (
-                  <div className="mt-2.5 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
-                    <div className="flex items-center gap-2">
-                      <i className="fa-solid fa-circle-info text-amber-600 shrink-0"></i>
-                      <span>
-                        लाइव GPS मैनेजर व्यू में जा रहा है। Google Sheet (Bus_Tracking) में ऑटो-सेव के लिए Apps Script कोड जोड़ें।
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowScriptModal(true)}
-                      className="px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer shadow-xs"
-                    >
-                      कोड देखें
-                    </button>
+                  <div className="mt-2.5 p-2.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
+                    <i className="fa-solid fa-circle-info text-amber-600 shrink-0"></i>
+                    <span>लाइव GPS मैनेजर व्यू में जा रहा है।</span>
                   </div>
                 )}
 
@@ -1608,12 +1586,6 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
             </div>
           </div>
         </div>
-
-      {/* GOOGLE APPS SCRIPT SETUP MODAL */}
-      <GoogleSheetSyncModal
-        isOpen={showScriptModal}
-        onClose={() => setShowScriptModal(false)}
-      />
     </div>
   );
 };

@@ -3,7 +3,6 @@ import { getLocalDateYMD } from '../utils/localTime';
 import { SchoolUser, StaffAttendanceRecord, SchoolHolidayRecord } from '../types';
 import { StaffMonthlyReportView } from './StaffMonthlyReportView';
 import { SchoolLocationModal } from './SchoolLocationModal';
-import { GoogleSheetSyncModal } from './GoogleSheetSyncModal';
 import { SchoolShiftSettingsModal } from './SchoolShiftSettingsModal';
 import {
   getSchoolShiftSettings,
@@ -47,7 +46,6 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
     isManager ? 'all_today' : 'my_attendance'
   );
   const [isLocationModalOpen, setIsLocationModalOpen] = useState<boolean>(false);
-  const [showAppsScriptModal, setShowAppsScriptModal] = useState<boolean>(false);
 
   // Centralized School Shift Timing & Late/Overtime Rules State
   const [shiftSettings, setShiftSettings] = useState<SchoolShiftSettings>(() => getSchoolShiftSettings());
@@ -984,12 +982,6 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
         isOpen={isLocationModalOpen}
         onClose={() => setIsLocationModalOpen(false)}
         isManager={isManager}
-      />
-
-      {/* Google Apps Script Modal */}
-      <GoogleSheetSyncModal
-        isOpen={showAppsScriptModal}
-        onClose={() => setShowAppsScriptModal(false)}
       />
 
       {/* School Shift Timings & Late/Overtime Rules Modal (Manager Only) */}

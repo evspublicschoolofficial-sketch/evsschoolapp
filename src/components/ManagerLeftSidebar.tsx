@@ -209,8 +209,8 @@ interface ManagerLeftSidebarProps {
   activeTab: ManagerTabId;
   onSelectTab: (tab: ManagerTabId) => void;
   managerName: string;
-  onOpenQrAttendance: () => void;
-  onOpenQrSearch: () => void;
+  onOpenQrAttendance?: () => void;
+  onOpenQrSearch?: () => void;
   onOpenSheetSync: () => void;
   counts: {
     students: number;
@@ -232,8 +232,6 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
   activeTab,
   onSelectTab,
   managerName,
-  onOpenQrAttendance,
-  onOpenQrSearch,
   onOpenSheetSync,
   counts,
 }) => {
@@ -498,52 +496,27 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
               )}
             </nav>
 
-            {/* Drawer Footer: Quick Actions */}
-            <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenQrAttendance();
-                  }}
-                  className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  <i className="fa-solid fa-camera text-xs" aria-hidden="true"></i>
-                  <span>QR हाजिरी</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenQrSearch();
-                  }}
-                  className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  <i className="fa-solid fa-qrcode text-xs" aria-hidden="true"></i>
-                  <span>QR खोजें</span>
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenSheetSync();
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-800 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <i className="fa-solid fa-file-excel text-emerald-600" aria-hidden="true"></i>
-                  <span>Sheet Sync</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-bold cursor-pointer transition-colors"
-                >
-                  बंद करें
-                </button>
-              </div>
+            {/* Drawer Footer: Centralized Sheet & Script Setup */}
+            <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSheetSync();
+                }}
+                className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                title="Google Sheet Sync व Apps Script सेटअप खोलें"
+              >
+                <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
+                <span>⚙️ Sheet &amp; Script Setup</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors"
+              >
+                बंद करें
+              </button>
             </div>
           </aside>
         </div>

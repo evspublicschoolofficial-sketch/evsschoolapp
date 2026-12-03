@@ -17,7 +17,6 @@ import {
   getActiveSchoolLocation,
   updateSchoolLocation,
 } from '../utils/schoolLocationService';
-import { GoogleSheetSyncModal } from './GoogleSheetSyncModal';
 import { playLoudChime, unlockAudioContext } from '../utils/sirenAudio';
 import {
   RouteStoppage,
@@ -91,7 +90,6 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
 
   // 6-second fast sheet sync countdown
   const [countdown, setCountdown] = useState<number>(6);
-  const [showScriptModal, setShowScriptModal] = useState<boolean>(false);
 
   // =========================================================================
   // 2 INDEPENDENT ROUTES & SHIFT (MORNING PICKUP / EVENING DROP) STATE
@@ -2013,12 +2011,6 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
           onUpdateStop={handleUpdateStopDetails}
         />
       )}
-
-      {/* GOOGLE APPS SCRIPT SETUP MODAL */}
-      <GoogleSheetSyncModal
-        isOpen={showScriptModal}
-        onClose={() => setShowScriptModal(false)}
-      />
     </div>
   );
 };

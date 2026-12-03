@@ -1180,23 +1180,13 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           </div>
         </div>
 
-        {/* 2-Way Google Sheet Sync Status & Controls */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-3 border-t border-slate-100 bg-slate-50/70 -mx-1 px-3 py-2.5 rounded-xl">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="font-black text-slate-700 flex items-center gap-1.5 mr-1">
+        {/* Compact Google Sheet Sync Status & Refresh */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="font-bold text-slate-600 flex items-center gap-1.5">
               <i className="fa-solid fa-cloud-arrow-up text-emerald-600"></i>
-              2-Way Google Sheet Tabs:
+              <span>Google Sheet 2-Way Sync</span>
             </span>
-            {['Academics_Config', 'Class_Sections', 'Class_Timetable', 'Teacher_Substitutions', 'Teacher_Period_Proposals'].map(
-              (tabName) => (
-                <span
-                  key={tabName}
-                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-bold"
-                >
-                  {tabName}
-                </span>
-              )
-            )}
             {lastSheetSyncState === 'synced' && (
               <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 font-black">
                 ✓ Sheet सिंक सक्रिय
@@ -1204,37 +1194,25 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
             )}
             {lastSheetSyncState === 'local_only' && (
               <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 font-black">
-                ⚠️ नया Apps Script Deploy आवश्यक
+                ⚠️ Sheet सिंक के लिए Left Menu → Sheet &amp; Script Setup जांचें
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onRefreshFromSheet && (
-              <button
-                type="button"
-                onClick={handleManualSheetRefresh}
-                disabled={isSheetSyncing}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <i
-                  className={`fa-solid ${isSheetSyncing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
-                  aria-hidden="true"
-                ></i>
-                <span>{isSheetSyncing ? 'सिंक हो रहा...' : '🔄 Sheet से सिंक करें'}</span>
-              </button>
-            )}
-            {onOpenSheetSetup && (
-              <button
-                type="button"
-                onClick={onOpenSheetSetup}
-                className="px-3 py-1.5 rounded-lg bg-[#0c2340] hover:bg-slate-800 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <i className="fa-solid fa-code" aria-hidden="true"></i>
-                <span>⚙️ Apps Script कोड</span>
-              </button>
-            )}
-          </div>
+          {onRefreshFromSheet && (
+            <button
+              type="button"
+              onClick={handleManualSheetRefresh}
+              disabled={isSheetSyncing}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <i
+                className={`fa-solid ${isSheetSyncing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
+                aria-hidden="true"
+              ></i>
+              <span>{isSheetSyncing ? 'सिंक हो रहा...' : '🔄 Sheet से सिंक करें'}</span>
+            </button>
+          )}
         </div>
       </div>
 
