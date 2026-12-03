@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Student, FeeCollectionRecord, StudentBehaviorRecord, FeePromiseRecord } from '../types';
 import { StudentAvatar } from './StudentAvatar';
 import { computeStudentFeeMetrics, computeSchoolFeeTotals, computeWaivedStudentsSummary } from '../utils/feeCalculation';
@@ -1285,11 +1286,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       {/* ========================================================================= */}
       {/* INTERACTIVE FULL-SCREEN / RESPONSIVE SLIDE-OVER MODALS                    */}
       {/* ========================================================================= */}
-      {activeModal && (
+      {activeModal && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-3 sm:p-5 animate-fadeIn"
+          className="fixed inset-0 z-[110] overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-2.5 sm:p-5 animate-fadeIn"
           onClick={() => setActiveModal(null)}
         >
           <div
@@ -1337,7 +1338,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             </div>
 
             {/* SEARCH & FILTER CONTROLS */}
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="p-3 sm:p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
               <div className="relative flex-1">
                 <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
                 <input
@@ -3501,7 +3502,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             </div>
 
             {/* MODAL FOOTER */}
-            <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
               <span>
                 <i className="fa-solid fa-shield-check text-emerald-600 mr-1.5"></i>
                 E.V.S. Public School Manager Portal
@@ -3515,7 +3516,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
