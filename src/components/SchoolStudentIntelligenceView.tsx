@@ -469,17 +469,21 @@ export const SchoolStudentIntelligenceView: React.FC<SchoolStudentIntelligenceVi
         : '';
 
     const msg =
-      `🏫 *E.V.S. Public School — शैक्षणिक प्रगति मार्गदर्शन*\n` +
+      `*E.V.S. PUBLIC SCHOOL — Academic Guidance Report*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `प्रिय अभिभावक, छात्र *${p.student.Student_Name}* (${p.classDisplayName}) की विषय व टॉपिक विश्लेषण रिपोर्ट:\n\n` +
-      `📊 *कुल स्कोर:* ${p.overallPct !== null ? `${p.overallPct}%` : 'मूल्यांकन जारी'} (${p.category})\n` +
-      `🌟 *मजबूत पक्ष (Strong):* ${strongStr}\n` +
-      (weakSubjStr ? `⚠️ *ध्यान देने योग्य विषय:* ${weakSubjStr}\n` : '') +
-      (weakTopicStr ? `📌 *कमज़ोर टॉपिक (अभ्यास ज़रूरी):* ${weakTopicStr}\n` : '') +
-      (p.attendancePct !== null ? `📅 *उपस्थिति:* ${p.attendancePct}%\n` : '') +
-      (p.homeworkPct !== null ? `📝 *गृहकार्य पूर्णता:* ${p.homeworkPct}%\n` : '') +
+      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `Please find the subject-wise and topic-wise learning progress for your ward:\n\n` +
+      `👤 *Student:* *${p.student.Student_Name}* (ID: ${p.studentId})\n` +
+      `📊 *Overall Score:* ${p.overallPct !== null ? `${p.overallPct}%` : 'Evaluation in Progress'} (${p.category})\n` +
+      `🌟 *Strong Areas:* ${strongStr}\n` +
+      (weakSubjStr ? `⚠️ *Subjects Needing Focus:* ${weakSubjStr}\n` : '') +
+      (weakTopicStr ? `📌 *Topics for Practice:* ${weakTopicStr}\n` : '') +
+      (p.attendancePct !== null ? `📅 *Attendance:* ${p.attendancePct}%\n` : '') +
+      (p.homeworkPct !== null ? `📝 *Homework Completion:* ${p.homeworkPct}%\n` : '') +
+      `\n_(कृपया घर पर कमज़ोर टॉपिक का नियमित अभ्यास कराएँ। किसी भी सहायता के लिए विद्यालय में संपर्क करें।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `_कृपया घर पर कमज़ोर टॉपिक का नियमित अभ्यास कराएँ। किसी भी सहायता के लिए कक्षा अध्यापक से संपर्क करें।_`;
+      `_Warm Regards,_\n` +
+      `*Academic Office — E.V.S. Public School*`;
 
     logWhatsappAlertBackup({
       alertType: 'WhatsApp Alert',

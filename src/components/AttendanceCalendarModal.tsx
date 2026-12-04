@@ -9,6 +9,7 @@ import {
   saveLocalSchoolHolidays,
   findHolidayForDate,
 } from '../utils/schoolHolidaysHelper';
+import { buildAbsentAlertMessage, buildWhatsappUrl } from '../utils/whatsappReminders';
 
 interface AttendanceCalendarModalProps {
   isOpen?: boolean;
@@ -533,24 +534,13 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
 
   // WhatsApp Alert for Absent Student
   const handleSendAbsentWhatsApp = (student: Student) => {
-    const parentMobile = String(student.Parent_Mobile || '').replace(/\D/g, '');
-    const message =
-      `*🏛️ ${schoolName}*\n` +
-      `*छात्र अनुपस्थिति अलर्ट (Student Absence Alert)*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `आदरणीय अभिभावक,\n` +
-      `आपका बच्चा *${student.Student_Name}*\n` +
-      `कक्षा: *${student.Class}* | रोल नं: *${student.Roll_Number || '1'}*\n` +
-      `आईडी: *${student.Student_ID}*\n\n` +
-      `आज दिनांक *${absentDateStr}* को स्कूल में *अनुपस्थित (ABSENT)* दर्ज किया गया है।\n\n` +
-      `यदि बच्चा किसी आवश्यक कार्य या अस्वस्थता के कारण अनुपस्थित है, तो कृपया स्कूल को सूचित करें।\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `_ई.वी.एस. पब्लिक स्कूल प्रशासन_`;
+    const message = buildAbsentAlertMessage({
+      studentName: student.Student_Name,
+      rollNumber: student.Roll_Number || '1',
+      dateStr: absentDateStr,
+    });
 
-    const encoded = encodeURIComponent(message);
-    const waUrl = parentMobile.length >= 10
-      ? `https://wa.me/91${parentMobile.slice(-10)}?text=${encoded}`
-      : `https://wa.me/?text=${encoded}`;
+    const waUrl = buildWhatsappUrl(student.Parent_Mobile, message);
     window.open(waUrl, '_blank');
   };
 

@@ -147,6 +147,7 @@ interface ParentLeftSidebarProps {
   currentLang: 'en' | 'hi';
   onRefreshData: () => void;
   isRefreshing: boolean;
+  onOpenAppQrModal?: () => void;
   counts: {
     homeworkCount: number;
     incompleteTrackerCount: number;
@@ -164,6 +165,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
   currentLang,
   onRefreshData,
   isRefreshing,
+  onOpenAppQrModal,
   counts,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -383,26 +385,41 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
         </nav>
 
         {/* Drawer Footer */}
-        <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onRefreshData();
-            }}
-            disabled={isRefreshing}
-            className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
-          >
-            <i className={`fa-solid fa-rotate-right text-xs ${isRefreshing ? 'fa-spin' : ''}`} aria-hidden="true"></i>
-            <span>{currentLang === 'en' ? 'Refresh Data' : 'डेटा रिफ्रेश करें'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
-          >
-            बंद करें
-          </button>
+        <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+          {onOpenAppQrModal && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenAppQrModal();
+              }}
+              className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <i className="fa-solid fa-qrcode text-xs text-amber-400" aria-hidden="true"></i>
+              <span>{currentLang === 'en' ? 'School App QR & Share' : 'स्कूल ऐप QR व शेयर करें'}</span>
+            </button>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onRefreshData();
+              }}
+              disabled={isRefreshing}
+              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              <i className={`fa-solid fa-rotate-right text-xs ${isRefreshing ? 'fa-spin' : ''}`} aria-hidden="true"></i>
+              <span>{currentLang === 'en' ? 'Refresh Data' : 'डेटा रिफ्रेश करें'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+            >
+              बंद करें
+            </button>
+          </div>
         </div>
       </aside>
     </div>

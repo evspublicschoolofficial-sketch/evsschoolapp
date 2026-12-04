@@ -64,12 +64,22 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'behavior',
     category: 'academics',
-    title: 'Behavior Logs',
-    subtitle: 'वर्दी, नाखून, व्यवहार व अनुशासन',
-    iconClass: 'fa-solid fa-clipboard-check',
+    title: 'छात्र आचरण व अनुशासन (Behavior)',
+    subtitle: 'वर्दी, नाखून, स्वच्छता व विशेष रिमार्क',
+    iconClass: 'fa-solid fa-star',
     accentBg: 'bg-purple-50',
     accentText: 'text-purple-800',
-    keywords: 'behavior uniform hygiene discipline व्यवहार अनुशासन',
+    keywords: 'behavior uniform hygiene discipline व्यवहार अनुशासन स्वच्छता',
+  },
+  {
+    id: 'attendance',
+    category: 'academics',
+    title: 'छात्र हाजिरी व अनुपस्थित अलर्ट',
+    subtitle: 'क्लास रजिस्टर (P/A), QR स्कैन, कैलेंडर व WhatsApp',
+    iconClass: 'fa-solid fa-calendar-check',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'attendance absent alert qr calendar whatsapp उपस्थिति अनुपस्थित अलर्ट हाजिरी',
   },
   {
     id: 'teacherPerformance',
@@ -162,16 +172,6 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     keywords: 'staff attendance register teachers हाजिरी स्टाफ उपस्थिति',
   },
   {
-    id: 'attendance',
-    category: 'staff',
-    title: 'उपस्थिति व अनुपस्थित अलर्ट',
-    subtitle: 'तुरंत QR स्कैन हाजिरी, कैलेंडर व WhatsApp अलर्ट',
-    iconClass: 'fa-solid fa-calendar-check',
-    accentBg: 'bg-emerald-50',
-    accentText: 'text-emerald-800',
-    keywords: 'attendance absent alert qr calendar whatsapp उपस्थिति अनुपस्थित अलर्ट',
-  },
-  {
     id: 'vanTracking',
     category: 'operations',
     title: 'वैन लाइव ट्रैकिंग',
@@ -212,6 +212,7 @@ interface ManagerLeftSidebarProps {
   onOpenQrAttendance?: () => void;
   onOpenQrSearch?: () => void;
   onOpenSheetSync: () => void;
+  onOpenParentAppQr?: () => void;
   counts: {
     students: number;
     homework: number;
@@ -233,6 +234,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
   onSelectTab,
   managerName,
   onOpenSheetSync,
+  onOpenParentAppQr,
   counts,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -496,27 +498,43 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
               )}
             </nav>
 
-            {/* Drawer Footer: Centralized Sheet & Script Setup */}
-            <div className="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenSheetSync();
-                }}
-                className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                title="Google Sheet Sync व Apps Script सेटअप खोलें"
-              >
-                <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
-                <span>⚙️ Sheet &amp; Script Setup</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors"
-              >
-                बंद करें
-              </button>
+            {/* Drawer Footer: Centralized Sheet & Script Setup + Parent App QR */}
+            <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+              {onOpenParentAppQr && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenParentAppQr();
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
+                  title="नोटिस बोर्ड व PTM के लिए Parent App QR Poster खोलें"
+                >
+                  <i className="fa-solid fa-qrcode text-amber-400" aria-hidden="true"></i>
+                  <span>📱 Parent App QR &amp; Notice Poster</span>
+                </button>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSheetSync();
+                  }}
+                  className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  title="Google Sheet Sync व Apps Script सेटअप खोलें"
+                >
+                  <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
+                  <span>⚙️ Sheet &amp; Script Setup</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors"
+                >
+                  बंद करें
+                </button>
+              </div>
             </div>
           </aside>
         </div>

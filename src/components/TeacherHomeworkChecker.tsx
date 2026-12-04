@@ -944,7 +944,17 @@ export const TeacherHomeworkChecker: React.FC<TeacherHomeworkCheckerProps> = ({
                           {!isCompleted && parentPhone && (
                             <a
                               href={`https://wa.me/91${parentPhone}?text=${encodeURIComponent(
-                                `अस्सलाम वालेकुम! E.V.S. Public School से सूचना: आज दिनांक ${activeHomework.Date} को कक्षा ${getClassName(activeHomework.Class)} में दिए गए ${activeHomework.Subject} का होमवर्क (${activeHomework.Homework_Detail}) ${student.Student_Name} द्वारा पूरा नहीं किया गया है। कृपया बच्चे का कार्य पूरा करवाएं।`
+                                `*E.V.S. PUBLIC SCHOOL — Pending Homework Notice*\n` +
+                                  `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                  `*Assalamualaikum, Respected Parent,*\n\n` +
+                                  `Please be informed that your ward *${student.Student_Name}* (ID: ${student.Student_ID}) has not yet completed the following homework assigned on *${activeHomework.Date}*:\n\n` +
+                                  `📘 *Subject:* ${activeHomework.Subject}\n` +
+                                  `📝 *Homework:* ${activeHomework.Homework_Detail}\n\n` +
+                                  `Kindly guide your child to complete this assignment at home.\n` +
+                                  `_(कृपया आज घर पर बच्चे का यह अधूरा होमवर्क अवश्य पूरा करवाएं।)_\n` +
+                                  `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                  `_Warm Regards,_\n` +
+                                  `*Academic Office — E.V.S. Public School*`
                               )}`}
                               target="_blank"
                               rel="noreferrer"

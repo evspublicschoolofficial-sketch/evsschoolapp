@@ -23,6 +23,7 @@ export interface ClassroomBulkAttendanceProps {
   onClose?: () => void;
   isEmbedded?: boolean;
   lang?: 'en' | 'hi';
+  initialRegisterMode?: 'attendance' | 'conduct';
 }
 
 // Quick 1-tap Fault Tags
@@ -116,6 +117,7 @@ interface StudentRowState {
   selectedFaults: Set<string>;
   customRemark: string;
   showCustomNoteInput: boolean;
+  conductEnabled?: boolean;
 }
 
 // Helper to normalize any date to YYYY-MM-DD
@@ -242,8 +244,13 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   onClose,
   isEmbedded = false,
   lang = 'en',
+  initialRegisterMode = 'attendance',
 }) => {
   const isEn = lang === 'en';
+  const [conductMode, setConductMode] = useState<boolean>(initialRegisterMode === 'conduct');
+  useEffect(() => {
+    setConductMode(initialRegisterMode === 'conduct');
+  }, [initialRegisterMode]);
   const todayStr = useMemo(() => getLocalDateYMD(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [schoolHolidays, setSchoolHolidays] = useState<SchoolHolidayRecord[]>(() => loadLocalSchoolHolidays());
@@ -311,6 +318,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   const [pendingSearch, setPendingSearch] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
 
   // Filter students by selected class using robust bidirectional class matching
   const classStudents = useMemo(() => {
@@ -371,7 +379,8 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             existing.attendance_only === true ||
             String(existing.Behavior_ID || '').trim().toUpperCase().startsWith('ATT-') ||
             String(existing.Good_Manners || '').trim() === 'केवल उपस्थिति (QR)' ||
-            /QR स्कैन द्वारा केवल उपस्थिति/i.test(String(existing.Remark || ''));
+            String(existing.Good_Manners || '').trim() === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
+            /QR स्कैन द्वारा केवल उपस्थिति|केवल उपस्थिति दर्ज/i.test(String(existing.Remark || ''));
 
           const faults = new Set<string>();
           if (!isAttOnly) {
@@ -395,9 +404,10 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             selectedFaults: isPres ? faults : new Set(),
             customRemark: isAttOnly ? '' : (existing.Remark || ''),
             showCustomNoteInput: isAttOnly ? false : (!!existing.Remark && !faults.has('star')),
+            conductEnabled: !isAttOnly && isPres,
           };
         } else {
-          // If no existing saved record and not yet in state, default to Present with clean conduct
+          // If no existing saved record and not yet in state, default to Present (pure attendance until conduct is toggled)
           if (!updated[sId]) {
             updated[sId] = {
               studentId: sId,
@@ -405,6 +415,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
               selectedFaults: new Set<string>(),
               customRemark: '',
               showCustomNoteInput: false,
+              conductEnabled: false,
             };
           }
         }
@@ -619,6 +630,33 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
         [studentId]: {
           ...cur,
           showCustomNoteInput: !cur.showCustomNoteInput,
+          conductEnabled: true,
+        },
+      };
+    });
+  };
+
+  // Toggle conduct/hygiene tags panel for a single student while in Fast Attendance mode
+  const handleToggleStudentConduct = (studentId: string) => {
+    touchedStudentsRef.current.add(studentId);
+    setRowStates((prev) => {
+      const cur = prev[studentId] || {
+        studentId,
+        isPresent: true,
+        selectedFaults: new Set<string>(),
+        customRemark: '',
+        showCustomNoteInput: false,
+        conductEnabled: false,
+      };
+      const nextEnabled = !cur.conductEnabled;
+      return {
+        ...prev,
+        [studentId]: {
+          ...cur,
+          conductEnabled: nextEnabled,
+          selectedFaults: nextEnabled ? cur.selectedFaults : new Set<string>(),
+          customRemark: nextEnabled ? cur.customRemark : '',
+          showCustomNoteInput: nextEnabled ? cur.showCustomNoteInput : false,
         },
       };
     });
@@ -628,6 +666,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   const saveStudentsSubset = async (studentsToSave: Student[], closePendingAfter = false) => {
     if (studentsToSave.length === 0) return;
     setIsSaving(true);
+    setSaveErrorMsg(null);
 
     try {
       const recordsToSave: Partial<StudentBehaviorRecord>[] = studentsToSave.map((st) => {
@@ -638,40 +677,84 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
           selectedFaults: new Set(),
           customRemark: '',
           showCustomNoteInput: false,
+          conductEnabled: false,
         };
 
         const isPres = state.isPresent;
 
         if (!isPres) {
-          // Absent: Everything conduct-wise is cleared
+          // Absent: Pure Attendance-Only record so Absent students never clutter Behavior Logs
+          const absentNote = state.customRemark.trim()
+            ? state.customRemark.trim()
+            : isEn
+            ? 'Student is absent today.'
+            : 'आज छात्र विद्यालय में अनुपस्थित रहा।';
           return {
-            Behavior_ID: `BEH-${sId}-${selectedDate}`,
+            Behavior_ID: `ATT-${sId}-${selectedDate}`,
             Student_ID: sId,
             student_id: sId,
             Date: selectedDate,
             date: selectedDate,
             Class: st.Class || selectedClass,
             class: st.Class || selectedClass,
+            attendance_only: true,
             Is_Present: false,
             is_present: 'Absent',
             Is_Bathed: false,
-            is_bathed: 'No',
+            is_bathed: 'N/A',
             Nails_Clean: false,
-            nails_clean: 'No',
+            nails_clean: 'N/A',
             Uniform_clean: false,
-            uniform_clean: 'No',
+            uniform_clean: 'N/A',
             Good_Manners: isEn ? 'N/A (Absent)' : 'लागू नहीं (अनुपस्थित)',
             good_manners: isEn ? 'N/A (Absent)' : 'लागू नहीं (अनुपस्थित)',
             Discipline: false,
-            discipline: 'Needs Improvement',
-            Remark: isEn ? 'Student is absent today.' : 'आज छात्र विद्यालय में अनुपस्थित रहा।',
-            remark: isEn ? 'Student is absent today.' : 'आज छात्र विद्यालय में अनुपस्थित रहा।',
-            AI_Feedback: isEn ? 'Student is absent today.' : 'आज छात्र विद्यालय में अनुपस्थित रहा।',
-            ai_feedback: isEn ? 'Student is absent today.' : 'आज छात्र विद्यालय में अनुपस्थित रहा।',
+            discipline: 'N/A',
+            Remark: absentNote,
+            remark: absentNote,
+            AI_Feedback: '',
+            ai_feedback: '',
           };
         }
 
-        // Present student
+        // Present student: save genuine Conduct record ONLY if Conduct Mode is ON,
+        // or the teacher tagged/opened Conduct for this student.
+        const hasExplicitConduct =
+          conductMode ||
+          Boolean(state.conductEnabled) ||
+          state.selectedFaults.size > 0 ||
+          state.customRemark.trim().length > 0;
+
+        if (!hasExplicitConduct) {
+          return {
+            Behavior_ID: `ATT-${sId}-${selectedDate}`,
+            Student_ID: sId,
+            student_id: sId,
+            Date: selectedDate,
+            date: selectedDate,
+            Class: st.Class || selectedClass,
+            class: st.Class || selectedClass,
+            attendance_only: true,
+            Is_Present: true,
+            is_present: 'Present',
+            Is_Bathed: false,
+            is_bathed: 'N/A',
+            Nails_Clean: false,
+            nails_clean: 'N/A',
+            Uniform_clean: false,
+            uniform_clean: 'N/A',
+            Good_Manners: 'केवल उपस्थिति (हाजिरी रजिस्टर)',
+            good_manners: 'केवल उपस्थिति (हाजिरी रजिस्टर)',
+            Discipline: false,
+            discipline: 'N/A',
+            Remark: isEn ? 'Marked Present (Attendance Only)' : 'कक्षा रजिस्टर द्वारा केवल उपस्थिति दर्ज',
+            remark: isEn ? 'Marked Present (Attendance Only)' : 'कक्षा रजिस्टर द्वारा केवल उपस्थिति दर्ज',
+            AI_Feedback: '',
+            ai_feedback: '',
+          };
+        }
+
+        // Conduct-checked Present student
         const hasUnbathed = state.selectedFaults.has('unbathed');
         const hasNails = state.selectedFaults.has('nails');
         const hasUniform = state.selectedFaults.has('uniform');
@@ -703,6 +786,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
           date: selectedDate,
           Class: st.Class || selectedClass,
           class: st.Class || selectedClass,
+          attendance_only: false,
           Is_Present: true,
           is_present: 'Present',
           Is_Bathed: !hasUnbathed,
@@ -746,13 +830,18 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
       if (closePendingAfter) {
         setPendingModalOpen(false);
       }
+      const conductSavedCount = recordsToSave.filter((r) => !r.attendance_only).length;
       const msg = isEn
-        ? `🎉 Successfully saved attendance for ${recordsToSave.length} student${recordsToSave.length === 1 ? '' : 's'} of Class ${getClassName(selectedClass)}!`
-        : `🎉 क्लास ${getClassName(selectedClass)} के ${recordsToSave.length} छात्र का डेटा सुरक्षित हो गया और सूची से अपडेट हो गया!`;
+        ? `🎉 Saved attendance for ${recordsToSave.length} student${recordsToSave.length === 1 ? '' : 's'} of Class ${getClassName(selectedClass)}${conductSavedCount > 0 ? ` (${conductSavedCount} conduct log${conductSavedCount === 1 ? '' : 's'})` : ''}!`
+        : `🎉 क्लास ${getClassName(selectedClass)} के ${recordsToSave.length} छात्र की हाजिरी सुरक्षित हो गई${conductSavedCount > 0 ? ` (${conductSavedCount} आचरण लॉग सहित)` : ''}!`;
       setSaveSuccessMsg(msg);
       setTimeout(() => setSaveSuccessMsg(null), 6000);
     } catch (err: any) {
-      alert(isEn ? `Error saving attendance: ${err?.message || 'Unknown error'}` : `हाजिरी सुरक्षित करने में त्रुटि: ${err?.message || 'अज्ञात त्रुटि'}`);
+      setSaveErrorMsg(
+        isEn
+          ? `Error saving attendance: ${err?.message || 'Unknown error'}`
+          : `हाजिरी सुरक्षित करने में त्रुटि: ${err?.message || 'अज्ञात त्रुटि'}`
+      );
     } finally {
       setIsSaving(false);
     }
@@ -788,11 +877,27 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[11px] mb-1.5 uppercase">
-              <i className="fa-solid fa-users-viewfinder"></i>
-              <span>{isEn ? 'Classroom Daily Attendance & Conduct Register' : 'संपूर्ण क्लास दैनिक हाजिरी व आचरण रजिस्टर'}</span>
+              <i className={`fa-solid ${conductMode ? 'fa-sparkles' : 'fa-bolt'}`}></i>
+              <span>
+                {conductMode
+                  ? isEn
+                    ? 'Attendance + Conduct Check Mode'
+                    : 'हाजिरी + आचरण व स्वच्छता मोड'
+                  : isEn
+                  ? 'Fast Daily Attendance Register'
+                  : 'तेज़ दैनिक हाजिरी रजिस्टर (Attendance Only)'}
+              </span>
             </div>
             <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
-              <span>{isEn ? 'Class Attendance & Hygiene Check' : 'कक्षा उपस्थिति एवं स्वच्छता जांच'}</span>
+              <span>
+                {conductMode
+                  ? isEn
+                    ? 'Class Attendance & Hygiene Check'
+                    : 'कक्षा उपस्थिति एवं स्वच्छता जांच'
+                  : isEn
+                  ? 'Class Attendance Register (P / A)'
+                  : 'कक्षा हाजिरी रजिस्टर (उपस्थित / अनुपस्थित)'}
+              </span>
               <span className="text-amber-300 text-sm font-semibold">
                 (Class {getClassName(selectedClass)})
               </span>
@@ -944,6 +1049,23 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
         </div>
       )}
 
+      {/* Error Notification Bar */}
+      {saveErrorMsg && (
+        <div className="p-3.5 bg-rose-50 border-2 border-rose-300 rounded-2xl text-rose-900 font-bold text-xs sm:text-sm flex items-center justify-between shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-2">
+            <i className="fa-solid fa-triangle-exclamation text-rose-600 text-base"></i>
+            <span>{saveErrorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSaveErrorMsg(null)}
+            className="text-xs text-rose-700 hover:text-rose-950 font-bold px-2 py-0.5 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
@@ -1067,6 +1189,33 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
           </button>
 
           <span className="text-slate-400 hidden sm:inline">|</span>
+
+          {/* Conduct & Hygiene Toggle Switch */}
+          <button
+            type="button"
+            onClick={() => setConductMode((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 ${
+              conductMode
+                ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                : 'bg-white hover:bg-purple-50 text-purple-900 border-purple-300'
+            }`}
+            title={
+              isEn
+                ? 'Toggle hygiene & behavior tags for the whole class'
+                : 'पूरी कक्षा की ड्रेस/नाखून/आचरण जांचने के लिए चालू करें (अन्यथा केवल P/A हाजिरी सेव होगी)'
+            }
+          >
+            <i className={`fa-solid ${conductMode ? 'fa-toggle-on text-amber-300' : 'fa-sparkles text-purple-600'}`}></i>
+            <span>
+              {conductMode
+                ? isEn
+                  ? 'Conduct Mode: ON'
+                  : 'आचरण जांच: चालू ✓'
+                : isEn
+                ? '+ Check Hygiene/Conduct'
+                : '+ आचरण व स्वच्छता जांचें'}
+            </span>
+          </button>
 
           {/* Search Box */}
           <div className="relative">
@@ -1218,8 +1367,38 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                     </div>
                   </div>
 
-                  {/* Attendance Toggle Button */}
-                  <div className="shrink-0 flex items-center gap-2">
+                  {/* Attendance Toggle Button + Optional Per-Student Conduct Chip */}
+                  <div className="shrink-0 flex items-center gap-2 flex-wrap">
+                    {isPres && !conductMode && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStudentConduct(sId)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 ${
+                          state.conductEnabled || state.selectedFaults.size > 0 || state.customRemark.trim()
+                            ? 'bg-purple-100 border-purple-400 text-purple-900 shadow-2xs'
+                            : 'bg-slate-50 hover:bg-purple-50 border-slate-200 text-slate-600 hover:text-purple-800'
+                        }`}
+                        title={
+                          isEn
+                            ? 'Optional: Add hygiene, uniform, discipline or star remark only for this student'
+                            : 'केवल इस छात्र के लिए ड्रेस, नाखून, अनुशासन या रिमार्क जोड़ें'
+                        }
+                      >
+                        <i className="fa-solid fa-sparkles text-purple-600 text-[11px]"></i>
+                        <span>
+                          {state.selectedFaults.size > 0
+                            ? `${isEn ? 'Conduct' : 'आचरण'} (${state.selectedFaults.size})`
+                            : state.conductEnabled
+                            ? isEn
+                              ? 'Hide Conduct'
+                              : 'आचरण बंद करें'
+                            : isEn
+                            ? '+ Conduct'
+                            : '+ आचरण'}
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => handleTogglePresent(sId)}
@@ -1240,17 +1419,19 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                   </div>
                 </div>
 
-                {/* BEHAVIOR & GROOMING SECTION */}
+                {/* BEHAVIOR & GROOMING SECTION (Shown ONLY when Absent note needed, or Conduct Mode is ON, or teacher tapped '+ आचरण' for this student) */}
                 {!isPres ? (
-                  <div className="mt-2.5 pt-2 border-t border-rose-200/80 flex items-center gap-2 text-xs text-rose-800 font-medium">
-                    <i className="fa-solid fa-ban text-rose-500"></i>
-                    <span>
-                      {isEn
-                        ? 'Student is absent today — conduct & grooming not applicable.'
-                        : 'छात्र आज अनुपस्थित है — आचरण व स्वच्छता रिकॉर्ड लागू नहीं है।'}
-                    </span>
+                  <div className="mt-2.5 pt-2 border-t border-rose-200/80 flex items-center justify-between gap-2 text-xs text-rose-800 font-medium">
+                    <div className="flex items-center gap-2">
+                      <i className="fa-solid fa-ban text-rose-500"></i>
+                      <span>
+                        {isEn
+                          ? 'Absent — only attendance alert saved (conduct skipped).'
+                          : 'अनुपस्थित — केवल हाजिरी लॉग में सेव होगा (आचरण रिपोर्ट नहीं बनेगी)।'}
+                      </span>
+                    </div>
                   </div>
-                ) : (
+                ) : (conductMode || state.conductEnabled || state.selectedFaults.size > 0 || state.customRemark.trim()) ? (
                   <div className="mt-3 pt-2.5 border-t border-slate-100">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
@@ -1324,7 +1505,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                       </div>
                     )}
                   </div>
-                )}
+                ) : null}
               </div>
             );
           })

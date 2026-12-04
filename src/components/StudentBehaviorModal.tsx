@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { getLocalDateYMD } from '../utils/localTime';
 import { StudentRecordForScan } from './StudentQRScannerModal';
+import type { StudentBehaviorRecord } from '../types';
 
 export interface StudentBehaviorInput {
   Behavior_ID?: string;
@@ -26,6 +27,7 @@ interface StudentBehaviorModalProps {
   teacherName?: string;
   getClassName?: (c?: string) => string;
   getStudentPhoto?: (s: StudentRecordForScan) => string;
+  behaviorRecords?: StudentBehaviorRecord[];
 }
 
 const QUICK_REMARKS = [
@@ -54,6 +56,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
   teacherName = 'Teacher',
   getClassName = (c) => c || 'N/A',
   getStudentPhoto = (_s?: any) => '',
+  behaviorRecords = [],
 }) => {
   const todayStr = getLocalDateYMD();
 
@@ -68,6 +71,58 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
   const [sendWhatsApp, setSendWhatsApp] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+
+  // Detect live attendance status for the selected student & date
+  const existingRecordForDate = useMemo(() => {
+    if (!student || !date) return undefined;
+    const targetId = String(student.Student_ID || '').trim().toLowerCase();
+    return behaviorRecords.find(
+      (b) =>
+        String(b.Student_ID || '').trim().toLowerCase() === targetId &&
+        String(b.Date || '').trim().slice(0, 10) === date
+    );
+  }, [behaviorRecords, student, date]);
+
+  const liveAttendanceStatus: 'present' | 'absent' | 'unmarked' = useMemo(() => {
+    if (!existingRecordForDate) return 'unmarked';
+    const raw =
+      existingRecordForDate.Is_Present !== undefined
+        ? existingRecordForDate.Is_Present
+        : (existingRecordForDate as any).is_present;
+    if (raw === false || raw === 0) return 'absent';
+    const s = String(raw ?? '').trim().toLowerCase();
+    if (s === 'absent' || s === 'no' || s === 'false' || s === '0') return 'absent';
+    return 'present';
+  }, [existingRecordForDate]);
+
+  useEffect(() => {
+    if (!isOpen || !student) return;
+    if (liveAttendanceStatus === 'absent') {
+      setIsPresent(false);
+      setRemark(existingRecordForDate?.Remark || 'आज छात्र विद्यालय में अनुपस्थित रहा।');
+    } else {
+      setIsPresent(true);
+      const isExistingManual =
+        existingRecordForDate &&
+        !existingRecordForDate.attendance_only &&
+        !String(existingRecordForDate.Behavior_ID || '').toUpperCase().startsWith('ATT-');
+      if (isExistingManual && existingRecordForDate) {
+        setIsBathed(Boolean(existingRecordForDate.Is_Bathed));
+        setNailsClean(Boolean(existingRecordForDate.Nails_Clean));
+        setUniformClean(Boolean(existingRecordForDate.Uniform_clean));
+        setGoodManners(existingRecordForDate.Good_Manners || 'उत्कृष्ट (Excellent)');
+        setDiscipline(Boolean(existingRecordForDate.Discipline));
+        setRemark(existingRecordForDate.Remark || 'कक्षा में बहुत अच्छा आचरण व अनुशासन रहा।');
+      } else {
+        setIsBathed(true);
+        setNailsClean(true);
+        setUniformClean(true);
+        setGoodManners('उत्कृष्ट (Excellent)');
+        setDiscipline(true);
+        setRemark('कक्षा में बहुत अच्छा आचरण व अनुशासन रहा।');
+      }
+    }
+  }, [isOpen, student?.Student_ID, date, liveAttendanceStatus, existingRecordForDate]);
 
   if (!isOpen || !student) return null;
 
@@ -123,32 +178,37 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
       let msg = '';
       if (!isPresent) {
         // WhatsApp message for Absent Student (No conduct details)
-        msg = `🏫 *ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)*\n` +
-          `📢 *दैनिक छात्र अनुपस्थिति सूचना (Daily Attendance Alert)*\n\n` +
-          `👤 *छात्र:* ${student.Student_Name} (ID: ${student.Student_ID || '—'})\n` +
-          `🎓 *कक्षा:* ${getClassName(student.Class)} | *तारीख:* ${date}\n\n` +
-          `• *हाजिरी स्थिति:* ❌ अनुपस्थित (Absent)\n` +
-          `• *विवरण:* छात्र आज विद्यालय में उपस्थित नहीं हुआ है। अतः विद्यालय आचरण व स्वच्छता मूल्यांकन लागू नहीं है।\n` +
-          (remark.trim() ? `• *टिप्पणी/कारण:* ${remark.trim()}\n\n` : '\n') +
-          `👨‍🏫 *दर्जकर्ता:* ${teacherName}\n` +
-          `_ई.वी.एस. पब्लिक स्कूल_`;
+        msg =
+          `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `*Assalamualaikum, Respected Parent,*\n\n` +
+          `Please be informed that your ward *${student.Student_Name}* (ID: ${student.Student_ID || '—'}) has been marked *Absent* on *${date}*.\n\n` +
+          `• *Status:* ❌ Absent (Conduct & hygiene assessment is not applicable today.)\n` +
+          (remark.trim() ? `• *Note:* ${remark.trim()}\n` : '') +
+          `\n_(किसी आवश्यक कारणवश अनुपस्थिति होने पर कृपया विद्यालय को सूचित करें।)_\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `_Warm Regards,_\n` +
+          `*${teacherName} — E.V.S. Public School*`;
       } else {
         // WhatsApp message for Present Student with Conduct Breakdown
-        const attendanceText = 'उपस्थित (Present) ✅';
-        const mannersText = goodManners;
-        const hygieneText = `${isBathed ? 'स्नान: हाँ ✅' : 'स्नान: नहीं ❌'} | ${uniformClean ? 'ड्रेस: साफ़ ✅' : 'ड्रेस: गंदी ❌'} | ${nailsClean ? 'नाखून: कटे ✅' : 'नाखून: बड़े ❌'}`;
+        const hygieneText = `${isBathed ? 'Bath: ✅' : 'Bath: ❌'} | ${uniformClean ? 'Uniform: ✅ Clean' : 'Uniform: ❌ Needs Care'} | ${nailsClean ? 'Nails: ✅ Clean' : 'Nails: ❌ Needs Trimming'}`;
 
-        msg = `🏫 *ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)*\n` +
-          `📋 *दैनिक छात्र आचरण व अनुशासन रिपोर्ट (Daily Conduct Report)*\n\n` +
-          `👤 *छात्र:* ${student.Student_Name} (ID: ${student.Student_ID || '—'})\n` +
-          `🎓 *कक्षा:* ${getClassName(student.Class)} | *तारीख:* ${date}\n\n` +
-          `• *हाजिरी:* ${attendanceText}\n` +
-          `• *आचरण व शिष्टाचार:* ${mannersText}\n` +
-          `• *अनुशासन:* ${discipline ? 'संतोषजनक व उत्तम (Good) 👍' : 'सुधार अपेक्षित (Needs Attention) ⚠️'}\n` +
-          `• *दैनिक स्वच्छता:* ${hygieneText}\n` +
-          (remark ? `• *शिक्षक टिप्पणी:* ${remark}\n\n` : '\n') +
-          `👨‍🏫 *शिक्षक:* ${teacherName}\n` +
-          `धन्यवाद!`;
+        msg =
+          `*E.V.S. PUBLIC SCHOOL — Daily Conduct & Hygiene Report*\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `*Assalamualaikum, Respected Parent,*\n\n` +
+          `Please find today's conduct and hygiene update for your ward:\n\n` +
+          `👤 *Student:* *${student.Student_Name}* (ID: ${student.Student_ID || '—'})\n` +
+          `📅 *Date:* ${date}\n` +
+          `• *Attendance:* ✅ Present\n` +
+          `• *Good Manners:* ${goodManners}\n` +
+          `• *Classroom Discipline:* ${discipline ? '✅ Good & Respectful' : '⚠️ Needs Attention'}\n` +
+          `• *Daily Hygiene:* ${hygieneText}\n` +
+          (remark.trim() ? `• *Teacher Remark:* ${remark.trim()}\n` : '') +
+          `\n_(बच्चे के उत्तम आचरण व स्वच्छता बनाए रखने में आपके सहयोग के लिए धन्यवाद।)_\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `_Warm Regards,_\n` +
+          `*${teacherName} — E.V.S. Public School*`;
       }
 
       const encoded = encodeURIComponent(msg);
@@ -177,7 +237,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
                 छात्र आचरण व अनुशासन दर्ज करें (Student Behavior & Conduct)
               </h3>
               <p className="text-[11px] text-slate-300">
-                उपस्थिति, शिष्टाचार, दैनिक स्वच्छता एवं शिक्षक रिमार्क
+                स्वच्छता, वर्दी, शिष्टाचार एवं शिक्षक रिमार्क (हाजिरी स्वतः पढ़ी जाएगी)
               </p>
             </div>
           </div>
@@ -224,8 +284,8 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
 
         {/* Body Form */}
         <form onSubmit={handleSubmit} className="p-4 overflow-y-auto space-y-4 text-xs flex-1">
-          {/* Date & Attendance */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Date & Live Attendance Status Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block font-semibold text-slate-700">तारीख (Date):</label>
@@ -284,26 +344,42 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
                 </button>
               </div>
             </div>
+
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">हाजिरी (Attendance):</label>
-              <div className="flex rounded-lg overflow-hidden border border-slate-300">
+              <label className="block font-semibold text-slate-700 mb-1">आज की हाजिरी स्थिति:</label>
+              <div
+                className={`px-3 py-1.5 rounded-lg border flex items-center justify-between gap-2 ${
+                  !isPresent
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : liveAttendanceStatus === 'present'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <span className="font-bold text-[11px] flex items-center gap-1.5">
+                  <i
+                    className={`fa-solid ${
+                      !isPresent
+                        ? 'fa-user-xmark text-rose-600'
+                        : liveAttendanceStatus === 'present'
+                        ? 'fa-circle-check text-emerald-600'
+                        : 'fa-circle-info text-blue-600'
+                    }`}
+                  ></i>
+                  <span>
+                    {!isPresent
+                      ? 'अनुपस्थित (Absent)'
+                      : liveAttendanceStatus === 'present'
+                      ? 'उपस्थित दर्ज (Present)'
+                      : 'उपस्थित मानकर सेव होगा'}
+                  </span>
+                </span>
                 <button
                   type="button"
-                  onClick={() => handleAttendanceChange(true)}
-                  className={`flex-1 py-1.5 font-bold text-center cursor-pointer transition-colors ${
-                    isPresent ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  onClick={() => handleAttendanceChange(!isPresent)}
+                  className="text-[10px] font-bold underline hover:opacity-80 cursor-pointer shrink-0"
                 >
-                  ✓ उपस्थित (Present)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAttendanceChange(false)}
-                  className={`flex-1 py-1.5 font-bold text-center cursor-pointer transition-colors ${
-                    !isPresent ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  ✕ अनुपस्थित (Absent)
+                  {isPresent ? 'अनुपस्थित लिखें?' : 'उपस्थित करें'}
                 </button>
               </div>
             </div>
@@ -312,18 +388,28 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
           {/* IF ABSENT: NO conduct fields should be shown or filled */}
           {!isPresent ? (
             <div className="space-y-3.5 animate-fadeIn">
-              <div className="bg-rose-50 border-2 border-rose-200 rounded-xl p-4 text-center space-y-2">
-                <div className="w-12 h-12 mx-auto rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-xl shadow-xs">
+              <div className="bg-rose-50 border-2 border-rose-200 rounded-xl p-4 text-center space-y-2.5">
+                <div className="w-11 h-11 mx-auto rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-lg shadow-xs">
                   <i className="fa-solid fa-user-xmark"></i>
                 </div>
                 <div>
                   <h4 className="font-bold text-rose-950 text-sm">
-                    छात्र आज अनुपस्थित (Absent) है
+                    {liveAttendanceStatus === 'absent'
+                      ? `यह छात्र ${date} को अनुपस्थित (Absent) दर्ज है`
+                      : 'छात्र आज अनुपस्थित (Absent) चुना गया है'}
                   </h4>
                   <p className="text-xs text-rose-700 max-w-sm mx-auto mt-1 leading-relaxed">
-                    छात्र अनुपस्थित होने के कारण विद्यालय आचरण, दैनिक स्वच्छता, ड्रेस, नाखून व अनुशासन का कोई भी विवरण नहीं भरा जाएगा। केवल अनुपस्थिति दर्ज की जाएगी।
+                    अनुपस्थित छात्र के लिए ड्रेस, नाखून या आचरण मूल्यांकन लागू नहीं होता। केवल अनुपस्थिति कारण दर्ज किया जाएगा।
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => handleAttendanceChange(true)}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <i className="fa-solid fa-check"></i>
+                  <span>उपस्थित (Present) करके आचरण लिखें</span>
+                </button>
               </div>
 
               {/* Absence Reason / Remark (Optional) */}

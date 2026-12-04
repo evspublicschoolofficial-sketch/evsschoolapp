@@ -128,7 +128,7 @@ export const openWhatsappAlert = (
 
 export const buildAbsentAlertMessage = (params: {
   studentName: string;
-  className: string;
+  className?: string;
   rollNumber?: string | number;
   dateStr: string;
   remark?: string;
@@ -139,7 +139,6 @@ export const buildAbsentAlertMessage = (params: {
 }): string => {
   const {
     studentName,
-    className,
     rollNumber,
     dateStr,
     remark,
@@ -153,74 +152,79 @@ export const buildAbsentAlertMessage = (params: {
   const isGenericAbsentRemark =
     !remarkTrimmed ||
     remarkTrimmed.toUpperCase() === 'OK' ||
-    /^student is absent today\.?$/i.test(remarkTrimmed);
-  const remarkLine = !isGenericAbsentRemark ? `\n📝 *टिप्पणी (Note):* ${remarkTrimmed}` : '';
+    /^student is absent today\.?$/i.test(remarkTrimmed) ||
+    /^आज छात्र विद्यालय में अनुपस्थित रहा।?$/i.test(remarkTrimmed);
+  const remarkLine = !isGenericAbsentRemark ? `\n📝 *Note:* ${remarkTrimmed}` : '';
 
   if (isExamDay) {
     const examText = examLabel && examLabel.trim() ? ` (*${examLabel.trim()}*)` : '';
     const todayPaperLine =
-      todayPaper && todayPaper.trim() ? `\n📘 *आज का छूटा पेपर:* *${todayPaper.trim()}*` : '';
+      todayPaper && todayPaper.trim() ? `\n📘 *Missed Paper Today:* *${todayPaper.trim()}*` : '';
     const nextPaperLine =
       nextPaperText && nextPaperText.trim()
-        ? `\n📅 *अगला पेपर:* *${nextPaperText.trim()}*`
+        ? `\n📅 *Next Scheduled Paper:* *${nextPaperText.trim()}*`
         : '';
     const followUpLine =
       nextPaperText && nextPaperText.trim()
-        ? `तथा अगले पेपर की तैयारी व समय पर उपस्थिति सुनिश्चित करें।`
-        : `तथा परीक्षा समय-सारणी (Date Sheet) के अनुसार शेष परीक्षाओं में समय पर उपस्थिति सुनिश्चित करें।`;
+        ? `and kindly ensure timely preparation and attendance for the upcoming paper.`
+        : `and kindly ensure timely attendance for all remaining examinations as per the Date Sheet.`;
 
     return (
-      `*E.V.S. PUBLIC SCHOOL — परीक्षा अनुपस्थिति सूचना (Exam Absent Alert)*\n` +
+      `*E.V.S. PUBLIC SCHOOL — Examination Absence Notice*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `अस्सलाम वालेकुम / आदरणीय अभिभावक,\n\n` +
-      `आपको सूचित किया जाता है कि आज दिनांक *${dateStr}* को विद्यालय में हो रही *परीक्षा (Exam)*${examText} में आपका बच्चा *${studentName}* (कक्षा: *${className}*${rollText}) *अनुपस्थित (Absent)* रहा है।${todayPaperLine}${nextPaperLine}${remarkLine}\n\n` +
-      `⚠️ *महत्वपूर्ण:* परीक्षा में अनुपस्थित रहने से बच्चे के परिणाम व अंकों पर सीधा प्रभाव पड़ सकता है। यदि कोई विशेष या आकस्मिक कारण हो तो कृपया *तुरंत विद्यालय कार्यालय / परीक्षा प्रभारी को सूचित करें* ${followUpLine}\n` +
+      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `Please be informed that your ward *${studentName}*${rollText} was marked *Absent* during today's examination${examText} on *${dateStr}*.${todayPaperLine}${nextPaperLine}${remarkLine}\n\n` +
+      `⚠️ *Important:* Absence during examinations directly affects academic assessment. If there is an urgent reason, kindly inform the School Office / Exam Coordinator immediately ${followUpLine}\n\n` +
+      `_(परीक्षा में अनुपस्थिति से बच्चे के परिणाम पर प्रभाव पड़ सकता है। किसी विशेष कारण की सूचना कृपया तुरंत विद्यालय कार्यालय को दें।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `_सादर, परीक्षा विभाग / प्रधानाचार्य_\n` +
-      `_ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)_`
+      `_Warm Regards,_\n` +
+      `*Examination Department — E.V.S. Public School*`
     );
   }
 
   return (
-    `*E.V.S. PUBLIC SCHOOL — अनुपस्थिति सूचना (Absent Alert)*\n` +
+    `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `अस्सलाम वालेकुम / आदरणीय अभिभावक,\n\n` +
-    `आपको सूचित किया जाता है कि आज दिनांक *${dateStr}* को आपका बच्चा *${studentName}* (कक्षा: *${className}*${rollText}) विद्यालय में *अनुपस्थित (Absent)* दर्ज हुआ है।${remarkLine}\n\n` +
-    `कृपया यदि कोई विशेष कारण हो तो विद्यालय कार्यालय या कक्षाध्यापक को अवगत कराएं तथा आज का गृहकार्य (Homework) घर पर अवश्य कराएं।\n` +
+    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `Please be informed that your ward *${studentName}*${rollText} has been marked *Absent* today (*${dateStr}*).${remarkLine}\n\n` +
+    `Regular attendance is essential for steady academic progress. Kindly inform the School Office in case of any urgent reason or leave, and help your child revise today's classwork and homework at home.\n\n` +
+    `_(बच्चे की नियमित उपस्थिति पढ़ाई के लिए अत्यंत आवश्यक है। किसी कारणवश अनुपस्थिति होने पर कृपया विद्यालय को अवश्य सूचित करें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `_सादर, प्रधानाचार्य / प्रबंधन कार्यालय_\n` +
-    `_ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)_`
+    `_Warm Regards,_\n` +
+    `*Administration Office — E.V.S. Public School*`
   );
 };
 
 export const buildFeeDueReminderMessage = (params: {
   studentName: string;
-  className: string;
+  className?: string;
   studentId?: string;
   fatherName?: string;
   pendingAmount: number;
 }): string => {
-  const { studentName, className, studentId, fatherName, pendingAmount } = params;
+  const { studentName, studentId, fatherName, pendingAmount } = params;
   const formattedAmt = Number(pendingAmount || 0).toLocaleString('en-IN');
-  const fatherLine = fatherName ? ` (पिता: श्री ${fatherName})` : '';
-  const idLine = studentId ? ` · ID: ${studentId}` : '';
+  const fatherLine = fatherName ? ` (Father: Mr. ${fatherName})` : '';
+  const idLine = studentId ? `\n🆔 *Student ID:* ${studentId}` : '';
 
   return (
-    `*E.V.S. PUBLIC SCHOOL — शुल्क बकाया स्मरण (Fee Reminder)*\n` +
+    `*E.V.S. PUBLIC SCHOOL — Fee Due Reminder*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `अस्सलाम वालेकुम / आदरणीय अभिभावक,\n\n` +
-    `आपके बच्चे *${studentName}*${fatherLine} (कक्षा: *${className}*${idLine}) का वर्तमान विद्यालय शुल्क बकाया निम्नानुसार है:\n\n` +
-    `⚠️ *कुल शेष बकाया (Pending Due):* *₹${formattedAmt}*\n\n` +
-    `आपसे विनम्र निवेदन है कि कृपया यह शुल्क शीघ्र विद्यालय कार्यालय में या *Parent Portal -> School Fees (UPI QR)* के माध्यम से ऑनलाइन जमा कर दें।\n` +
-    `_(यदि आपने हाल ही में शुल्क जमा कर दिया है, तो कृपया इस संदेश को अनदेखा करें।)_\n` +
+    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `This is a gentle and polite reminder regarding the pending school fee for your ward:\n\n` +
+    `👤 *Student:* *${studentName}*${fatherLine}${idLine}\n` +
+    `⚠️ *Total Pending Due:* *₹${formattedAmt}*\n\n` +
+    `We kindly request you to clear the above dues at your earliest convenience at the School Office or online via *Parent Portal → School Fees (UPI QR)*.\n\n` +
+    `_(कृपया यदि आपने हाल ही में शुल्क जमा कर दिया है, तो इस संदेश को अनदेखा करें। किसी भी सहायता के लिए कार्यालय से संपर्क करें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `_धन्यवाद! शुल्क विभाग — ई.वी.एस. पब्लिक स्कूल_`
+    `_Warm Regards,_\n` +
+    `*Accounts Department — E.V.S. Public School*`
   );
 };
 
 export const buildFeePromiseReminderMessage = (params: {
   studentName: string;
-  className: string;
+  className?: string;
   studentId?: string;
   fatherName?: string;
   promisedAmount: number;
@@ -230,7 +234,6 @@ export const buildFeePromiseReminderMessage = (params: {
 }): string => {
   const {
     studentName,
-    className,
     studentId,
     fatherName,
     promisedAmount,
@@ -240,8 +243,8 @@ export const buildFeePromiseReminderMessage = (params: {
   } = params;
   const fmtPromised = Number(promisedAmount || 0).toLocaleString('en-IN');
   const fmtDue = Number(pendingAmount || 0).toLocaleString('en-IN');
-  const fatherLine = fatherName ? ` (पिता: श्री ${fatherName})` : '';
-  const idLine = studentId ? ` · ID: ${studentId}` : '';
+  const fatherLine = fatherName ? ` (Father: Mr. ${fatherName})` : '';
+  const idLine = studentId ? `\n🆔 *Student ID:* ${studentId}` : '';
 
   const formattedDate = (() => {
     const p = String(promisedDate || '').split('-');
@@ -249,17 +252,19 @@ export const buildFeePromiseReminderMessage = (params: {
   })();
 
   return (
-    `*E.V.S. PUBLIC SCHOOL — फीस वादा स्मरण (Fee Promise Reminder)*\n` +
+    `*E.V.S. PUBLIC SCHOOL — Fee Commitment Reminder*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `अस्सलाम वालेकुम / आदरणीय अभिभावक,\n\n` +
-    `आपके बच्चे *${studentName}*${fatherLine} (कक्षा: *${className}*${idLine}) के शुल्क हेतु आपके द्वारा दिए गए वादे का स्मरण:\n\n` +
-    `📅 *वादा की गई तारीख:* *${formattedDate}* ${isOverdue ? '_(तारीख बीत चुकी है)_' : '_(आज देय तिथि है)_'}\n` +
-    `🤝 *वादा राशि:* *₹${fmtPromised}*\n` +
-    `💰 *कुल शेष बकाया:* *₹${fmtDue}*\n\n` +
-    `कृपया आज यह राशि विद्यालय कार्यालय में या *Parent Portal -> School Fees (UPI QR)* के माध्यम से अपनी सुविधा अनुसार (पूरा या आंशिक) ऑनलाइन जमा करें।\n` +
-    `_(यदि आपने अभी भुगतान कर दिया है, तो कृपया इस संदेश को अनदेखा करें।)_\n` +
+    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `This is a polite reminder regarding your committed fee payment date for your ward:\n\n` +
+    `👤 *Student:* *${studentName}*${fatherLine}${idLine}\n` +
+    `📅 *Committed Date:* *${formattedDate}* ${isOverdue ? '_(Overdue)_' : '_(Due Today)_'}\n` +
+    `🤝 *Committed Amount:* *₹${fmtPromised}*\n` +
+    `💰 *Total Pending Balance:* *₹${fmtDue}*\n\n` +
+    `Kindly submit the committed amount today at the School Office or online via *Parent Portal → School Fees (UPI QR)*.\n\n` +
+    `_(यदि आपने भुगतान कर दिया है, तो कृपया इस संदेश को अनदेखा करें। सहयोग के लिए धन्यवाद।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `_धन्यवाद! शुल्क विभाग — ई.वी.एस. पब्लिक स्कूल_`
+    `_Warm Regards,_\n` +
+    `*Accounts Department — E.V.S. Public School*`
   );
 };
 

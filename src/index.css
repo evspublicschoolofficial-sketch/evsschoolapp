@@ -424,5 +424,54 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+
+  /* Single-Page A4 / Letter Print for Parent App QR Notice Card */
+  body.printing-parent-qr-card header,
+  body.printing-parent-qr-card footer,
+  body.printing-parent-qr-card .no-print,
+  body.printing-parent-qr-card *:not(#printable-parent-app-qr-card):not(:has(#printable-parent-app-qr-card)):not(#printable-parent-app-qr-card *) {
+    display: none !important;
+  }
+
+  body.printing-parent-qr-card,
+  body.printing-parent-qr-card #root,
+  body.printing-parent-qr-card #root *,
+  body.printing-parent-qr-card main,
+  body.printing-parent-qr-card main * {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  body.printing-parent-qr-card,
+  body.printing-parent-qr-card #root,
+  body.printing-parent-qr-card #root > *,
+  body.printing-parent-qr-card div:has(> #printable-parent-app-qr-card),
+  body.printing-parent-qr-card div:has(> div > #printable-parent-app-qr-card) {
+    position: static !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card {
+    display: block !important;
+    visibility: visible !important;
+    width: 100% !important;
+    max-width: 175mm !important;
+    margin: 8mm auto 0 auto !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 

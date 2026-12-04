@@ -380,11 +380,18 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
     const mobile = String(item.student.Parent_Mobile || '').trim();
     if (!mobile) return;
     const examTitle = getExamDisplayTitle(config.examType, config.customExamTitle);
+    const rollText = item.student.Roll_Number ? ` (Roll No: ${item.student.Roll_Number})` : '';
     const msg =
-      `*E.V.S. PUBLIC SCHOOL*\n` +
-      `अभिभावक नमस्ते,\n` +
-      `*${item.student.Student_Name}* (${getClassName(item.student.Class)}, Roll No: ${item.student.Roll_Number || '—'}) का *${examTitle}* का Hall Pass जारी होना है।\n` +
-      `आपकी बकाया स्कूल फ़ीस *₹${item.dueAmount.toLocaleString('en-IN')}* शेष है। कृपया परीक्षा से पहले फ़ीस जमा कराएं ताकि Admit Card / Hall Pass समय पर जारी किया जा सके।`;
+      `*E.V.S. PUBLIC SCHOOL — Admit Card / Hall Pass Notice*\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `The Hall Pass / Admit Card for *${examTitle}* is scheduled to be issued for your ward *${item.student.Student_Name}*${rollText} (ID: ${item.student.Student_ID}).\n\n` +
+      `⚠️ *Pending School Fee:* *₹${item.dueAmount.toLocaleString('en-IN')}*\n\n` +
+      `Kindly clear the pending fee before the examination so that the Hall Pass can be issued smoothly on time.\n\n` +
+      `_(कृपया परीक्षा से पहले बकाया शुल्क जमा कराएं ताकि एडमिट कार्ड समय पर जारी किया जा सके।)_\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `_Warm Regards,_\n` +
+      `*Examination & Accounts Office — E.V.S. Public School*`;
     openWhatsappAlert(mobile, msg, {
       alertType: 'Fee Due Reminder',
       recipientType: 'Parent',

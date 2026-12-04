@@ -7,6 +7,7 @@ export type TeacherTabId =
   | 'upload'
   | 'tracker'
   | 'submissions'
+  | 'student_attendance'
   | 'behavior'
   | 'notices'
   | 'performance'
@@ -95,15 +96,26 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     keywords: 'recent submissions homework history हाल के होमवर्क',
   },
   {
+    id: 'student_attendance',
+    category: 'daily',
+    titleEn: 'Student Attendance',
+    titleHi: 'छात्र दैनिक हाजिरी (Attendance)',
+    subtitleHi: 'क्लास हाजिरी रजिस्टर (P/A) व तुरंत QR स्कैन',
+    iconClass: 'fa-solid fa-calendar-check',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'student attendance register qr present absent हाजिरी उपस्थिति',
+  },
+  {
     id: 'behavior',
     category: 'daily',
-    titleEn: 'Student Attendance & Conduct',
-    titleHi: 'छात्र हाजिरी व दैनिक आचरण',
-    subtitleHi: 'उपस्थिति, वर्दी, नाखून व अनुशासन दर्ज करें',
-    iconClass: 'fa-solid fa-user-check',
+    titleEn: 'Behavior & Conduct Logs',
+    titleHi: 'छात्र आचरण व अनुशासन (Behavior)',
+    subtitleHi: 'ड्रेस, नाखून, स्वच्छता व विशेष रिमार्क',
+    iconClass: 'fa-solid fa-star',
     accentBg: 'bg-purple-50',
     accentText: 'text-purple-800',
-    keywords: 'student attendance behavior conduct discipline हाजिरी आचरण',
+    keywords: 'student behavior conduct discipline uniform hygiene आचरण अनुशासन स्वच्छता',
   },
   {
     id: 'timetable',
@@ -198,6 +210,7 @@ interface TeacherLeftSidebarProps {
     pendingAssignmentsCount?: number;
     staffPresent: boolean;
     homeworkCount: number;
+    studentAttendanceCount?: number;
     behaviorCount: number;
     assignedRoomsLabel: string;
     noticesCount: number;
@@ -242,6 +255,10 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
         return counts.staffPresent ? (currentLang === 'en' ? 'Present' : 'उपस्थित') : (currentLang === 'en' ? 'Pending' : 'बाकी');
       case 'submissions':
         return `${counts.homeworkCount}`;
+      case 'student_attendance':
+        return counts.studentAttendanceCount && counts.studentAttendanceCount > 0
+          ? `${counts.studentAttendanceCount} Today`
+          : 'P / A';
       case 'behavior':
         return `${counts.behaviorCount}`;
       case 'tracker':

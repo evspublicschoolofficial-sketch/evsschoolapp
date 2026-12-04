@@ -8,6 +8,7 @@ import {
   isBooksFeeRecord,
   isExamFeeRecord,
   isTuitionFeeRecord,
+  reconcileFeeRecords,
 } from '../utils/feeCalculation';
 import {
   computeFamilyFeeSummary,
@@ -383,48 +384,81 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
     examSelectionMeta,
   ]);
 
-  // Multi-Month Pending Queue (Admission -> Other Fees -> April -> May -> June...)
+  // Multi-Month Pending Queue (Reconciled 100% with studentMetrics.dueBalance so top & bottom dues never mismatch)
   const pendingDuesQueue = useMemo(() => {
     if (!selectedStudent) return [];
     const sId = String(selectedStudent.Student_ID || '').toLowerCase().trim();
-    const stRecords = feeRecords.filter(
+    const rawRecords = feeRecords.filter(
       (r) => String(r.Student_ID || '').toLowerCase().trim() === sId
     );
+    const stRecords = reconcileFeeRecords(rawRecords);
+
+    const exactNetDue = studentMetrics
+      ? Math.max(0, Math.round(studentMetrics.dueBalance))
+      : Math.max(0, Math.round(currentPendingBalance));
+
+    if (exactNetDue <= 0) return [];
 
     const monthlyDiscount = monthlyDiscountInfo.monthlyDiscount;
-    const baseMonthlyRate = freeStudentInfo.isFree ? 0 : (getStandardFeeAmount(selectedStudent.Class, 'Monthly Tuition Fee', selectedStudent as any) || 600);
-    const effectiveMonthlyRate = Math.max(0, baseMonthlyRate - monthlyDiscount);
+    const baseMonthlyRate = freeStudentInfo.isFree
+      ? 0
+      : (studentMetrics?.monthlyTuition ??
+          (getStandardFeeAmount(selectedStudent.Class, 'Monthly Tuition Fee', selectedStudent as any) || 450));
+    const effectiveMonthlyRate = freeStudentInfo.isFree
+      ? 0
+      : (studentMetrics?.netMonthlyTuition ?? Math.max(0, baseMonthlyRate - monthlyDiscount));
 
-    // Map payments and discounts per month (STRICTLY for Tuition records)
-    // Non-tuition fees (Admission, Books, Exam, Uniform, etc.) must NEVER settle monthly tuition!
+    // Academic session months (Only for months >= student's Session_Start_Month up to CURRENT MONTH)
+    const startMonth = (selectedStudent as any).Session_Start_Month || 'April';
+    const startIdx = ACADEMIC_SESSION_MONTHS.findIndex(
+      (m) => m.toLowerCase() === String(startMonth).trim().toLowerCase()
+    );
+    const validStartIdx = startIdx >= 0 ? startIdx : 0;
+
+    const now = new Date();
+    const curCalMonth = now.getMonth();
+    const curAcadIdx = curCalMonth >= 3 ? curCalMonth - 3 : curCalMonth + 9;
+    const maxMonthIdx = Math.max(0, Math.min(curAcadIdx, ACADEMIC_SESSION_MONTHS.length - 1));
+    const applicableMonths = ACADEMIC_SESSION_MONTHS.slice(validStartIdx, maxMonthIdx + 1);
+
+    // Map tuition payments & discounts sequentially across matched months without double-counting multi-month strings
     const settledPerMonth: Record<string, number> = {};
+    let unallocatedTuitionCredit = 0;
+
     stRecords.forEach((r) => {
       if (!isTuitionFeeRecord(r.Fee_Type)) return;
 
-      const m = String(r.Month || '').trim();
+      const m = String(r.Month || '').trim().toLowerCase();
       const paid = Number(r.Amount_Paid) || 0;
       const discount = Number((r as any).Discount_Amount || (r as any).Discount || 0) || 0;
-      const totalSettled = paid + discount;
-      if (m && totalSettled > 0) {
-        ACADEMIC_SESSION_MONTHS.forEach((sessionMonth) => {
-          if (m.toLowerCase().includes(sessionMonth.toLowerCase())) {
-            settledPerMonth[sessionMonth] = (settledPerMonth[sessionMonth] || 0) + totalSettled;
+      let totalSettled = paid + discount;
+      if (totalSettled <= 0) return;
+
+      const matchedMonths = m
+        ? applicableMonths.filter((sessionMonth) => m.includes(sessionMonth.toLowerCase()))
+        : [];
+
+      if (matchedMonths.length > 0 && effectiveMonthlyRate > 0) {
+        for (const sm of matchedMonths) {
+          if (totalSettled <= 0) break;
+          const already = settledPerMonth[sm] || 0;
+          const capacity = Math.max(0, effectiveMonthlyRate - already);
+          const apply = Math.min(totalSettled, capacity);
+          if (apply > 0) {
+            settledPerMonth[sm] = already + apply;
+            totalSettled -= apply;
           }
-        });
+        }
+      }
+      if (totalSettled > 0) {
+        unallocatedTuitionCredit += totalSettled;
       }
     });
 
     const queue: Array<{ periodName: string; headType: string; dueAmount: number }> = [];
 
-    // Admission fee if applicable and not yet fully settled (paid or discounted)
-    const admissionRecords = stRecords.filter((r) => /(admission|प्रवेश)/i.test(String(r.Fee_Type || '')));
-    const admissionSettled = admissionRecords.reduce((sum, r) => {
-      const paid = Number(r.Amount_Paid) || 0;
-      const disc = Number((r as any).Discount_Amount || (r as any).Discount || 0) || 0;
-      return sum + paid + disc;
-    }, 0);
-    const admRate = getStandardFeeAmount(selectedStudent.Class, 'Admission Fee', selectedStudent as any);
-    const remainingAdmission = Math.max(0, admRate - admissionSettled);
+    // 1. Admission fee due (taken directly from reconciled studentMetrics so 0/waived/partial matches top card)
+    const remainingAdmission = Math.max(0, Math.round(studentMetrics?.admissionDue || 0));
     if (remainingAdmission > 0) {
       queue.push({
         periodName: 'प्रवेश शुल्क (Admission Fee)',
@@ -433,73 +467,75 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
       });
     }
 
-    // Non-Tuition / One-Time Billed Dues (Books & Stationery, Exam Fee, Uniform, etc.)
-    const nonTuitionRecords = stRecords.filter((r) => {
-      const type = String(r.Fee_Type || '').trim();
-      const isTuition = /(monthly|tuition|मासिक|ट्यूशन|multi-month)/i.test(type);
-      const isAdmission = /(admission|प्रवेश)/i.test(type);
-      return !isTuition && !isAdmission && type.length > 0;
-    });
-
-    const nonTuitionGroups = new Map<string, typeof nonTuitionRecords>();
-    nonTuitionRecords.forEach((r) => {
-      const typeKey = String(r.Fee_Type || '').trim().toLowerCase();
-      if (!nonTuitionGroups.has(typeKey)) nonTuitionGroups.set(typeKey, []);
-      nonTuitionGroups.get(typeKey)!.push(r);
-    });
-
-    nonTuitionGroups.forEach((recs) => {
-      const origType = recs[0].Fee_Type || 'Other Fee';
-      const billed = Math.max(
-        ...recs.map((r) => Number(r.Total_Amount) || 0),
-        recs.reduce((sum, r) => sum + (Number(r.Amount_Paid) || 0) + (Number(r.Balance_Amount) || 0), 0)
-      );
-      const paid = recs.reduce((sum, r) => sum + (Number(r.Amount_Paid) || 0), 0);
-      const disc = recs.reduce(
-        (sum, r) => sum + (Number((r as any).Discount_Amount || (r as any).Discount || 0) || 0),
-        0
-      );
-      const remainingDue = Math.max(0, billed - paid - disc);
-
-      if (remainingDue > 0) {
-        const latestRec = recs[recs.length - 1];
-        const monthNote = latestRec?.Month ? ` (${latestRec.Month})` : '';
+    // 2. Non-Tuition / One-Time Billed Dues (Books, Exam, Uniform, etc.) from reconciled studentMetrics
+    (studentMetrics?.itemizedOtherFees || []).forEach((item) => {
+      const rem = Math.max(0, Math.round(item.balance || 0));
+      if (rem > 0) {
         queue.push({
-          periodName: `${origType}${monthNote}`,
-          headType: origType,
-          dueAmount: remainingDue,
+          periodName: item.type,
+          headType: item.type,
+          dueAmount: rem,
         });
       }
     });
 
-    // Academic session months (Only for months >= student's Session_StartMonth up to CURRENT MONTH)
-    const startMonth = (selectedStudent as any).Session_Start_Month || 'April';
-    const startIdx = ACADEMIC_SESSION_MONTHS.findIndex(
-      (m) => m.toLowerCase() === String(startMonth).trim().toLowerCase()
-    );
-    const validStartIdx = startIdx >= 0 ? startIdx : 0;
+    // 3. Monthly Tuition Dues (April..Current Month), carrying over any unallocated/excess tuition credit FIFO
+    if (!freeStudentInfo.isFree && effectiveMonthlyRate > 0) {
+      applicableMonths.forEach((m) => {
+        const alreadySettled = settledPerMonth[m] || 0;
+        let remaining = Math.max(0, effectiveMonthlyRate - alreadySettled);
+        if (remaining > 0 && unallocatedTuitionCredit > 0) {
+          const used = Math.min(remaining, unallocatedTuitionCredit);
+          remaining -= used;
+          unallocatedTuitionCredit -= used;
+        }
+        if (remaining > 0) {
+          queue.push({ periodName: m, headType: 'Monthly Tuition Fee', dueAmount: remaining });
+        }
+      });
+    }
 
-    // Current academic month index (April = 0, May = 1, ... October = 6)
-    const now = new Date();
-    const curCalMonth = now.getMonth(); // 0 = Jan, 9 = Oct
-    const curAcadIdx = curCalMonth >= 3 ? curCalMonth - 3 : curCalMonth + 9;
-    const maxMonthIdx = Math.max(0, Math.min(curAcadIdx, ACADEMIC_SESSION_MONTHS.length - 1));
-
-    // Only queue up past and current months, never future months
-    const applicableMonths = ACADEMIC_SESSION_MONTHS.slice(validStartIdx, maxMonthIdx + 1);
-
-    applicableMonths.forEach((m) => {
-      const alreadySettled = settledPerMonth[m] || 0;
-      const remaining = Math.max(0, effectiveMonthlyRate - alreadySettled);
-      if (remaining > 0) {
-        queue.push({ periodName: m, headType: 'Monthly Tuition Fee', dueAmount: remaining });
+    // 4. Reconcile queue total strictly against exactNetDue (accounts for Advance deposits, profile discounts, or overpayments)
+    let queueSum = queue.reduce((sum, item) => sum + item.dueAmount, 0);
+    if (queueSum > exactNetDue) {
+      let excessCredit = queueSum - exactNetDue;
+      // First deduct excess credit from oldest Monthly Tuition items
+      for (const item of queue) {
+        if (excessCredit <= 0) break;
+        if (item.headType === 'Monthly Tuition Fee' && item.dueAmount > 0) {
+          const cut = Math.min(item.dueAmount, excessCredit);
+          item.dueAmount -= cut;
+          excessCredit -= cut;
+        }
       }
-    });
+      // If any excess credit still remains (e.g. large Advance deposit), deduct from remaining items
+      for (const item of queue) {
+        if (excessCredit <= 0) break;
+        if (item.dueAmount > 0) {
+          const cut = Math.min(item.dueAmount, excessCredit);
+          item.dueAmount -= cut;
+          excessCredit -= cut;
+        }
+      }
+    } else if (queueSum < exactNetDue) {
+      queue.push({
+        periodName: 'अन्य पिछला बकाया (Previous Balance)',
+        headType: 'Monthly Tuition Fee',
+        dueAmount: exactNetDue - queueSum,
+      });
+    }
 
-    return queue;
-  }, [selectedStudent, feeRecords, freeStudentInfo.isFree, monthlyDiscountInfo.monthlyDiscount]);
+    return queue.filter((item) => item.dueAmount > 0);
+  }, [
+    selectedStudent,
+    feeRecords,
+    studentMetrics,
+    currentPendingBalance,
+    freeStudentInfo.isFree,
+    monthlyDiscountInfo.monthlyDiscount,
+  ]);
 
-  // Total pending across all chronological dues
+  // Total pending across all chronological dues (Guaranteed to equal Math.max(0, currentPendingBalance))
   const totalPendingQueueAmount = useMemo(() => {
     return pendingDuesQueue.reduce((acc, item) => acc + item.dueAmount, 0);
   }, [pendingDuesQueue]);
@@ -565,8 +601,8 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
           setAmountPaid('700');
         }
       } else if (isMultiMonthMode) {
-        // Multi-month default to total pending or 3 months
-        const targetTotal = totalPendingQueueAmount > 0 ? totalPendingQueueAmount : detectedStandardFee * 3;
+        // Multi-month always defaults strictly to the exact reconciled pending total
+        const targetTotal = totalPendingQueueAmount;
         setTotalAmount(String(targetTotal));
         const net = Math.max(0, targetTotal - numDiscountAmount);
         if (!userManuallyEditedPaid) {
@@ -1294,6 +1330,28 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               </button>
             </div>
 
+            {/* Active Payment Mode Helper Banners */}
+            {selectedStudent && !isAdvanceMode && !isMultiMonthMode && (
+              <div className="mt-2.5 p-2.5 rounded-xl bg-blue-50/80 border border-blue-200 text-blue-950 text-[11px] flex items-start gap-2">
+                <i className="fa-solid fa-receipt text-blue-700 mt-0.5 shrink-0"></i>
+                <div>
+                  <span className="font-bold">सिंगल फीस मोड (1 माह / 1 मद):</span> अभी केवल चुने गए शुल्क ({month || 'माह'}) की मानक दर <strong>₹{detectedStandardFee.toLocaleString('en-IN')}</strong> ली जा रही है। पुराना बकाया एक साथ जमा करने के लिए <strong>“मल्टी-मंथ (Lump Sum)”</strong> चुनें।
+                </div>
+              </div>
+            )}
+
+            {selectedStudent && isMultiMonthMode && (
+              <div className="mt-2.5 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-[11px] flex items-start gap-2">
+                <i className="fa-solid fa-calendar-days text-indigo-700 mt-0.5 shrink-0"></i>
+                <div>
+                  <div className="font-bold">📅 एकमुश्त बकाया वसूली मोड (Lump Sum Active)</div>
+                  <div className="text-indigo-800 mt-0.5">
+                    अभिभावक कुल बकाए (<strong>₹{totalPendingQueueAmount.toLocaleString('en-IN')}</strong>) में से जितना पैसा दे रहे हैं, नीचे <strong>“अभी जमा की जा रही राशि”</strong> में लिखें — सिस्टम सबसे पुराने बकाए महीने से अपने आप काट लेगा।
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Advance Deposit Banner */}
             {isAdvanceMode && (
               <div className="mt-2.5 p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs flex items-start gap-2">
@@ -1679,14 +1737,20 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Standard Fee (Dynamic Auto-Fill) */}
+              {/* Standard Fee / Total Pending Due */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>मानक शुल्क (Standard Fee ₹)</span>
-                  {detectedStandardFee > 0 && (
-                    <span className="text-[10px] font-normal text-slate-500">
-                      ऑटो दर: ₹{detectedStandardFee}
+                  <span>{isMultiMonthMode ? 'कुल लंबित बकाया (Total Due ₹)' : 'मानक शुल्क (Standard Fee ₹)'}</span>
+                  {isMultiMonthMode ? (
+                    <span className="text-[10px] font-bold text-indigo-700">
+                      ऊपर बकाए के बराबर: ₹{totalPendingQueueAmount.toLocaleString('en-IN')}
                     </span>
+                  ) : (
+                    detectedStandardFee > 0 && (
+                      <span className="text-[10px] font-normal text-slate-500">
+                        ऑटो दर: ₹{detectedStandardFee}
+                      </span>
+                    )
                   )}
                 </label>
                 {isAdvanceMode ? (
@@ -1738,9 +1802,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             {!isAdvanceMode && (
               <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs flex items-center justify-between">
                 <div>
-                  <span className="text-slate-600 font-medium">शुद्ध देय राशि (Net Payable):</span>
+                  <span className="text-slate-600 font-medium">
+                    {isMultiMonthMode ? 'शुद्ध कुल बकाया (Net Due Payable):' : 'शुद्ध देय राशि (Net Payable):'}
+                  </span>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    मानक ₹{numTotalAmount} - छूट ₹{numDiscountAmount}
+                    {isMultiMonthMode ? 'कुल बकाया' : 'मानक'} ₹{numTotalAmount} - छूट ₹{numDiscountAmount}
                   </div>
                 </div>
                 <div className="text-base font-black text-blue-950">
@@ -1753,7 +1819,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               {/* Amount Paid */}
               <div>
                 <label className="block text-xs font-bold text-emerald-800 mb-1">
-                  {isAdvanceMode ? 'अग्रिम जमा राशि (Advance Paid ₹)' : 'जमा की जा रही राशि (Amount Paid ₹)'}{' '}
+                  {isAdvanceMode
+                    ? 'अग्रिम जमा राशि (Advance Paid ₹)'
+                    : isMultiMonthMode
+                    ? 'अभी जमा की जा रही राशि (Received ₹)'
+                    : 'जमा की जा रही राशि (Amount Paid ₹)'}{' '}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -1837,27 +1907,29 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       type="button"
                       onClick={() => {
                         const amt = detectedStandardFee * 2;
-                        setTotalAmount(String(amt));
+                        const effectiveTotal = totalPendingQueueAmount > 0 ? totalPendingQueueAmount : amt;
+                        setTotalAmount(String(effectiveTotal));
                         setAmountPaid(String(Math.max(0, amt - numDiscountAmount)));
                         setIsMultiMonthMode(true);
                         setUserManuallyEditedPaid(true);
                       }}
                       className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer transition-colors"
                     >
-                      2 माह (₹{detectedStandardFee * 2})
+                      2 माह जमा (₹{detectedStandardFee * 2})
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         const amt = detectedStandardFee * 3;
-                        setTotalAmount(String(amt));
+                        const effectiveTotal = totalPendingQueueAmount > 0 ? totalPendingQueueAmount : amt;
+                        setTotalAmount(String(effectiveTotal));
                         setAmountPaid(String(Math.max(0, amt - numDiscountAmount)));
                         setIsMultiMonthMode(true);
                         setUserManuallyEditedPaid(true);
                       }}
                       className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer transition-colors"
                     >
-                      त्रैमासिक / 3 माह (₹{detectedStandardFee * 3})
+                      3 माह जमा (₹{detectedStandardFee * 3})
                     </button>
                   </>
                 )}

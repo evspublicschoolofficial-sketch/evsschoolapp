@@ -492,15 +492,30 @@ export function buildWhatsappReviewInviteMessage(
   studentName?: string,
   googleReviewLink?: string
 ): string {
-  const greeting = parentName ? `आदरणीय ${parentName} जी,` : 'आदरणीय अभिभावक जी,';
+  const greeting = parentName
+    ? `*Assalamualaikum, Respected ${parentName},*`
+    : '*Assalamualaikum, Respected Parent,*';
   const childLine = studentName
-    ? `${studentName} के अभिभावक के रूप में आपका अनुभव हमारे लिए अत्यंत महत्वपूर्ण है।`
-    : 'E.V.S. Public School परिवार में आपका अनुभव हमारे लिए अत्यंत महत्वपूर्ण है।';
+    ? `Your feedback as the parent of *${studentName}* is truly valuable to us.`
+    : 'Your feedback as a valued member of the E.V.S. Public School family means a great deal to us.';
   const linkBlock = googleReviewLink?.trim()
-    ? `\n\n📍 *Google पर भी 5-Star रिव्यू दें:*\n${googleReviewLink.trim()}`
+    ? `\n\n📍 *Share your 5-Star Review on Google:*\n${googleReviewLink.trim()}`
     : '';
 
-  return `${greeting}\n🙏 *E.V.S. Public School (Chilkana Sultanpur)* की ओर से नमस्कार!\n\n${childLine}\n\nकृपया केवल 30 सेकंड निकालकर स्कूल के ऐप (Parent Portal → "⭐ 10. रिव्यू दें") में या इसी मैसेज के जवाब में इन 3 बातों पर अपना बहुमूल्य अनुभव लिखें:\n1️⃣ बच्चे की पढ़ाई और लिखावट में कैसा सुधार लगा?\n2️⃣ शिक्षकों का व्यवहार और स्कूल ऐप सुविधा कैसी लगी?\n3️⃣ क्या आप अन्य अभिभावकों को EVS School की सलाह देंगे?${linkBlock}\n\nसादर धन्यवाद,\n*प्रधानाचार्य एवं प्रबंधन — E.V.S. Public School*`;
+  return (
+    `*E.V.S. PUBLIC SCHOOL — Parent Feedback Request*\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `${greeting}\n\n` +
+    `${childLine}\n\n` +
+    `We kindly request 30 seconds of your time to share your experience via *Parent Portal → "Review Us"* or by replying to this message on:\n` +
+    `1️⃣ Improvement in your child's studies & handwriting\n` +
+    `2️⃣ Teachers' guidance & School Portal experience\n` +
+    `3️⃣ Whether you would recommend E.V.S. Public School to other parents${linkBlock}\n\n` +
+    `_(आपके बहुमूल्य सुझाव हमें बच्चों की शिक्षा को और बेहतर बनाने की प्रेरणा देते हैं।)_\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `_Warm Regards,_\n` +
+    `*Principal & Management — E.V.S. Public School*`
+  );
 }
 
 export function buildSocialMarketingCaption(review: ParentReviewRecord): string {

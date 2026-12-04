@@ -152,12 +152,19 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
   const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
   const waSummaryText = encodeURIComponent(
     `*E.V.S. PUBLIC SCHOOL — Academic Progress Report (${data.session})*\n` +
-      `Student: ${data.student.Student_Name} (Class ${data.student.Class}, ID: ${data.student.Student_ID})\n` +
-      `• Weekly Tests: ${data.weeklySummary.testsCount > 0 ? `${data.weeklySummary.obtained}/${data.weeklySummary.max} (${data.weeklySummary.pct}%)` : 'Pending'}\n` +
-      `• Quarterly: ${data.quarterlySummary.hasData ? `${data.quarterlySummary.obtained}/${data.quarterlySummary.max} (${data.quarterlySummary.pct}%)` : 'Pending'} | Half-Yearly: ${data.halfYearlySummary.hasData ? `${data.halfYearlySummary.obtained}/${data.halfYearlySummary.max} (${data.halfYearlySummary.pct}%)` : 'Pending'} | Annual: ${data.annualSummary.hasData ? `${data.annualSummary.obtained}/${data.annualSummary.max} (${data.annualSummary.pct}%)` : 'Pending'}\n` +
-      `• Overall: ${data.overall.obtained}/${data.overall.max} (${data.overall.pct}% • Grade ${data.overall.grade}) | Attendance: ${data.attendance.attendancePct}%\n` +
-      `• Teacher Remark: ${data.meta.teacherRemark || data.autoTeacherRemark}\n` +
-      `• Principal Remark: ${data.meta.principalRemark || data.autoPrincipalRemark}`
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `Please find the academic progress summary for your ward:\n\n` +
+      `👤 *Student:* *${data.student.Student_Name}* (ID: ${data.student.Student_ID})\n` +
+      `• *Weekly Tests:* ${data.weeklySummary.testsCount > 0 ? `${data.weeklySummary.obtained}/${data.weeklySummary.max} (${data.weeklySummary.pct}%)` : 'Pending'}\n` +
+      `• *Quarterly:* ${data.quarterlySummary.hasData ? `${data.quarterlySummary.obtained}/${data.quarterlySummary.max} (${data.quarterlySummary.pct}%)` : 'Pending'} | *Half-Yearly:* ${data.halfYearlySummary.hasData ? `${data.halfYearlySummary.obtained}/${data.halfYearlySummary.max} (${data.halfYearlySummary.pct}%)` : 'Pending'} | *Annual:* ${data.annualSummary.hasData ? `${data.annualSummary.obtained}/${data.annualSummary.max} (${data.annualSummary.pct}%)` : 'Pending'}\n` +
+      `• *Overall Result:* ${data.overall.obtained}/${data.overall.max} (${data.overall.pct}% • Grade ${data.overall.grade}) | *Attendance:* ${data.attendance.attendancePct}%\n` +
+      `• *Teacher Remark:* ${data.meta.teacherRemark || data.autoTeacherRemark}\n` +
+      `• *Principal Remark:* ${data.meta.principalRemark || data.autoPrincipalRemark}\n\n` +
+      `_(बच्चे की प्रगति के लिए आपके निरंतर सहयोग हेतु धन्यवाद।)_\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `_Warm Regards,_\n` +
+      `*Academic Office — E.V.S. Public School*`
   );
   const waShareHref = waPhone ? `https://wa.me/${waPhone}?text=${waSummaryText}` : `https://wa.me/?text=${waSummaryText}`;
 

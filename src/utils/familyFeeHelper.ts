@@ -264,36 +264,41 @@ export const distributeLumpSumAcrossFamily = (
  */
 export const buildFamilyWhatsappDueReminder = (
   family: FamilyFeeSummary,
-  getClassName: (c?: string | null) => string
+  _getClassName?: (c?: string | null) => string
 ): string => {
   const childLines = family.members
     .map((m, idx) => {
-      const cls = getClassName(m.student.Class);
+      const idText = m.student.Student_ID ? ` (ID: ${m.student.Student_ID})` : '';
       const dueStr =
         m.dueAmount > 0
-          ? `बकाया ₹${m.dueAmount.toLocaleString('en-IN')}`
+          ? `Pending ₹${m.dueAmount.toLocaleString('en-IN')}`
           : m.advanceAmount > 0
-          ? `अग्रिम -₹${m.advanceAmount.toLocaleString('en-IN')}`
-          : `पूरी जमा ✓`;
-      return `${idx + 1}. *${m.student.Student_Name}* (${cls}) — देय ₹${m.metrics.totalSessionFee.toLocaleString('en-IN')} | जमा ₹${m.metrics.totalPaid.toLocaleString('en-IN')} | *${dueStr}*`;
+          ? `Advance -₹${m.advanceAmount.toLocaleString('en-IN')}`
+          : `Cleared ✓`;
+      return `${idx + 1}. *${m.student.Student_Name}*${idText} — Total: ₹${m.metrics.totalSessionFee.toLocaleString('en-IN')} | Paid: ₹${m.metrics.totalPaid.toLocaleString('en-IN')} | *${dueStr}*`;
     })
     .join('\n');
 
   return (
-    `*ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)*\n` +
-    `*पारिवारिक स्कूल फीस विवरण (${family.members.length} बच्चे • ${family.currentMonth} तक)*\n` +
+    `*E.V.S. PUBLIC SCHOOL — Family Fee Statement*\n` +
+    `_(${family.members.length} ${family.members.length === 1 ? 'Child' : 'Children'} • Up to ${family.currentMonth})_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `👨‍👧‍👦 *अभिभावक:* ${family.fatherName}\n` +
-    `📱 *मोबाइल नं:* ${family.displayMobile}\n` +
+    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `Please find below the updated school fee summary for your family:\n\n` +
+    `👨‍👧‍👦 *Parent / Guardian:* ${family.fatherName}\n` +
+    `📱 *Mobile:* ${family.displayMobile}\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `${childLines}\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `💵 *कुल देय (${family.currentMonth} तक):* ₹${family.totalBilled.toLocaleString('en-IN')}\n` +
-    (family.totalDiscount > 0 ? `🎁 *कुल छूट:* ₹${family.totalDiscount.toLocaleString('en-IN')}\n` : '') +
-    `✅ *अब तक कुल जमा:* ₹${family.totalPaid.toLocaleString('en-IN')}\n` +
-    `⚠️ *कुल शेष बकाया (${family.currentMonth} तक):* *₹${family.totalDue.toLocaleString('en-IN')}*\n` +
+    `💵 *Total Fee (${family.currentMonth}):* ₹${family.totalBilled.toLocaleString('en-IN')}\n` +
+    (family.totalDiscount > 0 ? `🎁 *Total Concession:* ₹${family.totalDiscount.toLocaleString('en-IN')}\n` : '') +
+    `✅ *Total Paid So Far:* ₹${family.totalPaid.toLocaleString('en-IN')}\n` +
+    `⚠️ *Net Pending Due:* *₹${family.totalDue.toLocaleString('en-IN')}*\n\n` +
+    `Kindly clear the pending dues at the School Office or via *Parent Portal → School Fees (UPI QR)* at your earliest convenience.\n` +
+    `_(कृपया यदि आपने शुल्क जमा कर दिया है, तो इस संदेश को अनदेखा करें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `कृपया विद्यालय कार्यालय में या पेरेंट पोर्टल UPI से उपरोक्त बकाया शुल्क समय पर जमा कराएँ। धन्यवाद!`
+    `_Warm Regards,_\n` +
+    `*Accounts Department — E.V.S. Public School*`
   );
 };
 
@@ -314,34 +319,39 @@ export const buildFamilyWhatsappPaymentReceipt = (params: {
     discount: number;
     remainingBalance: number;
   }>;
-  getClassName: (c?: string | null) => string;
+  getClassName?: (c?: string | null) => string;
 }): string => {
   const totalPaidNow = params.paidItems.reduce((s, it) => s + it.amountPaid, 0);
   const totalDiscNow = params.paidItems.reduce((s, it) => s + it.discount, 0);
   const lines = params.paidItems
-    .map(
-      (it, idx) =>
-        `${idx + 1}. *${it.student.Student_Name}* (${params.getClassName(it.student.Class)})\n` +
-        `   रसीद: #${it.receiptNumber} | जमा: *₹${it.amountPaid.toLocaleString('en-IN')}*` +
-        (it.discount > 0 ? ` | छूट: ₹${it.discount.toLocaleString('en-IN')}` : '') +
-        ` | शेष: ₹${Math.max(0, it.remainingBalance).toLocaleString('en-IN')}`
-    )
+    .map((it, idx) => {
+      const idText = it.student.Student_ID ? ` (ID: ${it.student.Student_ID})` : '';
+      return (
+        `${idx + 1}. *${it.student.Student_Name}*${idText}\n` +
+        `   Receipt: #${it.receiptNumber} | Paid: *₹${it.amountPaid.toLocaleString('en-IN')}*` +
+        (it.discount > 0 ? ` | Discount: ₹${it.discount.toLocaleString('en-IN')}` : '') +
+        ` | Balance Due: ₹${Math.max(0, it.remainingBalance).toLocaleString('en-IN')}`
+      );
+    })
     .join('\n');
 
   return (
-    `*ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)*\n` +
-    `*संयुक्त पारिवारिक फीस रसीद (Combined Receipt)*\n` +
+    `*E.V.S. PUBLIC SCHOOL — Official Combined Fee Receipt*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `📅 *दिनांक:* ${params.date}\n` +
-    `👨‍👧‍👦 *अभिभावक:* ${params.family.fatherName} (${params.family.displayMobile})\n` +
-    `💳 *भुगतान माध्यम:* ${params.paymentMode}\n` +
+    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `Thank you for your fee payment. Please find your official receipt details below:\n\n` +
+    `📅 *Date:* ${params.date}\n` +
+    `👨‍👧‍👦 *Parent / Guardian:* ${params.family.fatherName} (${params.family.displayMobile})\n` +
+    `💳 *Payment Mode:* ${params.paymentMode}\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `${lines}\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `✅ *आज की कुल जमा राशि:* *₹${totalPaidNow.toLocaleString('en-IN')}*\n` +
-    (totalDiscNow > 0 ? `🎁 *कुल छूट:* ₹${totalDiscNow.toLocaleString('en-IN')}\n` : '') +
-    `✍️ *प्राप्तकर्ता:* ${params.receivedBy}\n` +
+    `✅ *Total Paid Today:* *₹${totalPaidNow.toLocaleString('en-IN')}*\n` +
+    (totalDiscNow > 0 ? `🎁 *Total Concession:* ₹${totalDiscNow.toLocaleString('en-IN')}\n` : '') +
+    `✍️ *Received By:* ${params.receivedBy}\n\n` +
+    `_(शुल्क भुगतान के लिए धन्यवाद। कृपया यह रसीद सुरक्षित रखें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `_शुल्क भुगतान के लिए धन्यवाद। E.V.S. Public School_`
+    `_Warm Regards,_\n` +
+    `*Accounts Department — E.V.S. Public School*`
   );
 };

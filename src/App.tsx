@@ -17,6 +17,8 @@ import {
   EVS_SEEN_ANNOUNCEMENTS_KEY,
 } from './utils/sirenAudio';
 import { InstallAppModal } from './components/InstallAppModal';
+import { ParentAppQRModal } from './components/ParentAppQRModal';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { AcademicsConfigSnapshot, ExamMarkRecord, FeePromiseRecord, HallPassConfig, ReportCardRemarkRecord, SchoolNotice, StaffAttendanceRecord, WeeklyTestRecord } from './types';
 import {
   ACADEMICS_CONFIG_STORAGE_KEY,
@@ -345,11 +347,18 @@ export const isAttendanceOnlyRecord = (rec: any): boolean => {
   const bId = String(rec.Behavior_ID || rec.behavior_id || '').trim().toUpperCase();
   if (bId.startsWith('ATT-')) return true;
   const gm = String(rec.Good_Manners || rec.good_manners || '').trim();
-  if (gm === 'केवल उपस्थिति (QR)' || gm === 'Not Marked (QR Attendance)' || gm === 'N/A' || gm === '—') {
+  if (
+    gm === 'केवल उपस्थिति (QR)' ||
+    gm === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
+    gm === 'Not Marked (QR Attendance)' ||
+    gm === 'N/A' ||
+    gm === '—' ||
+    gm === 'लागू नहीं (अनुपस्थित)'
+  ) {
     return true;
   }
   const rem = String(rec.Remark || rec.remark || '').trim();
-  if (/QR स्कैन द्वारा केवल उपस्थिति|Attendance Only/i.test(rem)) return true;
+  if (/QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only/i.test(rem)) return true;
   return false;
 };
 
@@ -1467,21 +1476,30 @@ export default function App() {
   const [parentLoggedIn, setParentLoggedIn] = useState<boolean>(initialSession.parentLoggedIn);
   const [homeSelectedRole, setHomeSelectedRole] = useState<'parent' | 'teacher' | 'manager' | 'driver'>('parent');
 
-  // PWA & iOS App Installation States
+  // PWA & Mobile App Installation States (beforeinstallprompt + appinstalled + standalone)
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
-  const [isIOSDevice, setIsIOSDevice] = useState<boolean>(false);
-  const [isStandaloneApp, setIsStandaloneApp] = useState<boolean>(false);
+  const [parentAppQrModalOpen, setParentAppQrModalOpen] = useState<boolean>(false);
+  const {
+    canPromptInstall,
+    isStandalone: isStandaloneApp,
+    isInstalled: isAppInstalled,
+    isIOS: isIOSDevice,
+    isInAppBrowser,
+    justInstalledToast,
+    dismissInstalledToast,
+    triggerInstall,
+  } = usePWAInstall();
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const ua = window.navigator.userAgent.toLowerCase();
-      setIsIOSDevice(/iphone|ipad|ipod/.test(ua));
-      const standalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as any).standalone === true;
-      setIsStandaloneApp(standalone);
+  const handleInstallAppClick = async () => {
+    if (canPromptInstall) {
+      const outcome = await triggerInstall();
+      if (outcome === 'unavailable') {
+        setShowInstallModal(true);
+      }
+      return;
     }
-  }, []);
+    setShowInstallModal(true);
+  };
 
   // Sync parent login session to localStorage
   useEffect(() => {
@@ -2033,6 +2051,7 @@ export default function App() {
           'tracker',
           'submissions',
           'notices',
+          'student_attendance',
           'behavior',
           'staff_attendance',
           'performance',
@@ -2115,6 +2134,7 @@ export default function App() {
   const [selectedBehaviorStudent, setSelectedBehaviorStudent] = useState<Student | null>(null);
   const [bulkAttendanceModalOpen, setBulkAttendanceModalOpen] = useState<boolean>(false);
   const [bulkAttendanceInitialClass, setBulkAttendanceInitialClass] = useState<string>('');
+  const [bulkAttendanceInitialMode, setBulkAttendanceInitialMode] = useState<'attendance' | 'conduct'>('attendance');
   const [quickQrAttendanceOpen, setQuickQrAttendanceOpen] = useState<boolean>(false);
   const [teacherQrAttendanceAllowed, setTeacherQrAttendanceAllowed] = useState<boolean>(() => {
     try {
@@ -2134,7 +2154,6 @@ export default function App() {
   const lastQrAccessMutationAtRef = useRef<number>(0);
   const lastTeacherQrBootCheckRef = useRef<string>('');
   const behaviorRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [behaviorSubTab, setBehaviorSubTab] = useState<'bulkRegister' | 'history'>('bulkRegister');
 
   // Add Fee Modal State (Manager & Principal fee collection)
   const [addFeeModalOpen, setAddFeeModalOpen] = useState<boolean>(false);
@@ -3290,9 +3309,11 @@ export default function App() {
               const isAttOnly =
                 bId.toUpperCase().startsWith('ATT-') ||
                 goodManners === 'केवल उपस्थिति (QR)' ||
+                goodManners === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
                 goodManners === 'Not Marked (QR Attendance)' ||
                 goodManners === 'N/A' ||
-                /QR स्कैन द्वारा केवल उपस्थिति|Attendance Only/i.test(remark);
+                goodManners === 'लागू नहीं (अनुपस्थित)' ||
+                /QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only/i.test(remark);
 
               const isBathed = isAttOnly ? false : parseCleanlinessCell(cells[4]);
               const nailsClean = isAttOnly ? false : parseCleanlinessCell(cells[5]);
@@ -3779,7 +3800,7 @@ export default function App() {
       fetchHomeworkTracker(false, false);
     } else if (tab === 'submissions' && homeworkList.length === 0) {
       fetchHomework(true, false);
-    } else if (tab === 'behavior') {
+    } else if (tab === 'student_attendance' || tab === 'behavior') {
       if (behaviorList.length === 0) fetchStudentBehavior(false, false);
       syncTeacherQrAttendanceAccess(false, false);
     } else if (tab === 'staff_attendance' && staffAttendanceList.length === 0) {
@@ -4284,19 +4305,22 @@ export default function App() {
     // 5. Optional WhatsApp notification to parent
     if (sendWhatsApp && newStudent.Parent_Mobile) {
       const cleanMobile = String(newStudent.Parent_Mobile).replace(/\D/g, '');
-      const studentClass = getClassName(newStudent.Class);
-      const msg = `🏫 *E.V.S. Public School - छात्र प्रवेश एवं विवरण*\n` +
+      const msg =
+        `*E.V.S. PUBLIC SCHOOL — Admission Confirmation*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `प्रिय अभिभावक, आपके बच्चे का स्कूल में पंजीकरण सफलतापूर्वक हो गया है:\n\n` +
-        `👤 *छात्र का नाम:* ${newStudent.Student_Name}\n` +
+        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `We are pleased to welcome your ward to E.V.S. Public School. Registration details are as follows:\n\n` +
+        `👤 *Student Name:* *${newStudent.Student_Name}*\n` +
         `🆔 *Student ID:* ${newStudent.Student_ID}\n` +
-        `📝 *प्रवेश संख्या (Admission No):* ${newStudent.Admission_Number || 'N/A'}\n` +
-        `🔢 *रोल नंबर:* ${newStudent.Roll_Number || 'N/A'}\n` +
-        `📚 *कक्षा (Class):* ${studentClass}\n` +
-        `👨‍👩‍👦 *पिता/माता का नाम:* ${newStudent.Father_Name || newStudent.Mother_Name || 'N/A'}\n` +
-        `📱 *मोबाइल:* ${newStudent.Parent_Mobile}\n` +
+        `📝 *Admission No:* ${newStudent.Admission_Number || 'N/A'}\n` +
+        `🔢 *Roll No:* ${newStudent.Roll_Number || 'N/A'}\n` +
+        `👨‍👩‍👦 *Parent / Guardian:* ${newStudent.Father_Name || newStudent.Mother_Name || 'N/A'}\n` +
+        `📱 *Registered Mobile:* ${newStudent.Parent_Mobile}\n\n` +
+        `You may log in to the *Parent Portal* using your registered mobile number to track daily attendance, homework, and fee details.\n` +
+        `_(अपने पंजीकृत मोबाइल नंबर से लॉगिन करके बच्चे की दैनिक उपस्थिति, गृहकार्य व शुल्क की जानकारी देख सकते हैं।)_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `_ई.वी.एस. पब्लिक स्कूल पोर्टल पर अपने पंजीकृत मोबाइल नंबर से लॉगिन करके अपने बच्चे की दैनिक उपस्थिति, गृहकार्य व शुल्क की स्थिति देख सकते हैं।_`;
+        `_Warm Regards,_\n` +
+        `*Admissions Office — E.V.S. Public School*`;
       const encoded = encodeURIComponent(msg);
       const waUrl = cleanMobile.length >= 10
         ? `https://wa.me/91${cleanMobile.slice(-10)}?text=${encoded}`
@@ -5124,18 +5148,18 @@ export default function App() {
     // Instant smart rule-based greeting in pure respectful tone (no redundant AI network call)
     let localGreeting = '';
     if (isAbsent) {
-      localGreeting = `अस्सलाम वालेकुम! आज ${sName} स्कूल में गैर-हाज़िर (अनुपस्थित) रहे। अल्लाह से दुआ है कि वे बाखैरियत व सेहतमंद हों। छूटे हुए सबक व गृहकार्य का विवरण नीचे गृहकार्य अनुभाग में देखें।`;
+      localGreeting = `Assalamualaikum, Respected Parent! आज ${sName} स्कूल में अनुपस्थित (Absent) रहे। आशा है कि वे स्वस्थ व सुरक्षित हैं। आज का छूटा हुआ गृहकार्य नीचे Homework अनुभाग में देखें।`;
     } else if (latestBehaviorRecord) {
       const hasManualBehavior = !isAttendanceOnlyRecord(latestBehaviorRecord);
-      localGreeting = `अस्सलाम वालेकुम! हमें यह बताते हुए बेहद खुशी हो रही है कि आज ${sName} स्कूल में हाज़िर रहे${
-        hasManualBehavior ? ' और बड़े अदब व लगन के साथ तालीम हासिल की' : ''
+      localGreeting = `Assalamualaikum, Respected Parent! हमें यह बताते हुए खुशी हो रही है कि आज ${sName} स्कूल में उपस्थित रहे${
+        hasManualBehavior ? ' और अनुशासन व लगन के साथ पढ़ाई की' : ''
       }। ${
         hasManualBehavior && remark && !remark.toLowerCase().includes('fault')
-          ? `उस्ताद (शिक्षक) की टिप्पणी: "${remark}"। `
+          ? `शिक्षक की टिप्पणी: "${remark}"। `
           : ''
-      }${hwCount > 0 ? `आज ${hwSubjects || `${hwCount} विषयों`} का गृहकार्य दिया गया है, बराए मेहरबानी शाम को इसे पूरा करवाएं।` : 'दैनिक गृहकार्य व उपस्थिति नीचे उपलब्ध है।'} अल्लाह आपके बच्चे को इल्म व नेक तरबियत से नवाज़े।`;
+      }${hwCount > 0 ? `आज ${hwSubjects || `${hwCount} विषयों`} का गृहकार्य दिया गया है, कृपया शाम को पूरा करवाएं।` : 'दैनिक उपस्थिति व गृहकार्य विवरण नीचे उपलब्ध है।'}`;
     } else {
-      localGreeting = `अस्सलाम वालेकुम! हमें यह बताते हुए खुशी हो रही है कि ${sName} की आज की दैनिक स्कूल गतिविधियां नीचे प्रस्तुत हैं। दैनिक उपस्थिति, गृहकार्य व शिक्षक की टिप्पणी नीचे काम की चीजों में देख सकते हैं।`;
+      localGreeting = `Assalamualaikum, Respected Parent! ${sName} की दैनिक स्कूल गतिविधियां, उपस्थिति, गृहकार्य व शुल्क विवरण नीचे उपलब्ध हैं।`;
     }
 
     setAiGreeting(localGreeting);
@@ -5467,22 +5491,23 @@ export default function App() {
   // WhatsApp Shareable Daily Report
   const shareBehaviorReport = (rec: StudentBehaviorRecord) => {
     const studentName = selectedStudent?.Student_Name || 'Student';
-    const className = getClassName(rec.Class || selectedStudent?.Class);
 
     let message = '';
     if (!rec.Is_Present) {
-      message = `*E.V.S. PUBLIC SCHOOL*
-*📢 DAILY ATTENDANCE ALERT (छात्र अनुपस्थिति सूचना)*
-----------------------------------------
-👤 *Student:* ${studentName} (${rec.Student_ID})
-🏫 *Class:* ${className}
-📅 *Date:* ${rec.Date}
-----------------------------------------
-📍 *Attendance:* ❌ अनुपस्थित (Absent)
-ℹ️ *Status:* छात्र आज विद्यालय में उपस्थित नहीं हुआ है। अतः विद्यालय आचरण व स्वच्छता मूल्यांकन लागू नहीं है।
-${rec.Remark ? `📝 *Teacher Remark / Note:* ${rec.Remark}\n` : ''}💡 *Guidance:* ${getBehaviorFeedback(rec)}
-----------------------------------------
-_E.V.S. Public School - Striving for Character & Academic Excellence_`;
+      message =
+        `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
+        `📅 *Date:* ${rec.Date}\n` +
+        `📍 *Attendance:* ❌ Absent\n` +
+        `ℹ️ *Status:* Conduct & hygiene assessment is not applicable on absent days.\n` +
+        (rec.Remark ? `📝 *Teacher Note:* ${rec.Remark}\n` : '') +
+        `💡 *Guidance:* ${getBehaviorFeedback(rec)}\n\n` +
+        `_(बच्चे की नियमित उपस्थिति पढ़ाई के लिए अत्यंत आवश्यक है।)_\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_Warm Regards,_\n` +
+        `*Administration Office — E.V.S. Public School*`;
     } else {
       let pts = 0;
       if (rec.Is_Present) pts++;
@@ -5492,24 +5517,27 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
       if (rec.Discipline) pts++;
       const stars = '⭐'.repeat(pts) + '☆'.repeat(5 - pts);
 
-      message = `*E.V.S. PUBLIC SCHOOL*
-*📋 DAILY STUDENT BEHAVIOR & HYGIENE REPORT*
-----------------------------------------
-👤 *Student:* ${studentName} (${rec.Student_ID})
-🏫 *Class:* ${className}
-📅 *Date:* ${rec.Date}
-🏆 *Overall Score:* ${pts}/5 (${pts * 20}%) ${stars}
-----------------------------------------
-📍 *Attendance:* ✅ Present (उपस्थित)
-🚿 *Bathing / Snan:* ${rec.Is_Bathed ? '✅ Bathed (नहा कर आए)' : '❌ Not Bathed (स्नान नहीं किया)'}
-💅 *Nails Cleanliness:* ${rec.Nails_Clean ? '✅ Clean & Trimmed' : '❌ Needs Trimming/Dirty'}
-👔 *School Uniform:* ${rec.Uniform_clean ? '✅ Clean & Proper' : '❌ Incomplete / Unclean'}
-🌟 *Good Manners:* ${rec.Good_Manners || 'Good'}
-🛡️ *Class Discipline:* ${rec.Discipline ? '✅ Well Behaved' : '❌ Needs Improvement'}
-📝 *Teacher Remark:* ${rec.Remark || 'OK'}
-💡 *Guidance:* ${getBehaviorFeedback(rec)}
-----------------------------------------
-_E.V.S. Public School - Striving for Character & Academic Excellence_`;
+      message =
+        `*E.V.S. PUBLIC SCHOOL — Daily Behavior & Hygiene Report*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `Please find today's conduct and hygiene update for your ward:\n\n` +
+        `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
+        `📅 *Date:* ${rec.Date}\n` +
+        `🏆 *Overall Score:* ${pts}/5 (${pts * 20}%) ${stars}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📍 *Attendance:* ✅ Present\n` +
+        `🚿 *Morning Hygiene:* ${rec.Is_Bathed ? '✅ Proper' : '⚠️ Needs Care'}\n` +
+        `💅 *Nails Cleanliness:* ${rec.Nails_Clean ? '✅ Clean & Trimmed' : '⚠️ Needs Trimming'}\n` +
+        `👔 *School Uniform:* ${rec.Uniform_clean ? '✅ Clean & Neat' : '⚠️ Needs Attention'}\n` +
+        `🌟 *Good Manners:* ${rec.Good_Manners || 'Good'}\n` +
+        `🛡️ *Class Discipline:* ${rec.Discipline ? '✅ Well Behaved' : '⚠️ Needs Improvement'}\n` +
+        `📝 *Teacher Remark:* ${rec.Remark || 'Satisfactory'}\n` +
+        `💡 *Guidance:* ${getBehaviorFeedback(rec)}\n\n` +
+        `_(बच्चे के उत्तम आचरण व स्वच्छता में आपके सहयोग के लिए धन्यवाद।)_\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_Warm Regards,_\n` +
+        `*Student Welfare Desk — E.V.S. Public School*`;
     }
 
     if (navigator.clipboard) {
@@ -6220,11 +6248,11 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
     const dt = normalizeDateISO(record.Date || getLocalDateYMD());
     const sId = String(record.Student_ID || '').trim();
     const newRec: StudentBehaviorRecord = {
-      Behavior_ID: `BEH-${sId}-${dt}`,
+      Behavior_ID: isPres ? `BEH-${sId}-${dt}` : `ATT-${sId}-${dt}`,
       Student_ID: sId,
       Date: dt,
       Class: record.Class || '',
-      attendance_only: false,
+      attendance_only: !isPres,
       Is_Bathed: isPres ? Boolean(record.Is_Bathed) : false,
       Nails_Clean: isPres ? Boolean(record.Nails_Clean) : false,
       Uniform_clean: isPres ? Boolean(record.Uniform_clean) : false,
@@ -7309,13 +7337,31 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
       const st = students.find((s) => String(s.Student_ID || '').toLowerCase() === sId);
       const parentPhone = st ? String(st.Parent_Mobile || '').replace(/\D/g, '') : '';
       const discText = (newRec as any).Discount_Amount > 0
-        ? `\n*मानक शुल्क (Standard Fee):* ₹${newRec.Total_Amount}\n*छूट / रियायत (Discount):* -₹${(newRec as any).Discount_Amount}\n*शुद्ध देय (Net Payable):* ₹${(newRec as any).Net_Payable}`
-        : `\n*कुल शुल्क (Total Fee):* ₹${newRec.Total_Amount}`;
+        ? `\n💵 *Standard Fee:* ₹${newRec.Total_Amount}\n🎁 *Concession / Discount:* -₹${(newRec as any).Discount_Amount}\n📌 *Net Payable:* ₹${(newRec as any).Net_Payable}`
+        : `\n💵 *Total Fee:* ₹${newRec.Total_Amount}`;
       const allocText = (newRec as any).Allocations_Summary
-        ? `\n*आवंटन (Allocations):* ${(newRec as any).Allocations_Summary}`
+        ? `\n📋 *Allocations:* ${(newRec as any).Allocations_Summary}`
         : '';
 
-      const text = `*E.V.S. PUBLIC SCHOOL - फीस रसीद (FEE RECEIPT)*\n--------------------------------\n*रसीद सं (Receipt No):* ${newRec.Receipt_Number}\n*दिनांक (Date):* ${newRec.Date}\n*छात्र (Student):* ${st?.Student_Name || newRec.Student_ID}\n*कक्षा (Class):* ${getClassName(st?.Class)}\n*शुल्क प्रकार (Fee Type):* ${newRec.Fee_Type}\n*माह (Month):* ${newRec.Month}${discText}\n*जमा राशि (Paid Amount):* ₹${newRec.Amount_Paid}\n*शेष बकाया (Balance Due):* ₹${newRec.Balance_Amount}${allocText}\n*माध्यम (Mode):* ${newRec.Payment_Mode}\n*प्राप्तकर्ता (Received By):* ${newRec.Received_By || managerUser?.Name || 'School Office'}\n--------------------------------\nधन्यवाद!\n*E.V.S. Public School*`;
+      const text =
+        `*E.V.S. PUBLIC SCHOOL — Official Fee Receipt*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `Thank you for your school fee payment. Receipt details are below:\n\n` +
+        `🧾 *Receipt No:* ${newRec.Receipt_Number}\n` +
+        `📅 *Date:* ${newRec.Date}\n` +
+        `👤 *Student:* *${st?.Student_Name || newRec.Student_ID}* (ID: ${newRec.Student_ID})\n` +
+        `🏷️ *Fee Type:* ${newRec.Fee_Type} (${newRec.Month})` +
+        `${discText}\n` +
+        `✅ *Amount Paid:* *₹${newRec.Amount_Paid}*\n` +
+        `⚠️ *Balance Due:* *₹${newRec.Balance_Amount}*` +
+        `${allocText}\n` +
+        `💳 *Payment Mode:* ${newRec.Payment_Mode}\n` +
+        `✍️ *Received By:* ${newRec.Received_By || managerUser?.Name || 'School Office'}\n\n` +
+        `_(शुल्क भुगतान के लिए धन्यवाद। कृपया यह रसीद भविष्य के संदर्भ हेतु सुरक्षित रखें।)_\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_Warm Regards,_\n` +
+        `*Accounts Department — E.V.S. Public School*`;
 
       const cleanPhone = parentPhone.length === 10 ? `91${parentPhone}` : parentPhone;
       const url = cleanPhone
@@ -7984,17 +8030,21 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     </button>
                   )}
 
-                  {/* Install App button for parents */}
-                  {!isStandaloneApp && (
+                  {/* Install School App button for parents */}
+                  {!isStandaloneApp && !isAppInstalled && (
                     <button
                       type="button"
-                      onClick={() => setShowInstallModal(true)}
-                      className="px-3 py-1.5 rounded-xl bg-[#fbbf24] bg-[linear-gradient(90deg,#fbbf24_0%,#f59e0b_100%)] hover:bg-[#f59e0b] text-[#0f172a] text-xs font-black transition-all shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
-                      title="iPhone / Android में ऐप इंस्टॉल करें"
+                      onClick={handleInstallAppClick}
+                      className="px-3 py-1.5 rounded-xl bg-[#fbbf24] bg-[linear-gradient(90deg,#fbbf24_0%,#f59e0b_100%)] hover:bg-[#f59e0b] text-[#0f172a] text-xs font-black transition-all shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+                      title={
+                        currentLang === 'en'
+                          ? 'Install E.V.S. School App on your phone'
+                          : 'अपने फ़ोन में स्कूल ऐप इंस्टॉल करें'
+                      }
                     >
-                      <i className="fa-brands fa-apple text-sm"></i>
-                      <span className="hidden sm:inline">Install</span>
-                      <span>App</span>
+                      <i className="fa-solid fa-download text-xs"></i>
+                      <span className="hidden sm:inline">Install School App</span>
+                      <span className="sm:hidden">Install App</span>
                     </button>
                   )}
 
@@ -8131,6 +8181,18 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     <i className="fa-solid fa-arrow-left"></i>
                     <span>{currentLang === 'en' ? 'Role Selection' : 'भूमिका चयन'}</span>
                   </button>
+                  {!isStandaloneApp && !isAppInstalled && (
+                    <button
+                      type="button"
+                      onClick={handleInstallAppClick}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95 shrink-0"
+                      title="Install E.V.S. School App"
+                    >
+                      <i className="fa-solid fa-download text-xs"></i>
+                      <span className="hidden sm:inline">Install School App</span>
+                      <span className="sm:hidden">Install App</span>
+                    </button>
+                  )}
                   <span className="text-xs text-[#fde047] font-bold hidden sm:inline-flex items-center gap-1.5">
                     <i className="fa-solid fa-lock text-[10px]"></i>
                     <span>
@@ -8149,16 +8211,15 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
               {/* CASE 5: UN-AUTHENTICATED - ON HOME SCREEN */}
               {!parentLoggedIn && !managerUser && !teacherUser && activeTab === 'home' && (
                 <div className="flex items-center gap-2">
-                  {!isStandaloneApp && (
+                  {!isStandaloneApp && !isAppInstalled && (
                     <button
                       type="button"
-                      onClick={() => setShowInstallModal(true)}
-                      className="px-3 py-1.5 rounded-xl bg-[#fbbf24] bg-[linear-gradient(90deg,#fbbf24_0%,#f59e0b_100%)] hover:bg-[#f59e0b] text-[#0f172a] font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
-                      title="iPhone / Android में App Install करें"
+                      onClick={handleInstallAppClick}
+                      className="px-3.5 py-1.5 rounded-xl bg-[#fbbf24] bg-[linear-gradient(90deg,#fbbf24_0%,#f59e0b_100%)] hover:bg-[#f59e0b] text-[#0f172a] font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95"
+                      title="Install E.V.S. School App on Android, iPhone & Desktop"
                     >
-                      <i className="fa-brands fa-apple text-sm"></i>
-                      <span className="hidden sm:inline">iPhone / Android</span>
-                      <span>Install App</span>
+                      <i className="fa-solid fa-download text-xs"></i>
+                      <span>Install School App</span>
                     </button>
                   )}
                   <span className="hidden sm:inline-flex items-center gap-1.5 text-[#fde68a] text-xs font-bold">
@@ -8171,6 +8232,31 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
           </div>
         </div>
       </header>
+
+      {/* BRIEF APP INSTALLED CONFIRMATION BANNER */}
+      {justInstalledToast && (
+        <div className="bg-emerald-600 text-white border-b border-emerald-400 shadow-sm no-print">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm font-bold">
+            <div className="flex items-center gap-2">
+              <i className="fa-solid fa-circle-check text-amber-300 text-base shrink-0"></i>
+              <span>
+                App installed! You can open it from your home screen.{' '}
+                <span className="text-emerald-100 font-semibold">
+                  (ऐप इंस्टॉल हो गया है! अब आप इसे होम स्क्रीन से खोल सकते हैं।)
+                </span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={dismissInstalledToast}
+              className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-xs cursor-pointer shrink-0"
+              aria-label="Dismiss installation confirmation"
+            >
+              <i className="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* PWA NEW UPDATE BANNER (Visible automatically whenever GitHub/Server build changes) */}
       <PWAUpdateBanner lang={currentLang} />
@@ -8252,43 +8338,47 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
           <div className="space-y-6 animate-fadeIn max-w-6xl mx-auto">
 
             {/* ========================================================================= */}
-            {/* IPHONE & ANDROID INSTALL BANNER & HELPER */}
+            {/* INSTALL SCHOOL APP BANNER (Hidden automatically once installed / standalone) */}
             {/* ========================================================================= */}
-            <div className="bg-gradient-to-r from-[#1e3a8a] via-[#4338ca] to-[#7c3aed] rounded-3xl p-4 sm:p-5 text-white shadow-lg border-2 border-[#fbbf24] flex flex-col md:flex-row items-center justify-between gap-4 animate-fadeIn">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#fbbf24] to-[#f97316] text-[#0f172a] flex items-center justify-center text-2xl shadow-md shrink-0">
-                  <i className="fa-brands fa-apple"></i>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap text-xs">
-                    <span className="font-bold text-[#0f172a] bg-[#fde047] px-2 py-0.5 rounded-full">
-                      iPhone &amp; Android App
-                    </span>
-                    <span className="font-semibold text-[#e0e7ff]">
-                      {isStandaloneApp ? 'आपके फ़ोन पर स्थापित है' : 'बिना App Store के सीधा Phone में Install करें'}
-                    </span>
+            {!isStandaloneApp && !isAppInstalled && (
+              <div className="bg-gradient-to-r from-[#0c2340] via-[#10316b] to-[#1e3a8a] rounded-3xl p-4 sm:p-5 text-white shadow-lg border-2 border-[#fbbf24] flex flex-col md:flex-row items-center justify-between gap-4 animate-fadeIn">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#fbbf24] to-[#f97316] text-[#0f172a] flex items-center justify-center text-2xl shadow-md shrink-0">
+                    <i className="fa-solid fa-mobile-screen-button"></i>
                   </div>
-                  <h3 className="text-base sm:text-lg font-extrabold text-white mt-1">
-                    iPhone (iOS) में कैसे Install करें? (PWA Installation Guide)
-                  </h3>
-                  <p className="text-xs text-[#e0e7ff] font-medium">
-                    iPhone Safari में <strong>Share (शेयर ⎋)</strong> ➔ <strong>&apos;Add to Home Screen&apos;</strong> पर क्लिक करके 1 मिनट में इंस्टॉल करें।
-                  </p>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap text-xs">
+                      <span className="font-bold text-[#0f172a] bg-[#fde047] px-2 py-0.5 rounded-full">
+                        Android &amp; iPhone App
+                      </span>
+                      <span className="font-semibold text-[#e0e7ff]">
+                        {canPromptInstall
+                          ? 'One-Tap Install Ready / 1-टैप में इंस्टॉल करें'
+                          : 'Install directly without Play Store / App Store'}
+                      </span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-white mt-1">
+                      Install E.V.S. School App (स्कूल ऐप अपने फ़ोन में लगाएं)
+                    </h3>
+                    <p className="text-xs text-[#e0e7ff] font-medium">
+                      Check daily attendance, homework, fee receipts &amp; live van tracking directly from your home screen.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 w-full md:w-auto">
+                  <button
+                    type="button"
+                    onClick={handleInstallAppClick}
+                    className="w-full md:w-auto px-5 py-3 rounded-2xl bg-gradient-to-r from-[#fbbf24] to-[#f97316] hover:from-[#f59e0b] hover:to-[#ea580c] text-[#0f172a] font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all shrink-0 active:scale-95"
+                  >
+                    <i className="fa-solid fa-download"></i>
+                    <span>Install School App</span>
+                    <i className="fa-solid fa-arrow-right text-xs"></i>
+                  </button>
                 </div>
               </div>
-
-              <div className="flex items-center gap-2.5 w-full md:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setShowInstallModal(true)}
-                  className="w-full md:w-auto px-5 py-3 rounded-2xl bg-gradient-to-r from-[#fbbf24] to-[#f97316] hover:from-[#f59e0b] hover:to-[#ea580c] text-[#0f172a] font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-all shrink-0"
-                >
-                  <i className="fa-solid fa-download"></i>
-                  <span>iPhone में कैसे Install करें?</span>
-                  <i className="fa-solid fa-arrow-right text-xs"></i>
-                </button>
-              </div>
-            </div>
+            )}
 
             {/* Device Lock-Screen Push Notification Opt-in Banner */}
             <NotificationPermissionBanner lang={currentLang} />
@@ -8981,6 +9071,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                           fetchReportCardAllData(true);
                         }}
                         isRefreshing={loadingHomework || loadingHwTracker || loadingBehavior || loadingFees}
+                        onOpenAppQrModal={() => setParentAppQrModalOpen(true)}
                         counts={{
                           homeworkCount: parentHomework.length,
                           incompleteTrackerCount: trackerStats.incompleted,
@@ -9419,7 +9510,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                             </div>
                             <div>
                               <h3 className="text-base sm:text-lg font-black text-amber-300">
-                                अस्सलाम वालेकुम, {selectedStudent.Student_Name} के अभिभावक! 🌸
+                                Assalamualaikum, Respected Parent of {selectedStudent.Student_Name}! 🌸
                               </h3>
                               <p className="text-[11px] text-slate-300 mt-0.5">
                                 ई.वी.एस. पब्लिक स्कूल • रोल नंबर: {selectedStudent.Roll_Number || '1'} • दैनिक प्रगति सार
@@ -12090,6 +12181,15 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                 teacherAssignedRooms.length > 0
                   ? teacherAssignedRooms.map((r) => r.roomNumber).join(', ')
                   : '';
+              const todayIsoForTeacher = getLocalDateYMD();
+              const todayMarkedAttendanceCount = new Set(
+                behaviorList
+                  .filter((b) => normalizeDateISO(b.Date) === todayIsoForTeacher)
+                  .map((b) => String(b.Student_ID || '').trim().toLowerCase())
+                  .filter(Boolean)
+              ).size;
+              const manualBehaviorLogsCount = behaviorList.filter((b) => !isAttendanceOnlyRecord(b)).length;
+
               const activeTeacherBadge =
                 teacherPortalTab === 'assignments'
                   ? teacherPendingAssignmentsCount > 0
@@ -12107,8 +12207,12 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     : 'बाकी'
                   : teacherPortalTab === 'submissions'
                   ? `${homeworkList.length}`
+                  : teacherPortalTab === 'student_attendance'
+                  ? todayMarkedAttendanceCount > 0
+                    ? `${todayMarkedAttendanceCount} Today`
+                    : 'P / A'
                   : teacherPortalTab === 'behavior'
-                  ? `${behaviorList.length}`
+                  ? `${manualBehaviorLogsCount}`
                   : teacherPortalTab === 'seating_plan' && assignedRoomsLabel
                   ? assignedRoomsLabel
                   : teacherPortalTab === 'notices'
@@ -12139,7 +12243,8 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                       pendingAssignmentsCount: teacherPendingAssignmentsCount,
                       staffPresent: Boolean(myTodayAttendanceRecord),
                       homeworkCount: homeworkList.length,
-                      behaviorCount: behaviorList.length,
+                      studentAttendanceCount: todayMarkedAttendanceCount,
+                      behaviorCount: manualBehaviorLogsCount,
                       assignedRoomsLabel,
                       noticesCount: schoolNotices.length,
                     }}
@@ -12329,31 +12434,32 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                   </div>
                 </button>
 
-                {/* CARD 3: STUDENT ATTENDANCE & CONDUCT */}
+                {/* CARD 3: DAILY STUDENT ATTENDANCE */}
                 <button
                   id="teacher-home-card-behavior"
                   type="button"
-                  onClick={() => handleSelectTeacherTab('behavior')}
+                  onClick={() => handleSelectTeacherTab('student_attendance')}
                   className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-xs group active:scale-[0.98]"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="w-11 h-11 rounded-xl bg-purple-100 text-purple-900 flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105">
-                      <i className="fa-solid fa-user-check" aria-hidden="true"></i>
+                    <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-900 flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105">
+                      <i className="fa-solid fa-calendar-check" aria-hidden="true"></i>
                     </div>
-                    <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-200 tabular-nums">
-                      {behaviorList.length} {currentLang === 'en' ? 'Logs' : 'लॉग'}
+                    <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200 tabular-nums">
+                      {behaviorList.filter((b) => normalizeDateISO(b.Date) === getLocalDateYMD()).length}{' '}
+                      {currentLang === 'en' ? 'Today' : 'आज'}
                       {teacherQrAttendanceAllowed ? ' · QR ✓' : ''}
                     </span>
                   </div>
                   <div>
                     <div className="text-sm font-black text-slate-900 flex items-center justify-between gap-2">
-                      <span>{currentLang === 'en' ? '3. Attendance & Conduct' : '3. छात्र हाजिरी व आचरण'}</span>
+                      <span>{currentLang === 'en' ? '3. Student Attendance' : '3. छात्र दैनिक हाजिरी'}</span>
                       <i className="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-slate-600" aria-hidden="true"></i>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1">
                       {currentLang === 'en'
-                        ? 'Mark daily presence, uniform & conduct'
-                        : 'उपस्थिति, वर्दी, नाखून व अनुशासन दर्ज करें'}
+                        ? 'Fast class register (P/A) & QR scan'
+                        : 'तेज़ क्लास हाजिरी रजिस्टर (P/A) व QR स्कैन'}
                     </p>
                   </div>
                 </button>
@@ -12417,6 +12523,41 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                     )}
                   </div>
                 </button>
+                </div>
+
+                {/* Quick Link Strip to Behavior & Hygiene Logs */}
+                <div className="bg-white rounded-2xl border border-slate-200/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <span className="w-8 h-8 rounded-lg bg-purple-100 text-purple-800 flex items-center justify-center shrink-0">
+                      <i className="fa-solid fa-star"></i>
+                    </span>
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {currentLang === 'en'
+                          ? 'Student Behavior, Hygiene & Discipline Logs'
+                          : 'छात्र आचरण, ड्रेस, नाखून व अनुशासन (Behavior Logs)'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {currentLang === 'en'
+                          ? 'Separated from daily attendance so remarks stay crystal clear'
+                          : 'दैनिक हाजिरी से अलग — केवल आचरण व स्वच्छता रिमार्क के लिए'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTeacherTab('behavior')}
+                      className="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                    >
+                      <i className="fa-solid fa-star text-amber-300"></i>
+                      <span>
+                        {currentLang === 'en'
+                          ? `Open Behavior Logs (${behaviorList.filter((b) => !isAttendanceOnlyRecord(b)).length})`
+                          : `आचरण लॉग्स खोलें (${behaviorList.filter((b) => !isAttendanceOnlyRecord(b)).length})`}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -13029,8 +13170,20 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                                   onClick={() => {
                                     const parentPhone = matchedStudent ? String(matchedStudent.Parent_Mobile || '').replace(/\D/g, '') : '';
                                     const studentName = matchedStudent?.Student_Name || rec.Student_ID;
-                                    const statusText = isDone ? 'पूर्ण (Completed)' : 'अपूर्ण (Incomplete)';
-                                    const msg = `*E.V.S. PUBLIC SCHOOL - होमवर्क सूचना*\n\nआदरणीय अभिभावक,\nसूचित किया जाता है कि आपके बच्चे *${studentName}* (कक्षा: ${getClassName(rec.Class || matchedStudent?.Class)}) का दिनांक *${rec.Date}* का *${rec.Subject}* का होमवर्क आज *${statusText}* पाया गया है।\n\n- E.V.S. Public School`;
+                                    const statusText = isDone ? 'Completed ✅' : 'Incomplete ⚠️';
+                                    const msg =
+                                      `*E.V.S. PUBLIC SCHOOL — Daily Homework Update*\n` +
+                                      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                      `*Assalamualaikum, Respected Parent,*\n\n` +
+                                      `This is to inform you that your ward *${studentName}* (ID: ${rec.Student_ID}) has the following homework status for *${rec.Date}*:\n\n` +
+                                      `📘 *Subject:* ${rec.Subject}\n` +
+                                      `📌 *Status:* *${statusText}*\n\n` +
+                                      (isDone
+                                        ? `Keep encouraging your child for consistent effort.\n_(बच्चे की नियमित मेहनत को इसी तरह प्रोत्साहित करते रहें।)_`
+                                        : `Kindly guide your child to complete the pending homework at home today.\n_(कृपया आज घर पर बच्चे का अधूरा होमवर्क अवश्य पूरा करवाएं।)_`) +
+                                      `\n━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                      `_Warm Regards,_\n` +
+                                      `*Academic Office — E.V.S. Public School*`;
                                     const cleanPhone = parentPhone.length === 10 ? `91${parentPhone}` : parentPhone;
                                     const url = cleanPhone
                                       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
@@ -13219,302 +13372,330 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
               </div>
             )}
 
-            {/* TAB 5: STUDENT BEHAVIOR & CONDUCT (दैनिक आचरण व अनुशासन) */}
+            {/* TAB 5A: STUDENT DAILY ATTENDANCE (केवल दैनिक छात्र हाजिरी) */}
+            {teacherPortalTab === 'student_attendance' && (
+              <div className="space-y-4 animate-fadeIn">
+                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                      <i className="fa-solid fa-calendar-check text-emerald-600"></i>
+                      <span>{currentLang === 'en' ? 'Daily Student Attendance Register' : 'दैनिक छात्र हाजिरी (केवल उपस्थिति / अनुपस्थिति)'}</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {currentLang === 'en'
+                        ? 'Mark P/A fast here. Use "+ Conduct" only for students who need a hygiene or behavior note.'
+                        : 'यहाँ केवल तेज़ P/A हाजिरी लगाएं। किसी विशेष बच्चे का ड्रेस/नाखून या आचरण लिखना हो तो उसी के "+ आचरण" बटन पर टैप करें।'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {teacherQrAttendanceAllowed ? (
+                      <button
+                        type="button"
+                        onClick={() => setQuickQrAttendanceOpen(true)}
+                        className="px-3.5 py-2 rounded-xl font-black text-xs bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-800 hover:to-indigo-800 text-white flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95"
+                        title={currentLang === 'en' ? 'Scan any student QR across all classes to mark Present immediately' : 'किसी भी कक्षा के छात्र का QR कोड स्कैन करके तुरंत हाजिरी लगाएं'}
+                      >
+                        <i className="fa-solid fa-qrcode text-amber-300"></i>
+                        <span>{currentLang === 'en' ? 'Instant QR Attendance' : '📷 तुरंत QR हाजिरी स्कैनर'}</span>
+                      </button>
+                    ) : (
+                      <span
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5"
+                        title="मैनेजर डैशबोर्ड से अनुमति चालू होने पर ही टीचर QR हाजिरी स्कैनर उपयोग कर सकते हैं"
+                      >
+                        <i className="fa-solid fa-lock text-slate-400"></i>
+                        <span>{currentLang === 'en' ? 'QR Locked' : 'QR हाजिरी लॉक'}</span>
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTeacherTab('behavior')}
+                      className="px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-star text-purple-600"></i>
+                      <span>{currentLang === 'en' ? 'Behavior Logs →' : 'आचरण लॉग्स देखें →'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {(() => {
+                  const assignedRaw = activeTeacherAssignedClass || teacherUser?.Assigned_Class;
+                  const teacherClasses = parseAssignedClasses(assignedRaw);
+                  const initialCls = teacherClasses.length > 0 ? teacherClasses[0] : (classOptions[0] || '1');
+
+                  return (
+                    <>
+                      {teacherClasses.length === 0 && (
+                        <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-2xs">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center text-base font-bold shrink-0 shadow-2xs">
+                              <i className="fa-solid fa-circle-info"></i>
+                            </div>
+                            <div>
+                              <span className="font-extrabold text-sm block text-amber-950">
+                                {currentLang === 'en' ? 'Notice: No Specific Class Assigned Yet' : 'सूचना: अभी कोई विशिष्ट कक्षा असाइन नहीं है'}
+                              </span>
+                              <span className="text-[11px] text-amber-800">
+                                {currentLang === 'en'
+                                  ? 'You can select a class from the dropdown below to mark attendance. Contact manager for permanent class assignment.'
+                                  : 'आप नीचे क्लास ड्रॉपडाउन से कक्षा चुनकर हाजिरी दर्ज कर सकते हैं। स्थाई कक्षा असाइन करवाने के लिए मैनेजर से संपर्क करें।'}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              fetchUsers();
+                              setSyncToastMessage(currentLang === 'en' ? '🔄 Refreshing class assignment...' : '🔄 कक्षा असाइनमेंट रिफ्रेश हो रहा है...');
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold transition-all text-xs shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5 self-start sm:self-auto"
+                          >
+                            <i className="fa-solid fa-rotate-right"></i>
+                            <span>{currentLang === 'en' ? 'Check Assignment' : 'असाइनमेंट चेक करें'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      <Suspense
+                        fallback={
+                          <div className="bg-white rounded-2xl p-10 text-center text-slate-500 font-bold border border-slate-200">
+                            <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
+                            <span>क्लास हाजिरी रजिस्टर लोड हो रहा है...</span>
+                          </div>
+                        }
+                      >
+                        <ClassroomBulkAttendanceRegister
+                          students={students}
+                          behaviorRecords={behaviorList}
+                          classOptions={classOptions}
+                          initialClass={initialCls}
+                          allowedClasses={teacherClasses.length > 0 ? teacherClasses : undefined}
+                          teacherName={teacherUser?.Name || 'Teacher'}
+                          getClassName={getClassName}
+                          getStudentPhoto={getStudentPhoto}
+                          onSaveBatch={handleSaveBatchBehavior}
+                          isEmbedded={true}
+                          initialRegisterMode="attendance"
+                          lang={currentLang}
+                        />
+                      </Suspense>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* TAB 5B: STUDENT BEHAVIOR & CONDUCT LOGS (केवल आचरण व स्वच्छता रिकॉर्ड) */}
             {teacherPortalTab === 'behavior' && (
               <div className="space-y-4 animate-fadeIn">
-                {/* Sub-Tab Navigation for Behavior & Attendance */}
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setBehaviorSubTab('bulkRegister')}
-                      className={`px-3.5 sm:px-4 py-2 rounded-xl font-black text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-all ${
-                        behaviorSubTab === 'bulkRegister'
-                          ? 'bg-[#0c2340] text-amber-300 shadow-sm ring-1 ring-amber-400/40'
-                          : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <i className="fa-solid fa-users-viewfinder text-amber-400"></i>
-                      <span>{currentLang === 'en' ? '📋 Class Attendance & Conduct Register' : '📋 पूरी क्लास का हाजिरी व आचरण रजिस्टर'}</span>
-                      <span className="px-2 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
-                        Fast
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setBehaviorSubTab('history')}
-                      className={`px-3.5 sm:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-all ${
-                        behaviorSubTab === 'history'
-                          ? 'bg-[#0c2340] text-amber-300 shadow-sm ring-1 ring-amber-400/40'
-                          : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <i className="fa-solid fa-clock-rotate-left text-blue-400"></i>
-                      <span>{currentLang === 'en' ? '📜 Recorded History' : '📜 दर्ज रिकॉर्ड्स सूची (History)'}</span>
-                      <span className="px-2 py-0.2 rounded-full bg-slate-200 text-slate-800 text-[11px] font-bold">
-                        {behaviorList.length}
-                      </span>
-                    </button>
+                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                      <i className="fa-solid fa-star text-purple-600"></i>
+                      <span>{currentLang === 'en' ? 'Student Behavior, Hygiene & Discipline' : 'छात्र आचरण, स्वच्छता व अनुशासन (Behavior Logs)'}</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {currentLang === 'en'
+                        ? 'Only genuine hygiene, uniform, discipline & teacher remark logs appear here (separated from daily P/A attendance).'
+                        : 'यहाँ केवल वास्तविक ड्रेस, नाखून, अनुशासन व विशेष रिमार्क दिखते हैं — रोज़ की सामान्य हाजिरी अलग टैब में रहती है।'}
+                    </p>
                   </div>
 
-                  {teacherQrAttendanceAllowed ? (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setQuickQrAttendanceOpen(true)}
-                      className="px-3.5 sm:px-4 py-2 rounded-xl font-black text-xs sm:text-sm bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-800 hover:to-indigo-800 text-white flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95 ring-2 ring-blue-300/60"
-                      title={currentLang === 'en' ? 'Scan any student QR across all classes to mark Present immediately' : 'किसी भी कक्षा के छात्र का QR कोड स्कैन करके तुरंत हाजिरी लगाएं'}
+                      onClick={() => {
+                        setQrScannerTarget(null);
+                        setQrScannerSubtitle(
+                          currentLang === 'en'
+                            ? 'Find or scan student to record Behavior & Hygiene'
+                            : 'आचरण व अनुशासन दर्ज करने हेतु छात्र खोजें या QR स्कैन करें'
+                        );
+                        setQrScannerOpen(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-blue-950 text-amber-300 font-black text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all"
                     >
-                      <i className="fa-solid fa-qrcode text-amber-300"></i>
-                      <span>{currentLang === 'en' ? '📷 Instant QR Attendance (All Classes)' : '📷 तुरंत QR हाजिरी स्कैनर'}</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-black">
-                        {currentLang === 'en' ? 'All Classes' : 'सभी कक्षाएँ'}
-                      </span>
+                      <i className="fa-solid fa-plus-circle text-amber-400"></i>
+                      <span>{currentLang === 'en' ? '+ Add Behavior Note' : '+ छात्र का आचरण दर्ज करें'}</span>
                     </button>
-                  ) : (
-                    <span
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5"
-                      title="मैनेजर डैशबोर्ड से अनुमति चालू होने पर ही टीचर QR हाजिरी स्कैनर उपयोग कर सकते हैं"
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const assignedRaw = activeTeacherAssignedClass || teacherUser?.Assigned_Class;
+                        const teacherClasses = parseAssignedClasses(assignedRaw);
+                        setBulkAttendanceInitialClass(teacherClasses[0] || classOptions[0] || '1');
+                        setBulkAttendanceInitialMode('conduct');
+                        setBulkAttendanceModalOpen(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <i className="fa-solid fa-lock text-slate-400"></i>
-                      <span>{currentLang === 'en' ? 'QR Attendance Locked (Manager Control)' : 'QR हाजिरी लॉक (मैनेजर अनुमति बंद)'}</span>
-                    </span>
-                  )}
+                      <i className="fa-solid fa-sparkles text-purple-600"></i>
+                      <span>{currentLang === 'en' ? 'Class Conduct Check' : 'पूरी क्लास स्वच्छता जांचें'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTeacherTab('student_attendance')}
+                      className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-calendar-check text-emerald-600"></i>
+                      <span>{currentLang === 'en' ? 'Attendance →' : 'हाजिरी रजिस्टर →'}</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* VIEW A: FAST CLASSROOM BULK ATTENDANCE REGISTER */}
-                {behaviorSubTab === 'bulkRegister' && (
-                  <div className="animate-fadeIn">
-                    {(() => {
-                      const assignedRaw = activeTeacherAssignedClass || teacherUser?.Assigned_Class;
-                      const teacherClasses = parseAssignedClasses(assignedRaw);
-                      const initialCls = teacherClasses.length > 0 ? teacherClasses[0] : (classOptions[0] || '1');
-
-                      return (
-                        <>
-                          {teacherClasses.length === 0 && (
-                            <div className="mb-4 p-4 bg-amber-50 border border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-2xs">
-                              <div className="flex items-center gap-2.5">
-                                <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center text-base font-bold shrink-0 shadow-2xs">
-                                  <i className="fa-solid fa-circle-info"></i>
-                                </div>
-                                <div>
-                                  <span className="font-extrabold text-sm block text-amber-950">
-                                    {currentLang === 'en' ? 'Notice: No Specific Class Assigned Yet' : 'सूचना: अभी कोई विशिष्ट कक्षा असाइन नहीं है'}
-                                  </span>
-                                  <span className="text-[11px] text-amber-800">
-                                    {currentLang === 'en'
-                                      ? 'You can select a class from the dropdown above to mark attendance and conduct. Contact manager for permanent class assignment.'
-                                      : 'आप ऊपर क्लास ड्रॉपडाउन से कक्षा चुनकर हाजिरी व आचरण दर्ज कर सकते हैं। स्थाई कक्षा असाइन करवाने के लिए मैनेजर से संपर्क करें।'}
-                                  </span>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  fetchUsers();
-                                  setSyncToastMessage(currentLang === 'en' ? '🔄 Refreshing class assignment...' : '🔄 कक्षा असाइनमेंट रिफ्रेश हो रहा है...');
-                                }}
-                                className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold transition-all text-xs shrink-0 cursor-pointer shadow-2xs flex items-center gap-1.5 self-start sm:self-auto"
-                              >
-                                <i className="fa-solid fa-rotate-right"></i>
-                                <span>{currentLang === 'en' ? 'Check Assignment' : 'असाइनमेंट चेक करें'}</span>
-                              </button>
-                            </div>
-                          )}
-
-                          <Suspense
-                            fallback={
-                              <div className="bg-white rounded-2xl p-10 text-center text-slate-500 font-bold border border-slate-200">
-                                <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
-                                <span>क्लास हाजिरी रजिस्टर लोड हो रहा है...</span>
-                              </div>
-                            }
-                          >
-                            <ClassroomBulkAttendanceRegister
-                              students={students}
-                              behaviorRecords={behaviorList}
-                              classOptions={classOptions}
-                              initialClass={initialCls}
-                              allowedClasses={teacherClasses.length > 0 ? teacherClasses : undefined}
-                              teacherName={teacherUser?.Name || 'Teacher'}
-                              getClassName={getClassName}
-                              getStudentPhoto={getStudentPhoto}
-                              onSaveBatch={handleSaveBatchBehavior}
-                              isEmbedded={true}
-                              lang={currentLang}
-                            />
-                          </Suspense>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
-
-                {/* VIEW B: HISTORY & PAST RECORDS */}
-                {behaviorSubTab === 'history' && (
-                  <div className="space-y-4 animate-fadeIn">
-
-                {/* Behavior Stats Cards (Manual Behavior only) */}
+                {/* Behavior Stats Cards (Manual Conduct & Hygiene only) */}
                 {(() => {
                   const manualBeh = behaviorList.filter((b) => !isAttendanceOnlyRecord(b));
+                  const needsCareCount = manualBeh.filter(
+                    (b) => !b.Is_Bathed || !b.Nails_Clean || !b.Uniform_clean || !b.Discipline
+                  ).length;
                   return (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="text-[11px] text-slate-500 font-medium">कुल मैन्युअल आचरण रिकॉर्ड्स</div>
-                    <div className="text-lg font-bold text-slate-800 mt-0.5">{manualBeh.length}</div>
-                  </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3.5 rounded-xl bg-white border border-slate-200">
+                        <div className="text-[11px] text-slate-500 font-medium">कुल आचरण लॉग्स</div>
+                        <div className="text-lg font-bold text-slate-800 mt-0.5">{manualBeh.length}</div>
+                      </div>
 
-                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <div className="text-[11px] text-emerald-700 font-medium">उपस्थित (आचरण सहित)</div>
-                    <div className="text-lg font-bold text-emerald-900 mt-0.5">
-                      {manualBeh.filter((b) => isBehaviorPresent(b)).length}
-                    </div>
-                  </div>
+                      <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <div className="text-[11px] text-emerald-700 font-medium">उत्कृष्ट / अनुशासित</div>
+                        <div className="text-lg font-bold text-emerald-900 mt-0.5">
+                          {manualBeh.filter((b) => b.Discipline && b.Uniform_clean && b.Nails_Clean && b.Is_Bathed).length}
+                        </div>
+                      </div>
 
-                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
-                    <div className="text-[11px] text-rose-700 font-medium">अनुपस्थित छात्र (Absent)</div>
-                    <div className="text-lg font-bold text-rose-900 mt-0.5">
-                      {manualBeh.filter((b) => !isBehaviorPresent(b)).length}
-                    </div>
-                  </div>
+                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                        <div className="text-[11px] text-amber-800 font-medium">सुधार अपेक्षित (Flagged)</div>
+                        <div className="text-lg font-bold text-amber-950 mt-0.5">{needsCareCount}</div>
+                      </div>
 
-                  <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
-                    <div className="text-[11px] text-blue-700 font-medium">साफ ड्रेस व स्नान (Clean & Bathed)</div>
-                    <div className="text-lg font-bold text-blue-900 mt-0.5">
-                      {manualBeh.filter((b) => isBehaviorPresent(b) && b.Is_Bathed && b.Uniform_clean).length}
+                      <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
+                        <div className="text-[11px] text-blue-700 font-medium">साफ ड्रेस व स्नान</div>
+                        <div className="text-lg font-bold text-blue-900 mt-0.5">
+                          {manualBeh.filter((b) => b.Is_Bathed && b.Uniform_clean).length}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
                   );
                 })()}
 
                 {/* Filter and Search Bar */}
-                <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-                  <div className="flex-1 max-w-md relative">
-                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs pointer-events-none">
-                      <i className="fa-solid fa-magnifying-glass"></i>
-                    </span>
-                    <input
-                      type="text"
-                      value={behaviorSearch}
-                      onChange={(e) => setBehaviorSearch(e.target.value)}
-                      placeholder="छात्र का नाम, ID या रिमार्क खोजें..."
-                      className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
-                    />
-                    {behaviorSearch && (
-                      <button
-                        onClick={() => setBehaviorSearch('')}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Class Filter */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-500">कक्षा:</span>
-                      {(() => {
-                        const assignedList = parseAssignedClasses(teacherUser?.Assigned_Class);
-                        if (assignedList.length === 1) {
-                          return (
-                            <div className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 shadow-2xs">
-                              <i className="fa-solid fa-lock text-amber-700"></i>
-                              <span>Class {getClassName(assignedList[0])}</span>
-                            </div>
-                          );
-                        }
-                        const opts = assignedList.length > 1 ? assignedList : classOptions;
-                        return (
-                          <select
-                            value={behaviorClassFilter}
-                            onChange={(e) => setBehaviorClassFilter(e.target.value)}
-                            className="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none font-medium"
-                          >
-                            <option value="all">
-                              {assignedList.length > 1 ? `मेरी समस्त कक्षाएं (${assignedList.length})` : 'समस्त कक्षाएं (All)'}
-                            </option>
-                            {opts.map((c) => (
-                              <option key={c} value={c}>
-                                Class {getClassName(c)}
-                              </option>
-                            ))}
-                          </select>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Date Filter */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-500">दिनांक:</span>
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
+                  <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                    <div className="flex-1 max-w-md relative">
+                      <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs pointer-events-none">
+                        <i className="fa-solid fa-magnifying-glass"></i>
+                      </span>
                       <input
-                        type="date"
-                        value={behaviorDateFilter}
-                        onChange={(e) => setBehaviorDateFilter(e.target.value)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white outline-none"
+                        type="text"
+                        value={behaviorSearch}
+                        onChange={(e) => setBehaviorSearch(e.target.value)}
+                        placeholder="छात्र का नाम, ID या रिमार्क खोजें..."
+                        className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
                       />
-                      {behaviorDateFilter && (
+                      {behaviorSearch && (
                         <button
-                          onClick={() => setBehaviorDateFilter('')}
-                          className="text-xs text-slate-400 hover:text-slate-700 font-bold px-1"
-                          title="क्लियर करें"
+                          onClick={() => setBehaviorSearch('')}
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
                         >
                           ✕
                         </button>
                       )}
                     </div>
-                  </div>
-                </div>
 
-                {/* Behavior Records Table */}
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-xs text-slate-700">
-                    <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
-                      <tr>
-                        <th className="px-3 py-3">Student Name & ID</th>
-                        <th className="px-3 py-3">Class</th>
-                        <th className="px-3 py-3">Date</th>
-                        <th className="px-3 py-3 text-center">Attendance</th>
-                        <th className="px-3 py-3 text-center">Cleanliness (स्नान/ड्रेस/नाखून)</th>
-                        <th className="px-3 py-3 text-center">Discipline & Manners</th>
-                        <th className="px-3 py-3">Remark</th>
-                        <th className="px-3 py-3 text-center">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 bg-white">
-                      {(() => {
-                        const filtered = behaviorList.filter((b) => {
-                          if (isAttendanceOnlyRecord(b)) return false;
-                          const matchedStudent = students.find(
-                            (s) => String(s.Student_ID || '').toLowerCase() === String(b.Student_ID || '').toLowerCase()
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Class Filter */}
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-slate-500">कक्षा:</span>
+                        {(() => {
+                          const assignedList = parseAssignedClasses(teacherUser?.Assigned_Class);
+                          if (assignedList.length === 1) {
+                            return (
+                              <div className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 shadow-2xs">
+                                <i className="fa-solid fa-lock text-amber-700"></i>
+                                <span>Class {getClassName(assignedList[0])}</span>
+                              </div>
+                            );
+                          }
+                          const opts = assignedList.length > 1 ? assignedList : classOptions;
+                          return (
+                            <select
+                              value={behaviorClassFilter}
+                              onChange={(e) => setBehaviorClassFilter(e.target.value)}
+                              className="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none font-medium"
+                            >
+                              <option value="all">
+                                {assignedList.length > 1 ? `मेरी समस्त कक्षाएं (${assignedList.length})` : 'समस्त कक्षाएं (All)'}
+                              </option>
+                              {opts.map((c) => (
+                                <option key={c} value={c}>
+                                  Class {getClassName(c)}
+                                </option>
+                              ))}
+                            </select>
                           );
-                          const searchMatch =
-                            !behaviorSearch ||
-                            String(b.Student_ID || '').toLowerCase().includes(behaviorSearch.toLowerCase()) ||
-                            String(b.Remark || '').toLowerCase().includes(behaviorSearch.toLowerCase()) ||
-                            (matchedStudent && String(matchedStudent.Student_Name || '').toLowerCase().includes(behaviorSearch.toLowerCase()));
+                        })()}
+                      </div>
 
-                          const teacherAssignedList = parseAssignedClasses(teacherUser?.Assigned_Class);
-                          let classMatch = false;
+                      {/* Date Filter */}
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-slate-500">दिनांक:</span>
+                        <input
+                          type="date"
+                          value={behaviorDateFilter}
+                          onChange={(e) => setBehaviorDateFilter(e.target.value)}
+                          className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white outline-none"
+                        />
+                        {behaviorDateFilter && (
+                          <button
+                            onClick={() => setBehaviorDateFilter('')}
+                            className="text-xs text-slate-400 hover:text-slate-700 font-bold px-1"
+                            title="क्लियर करें"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
-                          if (teacherAssignedList.length > 0) {
-                            if (behaviorClassFilter !== 'all') {
-                              const target = behaviorClassFilter.toLowerCase();
-                              classMatch =
-                                String(b.Class || '').toLowerCase() === target ||
-                                getClassName(b.Class).toLowerCase() === target ||
-                                getClassName(b.Class).toLowerCase() === getClassName(target).toLowerCase() ||
-                                (Boolean(matchedStudent) && (
-                                  String(matchedStudent?.Class || '').toLowerCase() === target ||
-                                  getClassName(matchedStudent?.Class).toLowerCase() === target ||
-                                  getClassName(matchedStudent?.Class).toLowerCase() === getClassName(target).toLowerCase()
-                                ));
-                            } else {
-                              classMatch = teacherAssignedList.some((ac) => {
-                                const target = ac.toLowerCase();
-                                return (
+                  {/* Behavior Records Table */}
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs text-slate-700">
+                      <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
+                        <tr>
+                          <th className="px-3 py-3">Student Name & ID</th>
+                          <th className="px-3 py-3">Class</th>
+                          <th className="px-3 py-3">Date</th>
+                          <th className="px-3 py-3 text-center">Cleanliness (स्नान/ड्रेस/नाखून)</th>
+                          <th className="px-3 py-3 text-center">Discipline & Manners</th>
+                          <th className="px-3 py-3">Remark</th>
+                          <th className="px-3 py-3 text-center">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {(() => {
+                          const filtered = behaviorList.filter((b) => {
+                            if (isAttendanceOnlyRecord(b)) return false;
+                            const matchedStudent = students.find(
+                              (s) => String(s.Student_ID || '').toLowerCase() === String(b.Student_ID || '').toLowerCase()
+                            );
+                            const searchMatch =
+                              !behaviorSearch ||
+                              String(b.Student_ID || '').toLowerCase().includes(behaviorSearch.toLowerCase()) ||
+                              String(b.Remark || '').toLowerCase().includes(behaviorSearch.toLowerCase()) ||
+                              (matchedStudent && String(matchedStudent.Student_Name || '').toLowerCase().includes(behaviorSearch.toLowerCase()));
+
+                            const teacherAssignedList = parseAssignedClasses(teacherUser?.Assigned_Class);
+                            let classMatch = false;
+
+                            if (teacherAssignedList.length > 0) {
+                              if (behaviorClassFilter !== 'all') {
+                                const target = behaviorClassFilter.toLowerCase();
+                                classMatch =
                                   String(b.Class || '').toLowerCase() === target ||
                                   getClassName(b.Class).toLowerCase() === target ||
                                   getClassName(b.Class).toLowerCase() === getClassName(target).toLowerCase() ||
@@ -13522,152 +13703,150 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                                     String(matchedStudent?.Class || '').toLowerCase() === target ||
                                     getClassName(matchedStudent?.Class).toLowerCase() === target ||
                                     getClassName(matchedStudent?.Class).toLowerCase() === getClassName(target).toLowerCase()
-                                  ))
-                                );
-                              });
+                                  ));
+                              } else {
+                                classMatch = teacherAssignedList.some((ac) => {
+                                  const target = ac.toLowerCase();
+                                  return (
+                                    String(b.Class || '').toLowerCase() === target ||
+                                    getClassName(b.Class).toLowerCase() === target ||
+                                    getClassName(b.Class).toLowerCase() === getClassName(target).toLowerCase() ||
+                                    (Boolean(matchedStudent) && (
+                                      String(matchedStudent?.Class || '').toLowerCase() === target ||
+                                      getClassName(matchedStudent?.Class).toLowerCase() === target ||
+                                      getClassName(matchedStudent?.Class).toLowerCase() === getClassName(target).toLowerCase()
+                                    ))
+                                  );
+                                });
+                              }
+                            } else {
+                              const effectiveClassTarget = behaviorClassFilter !== 'all' ? behaviorClassFilter.toLowerCase() : null;
+                              classMatch = !effectiveClassTarget ||
+                                String(b.Class || '').toLowerCase() === effectiveClassTarget ||
+                                getClassName(b.Class).toLowerCase() === effectiveClassTarget ||
+                                getClassName(b.Class).toLowerCase() === getClassName(effectiveClassTarget).toLowerCase() ||
+                                (Boolean(matchedStudent) && (
+                                  String(matchedStudent?.Class || '').toLowerCase() === effectiveClassTarget ||
+                                  getClassName(matchedStudent?.Class).toLowerCase() === effectiveClassTarget ||
+                                  getClassName(matchedStudent?.Class).toLowerCase() === getClassName(effectiveClassTarget).toLowerCase()
+                                ));
                             }
-                          } else {
-                            const effectiveClassTarget = behaviorClassFilter !== 'all' ? behaviorClassFilter.toLowerCase() : null;
-                            classMatch = !effectiveClassTarget ||
-                              String(b.Class || '').toLowerCase() === effectiveClassTarget ||
-                              getClassName(b.Class).toLowerCase() === effectiveClassTarget ||
-                              getClassName(b.Class).toLowerCase() === getClassName(effectiveClassTarget).toLowerCase() ||
-                              (Boolean(matchedStudent) && (
-                                String(matchedStudent?.Class || '').toLowerCase() === effectiveClassTarget ||
-                                getClassName(matchedStudent?.Class).toLowerCase() === effectiveClassTarget ||
-                                getClassName(matchedStudent?.Class).toLowerCase() === getClassName(effectiveClassTarget).toLowerCase()
-                              ));
+
+                            const dateMatch =
+                              !behaviorDateFilter ||
+                              String(b.Date || '').includes(behaviorDateFilter) ||
+                              String(b.Date || '') === behaviorDateFilter;
+
+                            return searchMatch && classMatch && dateMatch;
+                          });
+
+                          if (filtered.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                                  <i className="fa-solid fa-star text-2xl mb-2 block text-purple-300"></i>
+                                  कोई आचरण या स्वच्छता लॉग नहीं मिला। ऊपर &ldquo;+ छात्र का आचरण दर्ज करें&rdquo; पर क्लिक करें।
+                                </td>
+                              </tr>
+                            );
                           }
 
-                          const dateMatch =
-                            !behaviorDateFilter ||
-                            String(b.Date || '').includes(behaviorDateFilter) ||
-                            String(b.Date || '') === behaviorDateFilter;
+                          return filtered.map((rec, idx) => {
+                            const matchedStudent = students.find(
+                              (s) => String(s.Student_ID || '').toLowerCase() === String(rec.Student_ID || '').toLowerCase()
+                            );
 
-                          return searchMatch && classMatch && dateMatch;
-                        });
-
-                        if (filtered.length === 0) {
-                          return (
-                            <tr>
-                              <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                                <i className="fa-solid fa-clipboard-question text-2xl mb-2 block"></i>
-                                कोई आचरण रिकॉर्ड नहीं मिला। ऊपर से नया आचरण दर्ज करें अथवा फ़िल्टर बदलें।
-                              </td>
-                            </tr>
-                          );
-                        }
-
-                        return filtered.map((rec, idx) => {
-                          const matchedStudent = students.find(
-                            (s) => String(s.Student_ID || '').toLowerCase() === String(rec.Student_ID || '').toLowerCase()
-                          );
-
-                          return (
-                            <tr key={rec.Behavior_ID || idx} className="hover:bg-slate-50 transition-colors">
-                              <td className="px-3 py-3">
-                                <div className="flex items-center gap-2.5">
-                                  <StudentAvatar
-                                    student={matchedStudent}
-                                    photoUrl={matchedStudent ? getStudentPhoto(matchedStudent) : ''}
-                                    size="sm"
-                                  />
-                                  <div>
-                                    <div className="font-bold text-slate-900">
-                                      {matchedStudent?.Student_Name || rec.Student_ID || 'Student'}
-                                    </div>
-                                    <div className="text-[10px] text-slate-400 font-mono">
-                                      ID: {rec.Student_ID}
+                            return (
+                              <tr key={rec.Behavior_ID || idx} className="hover:bg-slate-50 transition-colors">
+                                <td className="px-3 py-3">
+                                  <div className="flex items-center gap-2.5">
+                                    <StudentAvatar
+                                      student={matchedStudent}
+                                      photoUrl={matchedStudent ? getStudentPhoto(matchedStudent) : ''}
+                                      size="sm"
+                                    />
+                                    <div>
+                                      <div className="font-bold text-slate-900">
+                                        {matchedStudent?.Student_Name || rec.Student_ID || 'Student'}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 font-mono">
+                                        ID: {rec.Student_ID}
+                                      </div>
                                     </div>
                                   </div>
-                                </div>
-                              </td>
+                                </td>
 
-                              <td className="px-3 py-3 whitespace-nowrap font-semibold text-blue-900">
-                                Class {getClassName(rec.Class || matchedStudent?.Class)}
-                              </td>
+                                <td className="px-3 py-3 whitespace-nowrap font-semibold text-blue-900">
+                                  Class {getClassName(rec.Class || matchedStudent?.Class)}
+                                </td>
 
-                              <td className="px-3 py-3 text-slate-500 whitespace-nowrap">
-                                {formatDate(rec.Date)}
-                              </td>
+                                <td className="px-3 py-3 text-slate-500 whitespace-nowrap">
+                                  {formatDate(rec.Date)}
+                                </td>
 
-                              <td className="px-3 py-3 text-center whitespace-nowrap">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                    isBehaviorPresent(rec)
-                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                      : 'bg-rose-100 text-rose-800 border border-rose-300'
-                                  }`}
-                                >
-                                  <i className={`fa-solid ${isBehaviorPresent(rec) ? 'fa-check' : 'fa-xmark'}`}></i>
-                                  <span>{isBehaviorPresent(rec) ? 'उपस्थित (Present)' : 'अनुपस्थित (Absent)'}</span>
-                                </span>
-                              </td>
+                                <td className="px-3 py-3 text-center">
+                                  <div className="flex items-center justify-center gap-1.5 text-[11px]">
+                                    <span
+                                      title={rec.Is_Bathed ? 'स्नान किया (Bathed)' : 'स्नान नहीं किया'}
+                                      className={`px-1.5 py-0.5 rounded ${
+                                        rec.Is_Bathed ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-400 line-through'
+                                      }`}
+                                    >
+                                      🚿 स्नान
+                                    </span>
+                                    <span
+                                      title={rec.Uniform_clean ? 'साफ ड्रेस (Clean Uniform)' : 'ड्रेस गंदी'}
+                                      className={`px-1.5 py-0.5 rounded ${
+                                        rec.Uniform_clean ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400 line-through'
+                                      }`}
+                                    >
+                                      👕 ड्रेस
+                                    </span>
+                                    <span
+                                      title={rec.Nails_Clean ? 'नाखून कटे (Nails Clean)' : 'नाखून बड़े'}
+                                      className={`px-1.5 py-0.5 rounded ${
+                                        rec.Nails_Clean ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-400 line-through'
+                                      }`}
+                                    >
+                                      ✂️ नाखून
+                                    </span>
+                                  </div>
+                                </td>
 
-                              <td className="px-3 py-3 text-center">
-                                <div className="flex items-center justify-center gap-1.5 text-[11px]">
-                                  <span
-                                    title={rec.Is_Bathed ? 'स्नान किया (Bathed)' : 'स्नान नहीं किया'}
-                                    className={`px-1.5 py-0.5 rounded ${
-                                      rec.Is_Bathed ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-400 line-through'
-                                    }`}
-                                  >
-                                    🚿 स्नान
+                                <td className="px-3 py-3 text-center">
+                                  <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold text-[11px]">
+                                    {rec.Good_Manners || (rec.Discipline ? 'उत्कृष्ट' : 'सुधार आवश्यक')}
                                   </span>
-                                  <span
-                                    title={rec.Uniform_clean ? 'साफ ड्रेस (Clean Uniform)' : 'ड्रेस गंदी'}
-                                    className={`px-1.5 py-0.5 rounded ${
-                                      rec.Uniform_clean ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400 line-through'
-                                    }`}
+                                </td>
+
+                                <td className="px-3 py-3 text-slate-700 max-w-xs truncate" title={rec.Remark}>
+                                  {rec.Remark || '—'}
+                                </td>
+
+                                <td className="px-3 py-3 text-center whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (matchedStudent) {
+                                        setSelectedBehaviorStudent(matchedStudent);
+                                        setBehaviorModalOpen(true);
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg text-xs border border-indigo-200 cursor-pointer"
                                   >
-                                    👕 ड्रेस
-                                  </span>
-                                  <span
-                                    title={rec.Nails_Clean ? 'नाखून कटे (Nails Clean)' : 'नाखून बड़े'}
-                                    className={`px-1.5 py-0.5 rounded ${
-                                      rec.Nails_Clean ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-400 line-through'
-                                    }`}
-                                  >
-                                    ✂️ नाखून
-                                  </span>
-                                </div>
-                              </td>
-
-                              <td className="px-3 py-3 text-center">
-                                <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold text-[11px]">
-                                  {rec.Good_Manners || (rec.Discipline ? 'उत्कृष्ट' : 'सुधार आवश्यक')}
-                                </span>
-                              </td>
-
-                              <td className="px-3 py-3 text-slate-700 max-w-xs truncate" title={rec.Remark}>
-                                {rec.Remark || '—'}
-                              </td>
-
-                              <td className="px-3 py-3 text-center whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (matchedStudent) {
-                                      setSelectedBehaviorStudent(matchedStudent);
-                                      setBehaviorModalOpen(true);
-                                    }
-                                  }}
-                                  className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg text-xs border border-indigo-200 cursor-pointer"
-                                >
-                                  अपडेट करें
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
+                                    अपडेट करें
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          });
+                        })()}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
-          </div>
-        )}
 
             {/* TAB 6: STAFF ATTENDANCE & QR CHECK-IN (स्टाफ हाजिरी) */}
             {teacherPortalTab === 'staff_attendance' && teacherUser && (
@@ -14096,6 +14275,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                 setQrScannerOpen(true);
               }}
               onOpenSheetSync={() => setSheetSyncModalOpen(true)}
+              onOpenParentAppQr={() => setParentAppQrModalOpen(true)}
               counts={{
                 students: filteredStudents.length,
                 homework: filteredHomework.length,
@@ -14249,16 +14429,27 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                         तुरंत खोलने के लिए किसी भी कार्ड पर क्लिक करें
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAcademicsInitialSubTab('my_teaching');
-                        handleSelectManagerTab('academics', true);
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 self-start sm:self-auto"
-                    >
-                      👨‍🏫 मेरी क्लासेस / विषय सेट करें (Manager Teaching) →
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setParentAppQrModalOpen(true)}
+                        className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                        title="नोटिस बोर्ड, फीस स्लिप और PTM के लिए Parent App QR Poster खोलें"
+                      >
+                        <i className="fa-solid fa-qrcode text-amber-400"></i>
+                        <span>📱 Parent App QR Card</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAcademicsInitialSubTab('my_teaching');
+                          handleSelectManagerTab('academics', true);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                      >
+                        👨‍🏫 मेरी क्लासेस / विषय सेट करें (Manager Teaching) →
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -15056,13 +15247,17 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                 {/* Manager Behavior Quick KPI Metric strip */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1">
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-slate-500 font-bold uppercase block">Filtered Records</span>
+                    <span className="text-[10px] text-slate-500 font-bold uppercase block">Behavior Logs</span>
                     <span className="text-base font-extrabold text-slate-900">{filteredManagerBehavior.length}</span>
                   </div>
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-emerald-700 font-bold uppercase block">Present Count</span>
-                    <span className="text-base font-extrabold text-emerald-900">
-                      {filteredManagerBehavior.filter((b) => b.Is_Present).length}
+                  <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 text-center">
+                    <span className="text-[10px] text-rose-700 font-bold uppercase block">Needs Care</span>
+                    <span className="text-base font-extrabold text-rose-900">
+                      {
+                        filteredManagerBehavior.filter(
+                          (b) => !b.Is_Bathed || !b.Nails_Clean || !b.Uniform_clean || !b.Discipline
+                        ).length
+                      }
                     </span>
                   </div>
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-center">
@@ -15274,22 +15469,20 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                                   onClick={() => {
                                     const parentMobile = matchedStudent?.Mobile_Number || matchedStudent?.Parent_Mobile || '';
                                     const cleanMobile = String(parentMobile).replace(/\D/g, '');
-                                    const cName = getClassName(rec.Class || matchedStudent?.Class);
 
                                     let msg = '';
                                     if (!rec.Is_Present) {
-                                      msg = `🏫 *School Daily Attendance Notification*\n` +
+                                      msg =
+                                        `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `👤 *Student:* ${studentName}\n` +
-                                        `🆔 *Student ID:* ${rec.Student_ID}\n` +
-                                        `📅 *Date:* ${rec.Date}\n` +
-                                        `📚 *Class:* ${cName}\n` +
+                                        `*Assalamualaikum, Respected Parent,*\n\n` +
+                                        `Please be informed that your ward *${studentName}* (ID: ${rec.Student_ID}) has been marked *Absent* on *${rec.Date}*.\n\n` +
+                                        `• *Status:* ❌ Absent (Conduct assessment is not applicable today.)\n` +
+                                        (rec.Remark ? `• *Note:* ${rec.Remark}\n` : '') +
+                                        `\n_(किसी आवश्यक कारणवश अनुपस्थिति होने पर कृपया विद्यालय कार्यालय को सूचित करें।)_\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `• Attendance: ❌ Absent (अनुपस्थित)\n` +
-                                        `• Note: छात्र आज विद्यालय में अनुपस्थित रहा। आचरण व स्वच्छता मूल्यांकन लागू नहीं है।\n` +
-                                        (rec.Remark ? `• Teacher Remark: ${rec.Remark}\n` : '') +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `_Sent via School Portal._`;
+                                        `_Warm Regards,_\n` +
+                                        `*Administration Office — E.V.S. Public School*`;
                                     } else {
                                       let pts = 0;
                                       if (rec.Is_Present) pts++;
@@ -15298,26 +15491,27 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                                       if (rec.Uniform_clean) pts++;
                                       if (rec.Discipline) pts++;
 
-                                      msg = `🏫 *School Daily Student Behavior & Hygiene Report*\n` +
+                                      msg =
+                                        `*E.V.S. PUBLIC SCHOOL — Daily Behavior & Hygiene Report*\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `👤 *Student:* ${studentName}\n` +
-                                        `🆔 *Student ID:* ${rec.Student_ID}\n` +
+                                        `*Assalamualaikum, Respected Parent,*\n\n` +
+                                        `Please find today's conduct and hygiene report for your ward:\n\n` +
+                                        `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
                                         `📅 *Date:* ${rec.Date}\n` +
-                                        `📚 *Class:* ${cName}\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `📋 *Daily Check Parameters:*\n` +
-                                        `• Attendance: ✅ Present\n` +
-                                        `• Morning Bath: ${rec.Is_Bathed ? '✅ Done' : '❌ Incomplete'}\n` +
-                                        `• Clean Nails: ${rec.Nails_Clean ? '✅ Clean & Trimmed' : '❌ Needs Trimming'}\n` +
-                                        `• School Uniform: ${rec.Uniform_clean ? '✅ Clean & Neat' : '❌ Needs Attention'}\n` +
-                                        `• Good Manners: ${rec.Good_Manners || (rec.Discipline ? 'Respectful' : 'Needs guidance')}\n` +
-                                        `• Classroom Discipline: ${rec.Discipline ? '✅ Well Behaved' : '⚠️ Attention Needed'}\n` +
-                                        (rec.Remark ? `• Teacher Remark: ${rec.Remark}\n` : '') +
+                                        `• *Attendance:* ✅ Present\n` +
+                                        `• *Morning Hygiene:* ${rec.Is_Bathed ? '✅ Proper' : '⚠️ Needs Care'}\n` +
+                                        `• *Clean Nails:* ${rec.Nails_Clean ? '✅ Clean & Trimmed' : '⚠️ Needs Trimming'}\n` +
+                                        `• *School Uniform:* ${rec.Uniform_clean ? '✅ Clean & Neat' : '⚠️ Needs Attention'}\n` +
+                                        `• *Good Manners:* ${rec.Good_Manners || (rec.Discipline ? 'Respectful' : 'Needs guidance')}\n` +
+                                        `• *Classroom Discipline:* ${rec.Discipline ? '✅ Well Behaved' : '⚠️ Attention Needed'}\n` +
+                                        (rec.Remark ? `• *Teacher Remark:* ${rec.Remark}\n` : '') +
+                                        `🌟 *Overall Score:* ${pts}/5\n` +
+                                        `💡 *Guidance:* ${getBehaviorFeedback(rec)}\n\n` +
+                                        `_(बच्चे के उत्तम आचरण व स्वच्छता में आपके सहयोग के लिए धन्यवाद।)_\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `🌟 *Overall Daily Score:* ${pts}/5\n` +
-                                        `💡 *Teacher / AI Feedback:* ${getBehaviorFeedback(rec)}\n` +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `_Sent via School Portal._`;
+                                        `_Warm Regards,_\n` +
+                                        `*Principal & Administration — E.V.S. Public School*`;
                                     }
 
                                     const encoded = encodeURIComponent(msg);
@@ -15899,6 +16093,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                       type="button"
                       onClick={() => {
                         setBulkAttendanceInitialClass('all');
+                        setBulkAttendanceInitialMode('attendance');
                         setBulkAttendanceModalOpen(true);
                       }}
                       className="px-3.5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
@@ -16644,6 +16839,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
                 behaviorRecords={behaviorList}
                 classOptions={classOptions}
                 initialClass={bulkAttendanceInitialClass || classOptions[0] || '1'}
+                initialRegisterMode={bulkAttendanceInitialMode}
                 teacherName={managerUser?.Name || teacherUser?.Name || 'School Manager'}
                 getClassName={getClassName}
                 getStudentPhoto={getStudentPhoto}
@@ -16742,6 +16938,7 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
             setSelectedBehaviorStudent(null);
           }}
           student={selectedBehaviorStudent}
+          behaviorRecords={behaviorList}
           onSaveBehavior={handleSaveStudentBehavior}
           teacherName={teacherUser?.Name || managerUser?.Name || 'School Teacher'}
           getClassName={getClassName}
@@ -17349,6 +17546,18 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
         <InstallAppModal
           isOpen={showInstallModal}
           onClose={() => setShowInstallModal(false)}
+          canPromptInstall={canPromptInstall}
+          onTriggerNativeInstall={triggerInstall}
+          isStandalone={isStandaloneApp}
+          isIOS={isIOSDevice}
+          isInAppBrowser={isInAppBrowser}
+        />
+
+        {/* Dedicated Printable Parent App QR Code Card & Notice Poster Modal */}
+        <ParentAppQRModal
+          isOpen={parentAppQrModalOpen}
+          onClose={() => setParentAppQrModalOpen(false)}
+          schoolName="E.V.S. PUBLIC SCHOOL"
         />
 
         {/* School Official Staff Attendance QR Code Poster Modal */}
@@ -17371,21 +17580,6 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
           />
         )}
       </Suspense>
-
-      {/* Floating iPhone Quick Install Pill - Only on Home screen */}
-      {isIOSDevice && !isStandaloneApp && activeTab === 'home' && (
-        <aside
-          aria-label="iPhone App Install"
-          onClick={() => setShowInstallModal(true)}
-          className="fixed bottom-5 right-4 z-40 bg-[#0c2340] hover:bg-slate-900 text-amber-300 border-2 border-amber-400 px-4 py-2.5 rounded-full shadow-2xl flex items-center gap-2.5 text-xs font-black cursor-pointer backdrop-blur-sm transition-all transform active:scale-95"
-        >
-          <div className="w-6 h-6 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-xs">
-            <i className="fa-brands fa-apple"></i>
-          </div>
-          <span>iPhone में App Install करें</span>
-          <i className="fa-solid fa-circle-arrow-right text-amber-400"></i>
-        </aside>
-      )}
 
       {/* Continuous Floating Social Media Bar - Only on Home screen to avoid blocking work screens */}
       {activeTab === 'home' && (
@@ -17411,14 +17605,17 @@ _E.V.S. Public School - Striving for Character & Academic Excellence_`;
           </div>
 
           <div className="flex items-center gap-4 text-slate-400 text-[11px] flex-wrap justify-center sm:justify-end">
-            <button
-              onClick={() => setShowInstallModal(true)}
-              className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              title="iPhone व Android में ऐप इंस्टॉल करें"
-            >
-              <i className="fa-brands fa-apple text-sm"></i>
-              <span>iPhone / Android App</span>
-            </button>
+            {!isStandaloneApp && !isAppInstalled && (
+              <button
+                type="button"
+                onClick={handleInstallAppClick}
+                className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Install E.V.S. School App on Android or iPhone"
+              >
+                <i className="fa-solid fa-download text-xs"></i>
+                <span>Install School App</span>
+              </button>
+            )}
 
             <button
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

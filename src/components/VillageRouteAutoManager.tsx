@@ -581,7 +581,14 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
                             {s.Parent_Mobile ? (
                               <a
                                 href={`https://wa.me/91${String(s.Parent_Mobile).replace(/\D/g, '')}?text=${encodeURIComponent(
-                                  `आदरणीय अभिभावक, ई.वी.एस. पब्लिक स्कूल वैन/ऑटो सेवा: आपके पाल्य ${s.Student_Name} (गांव: ${v}) का ऑटो शुल्क विवरण।`
+                                  `*E.V.S. PUBLIC SCHOOL — School Transport Notice*\n` +
+                                    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                    `*Assalamualaikum, Respected Parent,*\n\n` +
+                                    `This is a polite update regarding the school transport / van details for your ward *${s.Student_Name}*${s.Student_ID ? ` (ID: ${s.Student_ID})` : ''} (Route / Village: ${v}).\n\n` +
+                                    `_(कृपया वैन/ऑटो शुल्क संबंधी जानकारी के लिए विद्यालय कार्यालय से संपर्क करें।)_\n` +
+                                    `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                    `_Warm Regards,_\n` +
+                                    `*Transport Office — E.V.S. Public School*`
                                 )}`}
                                 target="_blank"
                                 rel="noreferrer"
