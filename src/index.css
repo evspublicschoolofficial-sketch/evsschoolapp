@@ -425,7 +425,12 @@
     print-color-adjust: exact;
   }
 
-  /* Single-Page A4 / Letter Print for Parent App QR Notice Card */
+  @page parent-qr {
+    size: A4 portrait;
+    margin: 5mm;
+  }
+
+  /* Single-Page Full-A4 Print for Parent App QR Notice Card */
   body.printing-parent-qr-card header,
   body.printing-parent-qr-card footer,
   body.printing-parent-qr-card .no-print,
@@ -445,9 +450,9 @@
   body.printing-parent-qr-card,
   body.printing-parent-qr-card #root,
   body.printing-parent-qr-card #root > *,
-  body.printing-parent-qr-card div:has(> #printable-parent-app-qr-card),
-  body.printing-parent-qr-card div:has(> div > #printable-parent-app-qr-card) {
+  body.printing-parent-qr-card div:has(#printable-parent-app-qr-card) {
     position: static !important;
+    display: block !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
@@ -456,22 +461,99 @@
     height: auto !important;
     background: #ffffff !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
     overflow: visible !important;
   }
 
   body.printing-parent-qr-card #printable-parent-app-qr-card {
-    display: block !important;
+    page: parent-qr;
+    display: flex !important;
+    flex-direction: column !important;
     visibility: visible !important;
     width: 100% !important;
-    max-width: 175mm !important;
-    margin: 8mm auto 0 auto !important;
+    max-width: 100% !important;
+    height: 282mm !important;
+    max-height: 282mm !important;
+    margin: 0 !important;
+    border-radius: 16px !important;
     box-shadow: none !important;
     background: #ffffff !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
     break-inside: avoid;
     page-break-inside: avoid;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-header {
+    padding: 9mm 8mm !important;
+    flex-shrink: 0 !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-header h1 {
+    font-size: 26pt !important;
+    line-height: 1.15 !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-header p {
+    font-size: 12pt !important;
+    margin-top: 2mm !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-body {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    padding: 8mm 10mm 7mm 10mm !important;
+    gap: 0 !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-headline h2 {
+    font-size: 21pt !important;
+    line-height: 1.2 !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-headline p {
+    font-size: 15pt !important;
+    margin-top: 1.5mm !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-frame {
+    margin: 0 auto !important;
+    padding: 5mm !important;
+    border-width: 4px !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-frame img {
+    width: 98mm !important;
+    height: 98mm !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-steps {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5mm !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-steps > div {
+    padding: 5mm !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-steps > div p {
+    font-size: 10.5pt !important;
+    line-height: 1.35 !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-footer {
+    padding-top: 4mm !important;
+  }
+
+  body.printing-parent-qr-card #printable-parent-app-qr-card .qr-print-footer .qr-print-url {
+    font-size: 13pt !important;
+    padding: 2mm 5mm !important;
   }
 }
 

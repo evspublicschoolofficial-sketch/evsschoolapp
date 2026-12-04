@@ -46,7 +46,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
     if (!isOpen || !effectiveUrl) return;
     let cancelled = false;
     QRCode.toDataURL(effectiveUrl, {
-      width: 560,
+      width: 800,
       margin: 2,
       color: {
         dark: '#000000',
@@ -231,7 +231,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             className="bg-white rounded-3xl border-4 border-[#0c2340] shadow-lg overflow-hidden mx-auto max-w-xl"
           >
             {/* Card School Header */}
-            <div className="bg-[#0c2340] text-white px-6 py-5 text-center border-b-4 border-amber-400">
+            <div className="bg-[#0c2340] text-white px-6 py-5 text-center border-b-4 border-amber-400 qr-print-header">
               <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-amber-400 text-[#0c2340] text-[10px] font-black uppercase tracking-widest mb-2">
                 <i className="fa-solid fa-mobile-screen-button"></i>
                 <span>Official Parent Mobile App</span>
@@ -243,9 +243,9 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             </div>
 
             {/* Card Body */}
-            <div className="px-6 py-6 sm:px-8 sm:py-7 text-center space-y-5 bg-white">
+            <div className="px-6 py-6 sm:px-8 sm:py-7 text-center space-y-5 bg-white qr-print-body">
               {/* Bilingual Main Headline */}
-              <div className="space-y-1">
+              <div className="space-y-1 qr-print-headline">
                 <h2 className="text-lg sm:text-xl font-black text-[#0c2340] leading-tight">
                   Scan to Open &amp; Install School App
                 </h2>
@@ -255,7 +255,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               </div>
 
               {/* High-Contrast QR Frame */}
-              <div className="inline-flex flex-col items-center justify-center p-4 bg-white rounded-3xl border-4 border-[#0c2340] shadow-sm">
+              <div className="inline-flex flex-col items-center justify-center p-4 bg-white rounded-3xl border-4 border-[#0c2340] shadow-sm qr-print-frame">
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
@@ -270,7 +270,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               </div>
 
               {/* Bilingual 2-Step Instructions */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left qr-print-steps">
                 <div className="p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="w-6 h-6 rounded-full bg-[#0c2340] text-amber-300 font-black text-xs flex items-center justify-center shrink-0">
@@ -307,11 +307,11 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               </div>
 
               {/* Portal Benefits & Link Strip */}
-              <div className="pt-3 border-t-2 border-dashed border-slate-300 space-y-1.5">
+              <div className="pt-3 border-t-2 border-dashed border-slate-300 space-y-1.5 qr-print-footer">
                 <div className="text-[11px] font-bold text-slate-700">
                   Attendance • Homework • Fee Receipts • Report Cards • Live Van GPS
                 </div>
-                <div className="text-[11px] font-mono font-bold text-[#0c2340] break-all bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 inline-block">
+                <div className="text-[11px] font-mono font-bold text-[#0c2340] break-all bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 inline-block qr-print-url">
                   {effectiveUrl}
                 </div>
               </div>
