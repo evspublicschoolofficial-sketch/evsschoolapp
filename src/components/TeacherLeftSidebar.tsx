@@ -15,7 +15,8 @@ export type TeacherTabId =
   | 'weekly_tests'
   | 'report_card'
   | 'seating_plan'
-  | 'timetable';
+  | 'timetable'
+  | 'fee_recovery';
 
 export interface TeacherMenuItemMeta {
   id: Exclude<TeacherTabId, 'home'>;
@@ -194,6 +195,17 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     accentText: 'text-orange-800',
     keywords: 'notices holiday announcement सूचना अवकाश',
   },
+  {
+    id: 'fee_recovery',
+    category: 'school',
+    titleEn: 'Fee Recovery CRM',
+    titleHi: 'फीस वसूली (Fee Recovery)',
+    subtitleHi: 'बकाया कॉल, WhatsApp व फॉलो-अप',
+    iconClass: 'fa-solid fa-hand-holding-dollar',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'fee recovery dues call whatsapp follow up fees बकाया वसूली फीस',
+  },
 ];
 
 interface TeacherLeftSidebarProps {
@@ -206,6 +218,8 @@ interface TeacherLeftSidebarProps {
   onOpenFindStudent: () => void;
   onRefreshData: () => void;
   isRefreshing: boolean;
+  canAccessFeeRecovery?: boolean;
+  effectiveRecoveryRole?: 'admin' | 'fee_incharge' | 'class_teacher' | 'none';
   counts: {
     pendingAssignmentsCount?: number;
     staffPresent: boolean;
@@ -214,6 +228,7 @@ interface TeacherLeftSidebarProps {
     behaviorCount: number;
     assignedRoomsLabel: string;
     noticesCount: number;
+    recoveryDueCount?: number;
   };
 }
 
@@ -227,6 +242,8 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
   onOpenFindStudent,
   onRefreshData,
   isRefreshing,
+  canAccessFeeRecovery = false,
+  effectiveRecoveryRole = 'none',
   counts,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -275,22 +292,28 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
         return `${counts.noticesCount}`;
       case 'timetable':
         return 'Mon–Sat';
+      case 'fee_recovery':
+        if (effectiveRecoveryRole === 'fee_incharge') return 'Incharge';
+        return counts.recoveryDueCount !== undefined ? `${counts.recoveryDueCount} Due` : 'Class';
       default:
         return '';
     }
   };
 
   const filteredItems = useMemo(() => {
+    const allowedItems = TEACHER_MENU_ITEMS.filter(
+      (item) => item.id !== 'fee_recovery' || canAccessFeeRecovery
+    );
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return TEACHER_MENU_ITEMS;
-    return TEACHER_MENU_ITEMS.filter(
+    if (!q) return allowedItems;
+    return allowedItems.filter(
       (item) =>
         item.titleHi.toLowerCase().includes(q) ||
         item.titleEn.toLowerCase().includes(q) ||
         item.subtitleHi.toLowerCase().includes(q) ||
         item.keywords.toLowerCase().includes(q)
     );
-  }, [searchTerm]);
+  }, [searchTerm, canAccessFeeRecovery]);
 
   const handleChoose = (tab: TeacherTabId) => {
     onSelectTab(tab);

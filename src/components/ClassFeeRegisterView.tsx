@@ -6,6 +6,7 @@ import {
   calculateStudentSummary,
   getElapsedMonthsCount,
   getStudentHeadPaymentStatus,
+  isReversedFeeRecord,
   isStudentFeeExempt,
   normalizeStudentId,
 } from '../utils/feeCalculation';
@@ -14,7 +15,7 @@ import { getLocalDateYMD } from '../utils/localTime';
 const LEDGER_CHECKED_STORAGE_KEY = 'evs_ledger_reconciled_students_v1';
 
 type RegisterSubView = 'head_wise' | 'month_grid';
-type RegisterFilterMode = 'all' | 'unpaid' | 'paid' | 'unchecked';
+export type RegisterFilterMode = 'all' | 'unpaid' | 'zero_paid' | 'paid' | 'unchecked';
 
 interface MonthCellStatus {
   monthIndex: number; // 1 = Apr ... 12 = Mar
@@ -80,6 +81,8 @@ interface ClassFeeRegisterViewProps {
   getClassName?: (c: string | undefined | null) => string;
   onOpenAddFeeModal?: (studentId?: string) => void;
   onSelectStudentProfile?: (student: Student) => void;
+  initialFilterMode?: RegisterFilterMode;
+  filterEpoch?: number;
 }
 
 const MONTH_SHORTS = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
@@ -151,11 +154,19 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
   getClassName = (c) => c || 'N/A',
   onOpenAddFeeModal,
   onSelectStudentProfile,
+  initialFilterMode,
+  filterEpoch = 0,
 }) => {
   const [subView, setSubView] = useState<RegisterSubView>('head_wise');
-  const [filterMode, setFilterMode] = useState<RegisterFilterMode>('all');
+  const [filterMode, setFilterMode] = useState<RegisterFilterMode>(initialFilterMode || 'all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [exportStatusMsg, setExportStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialFilterMode) {
+      setFilterMode(initialFilterMode);
+    }
+  }, [initialFilterMode, filterEpoch]);
 
   // Checked / Verified state for manual ledger matching (stored locally in browser only)
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => {
@@ -209,6 +220,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
   const latestReceiptByStudent = useMemo(() => {
     const map = new Map<string, { recNo: string; dateStr: string; ts: number }>();
     feeRecords.forEach((r) => {
+      if (isReversedFeeRecord(r)) return;
       const sid = normalizeStudentId(r.Student_ID);
       if (!sid) return;
       if ((Number(r.Amount_Paid) || 0) <= 0) return;
@@ -378,6 +390,11 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
     return computeRegisterRowsForStudents(matching);
   }, [students, selectedClassInfo, getClassName, computeRegisterRowsForStudents]);
 
+  const classZeroPaidCount = useMemo(
+    () => classAllRows.filter((row) => row.totalPaid <= 0 && row.netBalance > 0).length,
+    [classAllRows]
+  );
+
   // Filtered rows inside selected class
   const displayedRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -387,6 +404,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
         if (!hay.includes(q)) return false;
       }
       if (filterMode === 'unpaid' && row.netBalance <= 0) return false;
+      if (filterMode === 'zero_paid' && (row.totalPaid > 0 || row.netBalance <= 0)) return false;
       if (filterMode === 'paid' && row.netBalance > 0) return false;
       if (filterMode === 'unchecked' && checkedMap[row.studentKey]) return false;
       return true;
@@ -1232,11 +1250,12 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
             </div>
 
             {/* Quick Status Filter */}
-            <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 text-xs">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 text-xs">
               {(
                 [
                   { id: 'all', label: `All (${classAllRows.length})` },
                   { id: 'unpaid', label: '🔴 बकाया' },
+                  { id: 'zero_paid', label: `🚫 ₹0 जमा (${classZeroPaidCount})` },
                   { id: 'paid', label: '🟢 जमा' },
                   { id: 'unchecked', label: '⬜ मिलान शेष' },
                 ] as const
@@ -1247,7 +1266,11 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                   onClick={() => setFilterMode(opt.id)}
                   className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-all ${
                     filterMode === opt.id
-                      ? 'bg-blue-900 text-white'
+                      ? opt.id === 'zero_paid'
+                        ? 'bg-red-800 text-white'
+                        : 'bg-blue-900 text-white'
+                      : opt.id === 'zero_paid' && classZeroPaidCount > 0
+                      ? 'text-red-800 bg-rose-50 hover:bg-rose-100'
                       : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >

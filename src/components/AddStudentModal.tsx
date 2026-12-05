@@ -360,16 +360,18 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
       };
 
       const monthlyDiscNum = feeDiscount ? Math.max(0, Math.round(parseFloat(feeDiscount) || 0)) : 0;
-      tagStudentWaiver(
-        sId,
-        isFeeWaived,
-        isFeeWaived
-          ? 'Tuition Fee Waived (केवल ट्यूशन फीस माफ)'
-          : monthlyDiscNum > 0
-          ? `स्थायी मासिक छूट ₹${monthlyDiscNum}/माह`
-          : '',
-        isFeeWaived ? 0 : monthlyDiscNum
-      );
+      if (studentToEdit || isFeeWaived || monthlyDiscNum > 0) {
+        tagStudentWaiver(
+          sId,
+          isFeeWaived,
+          isFeeWaived
+            ? 'Tuition Fee Waived (केवल ट्यूशन फीस माफ)'
+            : monthlyDiscNum > 0
+            ? `स्थायी मासिक छूट ₹${monthlyDiscNum}/माह`
+            : '',
+          isFeeWaived ? 0 : monthlyDiscNum
+        );
+      }
 
       const result: any = await onStudentAdded(newStudent, sendWelcomeWhatsApp);
       setIsSubmitting(false);

@@ -2,7 +2,12 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Student, FeeCollectionRecord, StudentBehaviorRecord, FeePromiseRecord } from '../types';
 import { StudentAvatar } from './StudentAvatar';
-import { computeStudentFeeMetrics, computeSchoolFeeTotals, computeWaivedStudentsSummary } from '../utils/feeCalculation';
+import {
+  computeStudentFeeMetrics,
+  computeSchoolFeeTotals,
+  computeWaivedStudentsSummary,
+  computeCurrentMonthFeeTriggerSummary,
+} from '../utils/feeCalculation';
 import { FREE_STUDENTS_UPDATED_EVENT, FEE_MASTER_UPDATED_EVENT, tagStudentWaiver } from '../utils/feeMaster';
 import {
   openWhatsappAlert,
@@ -125,7 +130,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const [activeModal, setActiveModal] = useState<ManagerModalType>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [classFilter, setClassFilter] = useState<string>('all');
-  const [feeTab, setFeeTab] = useState<'collected' | 'pending' | 'waived'>('collected');
+  const [feeTab, setFeeTab] = useState<'collected' | 'pending' | 'neverPaid' | 'waived'>('collected');
   const [attendanceDateTab, setAttendanceDateTab] = useState<'today' | 'recent'>('today');
   const [syncingStudentId, setSyncingStudentId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState<boolean>(false);
@@ -344,13 +349,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     return computeWaivedStudentsSummary(students, feeRecords);
   }, [students, feeRecords, waiverVersion]);
 
+  const monthTriggerSummary = useMemo(() => {
+    return computeCurrentMonthFeeTriggerSummary(students, feeRecords);
+  }, [students, feeRecords, waiverVersion]);
+
   // Pending Fees List: Students with unpaid dues (calculated per individual student)
   const pendingFeesList = useMemo(() => {
-    const list: { student: Student; pendingAmount: number; lastDate?: string }[] = [];
+    const list: { student: Student; pendingAmount: number; totalPaid: number; lastDate?: string }[] = [];
     students.forEach((st) => {
       const metrics = computeStudentFeeMetrics(st, feeRecords);
       if (metrics.hasDues) {
-        list.push({ student: st, pendingAmount: metrics.dueBalance });
+        list.push({ student: st, pendingAmount: metrics.dueBalance, totalPaid: metrics.totalPaid || 0 });
       }
     });
     return list.sort((a, b) => b.pendingAmount - a.pendingAmount);
@@ -862,6 +871,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     });
   }, [pendingFeesList, searchTerm, classFilter]);
 
+  // Filtered Zero-Paid (Never Paid Any Fee Till Date) Students for Card 2 Modal
+  const filteredNeverPaidFees = useMemo(() => {
+    return filteredPendingFees.filter((item) => (item.totalPaid || 0) <= 0);
+  }, [filteredPendingFees]);
+
   // Filtered Waived Students for Card 2 Modal ('waived' sub-tab)
   const filteredWaivedStudents = useMemo(() => {
     return waivedSummary.waivedStudents.filter(({ student }) => {
@@ -1116,15 +1130,24 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             <div className="mt-1 text-xs text-slate-700 font-medium flex items-center gap-1.5 flex-wrap tabular-nums">
               <span className="text-[#e11d48] font-bold">₹{formatIndianCurrency(totalPendingAmount)}</span>
               <span>Pending</span>
+              <span className="text-[10px] font-bold text-slate-500">
+                ({monthTriggerSummary.sessionRangeLabel} तक · {monthTriggerSummary.pendingStudentsCount} छात्र)
+              </span>
               {schoolFeeTotals.totalAdvance > 0 && (
                 <span className="text-[#4f46e5] font-bold text-[11px]">
                   · ₹{formatIndianCurrency(schoolFeeTotals.totalAdvance)} Advance
                 </span>
               )}
             </div>
-            <div className="mt-1.5 text-[11px] font-semibold text-[#b45309] bg-[#fef3c7] px-2 py-0.5 rounded-md inline-block tabular-nums">
-              <span>
-                फीस माफी: <strong>{waivedSummary.totalWaivedStudents} छात्र</strong> (₹{formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+              <span className="text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
+                📅 {monthTriggerSummary.currentMonthShort} ट्रिगर: {monthTriggerSummary.triggeredStudentsCount} छात्र (₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)})
+              </span>
+              <span className="text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                🚫 ₹0 जमा: {monthTriggerSummary.neverPaidCount} छात्र
+              </span>
+              <span className="text-[#b45309] bg-[#fef3c7] px-2 py-0.5 rounded-md">
+                माफी: {waivedSummary.totalWaivedStudents} (₹{formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})
               </span>
             </div>
           </div>
@@ -1391,39 +1414,51 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
                 {/* Sub-tabs for Fees Modal */}
                 {activeModal === 'feesOverview' && (
-                  <div className="flex flex-wrap bg-slate-200/80 p-0.5 rounded-xl text-xs font-bold shrink-0">
+                  <div className="flex flex-wrap bg-slate-200/80 p-0.5 rounded-xl text-xs font-bold shrink-0 gap-0.5">
                     <button
                       type="button"
                       onClick={() => setFeeTab('collected')}
-                      className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
                         feeTab === 'collected'
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      ✓ जमा शुल्क ({filteredCollectedFees.length})
+                      ✓ जमा ({filteredCollectedFees.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setFeeTab('pending')}
-                      className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
                         feeTab === 'pending'
                           ? 'bg-rose-600 text-white shadow-xs'
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      ⚠ बकाया शुल्क ({filteredPendingFees.length})
+                      ⚠ बकाया ({filteredPendingFees.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFeeTab('neverPaid')}
+                      className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                        feeTab === 'neverPaid'
+                          ? 'bg-red-800 text-white shadow-xs'
+                          : 'text-red-800 bg-red-50/70 hover:bg-red-100'
+                      }`}
+                      title="वे छात्र जिनकी पूरे सत्र में अभी तक ₹0 फीस जमा हुई है"
+                    >
+                      🚫 ₹0 जमा ({filteredNeverPaidFees.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setFeeTab('waived')}
-                      className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
                         feeTab === 'waived'
                           ? 'bg-amber-500 text-slate-950 shadow-xs'
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      🎁 फीस माफी ({filteredWaivedStudents.length})
+                      🎁 माफी ({filteredWaivedStudents.length})
                     </button>
                   </div>
                 )}
@@ -1710,6 +1745,66 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
               {/* ================================================================= */}
               {activeModal === 'feesOverview' && (
                 <>
+                  {/* Current-Month Triggered Fee & Zero-Paid Quick Summary Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
+                      <div className="text-[10px] font-bold text-indigo-800 uppercase">
+                        📅 {monthTriggerSummary.currentMonthName} ट्रिगर
+                      </div>
+                      <div className="text-sm font-black text-indigo-950 mt-0.5">
+                        ₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)}
+                      </div>
+                      <div className="text-[10px] text-indigo-700 font-semibold">
+                        {monthTriggerSummary.triggeredStudentsCount} सक्रिय छात्र
+                        {monthTriggerSummary.waivedStudentsCount > 0 ? ` (${monthTriggerSummary.waivedStudentsCount} माफ)` : ''}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                        ✓ {monthTriggerSummary.currentMonthShort} जमा (Triggered)
+                      </div>
+                      <div className="text-sm font-black text-emerald-900 mt-0.5">
+                        ₹{formatIndianCurrency(monthTriggerSummary.collectedThisMonthFromTrigger)}
+                      </div>
+                      <div className="text-[10px] text-emerald-700 font-semibold">
+                        {monthTriggerSummary.paidThisMonthCount} छात्र पूर्ण जमा
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                      <div className="text-[10px] font-bold text-amber-800 uppercase">
+                        ⏳ {monthTriggerSummary.currentMonthShort} बाकी (Triggered)
+                      </div>
+                      <div className="text-sm font-black text-amber-950 mt-0.5">
+                        ₹{formatIndianCurrency(monthTriggerSummary.pendingThisMonthFromTrigger)}
+                      </div>
+                      <div className="text-[10px] text-amber-800 font-semibold">
+                        {monthTriggerSummary.pendingThisMonthCount} छात्र शेष
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setFeeTab('neverPaid')}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        feeTab === 'neverPaid'
+                          ? 'bg-red-800 border-red-900 text-white shadow-sm'
+                          : 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-950'
+                      }`}
+                    >
+                      <div className={`text-[10px] font-bold uppercase ${feeTab === 'neverPaid' ? 'text-rose-200' : 'text-rose-800'}`}>
+                        🚫 अभी तक ₹0 जमा →
+                      </div>
+                      <div className="text-sm font-black mt-0.5">
+                        {monthTriggerSummary.neverPaidCount} छात्र
+                      </div>
+                      <div className={`text-[10px] font-semibold ${feeTab === 'neverPaid' ? 'text-rose-100' : 'text-rose-700'}`}>
+                        बकाया: ₹{formatIndianCurrency(monthTriggerSummary.neverPaidTotalDue)}
+                      </div>
+                    </button>
+                  </div>
+
                   {feeTab === 'collected' ? (
                     <div>
                       <div className="mb-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between">
@@ -1910,26 +2005,51 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : (
+                  ) : (() => {
+                    const isZeroPaidTab = feeTab === 'neverPaid';
+                    const activePendingRows = isZeroPaidTab ? filteredNeverPaidFees : filteredPendingFees;
+                    const activeTabTotalDue = activePendingRows.reduce((s, r) => s + r.pendingAmount, 0);
+
+                    return (
                     <div>
-                      <div className="mb-3 px-3 py-2 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2">
+                      <div className={`mb-3 px-3 py-2 border rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        isZeroPaidTab
+                          ? 'bg-red-50 border-red-300 text-red-950'
+                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}>
                         <span>
-                          <strong>बकाया शुल्क सूची (Pending Dues List):</strong> कुल बकाया ₹{formatIndianCurrency(totalPendingAmount)} · 1-क्लिक में अभिभावक को WhatsApp रिमाइंडर भेजें
+                          {isZeroPaidTab ? (
+                            <>
+                              <strong>🚫 अभी तक ₹0 जमा (एक भी पैसा जमा नहीं):</strong> कुल बकाया ₹{formatIndianCurrency(activeTabTotalDue)} · इन अभिभावकों ने सत्र में अभी तक एक भी रसीद जमा नहीं की है
+                            </>
+                          ) : (
+                            <>
+                              <strong>बकाया शुल्क सूची ({monthTriggerSummary.sessionRangeLabel} तक):</strong> कुल बकाया ₹{formatIndianCurrency(activeTabTotalDue)} · 1-क्लिक में अभिभावक को WhatsApp रिमाइंडर भेजें
+                            </>
+                          )}
                         </span>
                         <span className="text-[11px] font-bold">
-                          {filteredPendingFees.length} छात्र (Students with Dues)
+                          {activePendingRows.length} छात्र
                         </span>
                       </div>
 
-                      {filteredPendingFees.length === 0 ? (
+                      {activePendingRows.length === 0 ? (
                         <div className="text-center py-12 text-slate-400">
                           <i className="fa-solid fa-circle-check text-4xl mb-3 text-emerald-500"></i>
-                          <p className="font-semibold text-sm text-emerald-700">कोई बकाया नहीं! (No pending fees!)</p>
-                          <p className="text-xs mt-1">सभी चयनित छात्रों की फीस जमा है।</p>
+                          <p className="font-semibold text-sm text-emerald-700">
+                            {isZeroPaidTab
+                              ? 'शानदार! कोई ऐसा छात्र नहीं बचा जिसकी ₹0 फीस जमा हो।'
+                              : 'कोई बकाया नहीं! (No pending fees!)'}
+                          </p>
+                          <p className="text-xs mt-1">
+                            {isZeroPaidTab
+                              ? 'सभी चयनित छात्रों ने कम से कम कुछ न कुछ फीस जमा की है।'
+                              : 'सभी चयनित छात्रों की फीस जमा है।'}
+                          </p>
                         </div>
                       ) : (
                         <div className="space-y-2.5">
-                          {filteredPendingFees.map(({ student, pendingAmount }) => {
+                          {activePendingRows.map(({ student, pendingAmount, totalPaid }) => {
                             const phone = getStudentPhone(student);
                             const alertKey = `fee_${student.Student_ID}`;
                             const isSent = Boolean(sentAlertIds[alertKey]);
@@ -1965,6 +2085,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                         <span className="text-[10px] text-slate-500">
                                           Roll: {student.Roll_Number || 'N/A'}
                                         </span>
+                                        {(totalPaid || 0) <= 0 && (
+                                          <span className="text-[10px] font-black px-1.5 py-0.2 bg-red-100 text-red-900 border border-red-300 rounded">
+                                            🚫 ₹0 जमा
+                                          </span>
+                                        )}
                                         {activePromise && promiseState && promiseState !== 'cancelled' && promiseState !== 'fulfilled' && (
                                           <span
                                             className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
@@ -2176,7 +2301,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         </div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
                 </>
               )}
 

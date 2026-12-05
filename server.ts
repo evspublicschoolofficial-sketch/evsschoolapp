@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
@@ -290,6 +291,307 @@ function saveFeeWaiversCache() {
     fs.writeFileSync(FEE_WAIVERS_FILE, JSON.stringify(feeWaiversStore, null, 2), 'utf-8');
   } catch (e) {
     console.warn('Could not write fee waivers cache file:', e);
+  }
+}
+
+// =========================================================================
+// FEE RECOVERY MANAGEMENT MODULE PERSISTENCE & ROLE-BASED SECURITY
+// =========================================================================
+const STAFF_SESSION_SECRET_FILE = '/tmp/evs_staff_session_secret.txt';
+let STAFF_SESSION_SECRET = process.env.EVS_SESSION_SECRET || '';
+if (!STAFF_SESSION_SECRET) {
+  try {
+    if (fs.existsSync(STAFF_SESSION_SECRET_FILE)) {
+      STAFF_SESSION_SECRET = fs.readFileSync(STAFF_SESSION_SECRET_FILE, 'utf-8').trim();
+    }
+    if (!STAFF_SESSION_SECRET) {
+      STAFF_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(STAFF_SESSION_SECRET_FILE, STAFF_SESSION_SECRET, 'utf-8');
+    }
+  } catch {
+    STAFF_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const FEE_RECOVERY_CONFIG_FILE = '/tmp/evs_fee_recovery_config.json';
+const FEE_FOLLOWUPS_FILE = '/tmp/evs_fee_followups.json';
+const FEE_INSTALLMENTS_FILE = '/tmp/evs_fee_installments.json';
+const FEE_RECOVERY_TARGETS_FILE = '/tmp/evs_fee_recovery_targets.json';
+const FEE_AUDIT_LOGS_FILE = '/tmp/evs_fee_audit_logs.json';
+
+interface ServerFeeRecoveryConfig {
+  globalTeacherRecoveryEnabled: boolean;
+  staffRoles: Record<string, 'off' | 'class_teacher' | 'fee_incharge'>;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+let feeRecoveryConfigStore: ServerFeeRecoveryConfig = {
+  globalTeacherRecoveryEnabled: true,
+  staffRoles: {},
+  updatedBy: '',
+  updatedAt: '',
+};
+let feeFollowupsStore: any[] = [];
+let feeInstallmentsStore: any[] = [];
+let feeRecoveryTargetsStore: any[] = [];
+let feeAuditLogsStore: any[] = [];
+
+try {
+  if (fs.existsSync(FEE_RECOVERY_CONFIG_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(FEE_RECOVERY_CONFIG_FILE, 'utf-8'));
+    if (parsed && typeof parsed === 'object') {
+      feeRecoveryConfigStore = {
+        globalTeacherRecoveryEnabled: parsed.globalTeacherRecoveryEnabled !== false,
+        staffRoles: parsed.staffRoles && typeof parsed.staffRoles === 'object' ? parsed.staffRoles : {},
+        updatedBy: String(parsed.updatedBy || ''),
+        updatedAt: String(parsed.updatedAt || ''),
+      };
+    }
+  }
+} catch {}
+try {
+  if (fs.existsSync(FEE_FOLLOWUPS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(FEE_FOLLOWUPS_FILE, 'utf-8'));
+    if (Array.isArray(parsed)) feeFollowupsStore = parsed;
+  }
+} catch {}
+try {
+  if (fs.existsSync(FEE_INSTALLMENTS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(FEE_INSTALLMENTS_FILE, 'utf-8'));
+    if (Array.isArray(parsed)) feeInstallmentsStore = parsed;
+  }
+} catch {}
+try {
+  if (fs.existsSync(FEE_RECOVERY_TARGETS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(FEE_RECOVERY_TARGETS_FILE, 'utf-8'));
+    if (Array.isArray(parsed)) feeRecoveryTargetsStore = parsed;
+  }
+} catch {}
+try {
+  if (fs.existsSync(FEE_AUDIT_LOGS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(FEE_AUDIT_LOGS_FILE, 'utf-8'));
+    if (Array.isArray(parsed)) feeAuditLogsStore = parsed;
+  }
+} catch {}
+
+function saveFeeRecoveryConfigCache() {
+  try { fs.writeFileSync(FEE_RECOVERY_CONFIG_FILE, JSON.stringify(feeRecoveryConfigStore, null, 2), 'utf-8'); } catch {}
+}
+function saveFeeFollowupsCache() {
+  try { fs.writeFileSync(FEE_FOLLOWUPS_FILE, JSON.stringify(feeFollowupsStore.slice(0, 1200), null, 2), 'utf-8'); } catch {}
+}
+function saveFeeInstallmentsCache() {
+  try { fs.writeFileSync(FEE_INSTALLMENTS_FILE, JSON.stringify(feeInstallmentsStore.slice(0, 600), null, 2), 'utf-8'); } catch {}
+}
+function saveFeeRecoveryTargetsCache() {
+  try { fs.writeFileSync(FEE_RECOVERY_TARGETS_FILE, JSON.stringify(feeRecoveryTargetsStore.slice(0, 300), null, 2), 'utf-8'); } catch {}
+}
+function saveFeeAuditLogsCache() {
+  try { fs.writeFileSync(FEE_AUDIT_LOGS_FILE, JSON.stringify(feeAuditLogsStore.slice(0, 1500), null, 2), 'utf-8'); } catch {}
+}
+
+function appendServerFeeAuditLog(entry: {
+  action: 'CREATE' | 'EDIT' | 'REVERSE' | 'DELETE' | 'ROLE_CHANGE';
+  receiptNumber?: string;
+  studentId?: string;
+  studentName?: string;
+  amountBefore?: number;
+  amountAfter?: number;
+  reason: string;
+  beforeSummary?: string;
+  afterSummary?: string;
+  actorName: string;
+  actorId?: string;
+  actorRole: string;
+}) {
+  const fullEntry = {
+    id: `AUD-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ...entry,
+    createdAt: getLocalTimestampIST(),
+  };
+  feeAuditLogsStore.unshift(fullEntry);
+  if (feeAuditLogsStore.length > 1500) feeAuditLogsStore = feeAuditLogsStore.slice(0, 1500);
+  saveFeeAuditLogsCache();
+  return fullEntry;
+}
+
+function isAdminDesignationServer(designation?: string): boolean {
+  const d = String(designation || '').trim().toLowerCase();
+  return (
+    d.includes('manager') ||
+    d.includes('admin') ||
+    d.includes('principal') ||
+    d.includes('director') ||
+    d.includes('head')
+  );
+}
+
+function resolveEffectiveRecoveryRoleServer(user: {
+  userId?: string;
+  username?: string;
+  name?: string;
+  designation?: string;
+}): 'admin' | 'fee_incharge' | 'class_teacher' | 'none' {
+  if (isAdminDesignationServer(user.designation)) return 'admin';
+  const keys = [
+    String(user.userId || '').trim().toLowerCase(),
+    String(user.username || '').trim().toLowerCase(),
+    String(user.name || '').trim().toLowerCase(),
+  ].filter(Boolean);
+  for (const k of keys) {
+    const assigned = feeRecoveryConfigStore.staffRoles?.[k];
+    if (assigned === 'fee_incharge') return 'fee_incharge';
+    if (assigned === 'off') return 'none';
+    if (assigned === 'class_teacher') {
+      return feeRecoveryConfigStore.globalTeacherRecoveryEnabled ? 'class_teacher' : 'none';
+    }
+  }
+  const d = String(user.designation || '').trim().toLowerCase();
+  if (d.includes('fee incharge') || d.includes('accountant')) return 'fee_incharge';
+  if ((d.includes('teacher') || d.includes('faculty') || d.includes('instructor') || d === '') && feeRecoveryConfigStore.globalTeacherRecoveryEnabled) {
+    return 'class_teacher';
+  }
+  return 'none';
+}
+
+function signStaffSessionToken(payload: {
+  userId: string;
+  username: string;
+  name: string;
+  designation: string;
+  assignedClass: string;
+  portalType: 'manager' | 'teacher';
+  exp: number;
+}): string {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(b64).digest('base64url');
+  return `${b64}.${sig}`;
+}
+
+function verifyStaffSessionToken(req: express.Request): {
+  valid: boolean;
+  userId: string;
+  username: string;
+  name: string;
+  designation: string;
+  assignedClass: string;
+  portalType: 'manager' | 'teacher';
+  effectiveRole: 'admin' | 'fee_incharge' | 'class_teacher' | 'none';
+} | null {
+  try {
+    const rawToken = String(req.headers['x-staff-token'] || req.body?.staffToken || '').trim();
+    if (!rawToken || !rawToken.includes('.')) return null;
+    const [b64, sig] = rawToken.split('.');
+    const expectedSig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(b64).digest('base64url');
+    if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+    if (!decoded || !decoded.exp || Date.now() > Number(decoded.exp)) {
+      return null;
+    }
+    const effectiveRole = resolveEffectiveRecoveryRoleServer({
+      userId: decoded.userId,
+      username: decoded.username,
+      name: decoded.name,
+      designation: decoded.designation,
+    });
+    return {
+      valid: true,
+      userId: String(decoded.userId || ''),
+      username: String(decoded.username || ''),
+      name: String(decoded.name || ''),
+      designation: String(decoded.designation || ''),
+      assignedClass: String(decoded.assignedClass || ''),
+      portalType: decoded.portalType === 'manager' ? 'manager' : 'teacher',
+      effectiveRole,
+    };
+  } catch {
+    return null;
+  }
+}
+
+let lastFeeRecoverySheetSync = 0;
+async function syncFeeRecoveryFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
+  const now = Date.now();
+  if (!force && now - lastFeeRecoverySheetSync < 25000) return false;
+  lastFeeRecoverySheetSync = now;
+  try {
+    const baseUrl = overrideUrl || currentAppsScriptUrl;
+    const res = await fetch(`${baseUrl}?action=getFeeRecoveryBundle&_t=${now}`, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(9500),
+    });
+    if (!res.ok) return false;
+    const text = await res.text();
+    if (!text || text.trim().startsWith('<')) return false;
+    const json: any = JSON.parse(text);
+    if (!json || json.status === 'error') return false;
+
+    if (json.config && typeof json.config === 'object') {
+      const sheetCfg = json.config;
+      const sheetTime = Date.parse(String(sheetCfg.updatedAt || '')) || 0;
+      const localTime = Date.parse(String(feeRecoveryConfigStore.updatedAt || '')) || 0;
+      if (sheetTime >= localTime) {
+        feeRecoveryConfigStore = {
+          globalTeacherRecoveryEnabled: sheetCfg.globalTeacherRecoveryEnabled !== false,
+          staffRoles: sheetCfg.staffRoles && typeof sheetCfg.staffRoles === 'object' ? sheetCfg.staffRoles : {},
+          updatedBy: String(sheetCfg.updatedBy || ''),
+          updatedAt: String(sheetCfg.updatedAt || ''),
+        };
+        saveFeeRecoveryConfigCache();
+      }
+    }
+    if (Array.isArray(json.followups)) {
+      const byId = new Map<string, any>();
+      feeFollowupsStore.forEach((f) => byId.set(String(f.id), f));
+      json.followups.forEach((f: any) => {
+        if (f?.id && !byId.has(String(f.id))) byId.set(String(f.id), f);
+      });
+      feeFollowupsStore = Array.from(byId.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      saveFeeFollowupsCache();
+    }
+    if (Array.isArray(json.installments)) {
+      const byId = new Map<string, any>();
+      feeInstallmentsStore.forEach((p) => byId.set(String(p.id), p));
+      json.installments.forEach((p: any) => {
+        if (p?.id) {
+          const ex = byId.get(String(p.id));
+          if (!ex || String(p.updatedAt || '') > String(ex.updatedAt || '')) {
+            byId.set(String(p.id), p);
+          }
+        }
+      });
+      feeInstallmentsStore = Array.from(byId.values()).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      saveFeeInstallmentsCache();
+    }
+    if (Array.isArray(json.targets)) {
+      const byId = new Map<string, any>();
+      feeRecoveryTargetsStore.forEach((t) => byId.set(String(t.id), t));
+      json.targets.forEach((t: any) => {
+        if (t?.id) {
+          const ex = byId.get(String(t.id));
+          if (!ex || String(t.updatedAt || '') > String(ex.updatedAt || '')) {
+            byId.set(String(t.id), t);
+          }
+        }
+      });
+      feeRecoveryTargetsStore = Array.from(byId.values());
+      saveFeeRecoveryTargetsCache();
+    }
+    if (Array.isArray(json.auditLogs)) {
+      const byId = new Map<string, any>();
+      feeAuditLogsStore.forEach((a) => byId.set(String(a.id), a));
+      json.auditLogs.forEach((a: any) => {
+        if (a?.id && !byId.has(String(a.id))) byId.set(String(a.id), a);
+      });
+      feeAuditLogsStore = Array.from(byId.values()).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      saveFeeAuditLogsCache();
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -3893,6 +4195,35 @@ async function startServer() {
         try {
           payload = JSON.parse(payload);
         } catch {}
+      }
+
+      // Server-side Role Permission Enforcement for Financial Modifications
+      if (['editFee', 'deleteFee', 'reverseFeeReceipt'].includes(String(payload?.action || ''))) {
+        const session = verifyStaffSessionToken(req);
+        if (session && session.effectiveRole !== 'admin') {
+          return res.status(403).json({
+            success: false,
+            error: 'केवल अधिकृत Manager/Admin ही सत्यापित फीस रसीद को एडिट, डिलीट या रिवर्स कर सकते हैं।',
+          });
+        }
+        const actorName = session?.name || String(payload?.received_by || payload?.reversed_by || 'Manager');
+        const actorId = session?.userId || '';
+        const actorRole = session?.effectiveRole || 'admin';
+        const auditEntry = appendServerFeeAuditLog({
+          action: payload.action === 'deleteFee' ? 'DELETE' : payload.action === 'reverseFeeReceipt' ? 'REVERSE' : 'EDIT',
+          receiptNumber: String(payload.original_receipt_no || payload.receipt_no || ''),
+          studentId: String(payload.student_id || ''),
+          studentName: String(payload.student_name || ''),
+          amountBefore: payload.amount_before !== undefined ? Number(payload.amount_before) : undefined,
+          amountAfter: payload.action === 'deleteFee' || payload.action === 'reverseFeeReceipt' ? 0 : (payload.amount_paid !== undefined ? Number(payload.amount_paid) : undefined),
+          reason: String(payload.reason || payload.reversal_reason || (payload.action === 'deleteFee' ? 'Receipt deleted by Admin' : 'Receipt updated by Admin')),
+          beforeSummary: String(payload.before_summary || ''),
+          afterSummary: String(payload.after_summary || ''),
+          actorName,
+          actorId,
+          actorRole,
+        });
+        forwardToGoogleAppsScript({ action: 'logFeeAudit', audit: auditEntry }).catch(() => {});
       }
 
       // Pre-persist locally to prevent any data loss
@@ -7740,6 +8071,483 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Failed to delete parent review' });
+    }
+  });
+
+  // =========================================================================
+  // SERVER-SIDE STAFF SESSION & ROLE-BASED FEE RECOVERY MANAGEMENT ROUTES
+  // =========================================================================
+  let cachedUsersForAuth: { fetchedAt: number; users: any[] } = { fetchedAt: 0, users: [] };
+  async function loadServerUsersList(): Promise<any[]> {
+    if (Date.now() - cachedUsersForAuth.fetchedAt < 60000 && cachedUsersForAuth.users.length > 0) {
+      return cachedUsersForAuth.users;
+    }
+    try {
+      const gvizUrl = `https://docs.google.com/spreadsheets/d/${SERVER_SPREADSHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=Users&_t=${Date.now()}`;
+      const res = await fetch(gvizUrl, { signal: AbortSignal.timeout(8000) });
+      if (res.ok) {
+        const text = await res.text();
+        const s = text.indexOf('{');
+        const e = text.lastIndexOf('}');
+        if (s !== -1 && e !== -1) {
+          const parsed = JSON.parse(text.slice(s, e + 1));
+          const cols = (parsed?.table?.cols || []).map((c: any) => String(c?.label || '').trim());
+          const rows = parsed?.table?.rows || [];
+          const list = rows.map((r: any) => {
+            const obj: Record<string, any> = {};
+            (r.c || []).forEach((cell: any, idx: number) => {
+              const key = cols[idx] || `col_${idx}`;
+              obj[key] = cell?.v ?? '';
+            });
+            return obj;
+          });
+          if (list.length > 0) {
+            cachedUsersForAuth = { fetchedAt: Date.now(), users: list };
+            return list;
+          }
+        }
+      }
+    } catch {}
+    return cachedUsersForAuth.users;
+  }
+
+  app.post('/api/auth/staff-session', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const query = String(body.username || body.userId || body.mobile || '').trim().toLowerCase();
+      const password = String(body.password || '').trim();
+      const portalType = body.portalType === 'manager' ? 'manager' : 'teacher';
+      const fallbackUser = body.user && typeof body.user === 'object' ? body.user : null;
+
+      let matchedUser: any = null;
+      const users = await loadServerUsersList();
+      if (users.length > 0 && query) {
+        const cleanDigits = query.replace(/\D/g, '');
+        matchedUser = users.find((u: any) => {
+          const uName = String(u.Username || '').trim().toLowerCase();
+          const uId = String(u.User_ID || '').trim().toLowerCase();
+          const uFull = String(u.Name || '').trim().toLowerCase();
+          const uMob = String(u.Mobile_number || '').replace(/\D/g, '');
+          return (
+            uName === query ||
+            uId === query ||
+            uFull === query ||
+            (cleanDigits.length >= 4 && (uMob === cleanDigits || uMob.endsWith(cleanDigits)))
+          );
+        });
+      }
+
+      if (matchedUser) {
+        const expectedPass = String(matchedUser.Password || '').trim();
+        if (expectedPass && password && expectedPass !== password) {
+          return res.status(401).json({ success: false, error: 'Invalid credentials' });
+        }
+      } else if (fallbackUser) {
+        matchedUser = fallbackUser;
+      } else {
+        return res.status(404).json({ success: false, error: 'User not found' });
+      }
+
+      const designation = String(matchedUser.Designation || '').trim();
+      if (portalType === 'manager' && !isAdminDesignationServer(designation)) {
+        return res.status(403).json({ success: false, error: 'Manager/Admin role required' });
+      }
+
+      const userId = String(matchedUser.User_ID || matchedUser.Username || '').trim();
+      const username = String(matchedUser.Username || '').trim();
+      const name = String(matchedUser.Name || 'Staff').trim();
+      const assignedClass = String(matchedUser.Assigned_Class || '').trim();
+      const effectiveRole = resolveEffectiveRecoveryRoleServer({ userId, username, name, designation });
+
+      const staffToken = signStaffSessionToken({
+        userId,
+        username,
+        name,
+        designation,
+        assignedClass,
+        portalType,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
+
+      return res.json({
+        success: true,
+        staffToken,
+        effectiveRole,
+        config: feeRecoveryConfigStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Auth session failed' });
+    }
+  });
+
+  app.get('/api/fee-recovery/bundle', async (req, res) => {
+    const force = req.query.refresh === '1' || req.query.fresh === '1';
+    const targetUrl = resolveTargetAppsScriptUrl(req);
+    const sheetSynced = await syncFeeRecoveryFromGoogleSheet(force, targetUrl);
+    const session = verifyStaffSessionToken(req);
+
+    let followups = feeFollowupsStore;
+    let installments = feeInstallmentsStore;
+    let auditLogs = feeAuditLogsStore;
+
+    if (session && session.effectiveRole === 'none') {
+      followups = [];
+      installments = [];
+      auditLogs = [];
+    } else if (session && session.effectiveRole !== 'admin') {
+      // Non-admin cannot view raw sensitive audit logs; if class_teacher, scope followups/installments
+      auditLogs = [];
+      if (session.effectiveRole === 'class_teacher') {
+        const assignedTokens = session.assignedClass
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        if (assignedTokens.length > 0) {
+          followups = feeFollowupsStore.filter((f) => {
+            const cls = String(f.className || '').trim().toLowerCase();
+            return assignedTokens.some((t) => cls === t || cls.includes(t) || t.includes(cls)) ||
+              String(f.createdById || '').toLowerCase() === session.userId.toLowerCase();
+          });
+          installments = feeInstallmentsStore.filter((p) => {
+            const cls = String(p.className || '').trim().toLowerCase();
+            return assignedTokens.some((t) => cls === t || cls.includes(t) || t.includes(cls));
+          });
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      sheetSynced,
+      config: feeRecoveryConfigStore,
+      followups,
+      installments,
+      targets: feeRecoveryTargetsStore,
+      auditLogs,
+    });
+  });
+
+  app.post('/api/fee-recovery/config', async (req, res) => {
+    try {
+      const session = verifyStaffSessionToken(req);
+      if (!session || session.effectiveRole !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल अधिकृत Manager/Admin ही Fee Recovery या Fee Incharge रोल चालू/बंद कर सकते हैं।',
+        });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const body = req.body || {};
+      const prevSummary = `global:${feeRecoveryConfigStore.globalTeacherRecoveryEnabled}, roles:${JSON.stringify(feeRecoveryConfigStore.staffRoles)}`;
+      const nextGlobal = typeof body.globalTeacherRecoveryEnabled === 'boolean'
+        ? body.globalTeacherRecoveryEnabled
+        : feeRecoveryConfigStore.globalTeacherRecoveryEnabled;
+      const nextStaffRoles: Record<string, 'off' | 'class_teacher' | 'fee_incharge'> = {
+        ...feeRecoveryConfigStore.staffRoles,
+      };
+      if (body.staffRoles && typeof body.staffRoles === 'object') {
+        for (const [k, v] of Object.entries(body.staffRoles)) {
+          const cleanKey = String(k || '').trim().toLowerCase();
+          if (!cleanKey) continue;
+          if (v === 'off' || v === 'class_teacher' || v === 'fee_incharge') {
+            nextStaffRoles[cleanKey] = v;
+          }
+        }
+      }
+      if (body.targetUserKey && (body.role === 'off' || body.role === 'class_teacher' || body.role === 'fee_incharge')) {
+        nextStaffRoles[String(body.targetUserKey).trim().toLowerCase()] = body.role;
+      }
+
+      feeRecoveryConfigStore = {
+        globalTeacherRecoveryEnabled: nextGlobal,
+        staffRoles: nextStaffRoles,
+        updatedBy: session.name || String(body.updatedBy || 'Manager'),
+        updatedAt: getLocalTimestampIST(),
+      };
+      saveFeeRecoveryConfigCache();
+
+      const auditEntry = appendServerFeeAuditLog({
+        action: 'ROLE_CHANGE',
+        reason: String(body.reason || (body.targetUserName ? `${body.targetUserName} का रोल -> ${body.role}` : 'Teacher Fee Recovery access updated')),
+        beforeSummary: prevSummary,
+        afterSummary: `global:${nextGlobal}, roles:${JSON.stringify(nextStaffRoles)}`,
+        actorName: session.name || 'Manager',
+        actorId: session.userId,
+        actorRole: 'admin',
+      });
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveFeeRecoveryConfig',
+        config: feeRecoveryConfigStore,
+        audit: auditEntry,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'fee_recovery',
+        action: 'config',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        config: feeRecoveryConfigStore,
+        auditLog: auditEntry,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to update recovery config' });
+    }
+  });
+
+  app.post('/api/fee-recovery/followups', async (req, res) => {
+    try {
+      const session = verifyStaffSessionToken(req);
+      if (!session || session.effectiveRole === 'none') {
+        return res.status(403).json({
+          success: false,
+          error: 'आपका Fee Recovery एक्सेस अभी बंद है। कृपया Manager/Admin से अनुमति लें।',
+        });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const item = req.body?.followup || req.body;
+      if (!item || !item.studentId) {
+        return res.status(400).json({ success: false, error: 'studentId required' });
+      }
+      if (session.effectiveRole === 'class_teacher' && session.assignedClass) {
+        const assignedTokens = session.assignedClass.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const cls = String(item.className || '').trim().toLowerCase();
+        if (assignedTokens.length > 0 && cls && !assignedTokens.some((t) => cls === t || cls.includes(t) || t.includes(cls))) {
+          return res.status(403).json({ success: false, error: 'Class Teachers केवल अपनी आवंटित कक्षा का ही फॉलो-अप दर्ज कर सकते हैं।' });
+        }
+      }
+
+      const nowIst = getLocalTimestampIST();
+      const saved = {
+        id: String(item.id || `FUP-${item.studentId}-${Date.now().toString(36)}`),
+        studentId: String(item.studentId).trim(),
+        studentName: String(item.studentName || item.studentId).trim(),
+        className: String(item.className || '').trim(),
+        fatherName: String(item.fatherName || '').trim(),
+        parentMobile: String(item.parentMobile || '').trim(),
+        channel: item.channel === 'WhatsApp' || item.channel === 'Office Visit' ? item.channel : 'Call',
+        status: String(item.status || 'Called').trim(),
+        outcomeNote: String(item.outcomeNote || '').trim(),
+        nextFollowUpDate: String(item.nextFollowUpDate || '').trim().slice(0, 10),
+        dueAtContact: Math.max(0, Number(item.dueAtContact || 0)),
+        promisedAmount: item.promisedAmount ? Math.max(0, Number(item.promisedAmount)) : undefined,
+        promisedDate: item.promisedDate ? String(item.promisedDate).trim().slice(0, 10) : undefined,
+        createdBy: session.name || String(item.createdBy || 'Staff'),
+        createdById: session.userId || String(item.createdById || ''),
+        createdByRole: session.effectiveRole,
+        createdAt: String(item.createdAt || nowIst),
+      };
+      feeFollowupsStore = [saved, ...feeFollowupsStore.filter((f) => f.id !== saved.id)].slice(0, 1200);
+      saveFeeFollowupsCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveFeeFollowup',
+        followup: saved,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'fee_recovery',
+        action: 'followup',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        followup: saved,
+        followups: feeFollowupsStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save follow-up' });
+    }
+  });
+
+  app.post('/api/fee-recovery/installments', async (req, res) => {
+    try {
+      const session = verifyStaffSessionToken(req);
+      if (!session || session.effectiveRole === 'none') {
+        return res.status(403).json({
+          success: false,
+          error: 'आपका Fee Recovery एक्सेस अभी बंद है।',
+        });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const plan = req.body?.plan || req.body;
+      if (!plan || !plan.studentId || !Array.isArray(plan.installments)) {
+        return res.status(400).json({ success: false, error: 'Invalid installment plan' });
+      }
+      const nowIst = getLocalTimestampIST();
+      const saved = {
+        ...plan,
+        id: String(plan.id || `INS-${plan.studentId}-${Date.now().toString(36)}`),
+        studentId: String(plan.studentId).trim(),
+        createdBy: String(plan.createdBy || session.name || 'Staff'),
+        createdById: String(plan.createdById || session.userId || ''),
+        createdAt: String(plan.createdAt || nowIst),
+        updatedAt: nowIst,
+      };
+      feeInstallmentsStore = [saved, ...feeInstallmentsStore.filter((p) => p.id !== saved.id)].slice(0, 600);
+      saveFeeInstallmentsCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveFeeInstallmentPlan',
+        plan: saved,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'fee_recovery',
+        action: 'installment',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        plan: saved,
+        installments: feeInstallmentsStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save installment plan' });
+    }
+  });
+
+  app.post('/api/fee-recovery/targets', async (req, res) => {
+    try {
+      const session = verifyStaffSessionToken(req);
+      if (!session || session.effectiveRole !== 'admin') {
+        return res.status(403).json({ success: false, error: 'केवल Manager/Admin ही Recovery Targets सेट कर सकते हैं।' });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const t = req.body?.target || req.body;
+      if (!t || !t.monthKey || !t.scopeKey) {
+        return res.status(400).json({ success: false, error: 'monthKey and scopeKey required' });
+      }
+      const nowIst = getLocalTimestampIST();
+      const saved = {
+        id: String(t.id || `TGT-${t.monthKey}-${t.scopeType || 'Class'}-${t.scopeKey}`),
+        monthKey: String(t.monthKey).trim(),
+        scopeType: t.scopeType === 'School' || t.scopeType === 'Staff' ? t.scopeType : 'Class',
+        scopeKey: String(t.scopeKey).trim(),
+        scopeLabel: String(t.scopeLabel || t.scopeKey).trim(),
+        targetAmount: Math.max(0, Math.round(Number(t.targetAmount) || 0)),
+        updatedBy: session.name || 'Manager',
+        updatedAt: nowIst,
+      };
+      feeRecoveryTargetsStore = [saved, ...feeRecoveryTargetsStore.filter((x) => x.id !== saved.id)];
+      saveFeeRecoveryTargetsCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveRecoveryTarget',
+        target: saved,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'fee_recovery',
+        action: 'target',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        target: saved,
+        targets: feeRecoveryTargetsStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save target' });
+    }
+  });
+
+  app.post('/api/fee-recovery/reverse-receipt', async (req, res) => {
+    try {
+      const session = verifyStaffSessionToken(req);
+      if (!session || session.effectiveRole !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल अधिकृत Manager/Admin ही रसीद रिवर्स (Reverse) कर सकते हैं।',
+        });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const body = req.body || {};
+      const receiptNo = String(body.receiptNumber || body.receipt_no || '').trim();
+      const studentId = String(body.studentId || body.student_id || '').trim();
+      const studentName = String(body.studentName || '').trim();
+      const reason = String(body.reason || '').trim();
+      const amountBefore = Number(body.amountBefore || 0);
+      if (!receiptNo || !reason) {
+        return res.status(400).json({ success: false, error: 'रसीद संख्या और रिवर्स करने का कारण अनिवार्य है।' });
+      }
+
+      const nowIst = getLocalTimestampIST();
+      const auditEntry = appendServerFeeAuditLog({
+        action: 'REVERSE',
+        receiptNumber: receiptNo,
+        studentId,
+        studentName,
+        amountBefore,
+        amountAfter: 0,
+        reason,
+        beforeSummary: `Paid ₹${amountBefore} (${String(body.paymentMode || '')})`,
+        afterSummary: `REVERSED by ${session.name} (${nowIst})`,
+        actorName: session.name || 'Manager',
+        actorId: session.userId,
+        actorRole: 'admin',
+      });
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'reverseFeeReceipt',
+        receipt_no: receiptNo,
+        student_id: studentId,
+        reason,
+        reversed_by: session.name || 'Manager',
+        reversed_at: nowIst,
+        audit: auditEntry,
+        appsScriptUrl: targetUrl,
+      });
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'fee',
+        action: 'reverseFeeReceipt',
+        details: { receiptNo, studentId },
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        auditLog: auditEntry,
+        auditLogs: feeAuditLogsStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to reverse receipt' });
     }
   });
 

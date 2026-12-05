@@ -1,5 +1,6 @@
 import { Student, FeeCollectionRecord } from '../types';
 import { saveToPhoneMemory } from './phoneMemoryCache';
+import { directGetFromSheet, dualSyncWriteToSheet } from './sheetDirectSync';
 
 export const FREE_STUDENTS_UPDATED_EVENT = 'evs-free-students-updated';
 export const FEE_MASTER_UPDATED_EVENT = 'evs-fee-master-updated';
@@ -381,15 +382,17 @@ export const isFreeStudent = (
   if (!student) return { isFree: false, reason: '' };
 
   const sId = String(student.Student_ID || '').toLowerCase().trim();
+  const admNo = String(student.Admission_Number || '').toLowerCase().trim();
 
   // 1. Check LocalStorage Tagged Waiver Map (supports explicit true OR explicit untag false)
   try {
     const savedMap = localStorage.getItem('evs_free_students_map');
-    if (savedMap && sId) {
+    if (savedMap && (sId || admNo)) {
       const map: Record<string, { isFree: boolean; reason: string }> = JSON.parse(savedMap);
-      if (map[sId] !== undefined) {
-        if (map[sId].isFree) {
-          return { isFree: true, reason: map[sId].reason || '100% Fee Waived (स्कूल द्वारा फीस माफ)' };
+      const entry = (sId && map[sId] !== undefined) ? map[sId] : (admNo && map[admNo] !== undefined ? map[admNo] : undefined);
+      if (entry !== undefined) {
+        if (entry.isFree) {
+          return { isFree: true, reason: entry.reason || '100% Fee Waived (स्कूल द्वारा फीस माफ)' };
         }
         return { isFree: false, reason: '' };
       }
@@ -444,18 +447,20 @@ export const getStudentMonthlyDiscount = (
   if (isFreeStudent(student).isFree) return { monthlyDiscount: 0, reason: '' };
 
   const sId = String(student.Student_ID || '').toLowerCase().trim();
+  const admNo = String(student.Admission_Number || '').toLowerCase().trim();
 
   // 1. Check Fee Waivers / Discounts Map (synced with Server & Google Sheet 'Fee_Waivers')
   try {
     if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
       const savedMap = localStorage.getItem('evs_free_students_map');
-      if (savedMap && sId) {
+      if (savedMap && (sId || admNo)) {
         const map: Record<string, FeeWaiverEntry> = JSON.parse(savedMap);
-        if (map[sId] !== undefined && map[sId].monthlyDiscount !== undefined) {
-          const val = Math.max(0, Math.round(Number(map[sId].monthlyDiscount) || 0));
+        const entry = (sId && map[sId] !== undefined) ? map[sId] : (admNo && map[admNo] !== undefined ? map[admNo] : undefined);
+        if (entry !== undefined && entry.monthlyDiscount !== undefined) {
+          const val = Math.max(0, Math.round(Number(entry.monthlyDiscount) || 0));
           return {
             monthlyDiscount: val,
-            reason: map[sId].reason || (val > 0 ? `स्थायी मासिक छूट ₹${val}/माह` : ''),
+            reason: entry.reason || (val > 0 ? `स्थायी मासिक छूट ₹${val}/माह` : ''),
           };
         }
       }
@@ -503,17 +508,27 @@ const pushFeeWaiverEntryToServer = (sId: string, entry: FeeWaiverEntry) => {
     const storedUrl = localStorage.getItem('evs_apps_script_url');
     if (storedUrl && storedUrl.trim().startsWith('http')) appsScriptUrl = storedUrl.trim();
   } catch {}
-  fetch('/api/fee-waivers', {
+  const cleanDisc = Math.max(0, Math.round(Number(entry.monthlyDiscount) || 0));
+  const ts = entry.updatedAt || Date.now();
+  dualSyncWriteToSheet({
+    apiPath: '/api/fee-waivers',
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+    apiBody: {
       studentId: sId,
       isFree: entry.isFree,
       reason: entry.reason,
-      monthlyDiscount: Math.max(0, Math.round(Number(entry.monthlyDiscount) || 0)),
-      updatedAt: entry.updatedAt || Date.now(),
-      appsScriptUrl,
-    }),
+      monthlyDiscount: cleanDisc,
+      updatedAt: ts,
+    },
+    directPayload: {
+      action: 'saveFeeWaiver',
+      studentId: sId,
+      isFree: entry.isFree,
+      reason: entry.reason,
+      monthlyDiscount: cleanDisc,
+      updatedAt: ts,
+    },
+    overrideUrl: appsScriptUrl,
   }).catch(() => {});
 };
 
@@ -591,7 +606,35 @@ export const tagStudentMonthlyDiscount = (
 export const fetchFeeWaiversDirectGViz = async (
   spreadsheetId: string = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU'
 ): Promise<Record<string, FeeWaiverEntry> | null> => {
-  const tabCandidates = ['Fee_Waivers', 'Fee Waivers', 'FeeWaivers'];
+  const tabCandidates = [
+    'Fee_Waivers',
+    'Fee Waivers',
+    'FeeWaivers',
+    'Fee_Waiver',
+    'Fee Waiver',
+    'Fees_Waiver',
+    'Fees_Waivers',
+  ];
+  const isIdHeader = (c: string) =>
+    c === 'student_id' ||
+    c === 'student id' ||
+    c === 'id' ||
+    c === 'admission_number' ||
+    c === 'adm_no' ||
+    c === 'admission no' ||
+    c.includes('student_id') ||
+    c.includes('student id');
+  const isFreeHeader = (c: string) =>
+    c === 'is_free' ||
+    c === 'is free' ||
+    c === 'free' ||
+    c === 'fee_waiver' ||
+    c === 'fee waiver' ||
+    c === 'is_free_student' ||
+    c === 'status' ||
+    c.includes('waiv') ||
+    c.includes('माफ');
+
   for (const sheetName of tabCandidates) {
     try {
       const encoded = encodeURIComponent(sheetName);
@@ -609,13 +652,13 @@ export const fetchFeeWaiversDirectGViz = async (
       let headerList = rawCols;
       let startRowIdx = 0;
       const firstRowCells = (rawRows[0]?.c || []).map((cell: any) => String(cell?.v ?? '').trim().toLowerCase());
-      const colsHaveHeaders = headerList.some((c: string) => c.includes('student_id') || c === 'is_free' || c === 'fee_waiver');
-      const rowHasHeaders = firstRowCells.some((c: string) => c.includes('student_id') || c === 'is_free' || c === 'fee_waiver');
+      const colsHaveHeaders = headerList.some((c: string) => isIdHeader(c) || isFreeHeader(c));
+      const rowHasHeaders = firstRowCells.some((c: string) => isIdHeader(c) || isFreeHeader(c));
 
       if (!colsHaveHeaders && rowHasHeaders) {
         headerList = firstRowCells;
         startRowIdx = 1;
-      } else if (colsHaveHeaders && rowHasHeaders && firstRowCells[0] === 'student_id') {
+      } else if (colsHaveHeaders && rowHasHeaders && isIdHeader(firstRowCells[0])) {
         startRowIdx = 1;
       }
 
@@ -623,28 +666,31 @@ export const fetchFeeWaiversDirectGViz = async (
       if (headerList.some((c: string) => c.includes('password') || c.includes('user_id') || c.includes('father_name') || c.includes('receipt'))) {
         continue;
       }
-      const idIdx = headerList.findIndex((c: string) => c === 'student_id' || c === 'id');
-      const freeIdx = headerList.findIndex((c: string) => c === 'is_free' || c === 'fee_waiver' || c === 'is_free_student' || c.includes('waiv'));
+      const idIdx = headerList.findIndex((c: string) => isIdHeader(c));
+      const freeIdx = headerList.findIndex((c: string) => isFreeHeader(c));
       if (idIdx === -1 || freeIdx === -1) continue;
 
-      const reasonIdx = headerList.findIndex((c: string) => c.includes('reason') || c.includes('remark'));
-      const updAtIdx = headerList.findIndex((c: string) => c === 'updated_at');
-      const updTsIdx = headerList.findIndex((c: string) => c === 'updated_ts');
-      const discIdx = headerList.findIndex((c: string) => c === 'monthly_discount' || c === 'monthlydiscount' || c === 'discount');
+      const reasonIdx = headerList.findIndex((c: string) => c.includes('reason') || c.includes('remark') || c.includes('note'));
+      const updAtIdx = headerList.findIndex((c: string) => c === 'updated_at' || c === 'updated at');
+      const updTsIdx = headerList.findIndex((c: string) => c === 'updated_ts' || c === 'updated ts');
+      const discIdx = headerList.findIndex((c: string) => c === 'monthly_discount' || c === 'monthlydiscount' || c === 'discount' || c.includes('discount'));
 
       const result: Record<string, FeeWaiverEntry> = {};
       for (let r = startRowIdx; r < rawRows.length; r++) {
         const cells = (rawRows[r].c || []).map((c: any) => c?.v);
         const sid = String(cells[idIdx] || '').trim().toLowerCase();
-        if (!sid || sid === 'student_id') continue;
+        if (!sid || isIdHeader(sid)) continue;
         const rawFree = cells[freeIdx];
         const freeStr = String(rawFree ?? '').trim().toLowerCase();
+        const isNegativeExplicit = /^(false|no|none|0|नहीं|normal)$/i.test(freeStr);
         const isFree =
-          rawFree === true ||
-          freeStr === 'true' ||
-          freeStr === 'yes' ||
-          freeStr === '1' ||
-          /(free|waiv|माफ)/i.test(freeStr);
+          !isNegativeExplicit &&
+          (rawFree === true ||
+            freeStr === 'true' ||
+            freeStr === 'yes' ||
+            freeStr === '1' ||
+            freeStr === '100%' ||
+            /(free|waiv|rte|exempt|माफ|निःशुल्क|फ्री)/i.test(freeStr));
         const reason = reasonIdx !== -1 ? String(cells[reasonIdx] || '') : '';
         const monthlyDiscount = discIdx !== -1 ? Math.max(0, Math.round(Number(cells[discIdx]) || 0)) : 0;
         let tsNum = updTsIdx !== -1 ? Number(cells[updTsIdx]) : 0;
@@ -680,11 +726,13 @@ export const syncFeeWaiversWithServer = async (
       if (raw) localMap = JSON.parse(raw) || {};
     } catch {}
 
+    let appsScriptUrl: string | undefined;
     let appsScriptParam = '';
     try {
       const storedUrl = localStorage.getItem('evs_apps_script_url');
       if (storedUrl && storedUrl.trim().startsWith('http')) {
-        appsScriptParam = `&appsScriptUrl=${encodeURIComponent(storedUrl.trim())}`;
+        appsScriptUrl = storedUrl.trim();
+        appsScriptParam = `&appsScriptUrl=${encodeURIComponent(appsScriptUrl)}`;
       }
     } catch {}
 
@@ -696,9 +744,36 @@ export const syncFeeWaiversWithServer = async (
     let serverMap: Record<string, FeeWaiverEntry> = {};
     let sheetSynced = false;
     if (serverResp && serverResp.ok) {
-      const json = await serverResp.json();
-      serverMap = (json && json.waivers) || {};
-      sheetSynced = Boolean(json && json.sheetSynced);
+      const contentType = serverResp.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const json = await serverResp.json().catch(() => null);
+        if (json && json.waivers && typeof json.waivers === 'object') {
+          serverMap = json.waivers;
+          sheetSynced = Boolean(json.sheetSynced);
+        }
+      }
+    }
+
+    // Direct Apps Script read fallback when backend /api/fee-waivers is unavailable (e.g. static deploy) or not sheetSynced
+    if (!sheetSynced) {
+      const gasRes = await directGetFromSheet('getFeeWaivers', appsScriptUrl).catch(() => null);
+      if (gasRes && gasRes.ok && gasRes.json?.waivers && typeof gasRes.json.waivers === 'object') {
+        sheetSynced = true;
+        for (const [rawId, val] of Object.entries(gasRes.json.waivers as Record<string, any>)) {
+          const sId = String(rawId || '').trim().toLowerCase();
+          if (!sId || !val || typeof val !== 'object') continue;
+          const incomingTs = Number(val.updatedAt) || 0;
+          const existing = serverMap[sId];
+          if (!existing || incomingTs >= (Number(existing.updatedAt) || 0)) {
+            serverMap[sId] = {
+              isFree: Boolean(val.isFree),
+              reason: String(val.reason || ''),
+              monthlyDiscount: Math.max(0, Math.round(Number(val.monthlyDiscount) || 0)),
+              updatedAt: incomingTs,
+            };
+          }
+        }
+      }
     }
 
     // Merge direct GViz 'Fee_Waivers' rows into serverMap if Apps Script didn't already supply newer rows
@@ -730,7 +805,9 @@ export const syncFeeWaiversWithServer = async (
         const srvTs = Number(srv.updatedAt) || 0;
         const locDisc = Math.max(0, Math.round(Number(loc.monthlyDiscount) || 0));
         const srvDisc = Math.max(0, Math.round(Number(srv.monthlyDiscount) || 0));
-        if (srvTs > locTs) {
+        const isManualSheetWaiverOverride =
+          srvTs === 0 && (srv.isFree || srvDisc > 0) && !loc.isFree && locDisc === 0 && !String(loc.reason || '').trim();
+        if (srvTs > locTs || isManualSheetWaiverOverride) {
           merged[id] = {
             ...srv,
             monthlyDiscount: srv.monthlyDiscount !== undefined ? srvDisc : locDisc,
@@ -770,23 +847,20 @@ export const syncFeeWaiversWithServer = async (
     });
 
     if (Object.keys(entriesToPush).length > 0 || (force && Object.keys(merged).length > 0)) {
-      let appsScriptUrl: string | undefined;
-      try {
-        const storedUrl = localStorage.getItem('evs_apps_script_url');
-        if (storedUrl && storedUrl.trim().startsWith('http')) appsScriptUrl = storedUrl.trim();
-      } catch {}
       const payloadEntries = Object.keys(entriesToPush).length > 0 ? entriesToPush : merged;
-      try {
-        const pushRes = await fetch('/api/fee-waivers', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entries: payloadEntries, appsScriptUrl }),
-        });
-        if (pushRes.ok) {
-          const pushJson = await pushRes.json();
-          if (pushJson && pushJson.sheetSynced) sheetSynced = true;
-        }
-      } catch {}
+      const syncRes = await dualSyncWriteToSheet({
+        apiPath: '/api/fee-waivers',
+        method: 'POST',
+        apiBody: { entries: payloadEntries },
+        directPayload: {
+          action: 'saveFeeWaiversBatch',
+          entries: payloadEntries,
+        },
+        overrideUrl: appsScriptUrl,
+      }).catch(() => null);
+      if (syncRes && syncRes.sheetSynced) {
+        sheetSynced = true;
+      }
     }
 
     if (localChanged || Object.keys(merged).length > 0) {

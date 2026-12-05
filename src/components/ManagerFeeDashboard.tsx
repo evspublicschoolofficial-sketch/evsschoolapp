@@ -16,10 +16,12 @@ import { FeeCollectionRecord } from './AddFeeModal';
 import { OfficialFeeReceiptModal } from './OfficialFeeReceiptModal';
 import { FeeMasterModal } from './FeeMasterModal';
 import { FamilyFeeCollectionModal } from './FamilyFeeCollectionModal';
-import { ClassFeeRegisterView } from './ClassFeeRegisterView';
+import { ClassFeeRegisterView, RegisterFilterMode } from './ClassFeeRegisterView';
 import { ManagerFeePromisesView } from './ManagerFeePromisesView';
-import { FeePromiseRecord, Student, UpiPaymentRequest, UpiSettings } from '../types';
+import { FeePromiseRecord, FeeRecoverySnapshot, SchoolUser, Student, UpiPaymentRequest, UpiSettings } from '../types';
 import { getEffectivePromiseState } from '../utils/feePromiseHelper';
+import { lazyWithRetry } from '../utils/lazyRetry';
+import { loadLocalFeeRecoverySnapshot } from '../utils/feeRecoveryHelper';
 import {
   computeStudentFeeMetrics,
   computeSchoolFeeTotals,
@@ -28,9 +30,15 @@ import {
   isStudentFeeExempt,
   computeWaivedStudentsSummary,
   computeDiscountedStudentsSummary,
+  computeCurrentMonthFeeTriggerSummary,
   getStudentHeadPaymentStatus,
   isAdmissionFeeRecord,
+  isReversedFeeRecord,
 } from '../utils/feeCalculation';
+
+const FeeRecoveryWorkspace = lazyWithRetry(() =>
+  import('./FeeRecoveryWorkspace').then((m) => ({ default: m.FeeRecoveryWorkspace }))
+);
 import {
   buildFamilyGroups,
   buildFamilyWhatsappDueReminder,
@@ -307,6 +315,11 @@ interface ManagerFeeDashboardProps {
   onClearExternalFamilyTarget?: () => void;
   feePromises?: FeePromiseRecord[];
   onFeePromisesUpdated?: (next: FeePromiseRecord[]) => void;
+  usersList?: SchoolUser[];
+  currentManagerUser?: SchoolUser | null;
+  feeRecoverySnapshot?: FeeRecoverySnapshot;
+  onFeeRecoverySnapshotUpdated?: (next: FeeRecoverySnapshot) => void;
+  onReverseFee?: (fee: FeeCollectionRecord, reason: string) => Promise<boolean | void> | void;
 }
 
 export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
@@ -330,6 +343,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   onClearExternalFamilyTarget,
   feePromises = [],
   onFeePromisesUpdated,
+  usersList = [],
+  currentManagerUser = null,
+  feeRecoverySnapshot,
+  onFeeRecoverySnapshotUpdated,
+  onReverseFee,
 }) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [classFilter, setClassFilter] = useState<string>('all');
@@ -345,7 +363,20 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       window.removeEventListener(FEE_MASTER_UPDATED_EVENT, handleWaiverChange);
     };
   }, []);
-  const [activeViewMode, setActiveViewMode] = useState<'trends' | 'student' | 'family' | 'allLedger' | 'classRegister' | 'upiQueue' | 'feeWaivers' | 'promises'>('trends');
+  const [localRecoverySnapshot, setLocalRecoverySnapshot] = useState<FeeRecoverySnapshot>(() =>
+    loadLocalFeeRecoverySnapshot()
+  );
+  const effectiveRecoverySnapshot = feeRecoverySnapshot || localRecoverySnapshot;
+  const handleRecoverySnapshotUpdate = (next: FeeRecoverySnapshot) => {
+    if (onFeeRecoverySnapshotUpdated) {
+      onFeeRecoverySnapshotUpdated(next);
+    } else {
+      setLocalRecoverySnapshot(next);
+    }
+  };
+  const [activeViewMode, setActiveViewMode] = useState<'trends' | 'student' | 'family' | 'allLedger' | 'classRegister' | 'upiQueue' | 'feeWaivers' | 'promises' | 'recovery'>('trends');
+  const [registerInitialFilter, setRegisterInitialFilter] = useState<RegisterFilterMode>('all');
+  const [registerFilterEpoch, setRegisterFilterEpoch] = useState<number>(0);
   const [promiseTargetStudentId, setPromiseTargetStudentId] = useState<string | null>(null);
   const [promiseTargetEpoch, setPromiseTargetEpoch] = useState<number>(0);
 
@@ -406,6 +437,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   // Delete Fee Modal State for Manager
   const [deletingFee, setDeletingFee] = useState<FeeCollectionRecord | null>(null);
   const [deleteIsSubmitting, setDeleteIsSubmitting] = useState<boolean>(false);
+
+  // Reverse Fee Receipt Modal State for Admin
+  const [reversingFee, setReversingFee] = useState<FeeCollectionRecord | null>(null);
+  const [reverseReason, setReverseReason] = useState<string>('');
+  const [reverseError, setReverseError] = useState<string | null>(null);
+  const [reverseIsSubmitting, setReverseIsSubmitting] = useState<boolean>(false);
 
   // Split Lumpsum Receipt -> Separate Admission Fee Modal State
   const [splittingFee, setSplittingFee] = useState<FeeCollectionRecord | null>(null);
@@ -741,6 +778,40 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     }
   };
 
+  // Open Admin Receipt Reversal Modal
+  const handleStartReverseFee = (fee: FeeCollectionRecord) => {
+    setReversingFee(fee);
+    setReverseReason('');
+    setReverseError(null);
+  };
+
+  const handleConfirmReverseFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reversingFee || !onReverseFee) return;
+    const cleanReason = reverseReason.trim();
+    if (cleanReason.length < 3) {
+      setReverseError('कृपया रसीद रिवर्स करने का स्पष्ट कारण लिखें (कम से कम 3 अक्षर)।');
+      return;
+    }
+    setReverseError(null);
+    setReverseIsSubmitting(true);
+    try {
+      const result = await onReverseFee(reversingFee, cleanReason);
+      if (result !== false) {
+        if (editingFee && editingFee.Receipt_Number === reversingFee.Receipt_Number) {
+          setEditingFee(null);
+        }
+        setReversingFee(null);
+      } else {
+        setReverseError('रसीद रिवर्स नहीं हो सकी। कृपया पुनः प्रयास करें।');
+      }
+    } catch (err: any) {
+      setReverseError(err?.message || 'रसीद रिवर्स करने में त्रुटि हुई।');
+    } finally {
+      setReverseIsSubmitting(false);
+    }
+  };
+
   const addRecordFn = onAddFeeRecord || onApproveUpiPayment;
 
   const handleStartSplitFee = (fee: FeeCollectionRecord) => {
@@ -1052,6 +1123,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     return computeDiscountedStudentsSummary(students as Student[], feeRecords);
   }, [students, feeRecords, waiverVersion]);
 
+  const monthTriggerSummary = useMemo(() => {
+    return computeCurrentMonthFeeTriggerSummary(students as Student[], feeRecords);
+  }, [students, feeRecords, waiverVersion]);
+
   const waiverAddSearchCandidates = useMemo(() => {
     const q = waiverSearchQuery.toLowerCase().trim();
     if (!q) return [];
@@ -1113,10 +1188,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   }, [students]);
 
-  // Fee records filtered by class for trends
+  // Fee records filtered by class for trends (exclude reversed receipts)
   const trendsFeeRecords = useMemo(() => {
-    if (trendsClassFilter === 'all') return feeRecords;
-    return feeRecords.filter((r) => {
+    const active = feeRecords.filter((r) => !isReversedFeeRecord(r));
+    if (trendsClassFilter === 'all') return active;
+    return active.filter((r) => {
       const matched = students.find(
         (s) => String(s.Student_ID || '').toLowerCase() === String(r.Student_ID || '').toLowerCase()
       );
@@ -1617,6 +1693,40 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Current-Month Triggered Tuition & Zero-Paid Quick Strip */}
+        <div className="mt-3 pt-3 border-t border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-slate-200">
+            <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 font-bold text-amber-200 flex items-center gap-1.5">
+              <i className="fa-solid fa-calendar-check"></i>
+              <span>
+                {monthTriggerSummary.currentMonthName} {monthTriggerSummary.currentYear} ऑटो-ट्रिगर: {monthTriggerSummary.triggeredStudentsCount} छात्र · ₹{monthTriggerSummary.totalTriggeredAmount.toLocaleString('en-IN')}
+              </span>
+            </span>
+            <span className="px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 font-semibold text-[11px]">
+              ✓ इस माह जमा: {monthTriggerSummary.paidThisMonthCount} छात्र (₹{monthTriggerSummary.collectedThisMonthFromTrigger.toLocaleString('en-IN')})
+            </span>
+            <span className="px-2 py-1 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 font-semibold text-[11px]">
+              ⏳ इस माह बाकी: {monthTriggerSummary.pendingThisMonthCount} छात्र (₹{monthTriggerSummary.pendingThisMonthFromTrigger.toLocaleString('en-IN')})
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setRegisterInitialFilter('zero_paid');
+              setRegisterFilterEpoch((e) => e + 1);
+              setActiveViewMode('classRegister');
+            }}
+            className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 font-bold text-[11px] flex items-center justify-between lg:justify-start gap-2 cursor-pointer transition-colors shrink-0"
+            title="वे छात्र जिनकी पूरे सत्र में अभी तक ₹0 फीस जमा हुई है"
+          >
+            <span>
+              🚫 अभी तक ₹0 जमा: <strong>{monthTriggerSummary.neverPaidCount} छात्र</strong> (₹{monthTriggerSummary.neverPaidTotalDue.toLocaleString('en-IN')} बकाया)
+            </span>
+            <span className="text-amber-300 font-black">क्लास रजिस्टर →</span>
+          </button>
+        </div>
       </div>
 
       {/* 2. SEARCH & DISCOVERY BAR */}
@@ -1763,6 +1873,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   {urgentPromisesCount}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveViewMode('recovery')}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                activeViewMode === 'recovery'
+                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <i className="fa-solid fa-headset text-xs"></i>
+              <span>🎯 वसूली CRM व रोल्स</span>
             </button>
           </div>
         </div>
@@ -2915,20 +3037,34 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       <tbody className="divide-y divide-slate-200 bg-white">
                         {studentFeeRecords.map((fee, idx) => {
                           const recBal = computeReceiptBalance(fee);
+                          const isReversed = isReversedFeeRecord(fee);
 
                           return (
                             <tr
                               key={fee.Receipt_Number || idx}
-                              className="hover:bg-slate-50/80 transition-colors"
+                              className={`transition-colors ${
+                                isReversed ? 'bg-rose-50/45 opacity-75' : 'hover:bg-slate-50/80'
+                              }`}
                             >
                               <td className="px-3.5 py-3 font-mono font-bold text-blue-950 whitespace-nowrap">
-                                {fee.Receipt_Number || `REC-${idx + 1}`}
+                                <div className="flex items-center gap-1.5">
+                                  <span className={isReversed ? 'line-through text-rose-700' : ''}>
+                                    {fee.Receipt_Number || `REC-${idx + 1}`}
+                                  </span>
+                                  {isReversed && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase">
+                                      REVERSED
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-3.5 py-3 text-slate-500 whitespace-nowrap">
                                 {formatDate(fee.Date)}
                               </td>
                               <td className="px-3.5 py-3 font-medium text-slate-800 whitespace-nowrap">
-                                <div>{fee.Fee_Type || 'Monthly Tuition Fee'}</div>
+                                <div className={isReversed ? 'line-through text-slate-500' : ''}>
+                                  {fee.Fee_Type || 'Monthly Tuition Fee'}
+                                </div>
                                 {(fee as any).Allocations_Summary && (
                                   <div className="text-[10px] text-indigo-700 font-bold max-w-[170px] truncate" title={(fee as any).Allocations_Summary}>
                                     {(fee as any).Allocations_Summary}
@@ -2939,16 +3075,24 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 {fee.Month || '—'}
                               </td>
                               <td className="px-3.5 py-3 text-right font-medium text-slate-700 whitespace-nowrap">
-                                <div>₹{(fee.Total_Amount || 0).toLocaleString('en-IN')}</div>
+                                <div className={isReversed ? 'line-through text-slate-400' : ''}>
+                                  ₹{(fee.Total_Amount || 0).toLocaleString('en-IN')}
+                                </div>
                               </td>
                               <td className="px-3.5 py-3 text-right font-medium text-amber-700 whitespace-nowrap">
                                 {Number((fee as any).Discount_Amount || (fee as any).Discount || 0) > 0 ? `₹${Number((fee as any).Discount_Amount || (fee as any).Discount).toLocaleString('en-IN')}` : '—'}
                               </td>
                               <td className="px-3.5 py-3 text-right font-bold text-emerald-700 whitespace-nowrap">
-                                ₹{(fee.Amount_Paid || 0).toLocaleString('en-IN')}
+                                <span className={isReversed ? 'line-through text-rose-600' : ''}>
+                                  ₹{(fee.Amount_Paid || 0).toLocaleString('en-IN')}
+                                </span>
                               </td>
                               <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                                {recBal.isAdvance ? (
+                                {isReversed ? (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
+                                    Reversed
+                                  </span>
+                                ) : recBal.isAdvance ? (
                                   <span className="px-2 py-0.5 rounded text-[11px] font-black bg-purple-100 text-purple-900 border border-purple-200 inline-flex items-center gap-1">
                                     <span>-₹{Math.abs(recBal.balance).toLocaleString('en-IN')}</span>
                                     <span className="text-[9px] uppercase font-bold text-purple-700 bg-purple-200/80 px-1 py-0.2 rounded">
@@ -2974,7 +3118,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 {fee.Received_By || managerName}
                               </td>
                               <td className="px-3.5 py-3 text-slate-600">
-                                {fee.Remarks || fee.Notes ? (
+                                {isReversed ? (
+                                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-900 border border-rose-200">
+                                    रिवर्स: {fee.Reversal_Reason || 'Admin द्वारा रिवर्स'}
+                                  </span>
+                                ) : fee.Remarks || fee.Notes ? (
                                   <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
                                     {fee.Remarks || fee.Notes}
                                   </span>
@@ -2996,16 +3144,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                     <i className="fa-solid fa-print text-xs"></i>
                                     <span>प्रिंट</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleShareSingleReceipt(fee)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                    title="Share WhatsApp Receipt with Parent"
-                                  >
-                                    <i className="fa-brands fa-whatsapp text-xs"></i>
-                                    <span>Receipt</span>
-                                  </button>
-                                  {onEditFee && (
+                                  {!isReversed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleShareSingleReceipt(fee)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                      title="Share WhatsApp Receipt with Parent"
+                                    >
+                                      <i className="fa-brands fa-whatsapp text-xs"></i>
+                                      <span>Receipt</span>
+                                    </button>
+                                  )}
+                                  {onEditFee && !isReversed && (
                                     <button
                                       type="button"
                                       onClick={() => handleStartEditFee(fee)}
@@ -3016,7 +3166,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       <span>एडिट</span>
                                     </button>
                                   )}
-                                  {onEditFee && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
+                                  {onEditFee && !isReversed && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
                                     <button
                                       type="button"
                                       onClick={() => handleStartSplitFee(fee)}
@@ -3027,7 +3177,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       <span>एडमिशन अलग करें</span>
                                     </button>
                                   )}
-                                  {onDeleteFee && (
+                                  {onReverseFee && !isReversed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartReverseFee(fee)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                      title="ऑडिट रिकॉर्ड के साथ रसीद रिवर्स करें (Safe Reverse)"
+                                    >
+                                      <i className="fa-solid fa-rotate-left text-xs"></i>
+                                      <span>रिवर्स</span>
+                                    </button>
+                                  )}
+                                  {onDeleteFee && !isReversed && (
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteFeeClick(fee)}
@@ -3173,11 +3334,26 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     const studentName = matchedStudent?.Student_Name || fee.Student_ID;
                     const classNameStr = matchedStudent?.Class ? getClassName(matchedStudent.Class) : '';
                     const recBal = computeReceiptBalance(fee);
+                    const isReversed = isReversedFeeRecord(fee);
 
                     return (
-                      <tr key={fee.Receipt_Number || idx} className="hover:bg-slate-50 transition-colors">
+                      <tr
+                        key={fee.Receipt_Number || idx}
+                        className={`transition-colors ${
+                          isReversed ? 'bg-rose-50/45 opacity-75' : 'hover:bg-slate-50'
+                        }`}
+                      >
                         <td className="px-3.5 py-2.5 font-mono font-bold text-blue-950 whitespace-nowrap">
-                          {fee.Receipt_Number || `REC-${idx + 1}`}
+                          <div className="flex items-center gap-1.5">
+                            <span className={isReversed ? 'line-through text-rose-700' : ''}>
+                              {fee.Receipt_Number || `REC-${idx + 1}`}
+                            </span>
+                            {isReversed && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase">
+                                REVERSED
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-3.5 py-2.5 text-slate-500 whitespace-nowrap">
                           {formatDate(fee.Date)}
@@ -3206,7 +3382,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           </div>
                         </td>
                         <td className="px-3.5 py-2.5 font-medium text-slate-800 whitespace-nowrap">
-                          <div>{fee.Fee_Type || 'Monthly Tuition'}</div>
+                          <div className={isReversed ? 'line-through text-slate-500' : ''}>
+                            {fee.Fee_Type || 'Monthly Tuition'}
+                          </div>
                           {(fee as any).Allocations_Summary && (
                             <div className="text-[10px] text-indigo-700 font-bold max-w-[170px] truncate" title={(fee as any).Allocations_Summary}>
                               {(fee as any).Allocations_Summary}
@@ -3217,16 +3395,24 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           {fee.Month || '—'}
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-medium text-slate-700 whitespace-nowrap">
-                          <div>₹{(fee.Total_Amount || 0).toLocaleString('en-IN')}</div>
+                          <div className={isReversed ? 'line-through text-slate-400' : ''}>
+                            ₹{(fee.Total_Amount || 0).toLocaleString('en-IN')}
+                          </div>
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-medium text-amber-700 whitespace-nowrap">
                           {Number((fee as any).Discount_Amount || (fee as any).Discount || 0) > 0 ? `₹${Number((fee as any).Discount_Amount || (fee as any).Discount).toLocaleString('en-IN')}` : '—'}
                         </td>
                         <td className="px-3.5 py-2.5 text-right font-bold text-emerald-700 whitespace-nowrap">
-                          ₹{(fee.Amount_Paid || 0).toLocaleString('en-IN')}
+                          <span className={isReversed ? 'line-through text-rose-600' : ''}>
+                            ₹{(fee.Amount_Paid || 0).toLocaleString('en-IN')}
+                          </span>
                         </td>
                         <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                          {recBal.isAdvance ? (
+                          {isReversed ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
+                              Reversed
+                            </span>
+                          ) : recBal.isAdvance ? (
                             <span className="px-2 py-0.5 rounded text-[11px] font-black bg-purple-100 text-purple-900 border border-purple-200 inline-flex items-center gap-1">
                               <span>-₹{Math.abs(recBal.balance).toLocaleString('en-IN')}</span>
                               <span className="text-[9px] uppercase font-bold text-purple-700 bg-purple-200/80 px-1 py-0.2 rounded">
@@ -3252,7 +3438,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           {fee.Received_By || managerName}
                         </td>
                         <td className="px-3.5 py-2.5 text-slate-600">
-                          {fee.Remarks || fee.Notes ? (
+                          {isReversed ? (
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-900 border border-rose-200">
+                              रिवर्स: {fee.Reversal_Reason || 'Admin द्वारा रिवर्स'}
+                            </span>
+                          ) : fee.Remarks || fee.Notes ? (
                             <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
                               {fee.Remarks || fee.Notes}
                             </span>
@@ -3274,16 +3464,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               <i className="fa-solid fa-print text-xs"></i>
                               <span>प्रिंट</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleShareSingleReceipt(fee)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                              title="Share WhatsApp Receipt"
-                            >
-                              <i className="fa-brands fa-whatsapp text-xs"></i>
-                              <span>रसीद</span>
-                            </button>
-                            {onEditFee && (
+                            {!isReversed && (
+                              <button
+                                type="button"
+                                onClick={() => handleShareSingleReceipt(fee)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                title="Share WhatsApp Receipt"
+                              >
+                                <i className="fa-brands fa-whatsapp text-xs"></i>
+                                <span>रसीद</span>
+                              </button>
+                            )}
+                            {onEditFee && !isReversed && (
                               <button
                                 type="button"
                                 onClick={() => handleStartEditFee(fee)}
@@ -3294,7 +3486,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 <span>एडिट</span>
                               </button>
                             )}
-                            {onEditFee && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
+                            {onEditFee && !isReversed && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
                               <button
                                 type="button"
                                 onClick={() => handleStartSplitFee(fee)}
@@ -3305,7 +3497,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 <span>एडमिशन अलग</span>
                               </button>
                             )}
-                            {onDeleteFee && (
+                            {onReverseFee && !isReversed && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartReverseFee(fee)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                title="ऑडिट रिकॉर्ड के साथ रसीद रिवर्स करें (Safe Reverse)"
+                              >
+                                <i className="fa-solid fa-rotate-left text-xs"></i>
+                                <span>रिवर्स</span>
+                              </button>
+                            )}
+                            {onDeleteFee && !isReversed && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteFeeClick(fee)}
@@ -3336,6 +3539,8 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             feeRecords={feeRecords}
             getClassName={getClassName}
             onOpenAddFeeModal={onOpenAddFeeModal}
+            initialFilterMode={registerInitialFilter}
+            filterEpoch={registerFilterEpoch}
             onSelectStudentProfile={(st) => {
               setSelectedStudent(st as unknown as StudentRecordForScan);
               setActiveViewMode('student');
@@ -4110,6 +4315,45 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           preselectedStudentId={promiseTargetStudentId}
           preselectEpoch={promiseTargetEpoch}
         />
+      )}
+
+      {/* 3.46 VIEW MODE: FEE RECOVERY CRM, INSTALLMENTS, TARGETS & STAFF ROLES */}
+      {activeViewMode === 'recovery' && (
+        <div className="px-4 sm:px-6 pb-6 animate-fadeIn">
+          <React.Suspense
+            fallback={
+              <div className="p-8 text-center rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-bold">
+                <i className="fa-solid fa-circle-notch fa-spin mr-2 text-blue-900"></i>
+                फीस वसूली CRM लोड हो रहा है...
+              </div>
+            }
+          >
+            <FeeRecoveryWorkspace
+              students={students as unknown as Student[]}
+              feeRecords={feeRecords}
+              feePromises={feePromises}
+              usersList={usersList}
+              currentUser={
+                currentManagerUser || {
+                  Name: managerName,
+                  Designation: 'Manager',
+                  User_ID: 'MANAGER',
+                }
+              }
+              effectiveRole="admin"
+              snapshot={effectiveRecoverySnapshot}
+              onSnapshotUpdated={handleRecoverySnapshotUpdate}
+              onPromisesUpdated={(next) => onFeePromisesUpdated?.(next)}
+              getClassName={getClassName}
+              onOpenAddFeeModal={(studentId) => onOpenAddFeeModal(studentId)}
+              onOpenStudentLedger={(st) => {
+                setSelectedStudent(st as unknown as StudentRecordForScan);
+                setActiveViewMode('student');
+              }}
+              onRefreshFees={onRefreshFees}
+            />
+          </React.Suspense>
+        </div>
       )}
 
       {/* 3.5 VIEW MODE: FAMILY / MULTI-CHILD FEE BY MOBILE NUMBER */}
@@ -5033,6 +5277,106 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Safe Receipt Reversal Modal (Audit-Logged) */}
+      {reversingFee && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-fadeIn overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-orange-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
+            <div className="bg-gradient-to-r from-orange-700 to-rose-700 px-5 py-4 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center text-white text-base">
+                  <i className="fa-solid fa-rotate-left"></i>
+                </div>
+                <div>
+                  <h3 className="text-base font-bold">रसीद सुरक्षित रिवर्स करें (Safe Reverse)</h3>
+                  <p className="text-[11px] text-orange-100">ऑडिट लॉग सुरक्षित रहेगा व बकाया सही रीकन्साइल होगा</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReversingFee(null)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-sm cursor-pointer transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReverseFee} className="p-5 overflow-y-auto space-y-4">
+              {reverseError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2">
+                  <i className="fa-solid fa-triangle-exclamation"></i>
+                  <span>{reverseError}</span>
+                </div>
+              )}
+
+              <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs text-orange-950 leading-relaxed">
+                यह रसीद स्थायी रूप से डिलीट नहीं होगी बल्कि <strong>REVERSED</strong> के रूप में चिह्नित होगी ताकि पूरा ऑडिट इतिहास बना रहे और कुल वसूली व छात्र का बकाया अपने आप समायोजित हो जाए।
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">रसीद सं (Receipt No):</span>
+                  <span className="font-mono font-bold text-orange-900">#{reversingFee.Receipt_Number}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">छात्र ID:</span>
+                  <span className="font-mono font-bold text-slate-800">{reversingFee.Student_ID}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">जमा राशि:</span>
+                  <span className="font-bold text-emerald-800">₹{Number(reversingFee.Amount_Paid || 0).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-medium">माध्यम / तिथि:</span>
+                  <span className="font-medium text-slate-700">{reversingFee.Payment_Mode || 'Cash'} • {formatDate(reversingFee.Date)}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  रिवर्स करने का कारण (अनिवार्य / Audit Reason) *
+                </label>
+                <textarea
+                  rows={3}
+                  value={reverseReason}
+                  onChange={(e) => setReverseReason(e.target.value)}
+                  placeholder="जैसे: गलत छात्र के खाते में चढ़ गई / डुप्लीकेट रसीद / चेक बाउंस..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-orange-600"
+                  required
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setReversingFee(null)}
+                  disabled={reverseIsSubmitting}
+                  className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  रद्द करें
+                </button>
+                <button
+                  type="submit"
+                  disabled={reverseIsSubmitting}
+                  className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {reverseIsSubmitting ? (
+                    <>
+                      <i className="fa-solid fa-circle-notch fa-spin"></i>
+                      <span>रिवर्स हो रहा है...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="fa-solid fa-rotate-left"></i>
+                      <span>हाँ, रसीद रिवर्स करें</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

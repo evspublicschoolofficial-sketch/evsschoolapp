@@ -88,12 +88,24 @@ export const normalizeStudentId = (id?: string | null): string => {
  * - Balance is accurate (Total - Paid)
  * - Dummy uncollected duplicate rows for already-paid months do not clutter the view
  */
+export const isReversedFeeRecord = (r?: Partial<FeeCollectionRecord> | null): boolean => {
+  if (!r) return false;
+  const st = String(r.Status || (r as any).status || '').trim().toLowerCase();
+  if (st === 'reversed' || st === 'void' || st === 'cancelled' || st === 'canceled') return true;
+  const mode = String(r.Payment_Mode || '').trim().toLowerCase();
+  if (mode === 'reversed' || mode.includes('[reversed]')) return true;
+  const notes = String(r.Notes || '').trim().toLowerCase();
+  if (notes.startsWith('[reversed]') || Boolean(r.Reversed_At)) return true;
+  return false;
+};
+
 export const reconcileFeeRecords = (records: FeeCollectionRecord[]): FeeCollectionRecord[] => {
   if (!records || records.length === 0) return [];
 
-  // Group by student id
+  // Group by student id (excluding Reversed/Cancelled receipts so balances remain accurate without double-counting)
   const byStudent = new Map<string, FeeCollectionRecord[]>();
   records.forEach((r) => {
+    if (isReversedFeeRecord(r)) return;
     const sId = normalizeStudentId(r.Student_ID);
     if (!sId) return;
     if (!byStudent.has(sId)) byStudent.set(sId, []);
@@ -609,10 +621,11 @@ export const computeSchoolFeeTotals = (
   students: Student[],
   allFeeRecords: FeeCollectionRecord[]
 ): SchoolFeeTotals => {
-  const totalReceipts = allFeeRecords.length;
+  const activeFeeRecords = allFeeRecords.filter((r) => !isReversedFeeRecord(r));
+  const totalReceipts = activeFeeRecords.length;
 
-  // Total Collected: Fee receipts table me se sirf Amount_Paid column ka SUM nikalein
-  const totalCollected = allFeeRecords.reduce(
+  // Total Collected: Fee receipts table me se sirf valid Amount_Paid column ka SUM nikalein
+  const totalCollected = activeFeeRecords.reduce(
     (sum, r) => sum + (Number(r.Amount_Paid) || 0),
     0
   );
@@ -625,7 +638,7 @@ export const computeSchoolFeeTotals = (
     }
   });
 
-  allFeeRecords.forEach((r) => {
+  activeFeeRecords.forEach((r) => {
     if (r.Student_ID) {
       const normId = normalizeStudentId(r.Student_ID);
       if (!studentMap.has(normId)) {
@@ -640,7 +653,7 @@ export const computeSchoolFeeTotals = (
   let studentExcessAdvance = 0;
 
   studentMap.forEach((student) => {
-    const metrics = computeStudentFeeMetrics(student, allFeeRecords);
+    const metrics = computeStudentFeeMetrics(student, activeFeeRecords);
     totalBilled += metrics.totalSessionFee;
     totalDiscounts += (metrics.totalDiscount || 0);
     if (metrics.dueBalance > 0) {
@@ -651,7 +664,7 @@ export const computeSchoolFeeTotals = (
   });
 
   // Calculate sum of payments where Fee Type is "Advance Fee Deposit" (or contains advance/अग्रिम)
-  const advanceFeeDepositSum = allFeeRecords.reduce((sum, r) => {
+  const advanceFeeDepositSum = activeFeeRecords.reduce((sum, r) => {
     const type = String(r.Fee_Type || '').toLowerCase();
     if (/(advance|अग्रिम)/i.test(type)) {
       return sum + (Number(r.Amount_Paid) || 0);
@@ -663,7 +676,7 @@ export const computeSchoolFeeTotals = (
   const totalAdvance = Math.max(studentExcessAdvance, advanceFeeDepositSum);
 
   // Compute complete Fee Waiver summary across all active students
-  const waivedSummary = computeWaivedStudentsSummary(Array.from(studentMap.values()), allFeeRecords);
+  const waivedSummary = computeWaivedStudentsSummary(Array.from(studentMap.values()), activeFeeRecords);
 
   return {
     totalReceipts,
@@ -675,6 +688,108 @@ export const computeSchoolFeeTotals = (
     totalWaivedStudents: waivedSummary.totalWaivedStudents,
     totalWaivedAmountTillDate: waivedSummary.totalWaivedAmountTillDate,
     totalAnnualWaivedAmount: waivedSummary.totalAnnualWaivedAmount,
+  };
+};
+
+export interface CurrentMonthFeeTriggerSummary {
+  currentMonthName: string;
+  currentMonthShort: string;
+  currentYear: number;
+  sessionRangeLabel: string;
+  triggeredStudentsCount: number;
+  waivedStudentsCount: number;
+  totalTriggeredAmount: number;
+  paidThisMonthCount: number;
+  pendingThisMonthCount: number;
+  collectedThisMonthFromTrigger: number;
+  pendingThisMonthFromTrigger: number;
+  pendingStudentsCount: number;
+  neverPaidCount: number;
+  neverPaidTotalDue: number;
+}
+
+/**
+ * Computes how many students had monthly tuition auto-triggered in the current running month,
+ * how much of this month's triggered fee is settled vs pending, and how many students have ₹0 paid till date.
+ */
+export const computeCurrentMonthFeeTriggerSummary = (
+  students: Student[],
+  allFeeRecords: FeeCollectionRecord[]
+): CurrentMonthFeeTriggerSummary => {
+  const now = new Date();
+  const { currentMonthName } = getElapsedMonthsCount('April');
+  const currentMonthShort = currentMonthName.slice(0, 3);
+  const currentYear = now.getFullYear();
+  const sessionRangeLabel = `Apr – ${currentMonthShort} ${currentYear}`;
+
+  let triggeredStudentsCount = 0;
+  let waivedStudentsCount = 0;
+  let totalTriggeredAmount = 0;
+  let paidThisMonthCount = 0;
+  let pendingThisMonthCount = 0;
+  let collectedThisMonthFromTrigger = 0;
+  let pendingThisMonthFromTrigger = 0;
+  let pendingStudentsCount = 0;
+  let neverPaidCount = 0;
+  let neverPaidTotalDue = 0;
+
+  const seen = new Set<string>();
+  students.forEach((student) => {
+    if (!student) return;
+    const normId = normalizeStudentId(student.Student_ID);
+    if (normId) {
+      if (seen.has(normId)) return;
+      seen.add(normId);
+    }
+
+    const summary = calculateStudentSummary(student.Student_ID, allFeeRecords, student);
+    const isExempt = isStudentFeeExempt(student);
+
+    if (summary.currentDues > 0) {
+      pendingStudentsCount += 1;
+      if ((summary.totalPaid || 0) <= 0) {
+        neverPaidCount += 1;
+        neverPaidTotalDue += summary.currentDues;
+      }
+    }
+
+    if (summary.elapsedMonths > 0) {
+      if (isExempt || summary.netMonthlyTuition <= 0) {
+        waivedStudentsCount += 1;
+      } else {
+        const rate = summary.netMonthlyTuition;
+        triggeredStudentsCount += 1;
+        totalTriggeredAmount += rate;
+
+        const currentMonthDue = Math.min(rate, Math.max(0, summary.tuitionDue || 0));
+        const currentMonthSettled = Math.max(0, rate - currentMonthDue);
+        collectedThisMonthFromTrigger += currentMonthSettled;
+        pendingThisMonthFromTrigger += currentMonthDue;
+
+        if (currentMonthDue <= 0) {
+          paidThisMonthCount += 1;
+        } else {
+          pendingThisMonthCount += 1;
+        }
+      }
+    }
+  });
+
+  return {
+    currentMonthName,
+    currentMonthShort,
+    currentYear,
+    sessionRangeLabel,
+    triggeredStudentsCount,
+    waivedStudentsCount,
+    totalTriggeredAmount,
+    paidThisMonthCount,
+    pendingThisMonthCount,
+    collectedThisMonthFromTrigger,
+    pendingThisMonthFromTrigger,
+    pendingStudentsCount,
+    neverPaidCount,
+    neverPaidTotalDue,
   };
 };
 

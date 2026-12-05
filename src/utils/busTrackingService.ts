@@ -488,6 +488,11 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "Teacher_Assignments", ["Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"], ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"], added);
   ensureTabSafe_(ss, "Fee_Promises", ["Fee Promises", "FeePromises", "Fee_Commitments"], ["Promise_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Total_Due_At_Promise", "Promised_Amount", "Promised_Date", "Notes", "Status", "Created_By", "Created_At", "Updated_At", "Fulfilled_At", "Last_Reminded_Date"], added);
   ensureTabSafe_(ss, "Student_Skill_Tags", ["Student Skill Tags", "Skill_Tags", "Student_Skills"], ["Tag_ID", "Student_ID", "Student_Name", "Class", "Tag_Type", "Subject", "Topic_Or_Skill", "Note", "Tagged_By", "Tagged_By_ID", "Created_At", "Updated_At"], added);
+  ensureTabSafe_(ss, "Fee_Recovery_Config", ["Fee Recovery Config", "FeeRecoveryConfig"], ["Config_Key", "Global_Teacher_Enabled", "Staff_Roles_JSON", "Updated_By", "Updated_At"], added);
+  ensureTabSafe_(ss, "Fee_Followups", ["Fee Followups", "FeeFollowups"], ["Followup_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Channel", "Status", "Outcome_Note", "Next_Followup_Date", "Due_At_Contact", "Promised_Amount", "Promised_Date", "Created_By", "Created_By_ID", "Created_By_Role", "Created_At"], added);
+  ensureTabSafe_(ss, "Fee_Installments", ["Fee Installments", "FeeInstallments"], ["Plan_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Total_Due_At_Plan", "Plan_Title", "Installments_JSON", "Notes", "Status", "Created_By", "Created_By_ID", "Created_At", "Updated_At"], added);
+  ensureTabSafe_(ss, "Recovery_Targets", ["Recovery Targets", "RecoveryTargets"], ["Target_ID", "Month_Key", "Scope_Type", "Scope_Key", "Scope_Label", "Target_Amount", "Updated_By", "Updated_At"], added);
+  ensureTabSafe_(ss, "Fee_Audit_Logs", ["Fee Audit Logs", "FeeAuditLogs"], ["Audit_ID", "Action", "Receipt_Number", "Student_ID", "Student_Name", "Amount_Before", "Amount_After", "Reason", "Before_Summary", "After_Summary", "Actor_Name", "Actor_ID", "Actor_Role", "Created_At"], added);
   return added;
 }
 
@@ -793,9 +798,12 @@ function doGet(e) {
   if (action === "getStudentSkillTags") {
     return handleGetStudentSkillTags(ss);
   }
+  if (action === "getFeeRecoveryBundle") {
+    return handleGetFeeRecoveryBundle(ss);
+  }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag") {
+  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit") {
     return doPost(e);
   }
 
@@ -1582,6 +1590,26 @@ function doPost(e) {
     }
     if (action === "deleteStudentSkillTag") {
       return handleDeleteStudentSkillTag(ss, data);
+    }
+
+    // 22. FEE RECOVERY MANAGEMENT MODULE (Config, Followups, Installments, Targets, Audit Logs, Receipt Reversal)
+    if (action === "saveFeeRecoveryConfig") {
+      return handleSaveFeeRecoveryConfig(ss, data);
+    }
+    if (action === "saveFeeFollowup") {
+      return handleSaveFeeFollowup(ss, data);
+    }
+    if (action === "saveFeeInstallmentPlan") {
+      return handleSaveFeeInstallmentPlan(ss, data);
+    }
+    if (action === "saveRecoveryTarget") {
+      return handleSaveRecoveryTarget(ss, data);
+    }
+    if (action === "reverseFeeReceipt") {
+      return handleReverseFeeReceipt(ss, data);
+    }
+    if (action === "logFeeAudit") {
+      return handleLogFeeAudit(ss, data);
     }
 
     return ContentService.createTextOutput(JSON.stringify({
@@ -6087,6 +6115,302 @@ function handleDeleteStudentSkillTag(ss, data) {
     status: "not_found",
     message: "Tag ID not found"
   })).setMimeType(ContentService.MimeType.JSON);
+}
+
+// =========================================================================
+// 22. FEE RECOVERY MANAGEMENT MODULE (5-Tab 2-Way Sync & Safe Reversal)
+// =========================================================================
+function handleGetFeeRecoveryBundle(ss) {
+  ensureFeatureBackupTabs(ss);
+  var cfgSheet = findExistingSheet_(ss, ["Fee_Recovery_Config", "Fee Recovery Config"]);
+  var fupSheet = findExistingSheet_(ss, ["Fee_Followups", "Fee Followups"]);
+  var insSheet = findExistingSheet_(ss, ["Fee_Installments", "Fee Installments"]);
+  var tgtSheet = findExistingSheet_(ss, ["Recovery_Targets", "Recovery Targets"]);
+  var audSheet = findExistingSheet_(ss, ["Fee_Audit_Logs", "Fee Audit Logs"]);
+
+  var config = { globalTeacherRecoveryEnabled: true, staffRoles: {}, updatedBy: "", updatedAt: "" };
+  if (cfgSheet && cfgSheet.getLastRow() >= 2) {
+    var cr = cfgSheet.getDataRange().getValues()[1];
+    try {
+      config = {
+        globalTeacherRecoveryEnabled: String(cr[1]).toUpperCase() !== "FALSE",
+        staffRoles: cr[2] ? JSON.parse(String(cr[2])) : {},
+        updatedBy: String(cr[3] || ""),
+        updatedAt: formatToLocalIST_(cr[4], "")
+      };
+    } catch (e) {}
+  }
+
+  var followups = [];
+  if (fupSheet && fupSheet.getLastRow() >= 2) {
+    var frs = fupSheet.getDataRange().getValues();
+    for (var i = 1; i < frs.length; i++) {
+      var r = frs[i];
+      if (!r[0] && !r[1]) continue;
+      followups.push({
+        id: String(r[0] || "").trim(),
+        studentId: String(r[1] || "").trim(),
+        studentName: String(r[2] || "").trim(),
+        className: String(r[3] || "").trim(),
+        fatherName: String(r[4] || "").trim(),
+        parentMobile: String(r[5] || "").trim(),
+        channel: String(r[6] || "Call").trim(),
+        status: String(r[7] || "Called").trim(),
+        outcomeNote: String(r[8] || "").trim(),
+        nextFollowUpDate: String(r[9] || "").slice(0, 10),
+        dueAtContact: Number(r[10] || 0),
+        promisedAmount: r[11] ? Number(r[11]) : undefined,
+        promisedDate: r[12] ? String(r[12]).slice(0, 10) : undefined,
+        createdBy: String(r[13] || "Staff").trim(),
+        createdById: String(r[14] || "").trim(),
+        createdByRole: String(r[15] || "class_teacher").trim(),
+        createdAt: formatToLocalIST_(r[16], "")
+      });
+    }
+  }
+
+  var installments = [];
+  if (insSheet && insSheet.getLastRow() >= 2) {
+    var irs = insSheet.getDataRange().getValues();
+    for (var j = 1; j < irs.length; j++) {
+      var ir = irs[j];
+      if (!ir[0] && !ir[1]) continue;
+      var items = [];
+      try { items = ir[8] ? JSON.parse(String(ir[8])) : []; } catch (e) {}
+      installments.push({
+        id: String(ir[0] || "").trim(),
+        studentId: String(ir[1] || "").trim(),
+        studentName: String(ir[2] || "").trim(),
+        className: String(ir[3] || "").trim(),
+        fatherName: String(ir[4] || "").trim(),
+        parentMobile: String(ir[5] || "").trim(),
+        totalDueAtPlan: Number(ir[6] || 0),
+        planTitle: String(ir[7] || "").trim(),
+        installments: items,
+        notes: String(ir[9] || "").trim(),
+        status: String(ir[10] || "Active").trim(),
+        createdBy: String(ir[11] || "Staff").trim(),
+        createdById: String(ir[12] || "").trim(),
+        createdAt: formatToLocalIST_(ir[13], ""),
+        updatedAt: formatToLocalIST_(ir[14], "")
+      });
+    }
+  }
+
+  var targets = [];
+  if (tgtSheet && tgtSheet.getLastRow() >= 2) {
+    var trs = tgtSheet.getDataRange().getValues();
+    for (var k = 1; k < trs.length; k++) {
+      var tr = trs[k];
+      if (!tr[0]) continue;
+      targets.push({
+        id: String(tr[0] || "").trim(),
+        monthKey: String(tr[1] || "").trim(),
+        scopeType: String(tr[2] || "Class").trim(),
+        scopeKey: String(tr[3] || "").trim(),
+        scopeLabel: String(tr[4] || "").trim(),
+        targetAmount: Number(tr[5] || 0),
+        updatedBy: String(tr[6] || "").trim(),
+        updatedAt: formatToLocalIST_(tr[7], "")
+      });
+    }
+  }
+
+  var auditLogs = [];
+  if (audSheet && audSheet.getLastRow() >= 2) {
+    var ars = audSheet.getDataRange().getValues();
+    for (var m = 1; m < ars.length; m++) {
+      var ar = ars[m];
+      if (!ar[0]) continue;
+      auditLogs.push({
+        id: String(ar[0] || "").trim(),
+        action: String(ar[1] || "EDIT").trim(),
+        receiptNumber: String(ar[2] || "").trim(),
+        studentId: String(ar[3] || "").trim(),
+        studentName: String(ar[4] || "").trim(),
+        amountBefore: ar[5] !== "" ? Number(ar[5]) : undefined,
+        amountAfter: ar[6] !== "" ? Number(ar[6]) : undefined,
+        reason: String(ar[7] || "").trim(),
+        beforeSummary: String(ar[8] || "").trim(),
+        afterSummary: String(ar[9] || "").trim(),
+        actorName: String(ar[10] || "").trim(),
+        actorId: String(ar[11] || "").trim(),
+        actorRole: String(ar[12] || "").trim(),
+        createdAt: formatToLocalIST_(ar[13], "")
+      });
+    }
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    config: config,
+    followups: followups,
+    installments: installments,
+    targets: targets,
+    auditLogs: auditLogs
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function appendFeeAuditRow_(ss, aud) {
+  if (!aud) return;
+  var sheet = findExistingSheet_(ss, ["Fee_Audit_Logs", "Fee Audit Logs"]);
+  if (!sheet) return;
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  sheet.appendRow([
+    String(aud.id || ("AUD-" + Date.now())),
+    String(aud.action || "EDIT"),
+    String(aud.receiptNumber || ""),
+    String(aud.studentId || ""),
+    String(aud.studentName || ""),
+    aud.amountBefore !== undefined ? Number(aud.amountBefore) : "",
+    aud.amountAfter !== undefined ? Number(aud.amountAfter) : "",
+    String(aud.reason || ""),
+    String(aud.beforeSummary || ""),
+    String(aud.afterSummary || ""),
+    String(aud.actorName || "Manager"),
+    String(aud.actorId || ""),
+    String(aud.actorRole || "admin"),
+    formatToLocalIST_(aud.createdAt, nowIst)
+  ]);
+}
+
+function handleSaveFeeRecoveryConfig(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Fee_Recovery_Config", "Fee Recovery Config"]);
+  var cfg = data.config ? (typeof data.config === "string" ? JSON.parse(data.config) : data.config) : data;
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var rowVals = [
+    "GLOBAL_RECOVERY_ACCESS",
+    cfg.globalTeacherRecoveryEnabled !== false ? "TRUE" : "FALSE",
+    JSON.stringify(cfg.staffRoles || {}),
+    String(cfg.updatedBy || "Manager"),
+    formatToLocalIST_(cfg.updatedAt, nowIst)
+  ];
+  if (sheet.getLastRow() >= 2) {
+    sheet.getRange(2, 1, 1, rowVals.length).setValues([rowVals]);
+  } else {
+    sheet.appendRow(rowVals);
+  }
+  if (data.audit) appendFeeAuditRow_(ss, data.audit);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveFeeFollowup(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Fee_Followups", "Fee Followups"]);
+  var f = data.followup ? (typeof data.followup === "string" ? JSON.parse(data.followup) : data.followup) : data;
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var fId = String(f.id || ("FUP-" + Date.now()));
+  var rowVals = [
+    fId,
+    String(f.studentId || ""),
+    String(f.studentName || ""),
+    String(f.className || ""),
+    String(f.fatherName || ""),
+    String(f.parentMobile || ""),
+    String(f.channel || "Call"),
+    String(f.status || "Called"),
+    String(f.outcomeNote || ""),
+    String(f.nextFollowUpDate || "").slice(0, 10),
+    Number(f.dueAtContact || 0),
+    f.promisedAmount !== undefined ? Number(f.promisedAmount) : "",
+    String(f.promisedDate || "").slice(0, 10),
+    String(f.createdBy || "Staff"),
+    String(f.createdById || ""),
+    String(f.createdByRole || "class_teacher"),
+    formatToLocalIST_(f.createdAt, nowIst)
+  ];
+  sheet.appendRow(rowVals);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success", id: fId })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveFeeInstallmentPlan(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Fee_Installments", "Fee Installments"]);
+  var p = data.plan ? (typeof data.plan === "string" ? JSON.parse(data.plan) : data.plan) : data;
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var pId = String(p.id || ("INS-" + Date.now()));
+  var rowVals = [
+    pId,
+    String(p.studentId || ""),
+    String(p.studentName || ""),
+    String(p.className || ""),
+    String(p.fatherName || ""),
+    String(p.parentMobile || ""),
+    Number(p.totalDueAtPlan || 0),
+    String(p.planTitle || ""),
+    JSON.stringify(p.installments || []),
+    String(p.notes || ""),
+    String(p.status || "Active"),
+    String(p.createdBy || "Staff"),
+    String(p.createdById || ""),
+    formatToLocalIST_(p.createdAt, nowIst),
+    formatToLocalIST_(p.updatedAt, nowIst)
+  ];
+  var vals = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === pId) { foundRow = i + 1; break; }
+  }
+  if (foundRow > 0) sheet.getRange(foundRow, 1, 1, rowVals.length).setValues([rowVals]);
+  else sheet.appendRow(rowVals);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success", id: pId })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveRecoveryTarget(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Recovery_Targets", "Recovery Targets"]);
+  var t = data.target ? (typeof data.target === "string" ? JSON.parse(data.target) : data.target) : data;
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var tId = String(t.id || ("TGT-" + Date.now()));
+  var rowVals = [
+    tId,
+    String(t.monthKey || ""),
+    String(t.scopeType || "Class"),
+    String(t.scopeKey || ""),
+    String(t.scopeLabel || ""),
+    Number(t.targetAmount || 0),
+    String(t.updatedBy || "Manager"),
+    formatToLocalIST_(t.updatedAt, nowIst)
+  ];
+  var vals = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === tId) { foundRow = i + 1; break; }
+  }
+  if (foundRow > 0) sheet.getRange(foundRow, 1, 1, rowVals.length).setValues([rowVals]);
+  else sheet.appendRow(rowVals);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success", id: tId })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleReverseFeeReceipt(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var feeSheet = ss.getSheetByName("Fee_Collection");
+  var targetRec = String(data.receipt_no || data.receiptNumber || "").trim().toLowerCase();
+  var reason = String(data.reason || "Reversed by Admin").trim();
+  var revBy = String(data.reversed_by || "Manager").trim();
+  var revAt = String(data.reversed_at || Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss"));
+  var reversed = false;
+  if (feeSheet && targetRec && feeSheet.getLastRow() >= 2) {
+    var rows = feeSheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || "").trim().toLowerCase() === targetRec) {
+        var curSummary = String(rows[i][12] || "").trim();
+        feeSheet.getRange(i + 1, 11).setValue("Reversed");
+        feeSheet.getRange(i + 1, 13).setValue("[REVERSED by " + revBy + " on " + revAt + ": " + reason + "] " + curSummary);
+        reversed = true;
+        break;
+      }
+    }
+  }
+  if (data.audit) appendFeeAuditRow_(ss, data.audit);
+  return ContentService.createTextOutput(JSON.stringify({ status: reversed ? "success" : "not_found" })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleLogFeeAudit(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  if (data.audit) appendFeeAuditRow_(ss, data.audit);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
 }
 `;
 

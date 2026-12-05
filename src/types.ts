@@ -42,6 +42,10 @@ export interface FeeCollectionRecord {
   Received_By?: string;
   Allocations_Summary?: string;
   Notes?: string;
+  Status?: 'Active' | 'Verified' | 'Reversed' | 'Cancelled' | string;
+  Reversal_Reason?: string;
+  Reversed_By?: string;
+  Reversed_At?: string;
 }
 
 export interface Homework {
@@ -542,4 +546,121 @@ export interface StudentSkillTagRecord {
   createdAt: string;
   updatedAt?: string;
 }
+
+// =========================================================================
+// FEE RECOVERY MANAGEMENT MODULE INTERFACES
+// =========================================================================
+
+export type StaffFeeRecoveryRole = 'off' | 'class_teacher' | 'fee_incharge';
+export type EffectiveFeeRecoveryRole = 'admin' | 'fee_incharge' | 'class_teacher' | 'none';
+
+export interface FeeRecoveryAccessConfig {
+  globalTeacherRecoveryEnabled: boolean;
+  staffRoles: Record<string, StaffFeeRecoveryRole>; // keyed by lowercased User_ID / Username
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export type FeeFollowUpChannel = 'Call' | 'WhatsApp' | 'Office Visit';
+
+export type FeeFollowUpStatus =
+  | 'Called'
+  | 'No Answer'
+  | 'Switched Off'
+  | 'WhatsApp Sent'
+  | 'Promised'
+  | 'Partial Paid'
+  | 'Dispute'
+  | 'Visit Scheduled'
+  | 'Settled';
+
+export interface FeeFollowUpRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  fatherName?: string;
+  parentMobile: string;
+  channel: FeeFollowUpChannel;
+  status: FeeFollowUpStatus;
+  outcomeNote: string;
+  nextFollowUpDate?: string; // YYYY-MM-DD
+  dueAtContact: number;
+  promisedAmount?: number;
+  promisedDate?: string; // YYYY-MM-DD
+  createdBy: string;
+  createdById?: string;
+  createdByRole: EffectiveFeeRecoveryRole | string;
+  createdAt: string; // YYYY-MM-DD HH:mm:ss
+}
+
+export type FeeInstallmentStatus = 'Pending' | 'Paid' | 'Overdue' | 'Waived';
+
+export interface FeeInstallmentItem {
+  installmentNo: number;
+  dueDate: string; // YYYY-MM-DD
+  amount: number;
+  paidAmount?: number;
+  status: FeeInstallmentStatus;
+  paidReceiptNo?: string;
+  paidAt?: string;
+  note?: string;
+}
+
+export interface FeeInstallmentPlan {
+  id: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  fatherName?: string;
+  parentMobile: string;
+  totalDueAtPlan: number;
+  planTitle: string;
+  installments: FeeInstallmentItem[];
+  notes?: string;
+  status: 'Active' | 'Completed' | 'Cancelled';
+  createdBy: string;
+  createdById?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecoveryTargetRecord {
+  id: string;
+  monthKey: string; // YYYY-MM
+  scopeType: 'School' | 'Class' | 'Staff';
+  scopeKey: string; // 'ALL' | classKey | staffUserId
+  scopeLabel: string;
+  targetAmount: number;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export type FeeAuditActionType = 'CREATE' | 'EDIT' | 'REVERSE' | 'DELETE' | 'ROLE_CHANGE';
+
+export interface FeeAuditLogRecord {
+  id: string;
+  action: FeeAuditActionType;
+  receiptNumber?: string;
+  studentId?: string;
+  studentName?: string;
+  amountBefore?: number;
+  amountAfter?: number;
+  reason: string;
+  beforeSummary?: string;
+  afterSummary?: string;
+  actorName: string;
+  actorId?: string;
+  actorRole: string;
+  createdAt: string;
+}
+
+export interface FeeRecoverySnapshot {
+  config: FeeRecoveryAccessConfig;
+  followups: FeeFollowUpRecord[];
+  installments: FeeInstallmentPlan[];
+  targets: RecoveryTargetRecord[];
+  auditLogs: FeeAuditLogRecord[];
+}
+
 

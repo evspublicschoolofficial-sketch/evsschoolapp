@@ -19,7 +19,7 @@ import {
 import { InstallAppModal } from './components/InstallAppModal';
 import { ParentAppQRModal } from './components/ParentAppQRModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
-import { AcademicsConfigSnapshot, ExamMarkRecord, FeePromiseRecord, HallPassConfig, ReportCardRemarkRecord, SchoolNotice, StaffAttendanceRecord, WeeklyTestRecord } from './types';
+import { AcademicsConfigSnapshot, ExamMarkRecord, FeePromiseRecord, FeeRecoverySnapshot, HallPassConfig, ReportCardRemarkRecord, SchoolNotice, StaffAttendanceRecord, WeeklyTestRecord } from './types';
 import {
   ACADEMICS_CONFIG_STORAGE_KEY,
   applyAcademicOverridesToStudents,
@@ -54,7 +54,22 @@ import {
 import { FloatingSocialBar } from './components/FloatingSocialBar';
 import { fetchFeeMasterDirectGViz, FREE_STUDENTS_UPDATED_EVENT, FEE_MASTER_UPDATED_EVENT, syncFeeWaiversWithServer } from './utils/feeMaster';
 import { initGeolocationPrewarmer, syncSchoolLocationFromServer } from './utils/schoolLocationService';
-import { computeStudentFeeMetrics, computeSchoolFeeTotals, getStudentHeadPaymentStatus, normalizeStudentId, reconcileFeeRecords, calculateStudentSummary, isStudentFeeExempt } from './utils/feeCalculation';
+import { computeStudentFeeMetrics, computeSchoolFeeTotals, getStudentHeadPaymentStatus, normalizeStudentId, reconcileFeeRecords, calculateStudentSummary, isStudentFeeExempt, isReversedFeeRecord } from './utils/feeCalculation';
+import {
+  classMatchesTeacherScope,
+  ensureStaffSessionToken,
+  fetchFeeRecoveryBundle,
+  getPrimaryStaffRoleKey,
+  getStaffAuthHeaders,
+  getStaffConfiguredRole,
+  isAdminDesignation,
+  loadLocalFeeRecoverySnapshot,
+  loadLocalReversedReceiptsMap,
+  resolveUserFeeRecoveryRole,
+  reverseFeeReceiptOnServer,
+  saveFeeRecoveryConfigOnServer,
+  setStoredStaffToken,
+} from './utils/feeRecoveryHelper';
 import { computeFamilyFeeSummary, FamilyFeeSummary, findFamilyStudentsByMobile, findSiblingsForStudent } from './utils/familyFeeHelper';
 import { useFeeSettlementTransition, AnimatedSettledCurrency } from './components/FeeSettlementAnimator';
 import { CLIENT_TAB_ID, realtimeSync } from './utils/realtimeSync';
@@ -152,6 +167,7 @@ const TeacherTimetableView = lazyWithRetry(() => import('./components/TeacherTim
 const ParentTimetableView = lazyWithRetry(() => import('./components/ParentTimetableView').then((m) => ({ default: m.ParentTimetableView })));
 const TeacherAssignmentsPanel = lazyWithRetry(() => import('./components/TeacherAssignmentsPanel').then((m) => ({ default: m.TeacherAssignmentsPanel })));
 const ManagerTeacherAssignmentsView = lazyWithRetry(() => import('./components/ManagerTeacherAssignmentsView').then((m) => ({ default: m.ManagerTeacherAssignmentsView })));
+const FeeRecoveryWorkspace = lazyWithRetry(() => import('./components/FeeRecoveryWorkspace').then((m) => ({ default: m.FeeRecoveryWorkspace })));
 
 // Non-inlined static asset paths (prevents 1.4 MB image bloat inside main JS bundle)
 const studentFarahPhoto = '/assets/student_farah_1789483069291.jpg';
@@ -208,6 +224,10 @@ export interface FeeCollectionRecord {
   Received_By?: string;
   Allocations_Summary?: string;
   Notes?: string;
+  Status?: string;
+  Reversal_Reason?: string;
+  Reversed_By?: string;
+  Reversed_At?: string;
 }
 
 export interface Homework {
@@ -1697,6 +1717,8 @@ export default function App() {
   const [hallPassConfig, setHallPassConfig] = useState<HallPassConfig>(() => loadLocalHallPassConfig());
   const [parentReviewsList, setParentReviewsList] = useState<ParentReviewRecord[]>(() => loadLocalParentReviews());
   const [feePromises, setFeePromises] = useState<FeePromiseRecord[]>(() => loadLocalFeePromises());
+  const [feeRecoverySnapshot, setFeeRecoverySnapshot] = useState<FeeRecoverySnapshot>(() => loadLocalFeeRecoverySnapshot());
+  const [savingStaffRecoveryKey, setSavingStaffRecoveryKey] = useState<string | null>(null);
   const [upiPrefillState, setUpiPrefillState] = useState<{ amount: number | null; epoch: number }>({
     amount: null,
     epoch: 0,
@@ -2028,6 +2050,9 @@ export default function App() {
         setDriverUser(null);
         localStorage.removeItem('evs_logged_driver');
       }
+      if (roleKeep === 'none') {
+        setStoredStaffToken('');
+      }
     } catch (e) {
       console.warn('Error purging sessions:', e);
     }
@@ -2060,6 +2085,7 @@ export default function App() {
           'report_card',
           'seating_plan',
           'timetable',
+          'fee_recovery',
         ].includes(saved)
       ) {
         return saved as TeacherTabId;
@@ -2835,9 +2861,15 @@ export default function App() {
       const balAmtIdx = findIdx('balance_amount', 'balance', 'due');
       const payModeIdx = findIdx('payment_mode', 'mode');
       const receivedByIdx = findIdx('received_by', 'receiver');
+      const notesIdx = findIdx('notes', 'remarks', 'tippani');
+      const statusIdx = findIdx('status', 'receipt_status', 'sthiti');
+      const revReasonIdx = findIdx('reversal_reason', 'reverse_reason');
+      const revByIdx = findIdx('reversed_by');
+      const revAtIdx = findIdx('reversed_at');
 
       const balances: Record<string, number> = {};
       const records: FeeCollectionRecord[] = [];
+      const reversedMap = loadLocalReversedReceiptsMap();
 
       // Persistent set of deleted receipts from localStorage and server
       let deletedReceiptsSet = new Set<string>();
@@ -2890,6 +2922,23 @@ export default function App() {
 
         let payMode = String(cells[payModeIdx !== -1 ? payModeIdx : 10] || 'Cash').trim();
         const receivedBy = String(cells[receivedByIdx !== -1 ? receivedByIdx : 11] || '').trim();
+        const rawNotes = notesIdx !== -1 ? String(cells[notesIdx] || '').trim() : '';
+        const rawStatus = statusIdx !== -1 ? String(cells[statusIdx] || '').trim() : '';
+        const rawRevReason = revReasonIdx !== -1 ? String(cells[revReasonIdx] || '').trim() : '';
+        const rawRevBy = revByIdx !== -1 ? String(cells[revByIdx] || '').trim() : '';
+        const rawRevAt = revAtIdx !== -1 ? String(cells[revAtIdx] || '').trim() : '';
+        const localRevMeta = cleanRec ? reversedMap[cleanRec] : undefined;
+        const isSheetReversed =
+          rawStatus.toLowerCase() === 'reversed' ||
+          Boolean(rawRevReason) ||
+          /\[reversed:/i.test(rawNotes);
+        const finalStatus = isSheetReversed || localRevMeta ? 'Reversed' : (rawStatus || undefined);
+        const finalRevReason =
+          rawRevReason ||
+          localRevMeta?.reason ||
+          (rawNotes.match(/\[REVERSED:\s*([^\]]+)\]/i)?.[1]?.trim() || undefined);
+        const finalRevBy = rawRevBy || localRevMeta?.reversedBy || undefined;
+        const finalRevAt = rawRevAt || localRevMeta?.reversedAt || undefined;
 
         // Sanitize automated billing entries that may have been generated with shifted or inverted paid/due columns
         const isAutoBill = receiptNo.startsWith('BILL-') ||
@@ -2926,17 +2975,25 @@ export default function App() {
             Balance_Amount: balAmt,
             Payment_Mode: payMode,
             Received_By: receivedBy,
+            Notes: rawNotes || undefined,
+            Status: finalStatus,
+            Reversal_Reason: finalRevReason,
+            Reversed_By: finalRevBy,
+            Reversed_At: finalRevAt,
           });
         }
       }
 
-      // Reconcile records to merge duplicate uncollected billing entries with real payment receipts
-      const reconciledRecords = reconcileFeeRecords(records);
+      // Reconcile active records only; keep Reversed receipts visible with REVERSED badge but excluded from totals/balances
+      const reversedRecords = records.filter(isReversedFeeRecord);
+      const activeRawRecords = records.filter((r) => !isReversedFeeRecord(r));
+      const reconciledActiveRecords = reconcileFeeRecords(activeRawRecords);
+      const combinedRecords = [...reconciledActiveRecords, ...reversedRecords];
 
-      // Compute student fee balances using real Google Sheet records
+      // Compute student fee balances using real active Google Sheet records
       const effectiveStudents = studentsList && studentsList.length > 0 ? studentsList : students;
       effectiveStudents.forEach((st) => {
-        const metrics = computeStudentFeeMetrics(st, reconciledRecords);
+        const metrics = computeStudentFeeMetrics(st, reconciledActiveRecords);
         balances[normalizeStudentId(st.Student_ID)] = metrics.dueBalance;
       });
 
@@ -2946,9 +3003,10 @@ export default function App() {
       } catch {}
 
       setFeeBalances(balances);
-      setFeeRecords(reconciledRecords);
+      setFeeRecords(combinedRecords);
+      feeRecordsRef.current = combinedRecords;
       saveToPhoneMemory(CACHE_KEY_FEES_BALANCES, balances);
-      saveToPhoneMemory(CACHE_KEY_FEES_RECORDS, reconciledRecords);
+      saveToPhoneMemory(CACHE_KEY_FEES_RECORDS, combinedRecords);
     } catch (err) {
       console.warn('Could not fetch fee collection sheet:', err);
     } finally {
@@ -3810,6 +3868,13 @@ export default function App() {
     } else if (tab === 'seating_plan') {
       ensureHallPassConfigLoaded(false);
       if (!teacherSeatingSnapshot) refreshTeacherSeatingDuty(false);
+    } else if (tab === 'fee_recovery') {
+      fetchFeeRecoveryBundle(true)
+        .then((res) => {
+          if (res?.snapshot) setFeeRecoverySnapshot(res.snapshot);
+        })
+        .catch(() => {});
+      if (feeRecords.length === 0) fetchFeeCollection();
     }
   };
 
@@ -3997,6 +4062,34 @@ export default function App() {
     // Already a name or custom name
     return str;
   };
+
+  // Dynamic Teacher Fee Recovery Role (Admin/Manager can turn ON/OFF or assign Fee Incharge dynamically)
+  const teacherRecoveryRole = useMemo(
+    () => resolveUserFeeRecoveryRole(teacherUser, feeRecoverySnapshot.config),
+    [teacherUser, feeRecoverySnapshot.config]
+  );
+
+  const teacherRecoveryDueCount = useMemo(() => {
+    if (!teacherUser || teacherRecoveryRole === 'none') return 0;
+    const isFullScope = teacherRecoveryRole === 'admin' || teacherRecoveryRole === 'fee_incharge';
+    const assignedVal = activeTeacherAssignedClass || teacherUser.Assigned_Class || '';
+    return students.filter((st) => {
+      if (!isFullScope && !classMatchesTeacherScope(st.Class, assignedVal, getClassName)) {
+        return false;
+      }
+      const due = Number(feeBalances[normalizeStudentId(st.Student_ID)] ?? 0);
+      return due > 0;
+    }).length;
+  }, [teacherUser, teacherRecoveryRole, activeTeacherAssignedClass, students, feeBalances, classMap]);
+
+  useEffect(() => {
+    if (teacherPortalTab === 'fee_recovery' && teacherRecoveryRole === 'none') {
+      setTeacherPortalTab('home');
+      try {
+        localStorage.setItem('evs_teacher_portal_tab', 'home');
+      } catch {}
+    }
+  }, [teacherPortalTab, teacherRecoveryRole]);
 
   // Get student balance: Total Session Fee - Total Paid Amount (negative if advance, e.g. 600 - 700 = -100)
   const getStudentBalance = (student: Student | null | undefined): number => {
@@ -4608,6 +4701,13 @@ export default function App() {
           })
           .catch(() => {});
         return;
+      } else if (event.entity === 'fee_recovery') {
+        fetchFeeRecoveryBundle(true)
+          .then((res) => {
+            if (res?.snapshot) setFeeRecoverySnapshot(res.snapshot);
+          })
+          .catch(() => {});
+        return;
       } else if (event.entity === 'academics') {
         invalidateAcademicsCache();
         fetchAcademicsConfigFromServer(true)
@@ -4685,6 +4785,20 @@ export default function App() {
       })
       .catch(() => {});
 
+    // Issue staff HMAC session token if persisted & load Fee Recovery CRM bundle
+    if (initialSession.managerUser) {
+      ensureStaffSessionToken(initialSession.managerUser, 'manager').catch(() => {});
+    } else if (initialSession.teacherUser) {
+      ensureStaffSessionToken(initialSession.teacherUser, 'teacher').catch(() => {});
+    }
+    fetchFeeRecoveryBundle(true)
+      .then((res) => {
+        if (isMounted && res?.snapshot) {
+          setFeeRecoverySnapshot(res.snapshot);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       isMounted = false;
       if (cleanupDeferred) cleanupDeferred();
@@ -4699,6 +4813,12 @@ export default function App() {
     lastTeacherQrBootCheckRef.current = String(teacherUser.User_ID || teacherUser.Username || teacherUser.Name || 'teacher');
     syncTeacherQrAttendanceAccess(false, false);
     ensureHallPassConfigLoaded(false);
+    ensureStaffSessionToken(teacherUser, 'teacher')
+      .then(() => fetchFeeRecoveryBundle(true))
+      .then((res) => {
+        if (res?.snapshot) setFeeRecoverySnapshot(res.snapshot);
+      })
+      .catch(() => {});
 
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -6041,6 +6161,9 @@ export default function App() {
       } catch (err) {
         console.warn('LocalStorage error:', err);
       }
+      ensureStaffSessionToken(user, 'manager')
+        .then(() => fetchFeeRecoveryBundle(true).then((r) => setFeeRecoverySnapshot(r.snapshot)))
+        .catch(() => {});
       setManagerLoginInput('');
       setManagerPasswordInput('');
       setManagerLoginError(null);
@@ -6152,6 +6275,9 @@ export default function App() {
     } catch (e) {
       console.warn('LocalStorage error:', e);
     }
+    ensureStaffSessionToken(resolvedUser, 'teacher')
+      .then(() => fetchFeeRecoveryBundle(true).then((r) => setFeeRecoverySnapshot(r.snapshot)))
+      .catch(() => {});
 
     if (resolvedUser.Name) {
       setActiveTeacherName(resolvedUser.Name);
@@ -7322,7 +7448,7 @@ export default function App() {
           amount_paid: newRec.Amount_Paid,
           balance_amount: newRec.Balance_Amount,
           payment_mode: newRec.Payment_Mode,
-          received_by: newRec.Received_By || managerUser?.Name || 'School Manager',
+          received_by: newRec.Received_By || managerUser?.Name || teacherUser?.Name || 'School Manager',
           allocations_summary: (newRec as any).Allocations_Summary || '',
           notes: (newRec as any).Notes || '',
         }),
@@ -7357,7 +7483,7 @@ export default function App() {
         `⚠️ *Balance Due:* *₹${newRec.Balance_Amount}*` +
         `${allocText}\n` +
         `💳 *Payment Mode:* ${newRec.Payment_Mode}\n` +
-        `✍️ *Received By:* ${newRec.Received_By || managerUser?.Name || 'School Office'}\n\n` +
+        `✍️ *Received By:* ${newRec.Received_By || managerUser?.Name || teacherUser?.Name || 'School Office'}\n\n` +
         `_(शुल्क भुगतान के लिए धन्यवाद। कृपया यह रसीद भविष्य के संदर्भ हेतु सुरक्षित रखें।)_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `_Warm Regards,_\n` +
@@ -7371,8 +7497,63 @@ export default function App() {
     }
   };
 
-  // Edit Fee Record Handler (Manager)
+  // Edit Fee Record Handler (Manager/Admin Only — Server-Verified + Audit-Logged)
   const handleEditFee = async (updatedRec: FeeCollectionRecord, originalReceiptNo: string) => {
+    const beforeRec = feeRecordsRef.current.find(
+      (r) => r.Receipt_Number && r.Receipt_Number.toLowerCase() === originalReceiptNo.toLowerCase()
+    );
+    const sId = (updatedRec.Student_ID || '').toLowerCase();
+    const targetStudent = students.find((s) => (s.Student_ID || '').toLowerCase() === sId);
+
+    const editPayload = {
+      action: 'editFee',
+      original_receipt_no: originalReceiptNo,
+      receipt_no: updatedRec.Receipt_Number,
+      student_id: updatedRec.Student_ID,
+      student_name: targetStudent?.Student_Name || updatedRec.Student_ID,
+      date: updatedRec.Date,
+      fee_type: updatedRec.Fee_Type,
+      month: updatedRec.Month,
+      total_amount: updatedRec.Total_Amount,
+      amount_before: beforeRec ? Number(beforeRec.Amount_Paid || 0) : undefined,
+      amount_paid: updatedRec.Amount_Paid,
+      balance_amount: updatedRec.Balance_Amount,
+      payment_mode: updatedRec.Payment_Mode,
+      received_by: updatedRec.Received_By || managerUser?.Name || 'School Manager',
+      before_summary: beforeRec
+        ? `₹${Number(beforeRec.Amount_Paid || 0)} (${beforeRec.Fee_Type || ''} • ${beforeRec.Month || ''})`
+        : '',
+      after_summary: `₹${Number(updatedRec.Amount_Paid || 0)} (${updatedRec.Fee_Type || ''} • ${updatedRec.Month || ''})`,
+    };
+
+    try {
+      const proxyRes = await fetch('/api/forward-apps-script', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify(editPayload),
+      });
+      if (proxyRes.status === 403) {
+        const errJson = await proxyRes.json().catch(() => null);
+        throw new Error(errJson?.error || 'केवल अधिकृत Manager/Admin ही फीस रसीद संपादित कर सकते हैं।');
+      }
+      if (!proxyRes.ok) {
+        fetch(getEffectiveApiUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(editPayload),
+        }).catch((e) => console.warn('Background fee edit note:', e));
+      }
+    } catch (proxyErr: any) {
+      if (String(proxyErr?.message || '').includes('Manager/Admin')) {
+        throw proxyErr;
+      }
+      fetch(getEffectiveApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(editPayload),
+      }).catch((e) => console.warn('Background fee edit note:', e));
+    }
+
     const updatedRecords = feeRecordsRef.current.map((r) =>
       (r.Receipt_Number && r.Receipt_Number.toLowerCase() === originalReceiptNo.toLowerCase())
         ? updatedRec
@@ -7382,8 +7563,6 @@ export default function App() {
     setFeeRecords(updatedRecords);
 
     // Sync student balance
-    const sId = (updatedRec.Student_ID || '').toLowerCase();
-    const targetStudent = students.find((s) => (s.Student_ID || '').toLowerCase() === sId);
     if (targetStudent) {
       const metrics = computeStudentFeeMetrics(targetStudent, updatedRecords);
       setFeeBalances((prev) => ({
@@ -7416,40 +7595,60 @@ export default function App() {
     setFeeNotificationSuccess(`रसीद #${updatedRec.Receipt_Number} सफलतापूर्वक संशोधित (Updated) कर दी गई!`);
     setTimeout(() => setFeeNotificationSuccess(null), 4000);
 
-    // Send to Google Apps Script
-    try {
-      fetch(getEffectiveApiUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'editFee',
-          original_receipt_no: originalReceiptNo,
-          receipt_no: updatedRec.Receipt_Number,
-          student_id: updatedRec.Student_ID,
-          date: updatedRec.Date,
-          fee_type: updatedRec.Fee_Type,
-          month: updatedRec.Month,
-          total_amount: updatedRec.Total_Amount,
-          amount_paid: updatedRec.Amount_Paid,
-          balance_amount: updatedRec.Balance_Amount,
-          payment_mode: updatedRec.Payment_Mode,
-          received_by: updatedRec.Received_By || managerUser?.Name || 'School Manager',
-        }),
-      }).catch((e) => console.warn('Background fee edit note:', e));
-    } catch {}
-
     // Broadcast real-time update to all tabs and devices
     realtimeSync.broadcastUpdate('fee', 'editFee', updatedRec);
   };
 
-  // Delete Fee Record Handler (Manager)
+  // Delete Fee Record Handler (Manager/Admin Only — Audit-Logged)
   const handleDeleteFee = async (receiptNo: string, studentId: string) => {
     const cleanTargetReceipt = String(receiptNo || '').replace(/^#/, '').trim().toLowerCase();
-    const cleanTargetStudent = String(studentId || '').trim().toLowerCase();
+    const targetRec = feeRecordsRef.current.find(
+      (r) => String(r.Receipt_Number || '').replace(/^#/, '').trim().toLowerCase() === cleanTargetReceipt
+    );
+    const sId = (studentId || '').toLowerCase();
+    const targetStudent = students.find((s) => (s.Student_ID || '').toLowerCase() === sId);
+
+    const deletePayload = {
+      action: 'deleteFee',
+      receipt_no: receiptNo,
+      student_id: studentId,
+      student_name: targetStudent?.Student_Name || studentId,
+      amount_before: targetRec ? Number(targetRec.Amount_Paid || 0) : undefined,
+      before_summary: targetRec
+        ? `Paid ₹${Number(targetRec.Amount_Paid || 0)} (${targetRec.Payment_Mode || 'Cash'})`
+        : '',
+      received_by: managerUser?.Name || 'Manager',
+    };
+
+    try {
+      const proxyRes = await fetch('/api/forward-apps-script', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        body: JSON.stringify(deletePayload),
+      });
+      if (proxyRes.status === 403) {
+        const errJson = await proxyRes.json().catch(() => null);
+        setSyncToastMessage(errJson?.error || 'केवल अधिकृत Manager/Admin ही रसीद हटा सकते हैं।');
+        setTimeout(() => setSyncToastMessage(null), 4000);
+        return false;
+      }
+      if (!proxyRes.ok) {
+        fetch(getEffectiveApiUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(deletePayload),
+        }).catch((e) => console.warn('Background fee delete note:', e));
+      }
+    } catch {
+      fetch(getEffectiveApiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(deletePayload),
+      }).catch((e) => console.warn('Background fee delete note:', e));
+    }
 
     const updatedRecords = feeRecordsRef.current.filter((r) => {
       const rNo = String(r.Receipt_Number || '').replace(/^#/, '').trim().toLowerCase();
-      const rSid = String(r.Student_ID || '').trim().toLowerCase();
       if (cleanTargetReceipt && rNo === cleanTargetReceipt) {
         return false; // Exclude matched receipt
       }
@@ -7459,8 +7658,6 @@ export default function App() {
     setFeeRecords(updatedRecords);
 
     // Sync student balance
-    const sId = (studentId || '').toLowerCase();
-    const targetStudent = students.find((s) => (s.Student_ID || '').toLowerCase() === sId);
     if (targetStudent) {
       const metrics = computeStudentFeeMetrics(targetStudent, updatedRecords);
       setFeeBalances((prev) => ({
@@ -7502,32 +7699,71 @@ export default function App() {
     setFeeNotificationSuccess(`रसीद #${receiptNo} सफलतापूर्वक हटा दी गई!`);
     setTimeout(() => setFeeNotificationSuccess(null), 4000);
 
-    // Send delete request to Google Apps Script via proxy and fallback
-    const deletePayload = {
-      action: 'deleteFee',
-      receipt_no: receiptNo,
-      student_id: studentId,
-    };
-
     try {
       fetch('/api/deleted-receipts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ receipt_no: receiptNo }),
       }).catch(() => null);
-
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(deletePayload),
-      }).catch(() => null);
-
-      fetch(getEffectiveApiUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(deletePayload),
-      }).catch((e) => console.warn('Background fee delete note:', e));
     } catch {}
+    return true;
+  };
+
+  // Admin-Only Safe Receipt Reversal Handler (Audit-Logged, Reconciled without Double-Counting)
+  const handleReverseFeeReceipt = async (fee: FeeCollectionRecord, reason: string): Promise<boolean> => {
+    const receiptNo = String(fee.Receipt_Number || '').trim();
+    const sId = String(fee.Student_ID || '').trim();
+    if (!receiptNo) return false;
+    const matchedStudent = students.find(
+      (s) => String(s.Student_ID || '').trim().toLowerCase() === sId.toLowerCase()
+    );
+    const revRes = await reverseFeeReceiptOnServer({
+      receiptNumber: receiptNo,
+      studentId: sId,
+      studentName: matchedStudent?.Student_Name || sId,
+      amountBefore: Number(fee.Amount_Paid) || 0,
+      paymentMode: fee.Payment_Mode || 'Cash',
+      reason,
+      reversedBy: managerUser?.Name || 'Manager',
+    });
+    if (!revRes.ok) {
+      setSyncToastMessage(revRes.error || 'रसीद रिवर्स करने की अनुमति केवल Admin/Manager को है।');
+      setTimeout(() => setSyncToastMessage(null), 4000);
+      return false;
+    }
+
+    const nowTs = getLocalTimestamp();
+    const cleanTarget = receiptNo.replace(/^#/, '').trim().toLowerCase();
+    const updatedRecords = feeRecordsRef.current.map((r) => {
+      const rNo = String(r.Receipt_Number || '').replace(/^#/, '').trim().toLowerCase();
+      if (cleanTarget && rNo === cleanTarget) {
+        return {
+          ...r,
+          Status: 'Reversed',
+          Reversal_Reason: reason,
+          Reversed_By: managerUser?.Name || 'Manager',
+          Reversed_At: nowTs,
+        };
+      }
+      return r;
+    });
+    feeRecordsRef.current = updatedRecords;
+    setFeeRecords(updatedRecords);
+    saveToPhoneMemory(CACHE_KEY_FEES_RECORDS, updatedRecords);
+
+    if (matchedStudent) {
+      const metrics = computeStudentFeeMetrics(matchedStudent, updatedRecords);
+      setFeeBalances((prev) => ({
+        ...prev,
+        [normalizeStudentId(matchedStudent.Student_ID)]: metrics.dueBalance,
+      }));
+    }
+
+    setFeeRecoverySnapshot(loadLocalFeeRecoverySnapshot());
+    setFeeNotificationSuccess(`रसीद #${receiptNo} सुरक्षित रिवर्स कर दी गई व ऑडिट लॉग दर्ज हो गया!`);
+    setTimeout(() => setFeeNotificationSuccess(null), 4500);
+    realtimeSync.broadcastUpdate('fee', 'reverseFeeReceipt', { receiptNo, studentId: sId });
+    return true;
   };
 
   // Delete Homework Handler (Teacher & Manager)
@@ -12239,6 +12475,8 @@ export default function App() {
                     }}
                     onRefreshData={handleRefreshTeacherPortal}
                     isRefreshing={isRefreshingTeacherPortal}
+                    canAccessFeeRecovery={teacherRecoveryRole !== 'none'}
+                    effectiveRecoveryRole={teacherRecoveryRole}
                     counts={{
                       pendingAssignmentsCount: teacherPendingAssignmentsCount,
                       staffPresent: Boolean(myTodayAttendanceRecord),
@@ -12247,6 +12485,7 @@ export default function App() {
                       behaviorCount: manualBehaviorLogsCount,
                       assignedRoomsLabel,
                       noticesCount: schoolNotices.length,
+                      recoveryDueCount: teacherRecoveryDueCount,
                     }}
                   />
 
@@ -12544,7 +12783,7 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleSelectTeacherTab('behavior')}
@@ -12557,6 +12796,20 @@ export default function App() {
                           : `आचरण लॉग्स खोलें (${behaviorList.filter((b) => !isAttendanceOnlyRecord(b)).length})`}
                       </span>
                     </button>
+                    {teacherRecoveryRole !== 'none' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTeacherTab('fee_recovery')}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                      >
+                        <i className="fa-solid fa-hand-holding-dollar text-amber-300"></i>
+                        <span>
+                          {currentLang === 'en'
+                            ? `Fee Recovery (${teacherRecoveryDueCount})`
+                            : `फीस वसूली खोलें (${teacherRecoveryDueCount})`}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -14042,6 +14295,40 @@ export default function App() {
                   onOpenTargetModule={handleOpenTeacherTargetFromAssignment}
                   onConfigUpdated={(nextCfg) => setAcademicsConfig(nextCfg)}
                   currentLang={currentLang}
+                />
+              </Suspense>
+            )}
+
+            {/* TAB 14: FEE RECOVERY MODULE (ROLE-CONTROLLED BY ADMIN/MANAGER) */}
+            {teacherPortalTab === 'fee_recovery' && teacherRecoveryRole !== 'none' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
+                    <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 mr-2 text-2xl"></i>
+                    <span>फीस वसूली पैनल लोड हो रहा है...</span>
+                  </div>
+                }
+              >
+                <FeeRecoveryWorkspace
+                  students={students}
+                  feeRecords={feeRecords}
+                  feePromises={feePromises}
+                  usersList={usersList}
+                  currentUser={teacherUser}
+                  effectiveRole={teacherRecoveryRole}
+                  snapshot={feeRecoverySnapshot}
+                  onSnapshotUpdated={setFeeRecoverySnapshot}
+                  onPromisesUpdated={setFeePromises}
+                  getClassName={getClassName}
+                  onOpenAddFeeModal={
+                    teacherRecoveryRole === 'fee_incharge' || teacherRecoveryRole === 'admin'
+                      ? (studentId) => {
+                          setAddFeeInitialStudentId(studentId);
+                          setAddFeeModalOpen(true);
+                        }
+                      : undefined
+                  }
+                  onRefreshFees={fetchFeeCollection}
                 />
               </Suspense>
             )}
@@ -15595,6 +15882,11 @@ export default function App() {
                   onClearExternalFamilyTarget={() => setManagerFamilyFeeTarget(null)}
                   feePromises={feePromises}
                   onFeePromisesUpdated={setFeePromises}
+                  usersList={usersList}
+                  currentManagerUser={managerUser}
+                  feeRecoverySnapshot={feeRecoverySnapshot}
+                  onFeeRecoverySnapshotUpdated={setFeeRecoverySnapshot}
+                  onReverseFee={handleReverseFeeReceipt}
                 />
               </Suspense>
             )}
@@ -15901,6 +16193,81 @@ export default function App() {
                                         </option>
                                       ))}
                                   </select>
+                                </div>
+                              );
+                            })()}
+
+                            {/* Dynamic Fee Recovery Role Control (Manager can toggle OFF / Class Teacher / Fee Incharge per staff) */}
+                            {!isManagerRole && !isAdminDesignation(user.Designation) && (() => {
+                              const roleKey = getPrimaryStaffRoleKey(user);
+                              const currentStaffRole = getStaffConfiguredRole(user, feeRecoverySnapshot.config);
+                              const isSavingThis = savingStaffRecoveryKey === roleKey;
+                              const applyRole = async (nextRole: 'off' | 'class_teacher' | 'fee_incharge') => {
+                                if (!roleKey || isSavingThis) return;
+                                setSavingStaffRecoveryKey(roleKey);
+                                const res = await saveFeeRecoveryConfigOnServer({
+                                  targetUserKey: roleKey,
+                                  targetUserName: user.Name,
+                                  role: nextRole,
+                                  updatedBy: managerUser?.Name || 'Manager',
+                                });
+                                setFeeRecoverySnapshot(res.snapshot);
+                                setSavingStaffRecoveryKey(null);
+                                if (!res.ok && res.error) {
+                                  setSyncToastMessage(res.error);
+                                  setTimeout(() => setSyncToastMessage(null), 4000);
+                                }
+                              };
+
+                              return (
+                                <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                                  <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                                    <span className="flex items-center gap-1.5">
+                                      <i className="fa-solid fa-hand-holding-dollar text-emerald-600"></i>
+                                      <span>फीस वसूली रोल (ON / OFF):</span>
+                                    </span>
+                                    {isSavingThis && (
+                                      <i className="fa-solid fa-circle-notch fa-spin text-blue-700 text-[11px]"></i>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={isSavingThis}
+                                      onClick={() => applyRole('off')}
+                                      className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
+                                        currentStaffRole === 'off'
+                                          ? 'bg-rose-600 text-white border-rose-700'
+                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      🚫 बंद
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingThis}
+                                      onClick={() => applyRole('class_teacher')}
+                                      className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
+                                        currentStaffRole === 'class_teacher'
+                                          ? 'bg-blue-900 text-amber-300 border-blue-950'
+                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      🏫 क्लास
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingThis}
+                                      onClick={() => applyRole('fee_incharge')}
+                                      className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
+                                        currentStaffRole === 'fee_incharge'
+                                          ? 'bg-emerald-700 text-white border-emerald-800'
+                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      💼 Incharge
+                                    </button>
+                                  </div>
                                 </div>
                               );
                             })()}
@@ -16877,7 +17244,7 @@ export default function App() {
           onFeeAdded={handleFeeAdded}
           students={students}
           feeRecords={feeRecords}
-          managerName={managerUser?.Name || 'Manager'}
+          managerName={managerUser?.Name || teacherUser?.Name || 'Manager'}
           classMap={classMap}
           getClassName={getClassName}
           feeBalances={feeBalances}
@@ -16887,13 +17254,17 @@ export default function App() {
             setQrScannerSubtitle('फ़ीस जमा करने हेतु छात्र का QR कोड स्कैन करें');
             setQrScannerOpen(true);
           }}
-          onOpenFamilyFeeModal={(fam) => {
-            setAddFeeModalOpen(false);
-            setAddFeeInitialStudentId(undefined);
-            setManagerFamilyFeeTarget(fam);
-            setActiveTab('manager');
-            setManagerTab('fees');
-          }}
+          onOpenFamilyFeeModal={
+            managerUser
+              ? (fam) => {
+                  setAddFeeModalOpen(false);
+                  setAddFeeInitialStudentId(undefined);
+                  setManagerFamilyFeeTarget(fam);
+                  setActiveTab('manager');
+                  setManagerTab('fees');
+                }
+              : undefined
+          }
         />
 
         {/* ========================================================================= */}
