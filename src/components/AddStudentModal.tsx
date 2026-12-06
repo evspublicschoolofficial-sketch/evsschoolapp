@@ -3,6 +3,12 @@ import QRCode from 'qrcode';
 import { Student } from '../App';
 import { formatStudentPhotoUrl } from './StudentAvatar';
 import { getStudentMonthlyDiscount, isFreeStudent, tagStudentWaiver } from '../utils/feeMaster';
+import { getAppsScriptUrl } from '../utils/busTrackingService';
+import {
+  compressStudentPhotoForUpload,
+  uploadStudentPhotoToDrive,
+  CompressedStudentPhoto,
+} from '../utils/studentPhotoUpload';
 
 export interface NewStudentData {
   Student_ID: string;
@@ -72,53 +78,70 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
   const [sessionStartMonth, setSessionStartMonth] = useState<string>('April');
   const [gender, setGender] = useState<string>('');
   const [studentPhotoUrl, setStudentPhotoUrl] = useState<string>('');
-  const [photoCompressing, setPhotoCompressing] = useState<boolean>(false);
-  const photoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoProcessingState, setPhotoProcessingState] = useState<'idle' | 'compressing' | 'uploading'>('idle');
+  const [photoUploadStatus, setPhotoUploadStatus] = useState<{
+    mode: 'drive' | 'sheet_compact';
+    sizeKb: number;
+    driveError?: string;
+  } | null>(null);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const lastCompressedRef = useRef<CompressedStudentPhoto | null>(null);
 
-  const handlePhotoFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const photoCompressing = photoProcessingState !== 'idle';
+
+  const runDriveUploadForCompressed = async (compressed: CompressedStudentPhoto) => {
+    setPhotoProcessingState('uploading');
+    setPhotoUploadError(null);
+    try {
+      const result = await uploadStudentPhotoToDrive({
+        compressed,
+        studentId: studentId.trim() || `S-${Date.now()}`,
+        studentName: studentName.trim(),
+        appsScriptUrl: getAppsScriptUrl(),
+      });
+      setStudentPhotoUrl(result.url);
+      setPhotoUploadStatus({
+        mode: result.mode,
+        sizeKb: result.sizeKb,
+        driveError: result.driveError,
+      });
+    } catch (err: any) {
+      setStudentPhotoUrl(compressed.compactDataUrl);
+      setPhotoUploadStatus({
+        mode: 'sheet_compact',
+        sizeKb: compressed.compactKb,
+        driveError: err?.message || 'Drive अपलोड विफल रहा।',
+      });
+    } finally {
+      setPhotoProcessingState('idle');
+    }
+  };
+
+  const handlePhotoFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setPhotoCompressing(true);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          const maxDim = 360;
-          let width = img.width;
-          let height = img.height;
-          if (width > height) {
-            if (width > maxDim) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            }
-          } else {
-            if (height > maxDim) {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.82);
-            setStudentPhotoUrl(compressed);
-          }
-        } catch (err) {
-          console.warn('Canvas compression error:', err);
-          setStudentPhotoUrl(reader.result as string);
-        } finally {
-          setPhotoCompressing(false);
-        }
-      };
-      img.onerror = () => setPhotoCompressing(false);
-      img.src = reader.result as string;
-    };
-    reader.onerror = () => setPhotoCompressing(false);
-    reader.readAsDataURL(file);
+
+    setPhotoProcessingState('compressing');
+    setPhotoUploadError(null);
+    setPhotoUploadStatus(null);
+    try {
+      const compressed = await compressStudentPhotoForUpload(file);
+      lastCompressedRef.current = compressed;
+      // Show crisp thumbnail immediately while uploading to Drive
+      setStudentPhotoUrl(compressed.compactDataUrl);
+      await runDriveUploadForCompressed(compressed);
+    } catch (err: any) {
+      setPhotoUploadError(err?.message || 'फ़ोटो प्रोसेस नहीं हो सकी।');
+      setPhotoProcessingState('idle');
+    }
+  };
+
+  const handleRetryDriveUpload = async () => {
+    if (!lastCompressedRef.current || photoCompressing) return;
+    await runDriveUploadForCompressed(lastCompressedRef.current);
   };
 
   const [sendWelcomeWhatsApp, setSendWelcomeWhatsApp] = useState<boolean>(true);
@@ -178,6 +201,10 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
       setErrorMsg(null);
       setSyncStatus(null);
       setIsSubmitting(false);
+      setPhotoProcessingState('idle');
+      setPhotoUploadStatus(null);
+      setPhotoUploadError(null);
+      lastCompressedRef.current = null;
 
       if (studentToEdit) {
         setStudentId(String(studentToEdit.Student_ID || ''));
@@ -794,12 +821,17 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-slate-700">
-                  छात्र फोटो (Photo URL / Camera)
+                  छात्र फोटो (Camera / Drive Upload)
                 </label>
                 {Boolean(studentPhotoUrl && studentPhotoUrl.trim()) && (
                   <button
                     type="button"
-                    onClick={() => setStudentPhotoUrl('')}
+                    onClick={() => {
+                      setStudentPhotoUrl('');
+                      setPhotoUploadStatus(null);
+                      setPhotoUploadError(null);
+                      lastCompressedRef.current = null;
+                    }}
                     className="text-[10px] text-rose-600 hover:text-rose-700 font-bold flex items-center gap-0.5 cursor-pointer"
                   >
                     <i className="fa-solid fa-trash-can"></i>
@@ -808,9 +840,9 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                 )}
               </div>
 
-              {/* Live Photo Preview + Upload Controls */}
-              <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="w-12 h-12 rounded-xl overflow-hidden border border-slate-300 bg-white flex items-center justify-center shrink-0 shadow-2xs">
+              {/* Live Photo Preview + Separate Camera & Gallery Controls */}
+              <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="w-14 h-14 rounded-xl overflow-hidden border border-slate-300 bg-white flex items-center justify-center shrink-0 shadow-2xs">
                   {Boolean(studentPhotoUrl && studentPhotoUrl.trim()) ? (
                     <img
                       src={formatStudentPhotoUrl(studentPhotoUrl)}
@@ -826,30 +858,108 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                   )}
                 </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => photoFileInputRef.current?.click()}
+                      onClick={() => cameraInputRef.current?.click()}
                       disabled={photoCompressing}
-                      className="px-2.5 py-1 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                      className="px-2.5 py-1.5 bg-[#0c2340] hover:bg-[#10316b] disabled:opacity-60 text-amber-300 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
                     >
-                      <i className={`fa-solid ${photoCompressing ? 'fa-spinner fa-spin' : 'fa-camera'}`}></i>
-                      <span>{photoCompressing ? 'प्रोसेसिंग...' : '📸 फ़ोटो अपलोड'}</span>
+                      <i className={`fa-solid ${photoProcessingState === 'compressing' ? 'fa-spinner fa-spin' : photoProcessingState === 'uploading' ? 'fa-cloud-arrow-up fa-bounce' : 'fa-camera'}`}></i>
+                      <span>
+                        {photoProcessingState === 'compressing'
+                          ? 'कंप्रेस हो रहा है...'
+                          : photoProcessingState === 'uploading'
+                          ? 'Drive पर अपलोड...'
+                          : '📷 कैमरा'}
+                      </span>
                     </button>
-                    <span className="text-[10px] text-slate-400">या नीचे लिंक पेस्ट करें</span>
+
+                    <button
+                      type="button"
+                      onClick={() => galleryInputRef.current?.click()}
+                      disabled={photoCompressing}
+                      className="px-2.5 py-1.5 bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-800 border border-slate-300 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                    >
+                      <i className="fa-regular fa-images text-blue-700"></i>
+                      <span>गैलरी / फ़ाइल</span>
+                    </button>
                   </div>
+
+                  {/* Direct rear-camera capture on mobile + standard gallery picker */}
                   <input
-                    ref={photoFileInputRef}
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handlePhotoFileSelect}
+                    className="hidden"
+                  />
+                  <input
+                    ref={galleryInputRef}
                     type="file"
                     accept="image/*"
                     onChange={handlePhotoFileSelect}
                     className="hidden"
                   />
-                  {studentPhotoUrl && studentPhotoUrl.includes('drive.google.com') && (
-                    <div className="text-[10px] text-emerald-700 font-bold mt-1 flex items-center gap-1">
+
+                  {photoUploadError && (
+                    <div className="text-[10px] text-rose-600 font-bold flex items-center gap-1">
+                      <i className="fa-solid fa-triangle-exclamation"></i>
+                      <span>{photoUploadError}</span>
+                    </div>
+                  )}
+
+                  {photoUploadStatus?.mode === 'drive' && (
+                    <div className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
+                      <i className="fa-solid fa-cloud-check"></i>
+                      <span>Google Drive में सुरक्षित ({photoUploadStatus.sizeKb} KB HD) • Sheet हल्की रहेगी</span>
+                    </div>
+                  )}
+
+                  {photoUploadStatus?.mode === 'sheet_compact' && (
+                    <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 space-y-1">
+                      <div className="font-bold flex items-center justify-between gap-2">
+                        <span>
+                          <i className="fa-solid fa-compress mr-1"></i>
+                          कॉम्पैक्ट फ़ोटो ({photoUploadStatus.sizeKb} KB) — Sheet में सुरक्षित होगी
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRetryDriveUpload}
+                          disabled={photoCompressing}
+                          className="px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[9px] font-bold shrink-0 cursor-pointer"
+                        >
+                          ☁️ Drive पर भेजें
+                        </button>
+                      </div>
+                      <div className="text-[9px] text-amber-700 leading-snug">
+                        Drive में ऑटो-सेव के लिए Sync Settings से नया Apps Script अपडेट व Drive परमिशन दें।
+                        {onOpenSyncSettings && (
+                          <button
+                            type="button"
+                            onClick={onOpenSyncSettings}
+                            className="ml-1 underline font-bold text-blue-800 cursor-pointer"
+                          >
+                            कोड खोलें
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {!photoUploadStatus && studentPhotoUrl && studentPhotoUrl.includes('drive.google.com') && (
+                    <div className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
                       <i className="fa-solid fa-circle-check"></i>
                       <span>Google Drive लिंक मान्य है</span>
+                    </div>
+                  )}
+
+                  {!photoUploadStatus && studentPhotoUrl && studentPhotoUrl.startsWith('data:image/') && (
+                    <div className="text-[10px] text-blue-700 font-bold flex items-center gap-1">
+                      <i className="fa-solid fa-database"></i>
+                      <span>कॉम्पैक्ट फ़ोटो ({Math.max(1, Math.round((studentPhotoUrl.length * 0.75) / 1024))} KB)</span>
                     </div>
                   )}
                 </div>
@@ -858,7 +968,11 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
               <input
                 type="text"
                 value={studentPhotoUrl}
-                onChange={(e) => setStudentPhotoUrl(e.target.value)}
+                onChange={(e) => {
+                  setStudentPhotoUrl(e.target.value);
+                  setPhotoUploadStatus(null);
+                  lastCompressedRef.current = null;
+                }}
                 placeholder="Google Drive लिंक या फोटो URL पेस्ट करें"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-900 text-xs font-mono"
               />

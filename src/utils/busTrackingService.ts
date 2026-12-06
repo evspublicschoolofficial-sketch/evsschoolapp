@@ -399,6 +399,54 @@ function formatToLocalIST_(val, fallbackNowStr) {
   return s;
 }
 
+function saveStudentPhotoToDrive_(base64DataUrl, studentId, studentName) {
+  var raw = String(base64DataUrl || "").trim();
+  if (!raw || raw.indexOf("data:image/") !== 0) {
+    throw new Error("Invalid image data URL");
+  }
+  var commaIdx = raw.indexOf(",");
+  if (commaIdx === -1) {
+    throw new Error("Malformed base64 image payload");
+  }
+  var header = raw.substring(0, commaIdx);
+  var base64Data = raw.substring(commaIdx + 1);
+  var mimeMatch = header.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/i);
+  var mimeType = mimeMatch ? mimeMatch[1] : "image/jpeg";
+  var ext = "jpg";
+  if (mimeType.indexOf("png") !== -1) ext = "png";
+  else if (mimeType.indexOf("webp") !== -1) ext = "webp";
+
+  var safeId = String(studentId || "student").replace(/[^a-zA-Z0-9_-]/g, "_");
+  var safeName = String(studentName || "").trim().replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 24);
+  var prefix = safeId + "_";
+  var fileName = prefix + (safeName ? safeName + "_" : "") + Date.now() + "." + ext;
+
+  var folderName = "EVS_Student_Photos";
+  var folders = DriveApp.getFoldersByName(folderName);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+
+  // Replace any older photo file for this same Student_ID inside EVS_Student_Photos
+  try {
+    var existingFiles = folder.getFiles();
+    while (existingFiles.hasNext()) {
+      var oldFile = existingFiles.next();
+      if (String(oldFile.getName() || "").indexOf(prefix) === 0) {
+        oldFile.setTrashed(true);
+      }
+    }
+  } catch (cleanupErr) {}
+
+  var decodedBytes = Utilities.base64Decode(base64Data);
+  var blob = Utilities.newBlob(decodedBytes, mimeType, fileName);
+  var file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Access.VIEW);
+  var fileId = file.getId();
+  return {
+    fileId: fileId,
+    url: "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w600"
+  };
+}
+
 function parseTsMs_(val) {
   if (val === null || val === undefined || val === "") return 0;
   if (typeof val === "number" && !isNaN(val)) return val;
@@ -1288,6 +1336,26 @@ function doPost(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
+    // 5B. UPLOAD STUDENT PHOTO TO GOOGLE DRIVE ("EVS_Student_Photos" folder)
+    if (action === "uploadStudentPhoto") {
+      try {
+        var photoData = data.photo_base64 || data.photoBase64 || data.student_photo || "";
+        var upStudentId = data.student_id || data.studentId || ("S-" + Date.now());
+        var upStudentName = data.student_name || data.studentName || "";
+        var driveRes = saveStudentPhotoToDrive_(photoData, upStudentId, upStudentName);
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "success",
+          photoUrl: driveRes.url,
+          fileId: driveRes.fileId
+        })).setMimeType(ContentService.MimeType.JSON);
+      } catch (upErr) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "error",
+          message: "Drive photo upload failed: " + upErr.toString()
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+    }
+
     // 6. ADD / UPDATE STUDENT (Students sheet with Session_Start_Month)
     if (action === "addStudent") {
       var sheet = ss.getSheetByName("Students");
@@ -1365,6 +1433,7 @@ function doPost(e) {
         }
       }
 
+      var savedPhotoUrl = "";
       var row = [];
       for (var i = 0; i < headers.length; i++) {
         var h = String(headers[i] || "").trim().toLowerCase();
@@ -1385,8 +1454,28 @@ function doPost(e) {
         } else if (h === "parent_mobile" || h === "mobile" || h === "parent mobile" || h === "phone") {
           row.push(data.parent_mobile !== undefined ? data.parent_mobile : (existingRowVals[i] || ""));
         } else if (h === "student_photo" || h === "photo") {
-          var pVal = (data.student_photo !== undefined && data.student_photo !== null) ? String(data.student_photo).trim() : "";
-          row.push(pVal || (existingRowVals[i] !== undefined ? existingRowVals[i] : ""));
+          var shouldClearPhoto = (data.clear_photo === true || data.clear_photo === "true");
+          if (shouldClearPhoto) {
+            savedPhotoUrl = "";
+            row.push("");
+          } else {
+            var pVal = (data.student_photo !== undefined && data.student_photo !== null) ? String(data.student_photo).trim() : "";
+            if (pVal.indexOf("data:image/") === 0) {
+              try {
+                var autoDriveRes = saveStudentPhotoToDrive_(pVal, studentId, data.student_name);
+                if (autoDriveRes && autoDriveRes.url) {
+                  pVal = autoDriveRes.url;
+                }
+              } catch (driveAutoErr) {
+                if (pVal.length > 49000) {
+                  pVal = "";
+                }
+              }
+            }
+            var finalPhotoCell = pVal || (existingRowVals[i] !== undefined ? existingRowVals[i] : "");
+            savedPhotoUrl = String(finalPhotoCell || "");
+            row.push(finalPhotoCell);
+          }
         } else if (h.indexOf("village") !== -1 || h.indexOf("route") !== -1) {
           row.push(data.village_route !== undefined ? data.village_route : (data.village !== undefined ? data.village : (existingRowVals[i] || "")));
         } else if (h.indexOf("balance") !== -1) {
@@ -1411,7 +1500,8 @@ function doPost(e) {
         status: "success",
         message: "Student saved successfully to Students sheet!",
         student_id: studentId,
-        row_number: targetRow
+        row_number: targetRow,
+        photo_url: savedPhotoUrl
       })).setMimeType(ContentService.MimeType.JSON);
     }
 

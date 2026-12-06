@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import type { StudentBehaviorInput } from './components/StudentBehaviorModal';
 import { StudentAvatar } from './components/StudentAvatar';
+import { compressStudentPhotoForUpload, uploadStudentPhotoToDrive } from './utils/studentPhotoUpload';
 import { ManagerLeftSidebar, MANAGER_MENU_ITEMS, type ManagerTabId } from './components/ManagerLeftSidebar';
 import { TeacherLeftSidebar, TEACHER_MENU_ITEMS, type TeacherTabId } from './components/TeacherLeftSidebar';
 import { ParentLeftSidebar, PARENT_MENU_ITEMS, type ParentSectionId } from './components/ParentLeftSidebar';
@@ -1619,11 +1620,17 @@ export default function App() {
   const photoFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [uploadingForStudentId, setUploadingForStudentId] = useState<string | null>(null);
 
-  const saveStudentPhoto = (studentId: string, dataUrl: string) => {
+  const saveStudentPhoto = (studentId: string, photoUrl: string) => {
     const sId = String(studentId || '').trim().toLowerCase();
     if (!sId) return;
     setCustomPhotos((prev) => {
-      const updated = { ...prev, [sId]: dataUrl };
+      const updated = { ...prev };
+      const cleanUrl = String(photoUrl || '').trim();
+      if (cleanUrl) {
+        updated[sId] = cleanUrl;
+      } else {
+        delete updated[sId];
+      }
       try {
         localStorage.setItem('evs_student_photos', JSON.stringify(updated));
       } catch (e) {
@@ -1641,17 +1648,48 @@ export default function App() {
     }
   };
 
-  const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !uploadingForStudentId) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result;
-      if (typeof dataUrl === 'string') {
-        saveStudentPhoto(uploadingForStudentId, dataUrl);
+    e.target.value = '';
+    const targetId = uploadingForStudentId;
+    if (!file || !targetId) return;
+
+    try {
+      const matchedStudent = students.find(
+        (st) => String(st.Student_ID || '').trim().toLowerCase() === targetId.trim().toLowerCase()
+      );
+      const compressed = await compressStudentPhotoForUpload(file);
+      // Show compact thumbnail immediately
+      saveStudentPhoto(targetId, compressed.compactDataUrl);
+
+      const uploadRes = await uploadStudentPhotoToDrive({
+        compressed,
+        studentId: targetId,
+        studentName: matchedStudent?.Student_Name || '',
+        appsScriptUrl: getEffectiveApiUrl(),
+      });
+
+      saveStudentPhoto(targetId, uploadRes.url);
+
+      if (matchedStudent) {
+        const updatedStudent: Student = {
+          ...matchedStudent,
+          Student_Photo: uploadRes.url,
+        };
+        setStudents((prev) => {
+          const next = prev.map((st) =>
+            String(st.Student_ID || '').trim().toLowerCase() === targetId.trim().toLowerCase()
+              ? updatedStudent
+              : st
+          );
+          saveToPhoneMemory(CACHE_KEY_STUDENTS, next);
+          return next;
+        });
+        syncStudentToSheet(updatedStudent).catch(() => {});
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      console.warn('Inline photo compression/upload error:', err);
+    }
   };
 
   const getStudentPhoto = (student: Student | null | undefined): string => {
@@ -4219,7 +4257,8 @@ export default function App() {
   };
 
   // Sync a single student to Google Sheet
-  const syncStudentToSheet = async (studentToSync: Student): Promise<{ success: boolean; error?: string }> => {
+  const syncStudentToSheet = async (studentToSync: Student): Promise<{ success: boolean; error?: string; photoUrl?: string }> => {
+    const cleanPhoto = String(studentToSync.Student_Photo || '').trim();
     const payload = {
       appsScriptUrl: getEffectiveApiUrl(),
       action: 'addStudent',
@@ -4233,7 +4272,8 @@ export default function App() {
       parent_mobile: studentToSync.Parent_Mobile,
       village: studentToSync['Village/rRoute'] || studentToSync.Village || '',
       village_route: studentToSync['Village/rRoute'] || studentToSync.Village || '',
-      student_photo: studentToSync.Student_Photo || '',
+      student_photo: cleanPhoto,
+      clear_photo: !cleanPhoto,
       balance_amount: studentToSync.Balance_Amount || 0,
       session_start_month: studentToSync.Session_Start_Month || 'April',
       fee_waiver: (studentToSync as any).Fee_Waiver || '',
@@ -4242,6 +4282,7 @@ export default function App() {
 
     let syncSuccess = false;
     let syncErrorDetail = '';
+    let resolvedPhotoUrl = cleanPhoto;
 
     // Step A: Primary via server proxy (avoids CORS restrictions)
     try {
@@ -4254,6 +4295,8 @@ export default function App() {
         const data = await proxyRes.json();
         if (data.success) {
           syncSuccess = true;
+          const returnedUrl = String(data?.data?.photo_url || data?.data?.photoUrl || '').trim();
+          if (returnedUrl) resolvedPhotoUrl = returnedUrl;
         } else {
           syncErrorDetail = data.error || '';
         }
@@ -4278,6 +4321,11 @@ export default function App() {
           const directText = await directRes.text();
           if (directText.includes('success') || directText.includes('Student added')) {
             syncSuccess = true;
+            try {
+              const directJson = JSON.parse(directText);
+              const returnedUrl = String(directJson?.photo_url || directJson?.photoUrl || '').trim();
+              if (returnedUrl) resolvedPhotoUrl = returnedUrl;
+            } catch {}
           }
         }
       } catch (directErr: any) {
@@ -4286,21 +4334,42 @@ export default function App() {
     }
 
     if (syncSuccess) {
+      const targetIdLower = String(studentToSync.Student_ID).toLowerCase().trim();
+      const shouldUpdatePhoto = Boolean(resolvedPhotoUrl && resolvedPhotoUrl !== cleanPhoto);
+      if (shouldUpdatePhoto) {
+        saveStudentPhoto(studentToSync.Student_ID, resolvedPhotoUrl);
+      }
+
       // Mark as sheet synced in state and storage
       setStudents((prev) =>
         prev.map((st) =>
-          String(st.Student_ID).toLowerCase().trim() === String(studentToSync.Student_ID).toLowerCase().trim()
-            ? { ...st, _sheetSynced: true }
+          String(st.Student_ID).toLowerCase().trim() === targetIdLower
+            ? {
+                ...st,
+                _sheetSynced: true,
+                ...(shouldUpdatePhoto ? { Student_Photo: resolvedPhotoUrl } : {}),
+              }
             : st
         )
       );
+      if (shouldUpdatePhoto) {
+        setSelectedStudentDetail((prev) =>
+          prev && String(prev.Student_ID).toLowerCase().trim() === targetIdLower
+            ? { ...prev, Student_Photo: resolvedPhotoUrl }
+            : prev
+        );
+      }
       try {
         const saved = localStorage.getItem('evs_custom_students');
         if (saved) {
           const list: any[] = JSON.parse(saved);
           const updated = list.map((st) =>
-            String(st.Student_ID).toLowerCase().trim() === String(studentToSync.Student_ID).toLowerCase().trim()
-              ? { ...st, _sheetSynced: true }
+            String(st.Student_ID).toLowerCase().trim() === targetIdLower
+              ? {
+                  ...st,
+                  _sheetSynced: true,
+                  ...(shouldUpdatePhoto ? { Student_Photo: resolvedPhotoUrl } : {}),
+                }
               : st
           );
           localStorage.setItem('evs_custom_students', JSON.stringify(updated));
@@ -4310,7 +4379,7 @@ export default function App() {
       setTimeout(() => fetchStudents(true), 1500);
     }
 
-    return { success: syncSuccess, error: syncErrorDetail };
+    return { success: syncSuccess, error: syncErrorDetail, photoUrl: resolvedPhotoUrl };
   };
 
   // Sync all pending unsynced custom students
@@ -4372,7 +4441,8 @@ export default function App() {
       return updated;
     });
 
-    // Also update selectedStudentDetail if open so photo is immediately updated
+    // Also update selectedStudentDetail & local customPhotos override so photo edits/clears show immediately
+    saveStudentPhoto(newStudent.Student_ID, String(newStudent.Student_Photo || '').trim());
     setSelectedStudentDetail((prev) => {
       if (prev && String(prev.Student_ID).toLowerCase().trim() === String(newStudent.Student_ID).toLowerCase().trim()) {
         return { ...prev, ...customStudent };
