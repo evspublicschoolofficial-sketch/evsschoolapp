@@ -134,7 +134,7 @@ export const ensureStaffSessionToken = async (
         return {
           token: '',
           effectiveRole: 'none',
-          error: 'सर्वर लॉगिन API (/api/auth/staff-session) उपलब्ध नहीं है। कृपया नवीनतम कोड Vercel पर डिप्लॉय करें।',
+          error: `सर्वर लॉगिन API उपलब्ध नहीं है (HTTP ${res.status || 404})। कृपया नवीनतम कोड Vercel पर डिप्लॉय करें।`,
           status: res.status || 404,
         };
       }

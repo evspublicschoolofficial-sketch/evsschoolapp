@@ -4,7 +4,7 @@
   "buildCommand": "vite build",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.ts": {
+    "api/[...slug].ts": {
       "maxDuration": 30
     }
   },
@@ -42,10 +42,6 @@
     }
   ],
   "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/index"
-    },
     {
       "source": "/((?!assets/|api/|ws/|\\.well-known/|version\\.json|sw\\.js|manifest\\.webmanifest|manifest\\.json).*)",
       "destination": "/index.html"
