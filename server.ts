@@ -5,10 +5,15 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
-import { createRequire } from 'module';
 
-const require = createRequire(import.meta.url);
-const webpush = require('web-push') as typeof import('web-push');
+let cachedWebPush: any = null;
+async function getWebPush() {
+  if (!cachedWebPush) {
+    const mod: any = await import('web-push');
+    cachedWebPush = mod?.default || mod;
+  }
+  return cachedWebPush;
+}
 
 // Global resilience handlers to prevent unexpected process exit
 process.on('uncaughtException', (err) => {
@@ -6828,15 +6833,18 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         vapidKeys = savedVapid;
       }
     }
-    if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
-      vapidKeys = webpush.generateVAPIDKeys();
-      fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys, null, 2), 'utf-8');
+    if (enableWebSockets) {
+      const webpush = await getWebPush();
+      if (!vapidKeys.publicKey || !vapidKeys.privateKey) {
+        vapidKeys = webpush.generateVAPIDKeys();
+        fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys, null, 2), 'utf-8');
+      }
+      webpush.setVapidDetails(
+        'mailto:evspublicschool.official@gmail.com',
+        vapidKeys.publicKey,
+        vapidKeys.privateKey
+      );
     }
-    webpush.setVapidDetails(
-      'mailto:evspublicschool.official@gmail.com',
-      vapidKeys.publicKey,
-      vapidKeys.privateKey
-    );
   } catch (vapidErr) {
     console.warn('WebPush VAPID init note:', vapidErr);
   }
@@ -6889,6 +6897,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
     let sentCount = 0;
     const staleEndpoints = new Set<string>();
+    const webpush = await getWebPush();
     for (const entry of matchingSubs) {
       try {
         await webpush.sendNotification(entry.subscription, payload);
@@ -7010,6 +7019,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       if (!target) {
         return res.status(404).json({ success: false, error: 'No subscribed device found' });
       }
+      const webpush = await getWebPush();
       await webpush.sendNotification(
         target.subscription,
         JSON.stringify({
