@@ -11,6 +11,19 @@
       ]
     },
     {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -22,7 +35,11 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|api/|ws/|version\\.json|sw\\.js|manifest\\.webmanifest).*)",
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!assets/|api/|ws/|\\.well-known/|version\\.json|sw\\.js|manifest\\.webmanifest|manifest\\.json).*)",
       "destination": "/index.html"
     }
   ]

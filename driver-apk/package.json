@@ -1,0 +1,20 @@
+{
+  "name": "evs-driver-background-gps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EVS Public School Driver Background GPS APK (Capacitor + Background Geolocation)",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "cap:sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/background-geolocation": "^1.3.2",
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/core": "^6.2.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.4",
+    "vite": "^6.2.3"
+  }
+}

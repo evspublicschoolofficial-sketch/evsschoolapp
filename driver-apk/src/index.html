@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>EVS Driver GPS</title>
+    <style>
+      :root {
+        --navy: #0c2340;
+        --indigo: #1e3a8a;
+        --amber: #f59e0b;
+        --emerald: #059669;
+        --rose: #dc2626;
+        --bg: #f1f5f9;
+        --card: #ffffff;
+        --text: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+      }
+      * {
+        box-sizing: border-box;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        padding-bottom: 32px;
+      }
+      .header {
+        background: linear-gradient(135deg, var(--navy), var(--indigo));
+        color: #fff;
+        padding: 20px 18px 18px;
+        border-bottom-left-radius: 22px;
+        border-bottom-right-radius: 22px;
+        box-shadow: 0 8px 20px rgba(12, 35, 64, 0.18);
+      }
+      .header-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .brand-badge {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #fbbf24, #f97316);
+        color: #0f172a;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        font-size: 20px;
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 800;
+      }
+      .brand p {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: #cbd5e1;
+      }
+      .container {
+        max-width: 460px;
+        margin: 16px auto 0;
+        padding: 0 14px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 16px;
+        margin-bottom: 14px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+      }
+      .card h2 {
+        margin: 0 0 12px;
+        font-size: 15px;
+        font-weight: 800;
+        color: var(--navy);
+      }
+      .field {
+        margin-bottom: 12px;
+      }
+      .field label {
+        display: block;
+        font-size: 12px;
+        font-weight: 700;
+        color: #334155;
+        margin-bottom: 5px;
+      }
+      .field input {
+        width: 100%;
+        padding: 11px 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 11px;
+        font-size: 14px;
+        outline: none;
+        background: #f8fafc;
+      }
+      .field input:focus {
+        border-color: var(--indigo);
+        background: #fff;
+      }
+      .btn {
+        width: 100%;
+        border: 0;
+        border-radius: 13px;
+        padding: 14px 16px;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+        transition: transform 0.1s ease, opacity 0.2s ease;
+      }
+      .btn:active {
+        transform: scale(0.98);
+      }
+      .btn-primary {
+        background: linear-gradient(135deg, var(--navy), var(--indigo));
+        color: #fff;
+      }
+      .btn-start {
+        background: linear-gradient(135deg, #059669, #10b981);
+        color: #fff;
+        font-size: 16px;
+        padding: 16px;
+      }
+      .btn-stop {
+        background: linear-gradient(135deg, #dc2626, #ef4444);
+        color: #fff;
+        font-size: 16px;
+        padding: 16px;
+      }
+      .btn-outline {
+        background: #f8fafc;
+        color: var(--navy);
+        border: 1px solid #cbd5e1;
+        padding: 10px 12px;
+        font-size: 13px;
+      }
+      .btn-logout {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 10px;
+        padding: 7px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .status-box {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-radius: 14px;
+        margin-bottom: 14px;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      .status-idle {
+        background: #fef3c7;
+        color: #92400e;
+        border: 1px solid #fde68a;
+      }
+      .status-live {
+        background: #d1fae5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .metric {
+        background: #f8fafc;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 10px;
+      }
+      .metric .k {
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .metric .v {
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--text);
+        margin-top: 2px;
+        word-break: break-word;
+      }
+      .err {
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fecaca;
+        border-radius: 11px;
+        padding: 10px 12px;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 12px;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.5;
+        margin: 8px 0 0;
+      }
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-top">
+        <div class="brand">
+          <div class="brand-badge">🚌</div>
+          <div>
+            <h1>EVS Driver Background GPS</h1>
+            <p>स्क्रीन बंद होने पर भी लाइव वैन लोकेशन</p>
+          </div>
+        </div>
+        <button id="logoutBtn" class="btn-logout hidden" type="button">Logout</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="errorBox" class="err hidden"></div>
+
+      <!-- Login Card -->
+      <section id="loginCard" class="card">
+        <h2>ड्राइवर लॉगिन (Driver Login)</h2>
+        <form id="loginForm">
+          <div class="field">
+            <label for="serverUrlInput">स्कूल सर्वर URL (Live Server URL)</label>
+            <input id="serverUrlInput" type="url" required placeholder="https://..." />
+          </div>
+          <div class="field">
+            <label for="usernameInput">मोबाइल नंबर / यूज़रनेम / ID</label>
+            <input id="usernameInput" type="text" required placeholder="मोबाइल नंबर या Username" />
+          </div>
+          <div class="field">
+            <label for="passwordInput">पासवर्ड (Password)</label>
+            <input id="passwordInput" type="password" required placeholder="पासवर्ड डालें" />
+          </div>
+          <button id="loginSubmitBtn" class="btn btn-primary" type="submit">लॉगिन करें</button>
+        </form>
+        <p class="note">एक बार लॉगिन करने पर आपका ड्राइवर अकाउंट फोन में सेव रहेगा।</p>
+      </section>
+
+      <!-- Tracker Card -->
+      <section id="trackerCard" class="hidden">
+        <div class="card">
+          <div id="statusBadge" class="status-box status-idle">
+            <span id="statusText">⏸️ ट्रैकिंग बंद है (Paused)</span>
+            <span id="driverLabel">Driver</span>
+          </div>
+
+          <div class="field">
+            <label for="busIdInput">वैन / बस नंबर (Bus ID)</label>
+            <input id="busIdInput" type="text" value="121212" placeholder="जैसे: 121212" />
+          </div>
+
+          <button id="toggleTrackingBtn" class="btn btn-start" type="button">
+            ▶ Background GPS चालू करें
+          </button>
+
+          <div class="grid-2">
+            <div class="metric">
+              <div class="k">Latitude / Longitude</div>
+              <div class="v" id="coordsVal">--</div>
+            </div>
+            <div class="metric">
+              <div class="k">रफ़्तार (Speed)</div>
+              <div class="v" id="speedVal">0 km/h</div>
+            </div>
+            <div class="metric">
+              <div class="k">आखिरी सिंक (Last Sync)</div>
+              <div class="v" id="lastSyncVal">--</div>
+            </div>
+            <div class="metric">
+              <div class="k">भेजे गए अपडेट (Packets)</div>
+              <div class="v" id="countVal">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>फोन सेटिंग्स व सहायता</h2>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <button id="openSettingsBtn" class="btn btn-outline" type="button">
+              📍 Location "Allow all the time" सेटिंग खोलें
+            </button>
+            <button id="sosBtn" class="btn btn-outline" type="button">
+              🚨 SOS Alert: बंद (चालू करने के लिए दबाएं)
+            </button>
+          </div>
+          <p class="note">
+            बेहतरीन Background Tracking के लिए फोन की Location Permission में <b>"Allow all the time"</b> चुनें और Battery को <b>"Unrestricted"</b> रखें।
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

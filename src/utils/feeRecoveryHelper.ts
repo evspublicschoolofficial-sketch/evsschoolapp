@@ -129,6 +129,15 @@ export const ensureStaffSessionToken = async (
         }),
         signal: AbortSignal.timeout(12000),
       });
+      const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || !contentType.includes('application/json')) {
+        return {
+          token: '',
+          effectiveRole: 'none',
+          error: 'सर्वर लॉगिन API (/api/auth/staff-session) उपलब्ध नहीं है। कृपया नवीनतम कोड Vercel पर डिप्लॉय करें।',
+          status: res.status || 404,
+        };
+      }
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success) {
         if (data?.staffToken) {

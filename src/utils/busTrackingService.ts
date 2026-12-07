@@ -980,7 +980,7 @@ function doPost(e) {
           (rUname && rUname.toLowerCase() === queryIn) ||
           (rId && rId.toLowerCase() === queryIn) ||
           (rName && rName.toLowerCase() === queryIn) ||
-          (cleanQueryDigits.length >= 4 && (rMobDigits === cleanQueryDigits || rMobDigits.endsWith(cleanQueryDigits)));
+          (cleanQueryDigits.length >= 4 && (rMobDigits === cleanQueryDigits || rMobDigits.endsWith(cleanQueryDigits) || (cleanQueryDigits.length >= 10 && rMobDigits.length >= 10 && rMobDigits.slice(-10) === cleanQueryDigits.slice(-10))));
 
         if (isHit) {
           if (rPass && (!passIn || rPass !== passIn)) {

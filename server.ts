@@ -4,7 +4,6 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { createRequire } from 'module';
 
@@ -2146,100 +2145,103 @@ function processTelemetryPayload(data: any) {
   return telemetry;
 }
 
-async function startServer() {
+export async function createExpressApp(options: { enableWebSockets?: boolean; serveStatic?: boolean } = {}) {
+  const enableWebSockets = options.enableWebSockets !== false;
+  const serveStatic = options.serveStatic !== false;
   const app = express();
-  const server = http.createServer(app);
-
-  // Setup WebSocket Server on /ws/location
-  const wss = new WebSocketServer({ noServer: true });
-
+  const server = enableWebSockets ? http.createServer(app) : null;
   const clients = new Set<WebSocket>();
 
-  wss.on('connection', (ws: WebSocket) => {
-    clients.add(ws);
-    // Send immediate snapshot of current buses
-    ws.send(JSON.stringify({ type: 'SNAPSHOT', data: liveTelemetryStore }));
+  if (enableWebSockets && server) {
+    // Setup WebSocket Server on /ws/location
+    const wss = new WebSocketServer({ noServer: true });
 
-    ws.on('message', (message: string | Buffer) => {
-      try {
-        const raw = message.toString();
-        const parsed = JSON.parse(raw);
+    wss.on('connection', (ws: WebSocket) => {
+      clients.add(ws);
+      // Send immediate snapshot of current buses
+      ws.send(JSON.stringify({ type: 'SNAPSHOT', data: liveTelemetryStore }));
 
-        if (parsed.type === 'PING') {
-          ws.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() }));
-          return;
-        }
+      ws.on('message', (message: string | Buffer) => {
+        try {
+          const raw = message.toString();
+          const parsed = JSON.parse(raw);
 
-        if (parsed.type === 'LOCATION_UPDATE' && parsed.payload) {
-          const telemetry = processTelemetryPayload(parsed.payload);
-          if (telemetry) {
-            // Acknowledge to sender
-            ws.send(JSON.stringify({ type: 'ACK', busId: telemetry.busId, timestamp: telemetry.lastUpdated }));
+          if (parsed.type === 'PING') {
+            ws.send(JSON.stringify({ type: 'PONG', timestamp: Date.now() }));
+            return;
+          }
 
-            // Broadcast update to all connected clients (monitors, parents, dashboard)
-            const broadcastMsg = JSON.stringify({ type: 'BUS_UPDATE', telemetry });
-            for (const client of clients) {
-              if (client !== ws && client.readyState === WebSocket.OPEN) {
-                client.send(broadcastMsg);
+          if (parsed.type === 'LOCATION_UPDATE' && parsed.payload) {
+            const telemetry = processTelemetryPayload(parsed.payload);
+            if (telemetry) {
+              // Acknowledge to sender
+              ws.send(JSON.stringify({ type: 'ACK', busId: telemetry.busId, timestamp: telemetry.lastUpdated }));
+
+              // Broadcast update to all connected clients (monitors, parents, dashboard)
+              const broadcastMsg = JSON.stringify({ type: 'BUS_UPDATE', telemetry });
+              for (const client of clients) {
+                if (client !== ws && client.readyState === WebSocket.OPEN) {
+                  client.send(broadcastMsg);
+                }
               }
             }
           }
-        }
 
-        // Real-Time Data Mutation Broadcast (Fees, Students, Notices, Behavior, Homework)
-        if (parsed.type === 'DATA_MUTATED' || parsed.type === 'APP_DATA_UPDATED') {
-          const updateBroadcast = JSON.stringify({
-            type: 'APP_DATA_UPDATED',
-            entity: parsed.entity || 'all',
-            action: parsed.action || '',
-            details: parsed.details || {},
-            timestamp: Date.now(),
-          });
-          for (const client of clients) {
-            if (client !== ws && client.readyState === WebSocket.OPEN) {
-              client.send(updateBroadcast);
+          // Real-Time Data Mutation Broadcast (Fees, Students, Notices, Behavior, Homework)
+          if (parsed.type === 'DATA_MUTATED' || parsed.type === 'APP_DATA_UPDATED') {
+            const updateBroadcast = JSON.stringify({
+              type: 'APP_DATA_UPDATED',
+              entity: parsed.entity || 'all',
+              action: parsed.action || '',
+              details: parsed.details || {},
+              timestamp: Date.now(),
+            });
+            for (const client of clients) {
+              if (client !== ws && client.readyState === WebSocket.OPEN) {
+                client.send(updateBroadcast);
+              }
             }
           }
+        } catch (err) {
+          console.warn('WebSocket message error:', err);
         }
-      } catch (err) {
-        console.warn('WebSocket message error:', err);
+      });
+
+      ws.on('close', () => {
+        clients.delete(ws);
+      });
+
+      ws.on('error', () => {
+        clients.delete(ws);
+      });
+    });
+
+    // Handle WebSocket upgrade
+    server.on('upgrade', (request, socket, head) => {
+      try {
+        const host = request.headers.host || 'localhost';
+        const pathname = new URL(request.url || '', `http://${host}`).pathname;
+        if (pathname === '/ws/location') {
+          wss.handleUpgrade(request, socket, head, (ws) => {
+            wss.emit('connection', ws, request);
+          });
+        }
+      } catch {
+        // Ignore invalid upgrade attempts cleanly
       }
     });
 
-    ws.on('close', () => {
-      clients.delete(ws);
-    });
-
-    ws.on('error', () => {
-      clients.delete(ws);
-    });
-  });
-
-  // Handle WebSocket upgrade
-  server.on('upgrade', (request, socket, head) => {
-    try {
-      const host = request.headers.host || 'localhost';
-      const pathname = new URL(request.url || '', `http://${host}`).pathname;
-      if (pathname === '/ws/location') {
-        wss.handleUpgrade(request, socket, head, (ws) => {
-          wss.emit('connection', ws, request);
-        });
+    // Keep WebSocket connections alive with heartbeat
+    setInterval(() => {
+      for (const ws of clients) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.ping();
+          } catch {}
+        }
       }
-    } catch {
-      // Ignore invalid upgrade attempts cleanly
-    }
-  });
-
-  // Keep WebSocket connections alive with heartbeat
-  setInterval(() => {
-    for (const ws of clients) {
-      if (ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.ping();
-        } catch {}
-      }
-    }
-  }, 20000);
+    }, 20000);
+  }
 
   // CORS Middleware for seamless local & preview cross-origin requests
   app.use((req, res, next) => {
@@ -6924,10 +6926,12 @@ async function startServer() {
     }
   }
 
-  // Run automatic Fee Promise Push Reminder check every 10 minutes
-  setInterval(() => {
-    runFeePromisePushReminders().catch(() => {});
-  }, 10 * 60 * 1000);
+  // Run automatic Fee Promise Push Reminder check every 10 minutes (long-running server only)
+  if (enableWebSockets && !process.env.VERCEL && !process.env.VERCEL_ENV) {
+    setInterval(() => {
+      runFeePromisePushReminders().catch(() => {});
+    }, 10 * 60 * 1000);
+  }
 
   async function syncFeePromisesFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
     const now = Date.now();
@@ -8330,6 +8334,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     social_links: { gasAction: 'getSocialLinks', gvizTabs: ['Social_Links ', 'Social_Links', 'Social Links'], ttlMs: 120000 },
     users_safe: { gasAction: 'getUsersPublic', gvizTabs: ['Users'], ttlMs: 60000 },
   };
+  const lastGasAuthErrors = new Set<string>();
 
   async function fetchSheetDatasetServer(key: string, force = false, overrideUrl?: string): Promise<CachedSheetPayload | null> {
     const cfg = SHEET_KEY_CONFIG[key];
@@ -8341,6 +8346,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     }
 
     const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    let lastGasUnauthorized = false;
     // 1. Primary: Read via private Google Apps Script endpoint (works even when Sheet is Restricted!)
     try {
       const gasUrl = attachSecretToGasUrl(`${baseUrl}?action=${encodeURIComponent(cfg.gasAction)}&_t=${now}`);
@@ -8349,7 +8355,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         const text = await res.text();
         if (text && !text.trim().startsWith('<')) {
           const parsed = JSON.parse(text);
-          if (parsed && parsed.status !== 'error') {
+          if (parsed && parsed.status === 'error' && /unauthorized|secret/i.test(String(parsed.message || ''))) {
+            lastGasUnauthorized = true;
+          } else if (parsed && parsed.status !== 'error') {
             let rows: any[] = [];
             if (Array.isArray(parsed)) {
               rows = parseRawMatrixToObjects(parsed);
@@ -8386,6 +8394,12 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         }
       }
     } catch {}
+
+    if (lastGasUnauthorized) {
+      lastGasAuthErrors.add(key);
+    } else {
+      lastGasAuthErrors.delete(key);
+    }
 
     // 2. Fallback: Server-side GViz read (supports zero-downtime before Code.gs redeployment)
     for (const tab of cfg.gvizTabs) {
@@ -8591,6 +8605,14 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       }
 
       if (matched.length === 0) {
+        if (allStudents.length === 0 && lastGasAuthErrors.has('students')) {
+          return res.status(503).json({
+            success: false,
+            code: 'APPS_SCRIPT_SECRET_MISMATCH',
+            matchedChildren: [],
+            error: 'Google Sheet प्राइवेट है और Apps Script Security Lock चालू है, लेकिन इस सर्वर में APPS_SCRIPT_SECRET सेट नहीं है या मेल नहीं खा रहा।',
+          });
+        }
         return res.status(404).json({ success: false, matchedChildren: [], error: 'कोई छात्र रिकॉर्ड नहीं मिला।' });
       }
 
@@ -8662,6 +8684,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
       let matchedUser: any = null;
       let verifiedByGas = false;
+      let gasSecretRejected = false;
       const targetUrl = resolveTargetAppsScriptUrl(req);
 
       // 1. Primary: Verify directly inside Private Google Apps Script (never transmits passwords!)
@@ -8692,6 +8715,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
               success: false,
               error: gasJson.message || 'Invalid credentials',
             });
+          } else if (gasJson?.status === 'error' && /unauthorized|secret/i.test(String(gasJson?.message || ''))) {
+            gasSecretRejected = true;
           }
         }
       } catch {}
@@ -8710,12 +8735,22 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
               uName === query ||
               uId === query ||
               uFull === query ||
-              (cleanDigits.length >= 4 && (uMob === cleanDigits || uMob.endsWith(cleanDigits)))
+              (cleanDigits.length >= 4 &&
+                (uMob === cleanDigits ||
+                  uMob.endsWith(cleanDigits) ||
+                  (cleanDigits.length >= 10 && uMob.length >= 10 && uMob.slice(-10) === cleanDigits.slice(-10))))
             );
           });
         }
 
         if (!matchedUser) {
+          if (gasSecretRejected) {
+            return res.status(503).json({
+              success: false,
+              code: 'APPS_SCRIPT_SECRET_MISMATCH',
+              error: 'Google Sheet प्राइवेट है और Apps Script Security Lock चालू है, लेकिन इस सर्वर (Vercel/Settings) में APPS_SCRIPT_SECRET सेट नहीं है या मेल नहीं खा रहा।',
+            });
+          }
           return res.status(404).json({ success: false, error: 'User not found' });
         }
 
@@ -9347,48 +9382,97 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     }
   });
 
-  // Vite middleware for development vs static build for production
-  if (process.env.NODE_ENV !== 'production') {
-    app.use((req, res, next) => {
-      const p = req.path;
-      if (p === '/sw.js' || p === '/version.json' || p === '/' || p === '/index.html') {
-        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-      }
-      next();
-    });
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(
-      express.static(distPath, {
-        setHeaders: (res, filePath) => {
-          const base = path.basename(filePath);
-          if (
-            base === 'sw.js' ||
-            base === 'version.json' ||
-            base === 'index.html' ||
-            base === 'manifest.webmanifest' ||
-            base === 'manifest.json'
-          ) {
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-            res.setHeader('Pragma', 'no-cache');
-            res.setHeader('Expires', '0');
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          }
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const pkgName = String(process.env.ASSETLINKS_PACKAGE_NAME || 'com.evspublicschool.app').trim() || 'com.evspublicschool.app';
+    const rawSha = String(process.env.ASSETLINKS_SHA256 || '').trim();
+    if (rawSha) {
+      const fingerprints = rawSha
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.json([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: pkgName,
+            sha256_cert_fingerprints: fingerprints,
+          },
         },
-      })
-    );
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+      ]);
+    }
+    const candidates = [
+      path.join(process.cwd(), 'dist', '.well-known', 'assetlinks.json'),
+      path.join(process.cwd(), 'public', '.well-known', 'assetlinks.json'),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        return res.sendFile(filePath);
+      }
+    }
+    res.setHeader('Content-Type', 'application/json');
+    return res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: pkgName,
+          sha256_cert_fingerprints: ['REPLACE_WITH_YOUR_PWABUILDER_SHA256_FINGERPRINT'],
+        },
+      },
+    ]);
+  });
+
+  // Vite middleware for development vs static build for production
+  if (serveStatic) {
+    if (process.env.NODE_ENV !== 'production') {
+      app.use((req, res, next) => {
+        const p = req.path;
+        if (p === '/sw.js' || p === '/version.json' || p === '/' || p === '/index.html') {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+        next();
+      });
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distPath = path.join(process.cwd(), 'dist');
+      app.use(
+        express.static(distPath, {
+          dotfiles: 'allow',
+          setHeaders: (res, filePath) => {
+            const base = path.basename(filePath);
+            if (
+              base === 'sw.js' ||
+              base === 'version.json' ||
+              base === 'index.html' ||
+              base === 'manifest.webmanifest' ||
+              base === 'manifest.json'
+            ) {
+              res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+              res.setHeader('Pragma', 'no-cache');
+              res.setHeader('Expires', '0');
+            } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            }
+          },
+        })
+      );
+      app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
   }
 
   // Automatic continuous background sync from Google Sheet 'Bus_Tracking' (every 5 seconds)
@@ -9504,6 +9588,29 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     } catch {}
   };
 
+  return {
+    app,
+    server,
+    syncBusTrackingFromSheet,
+    syncTeacherPerformanceFromSheet,
+    syncSyllabusTrackerFromSheet,
+    syncSchoolHolidaysFromSheet,
+    syncWeeklyTestsFromSheet,
+  };
+}
+
+async function startServer() {
+  const {
+    server,
+    syncBusTrackingFromSheet,
+    syncTeacherPerformanceFromSheet,
+    syncSyllabusTrackerFromSheet,
+    syncSchoolHolidaysFromSheet,
+    syncWeeklyTestsFromSheet,
+  } = await createExpressApp({ enableWebSockets: true, serveStatic: true });
+
+  if (!server) return;
+
   server.on('error', (err: any) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`[Server] Port ${PORT} already in use, exiting cleanly.`);
@@ -9537,7 +9644,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
   process.on('SIGINT', handleShutdown);
 }
 
-startServer().catch((err) => {
-  console.error('[Server] Fatal startup error:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL && !process.env.VERCEL_ENV) {
+  startServer().catch((err) => {
+    console.error('[Server] Fatal startup error:', err);
+    process.exit(1);
+  });
+}

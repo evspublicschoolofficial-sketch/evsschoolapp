@@ -1,0 +1,13 @@
+{
+  "appId": "com.evspublicschool.driver",
+  "appName": "EVS Driver GPS",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
+  "android": {
+    "useLegacyBridge": true
+  }
+}

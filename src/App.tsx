@@ -4978,7 +4978,8 @@ export default function App() {
         body: JSON.stringify({ query }),
         signal: AbortSignal.timeout(12000),
       });
-      if (res.ok) {
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && ct.includes('application/json')) {
         const data = await res.json();
         serverHandled = true;
         if (data?.success && Array.isArray(data.matchedChildren)) {
@@ -5000,7 +5001,12 @@ export default function App() {
             };
           });
         }
-      } else if (res.status === 404) {
+      } else if (res.status === 404 && ct.includes('application/json')) {
+        serverHandled = true;
+        matched = [];
+      } else if (res.status === 503 && ct.includes('application/json')) {
+        const errData = await res.json().catch(() => null);
+        if (errData?.error) setApiError(String(errData.error));
         serverHandled = true;
         matched = [];
       }

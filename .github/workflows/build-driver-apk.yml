@@ -1,0 +1,89 @@
+name: Build Driver Background GPS APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Live School Server HTTPS URL'
+        required: false
+        default: 'https://ais-pre-v6op3uxec6e47xotkm6sw5-790120593606.asia-southeast1.run.app'
+      default_bus_id:
+        description: 'Default Bus / Van ID'
+        required: false
+        default: '121212'
+  push:
+    paths:
+      - 'driver-apk/**'
+      - '.github/workflows/build-driver-apk.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Driver APK dependencies
+        working-directory: driver-apk
+        run: npm install
+
+      - name: Inject Live Server URL & Default Bus ID
+        working-directory: driver-apk
+        env:
+          INPUT_SERVER_URL: ${{ github.event.inputs.server_url }}
+          INPUT_BUS_ID: ${{ github.event.inputs.default_bus_id }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfgPath = "public/config.json";
+            const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+            if (process.env.INPUT_SERVER_URL && process.env.INPUT_SERVER_URL.trim()) {
+              cfg.serverUrl = process.env.INPUT_SERVER_URL.trim().replace(/\/+$/, "");
+            }
+            if (process.env.INPUT_BUS_ID && process.env.INPUT_BUS_ID.trim()) {
+              cfg.defaultBusId = process.env.INPUT_BUS_ID.trim();
+            }
+            fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+          '
+
+      - name: Build Capacitor web bundle
+        working-directory: driver-apk
+        run: npm run build
+
+      - name: Add Android platform and patch manifest
+        working-directory: driver-apk
+        run: |
+          npx cap add android
+          node android-patches/patch-android.mjs
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: driver-apk/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare APK artifact
+        run: cp driver-apk/android/app/build/outputs/apk/debug/app-debug.apk EVS-Driver-Background-GPS.apk
+
+      - name: Upload Driver Background GPS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EVS-Driver-Background-GPS-APK
+          path: EVS-Driver-Background-GPS.apk
+          retention-days: 30
