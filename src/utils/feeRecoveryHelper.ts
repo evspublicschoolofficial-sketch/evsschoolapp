@@ -53,27 +53,29 @@ export const EMPTY_FEE_RECOVERY_SNAPSHOT: FeeRecoverySnapshot = {
 };
 
 // =========================================================================
-// STAFF SESSION TOKEN & SERVER PERMISSIONS
+// STAFF SESSION TOKEN (IN-MEMORY + HttpOnly COOKIE) & SERVER PERMISSIONS
 // =========================================================================
 
-export const getStoredStaffToken = (): string => {
-  if (typeof window === 'undefined') return '';
+let inMemoryStaffToken = '';
+
+if (typeof window !== 'undefined') {
   try {
-    return String(localStorage.getItem(STAFF_TOKEN_STORAGE_KEY) || '').trim();
-  } catch {
-    return '';
-  }
+    // Clean up any legacy token previously persisted in localStorage
+    localStorage.removeItem(STAFF_TOKEN_STORAGE_KEY);
+  } catch {}
+}
+
+export const getStoredStaffToken = (): string => {
+  return inMemoryStaffToken;
 };
 
 export const setStoredStaffToken = (token: string) => {
-  if (typeof window === 'undefined') return;
-  try {
-    if (token) {
-      localStorage.setItem(STAFF_TOKEN_STORAGE_KEY, token);
-    } else {
+  inMemoryStaffToken = String(token || '').trim();
+  if (typeof window !== 'undefined') {
+    try {
       localStorage.removeItem(STAFF_TOKEN_STORAGE_KEY);
-    }
-  } catch {}
+    } catch {}
+  }
 };
 
 export const getStaffAuthHeaders = (includeJson = false): Record<string, string> => {
@@ -81,56 +83,105 @@ export const getStaffAuthHeaders = (includeJson = false): Record<string, string>
   const activeUrl = (getAppsScriptUrl() || '').trim();
   return {
     ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { 'x-staff-token': token } : {}),
+    'X-Requested-With': 'XMLHttpRequest',
+    ...(token
+      ? {
+          Authorization: `Bearer ${token}`,
+          'x-staff-token': token,
+        }
+      : {}),
     ...(activeUrl ? { 'x-apps-script-url': activeUrl } : {}),
   };
 };
 
 export const ensureStaffSessionToken = async (
   user: Partial<SchoolUser> | null | undefined,
-  portalType: 'manager' | 'teacher'
+  portalType: 'manager' | 'teacher' | 'driver',
+  password?: string
 ): Promise<{
   token: string;
   effectiveRole: EffectiveFeeRecoveryRole;
+  user?: SchoolUser;
   config?: FeeRecoveryAccessConfig;
+  error?: string;
+  status?: number;
 }> => {
-  if (!user) {
-    return { token: '', effectiveRole: 'none' };
-  }
-  try {
-    const res = await fetch('/api/auth/staff-session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: user.Username || user.User_ID || user.Name || '',
-        userId: user.User_ID || '',
-        mobile: user.Mobile_number || '',
-        password: user.Password || '',
-        portalType,
-        user,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.staffToken) {
-        setStoredStaffToken(String(data.staffToken));
-      }
-      if (data?.config) {
-        const current = loadLocalFeeRecoverySnapshot();
-        saveLocalFeeRecoverySnapshot({
-          ...current,
-          config: normalizeRecoveryConfig(data.config),
-        });
+  const activeUrl = (getAppsScriptUrl() || '').trim();
+  const cleanPassword = String(password || '').trim();
+
+  // When explicit password is supplied (Login action), verify against server + Apps Script
+  if (cleanPassword) {
+    try {
+      const res = await fetch('/api/auth/staff-session', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(activeUrl ? { 'x-apps-script-url': activeUrl } : {}),
+        },
+        body: JSON.stringify({
+          username: user?.Username || user?.User_ID || user?.Name || '',
+          userId: user?.User_ID || '',
+          mobile: user?.Mobile_number || '',
+          password: cleanPassword,
+          portalType,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        if (data?.staffToken) {
+          setStoredStaffToken(String(data.staffToken));
+        }
+        if (data?.config) {
+          const current = loadLocalFeeRecoverySnapshot();
+          saveLocalFeeRecoverySnapshot({
+            ...current,
+            config: normalizeRecoveryConfig(data.config),
+          });
+        }
+        return {
+          token: String(data?.staffToken || ''),
+          effectiveRole: (data?.effectiveRole as EffectiveFeeRecoveryRole) || 'none',
+          user: data?.user as SchoolUser | undefined,
+          config: data?.config ? normalizeRecoveryConfig(data.config) : undefined,
+        };
       }
       return {
-        token: String(data?.staffToken || ''),
-        effectiveRole: (data?.effectiveRole as EffectiveFeeRecoveryRole) || 'none',
-        config: data?.config ? normalizeRecoveryConfig(data.config) : undefined,
+        token: '',
+        effectiveRole: 'none',
+        error: String(data?.error || 'अमान्य यूजरनेम या पासवर्ड'),
+        status: res.status,
+      };
+    } catch (err: any) {
+      return {
+        token: '',
+        effectiveRole: 'none',
+        error: err?.message || 'सर्वर से संपर्क नहीं हो सका',
+        status: 0,
       };
     }
+  }
+
+  // Without explicit password (e.g., mount / background check), inspect active HttpOnly server session only
+  try {
+    const sessRes = await fetch('/api/auth/session', {
+      credentials: 'include',
+      headers: getStaffAuthHeaders(false),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (sessRes.ok) {
+      const sess = await sessRes.json().catch(() => null);
+      if (sess?.staff) {
+        return {
+          token: getStoredStaffToken(),
+          effectiveRole: (sess.staff.effectiveRole as EffectiveFeeRecoveryRole) || 'none',
+        };
+      }
+    }
   } catch {}
-  return { token: getStoredStaffToken(), effectiveRole: 'none' };
+  return { token: getStoredStaffToken(), effectiveRole: 'none', status: 401 };
 };
 
 // =========================================================================
@@ -344,6 +395,7 @@ export const fetchFeeRecoveryBundle = async (
   const activeUrl = (getAppsScriptUrl() || '').trim();
   try {
     const res = await fetch(`/api/fee-recovery/bundle${forceRefresh ? '?refresh=1' : ''}`, {
+      credentials: 'include',
       headers: getStaffAuthHeaders(false),
       cache: 'no-store',
       signal: AbortSignal.timeout(10000),
@@ -420,6 +472,7 @@ export const saveFeeRecoveryConfigOnServer = async (params: {
   try {
     const res = await fetch('/api/fee-recovery/config', {
       method: 'POST',
+      credentials: 'include',
       headers: getStaffAuthHeaders(true),
       body: JSON.stringify({ ...params, appsScriptUrl: activeUrl }),
       signal: AbortSignal.timeout(15000),
@@ -519,6 +572,7 @@ export const saveFeeFollowupOnServer = async (params: {
   try {
     const res = await fetch('/api/fee-recovery/followups', {
       method: 'POST',
+      credentials: 'include',
       headers: getStaffAuthHeaders(true),
       body: JSON.stringify({ followup: entry, appsScriptUrl: activeUrl }),
       signal: AbortSignal.timeout(15000),
@@ -591,6 +645,7 @@ export const saveFeeInstallmentPlanOnServer = async (
   try {
     const res = await fetch('/api/fee-recovery/installments', {
       method: 'POST',
+      credentials: 'include',
       headers: getStaffAuthHeaders(true),
       body: JSON.stringify({ plan, appsScriptUrl: activeUrl }),
       signal: AbortSignal.timeout(15000),
@@ -673,6 +728,7 @@ export const saveRecoveryTargetOnServer = async (params: {
   try {
     const res = await fetch('/api/fee-recovery/targets', {
       method: 'POST',
+      credentials: 'include',
       headers: getStaffAuthHeaders(true),
       body: JSON.stringify({ target, appsScriptUrl: activeUrl }),
       signal: AbortSignal.timeout(15000),
@@ -749,6 +805,7 @@ export const reverseFeeReceiptOnServer = async (params: {
   try {
     const res = await fetch('/api/fee-recovery/reverse-receipt', {
       method: 'POST',
+      credentials: 'include',
       headers: getStaffAuthHeaders(true),
       body: JSON.stringify({ ...params, appsScriptUrl: activeUrl }),
       signal: AbortSignal.timeout(15000),

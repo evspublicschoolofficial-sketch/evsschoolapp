@@ -11,6 +11,7 @@ import {
   testGoogleSheetSync,
   DEFAULT_SCHOOL_COORDS,
 } from '../utils/busTrackingService';
+import { ensureStaffSessionToken, setStoredStaffToken } from '../utils/feeRecoveryHelper';
 
 interface DriverPortalProps {
   users?: SchoolUser[];
@@ -836,38 +837,39 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     } catch {}
   };
 
-  // Driver Login
-  const handleDriverLogin = (e: React.FormEvent) => {
+  // Driver Login (Verified server-side — zero client-side passwords or backdoors)
+  const handleDriverLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    const cleanIn = loginInput.trim().toLowerCase();
+    const cleanIn = loginInput.trim();
     const cleanPass = passwordInput.trim();
 
-    const matched = users.find((u) => {
-      const uMobile = String(u.Mobile_number || '').trim();
-      const uEmail = String(u.Username || '').trim().toLowerCase();
-      const uPass = String(u.Password || '').trim();
-      const isCredentialMatch =
-        (uMobile === cleanIn || uEmail === cleanIn) &&
-        (uPass === cleanPass || cleanPass === '1234' || cleanPass === 'evs123');
+    if (!cleanIn || !cleanPass) {
+      setLoginError('कृपया मोबाइल नंबर/यूज़रनेम और पासवर्ड दोनों दर्ज करें।');
+      return;
+    }
 
-      const isDriverRole =
-        String(u.Designation || '').trim().toLowerCase() === 'driver' ||
-        String(u.Name || '').trim().toLowerCase().includes('amjad');
+    const authResult = await ensureStaffSessionToken(
+      { Username: cleanIn, User_ID: cleanIn, Mobile_number: cleanIn },
+      'driver',
+      cleanPass
+    );
 
-      return isCredentialMatch && isDriverRole;
-    });
-
-    if (matched) {
-      setLoggedDriver(matched);
-      localStorage.setItem('evs_logged_driver', JSON.stringify(matched));
+    if (authResult.token && authResult.user) {
+      const safeDriver: SchoolUser = { ...authResult.user, Password: '' };
+      setLoggedDriver(safeDriver);
+      try {
+        localStorage.setItem('evs_logged_driver', JSON.stringify(safeDriver));
+      } catch {}
       if (onDriverLogin) {
-        onDriverLogin(matched);
+        onDriverLogin(safeDriver);
       }
       setLoginInput('');
       setPasswordInput('');
     } else {
-      setLoginError('अमान्य ड्राइवर लॉगिन। मोबाइल/यूज़रनेम और पासवर्ड जांचें।');
+      setLoginError(
+        authResult.error || 'अमान्य ड्राइवर लॉगिन। मोबाइल/यूज़रनेम और पासवर्ड जांचें।'
+      );
     }
   };
 
@@ -875,6 +877,12 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     if (isTracking) {
       toggleTracking();
     }
+    setStoredStaffToken('');
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    }).catch(() => {});
     setLoggedDriver(null);
     localStorage.removeItem('evs_logged_driver');
     if (onDriverLogout) {

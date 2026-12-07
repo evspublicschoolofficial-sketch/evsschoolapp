@@ -119,92 +119,44 @@ export const calculateDistanceKm = (
   return parseFloat((R * c).toFixed(2));
 };
 
-// Fetch real rows from Google Sheets "Bus_Tracking" (via Apps Script or GViz)
+// Fetch real rows from Google Sheets "Bus_Tracking" (via cached private server proxy)
 export const fetchBusTrackingFromSheet = async (): Promise<BusTrackingRecord[]> => {
   const activeUrl = getAppsScriptUrl();
-
-  // 1. Try Apps Script API first (fast and accurately formatted with fresh cache buster)
   try {
-    const res = await fetch(`${activeUrl}?action=getBusTracking&_t=${Date.now()}`, {
-      headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' },
+    const res = await fetch(`/api/sheet-data/bus_tracking?fresh=1&_t=${Date.now()}`, {
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        ...(activeUrl ? { 'x-apps-script-url': activeUrl } : {}),
+      },
+      signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 1) {
-        const records: BusTrackingRecord[] = [];
-        for (let i = 1; i < data.length; i++) {
-          const row = data[i];
-          if (Array.isArray(row) && (row[0] || row[1])) {
-            records.push({
-              Bus_ID: String(row[0] ?? '').trim(),
-              Driver_Name: String(row[1] ?? '').trim(),
-              Current_Location: String(row[2] ?? '').trim() || '30.056038, 77.419096',
-              Last_Updated: String(row[3] ?? '').trim() || new Date().toLocaleString('hi-IN'),
-            });
+      const payload = await res.json().catch(() => null);
+      const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+      const records: BusTrackingRecord[] = rows
+        .map((r: any) => {
+          if (Array.isArray(r)) {
+            return {
+              Bus_ID: String(r[0] ?? '').trim(),
+              Driver_Name: String(r[1] ?? '').trim(),
+              Current_Location: String(r[2] ?? '').trim() || '30.056038, 77.419096',
+              Last_Updated: String(r[3] ?? '').trim() || new Date().toLocaleString('hi-IN'),
+            };
           }
-        }
-        if (records.length > 0) {
-          return records;
-        }
-      }
+          return {
+            Bus_ID: String(r.Bus_ID ?? r.bus_id ?? '').trim(),
+            Driver_Name: String(r.Driver_Name ?? r.driver_name ?? '').trim(),
+            Current_Location: String(r.Current_Location ?? r.current_location ?? '').trim() || '30.056038, 77.419096',
+            Last_Updated: String(r.Last_Updated ?? r.last_updated ?? '').trim() || new Date().toLocaleString('hi-IN'),
+          };
+        })
+        .filter((rec: BusTrackingRecord) => rec.Bus_ID || rec.Driver_Name);
+      if (records.length > 0) return records;
     }
   } catch (err) {
-    console.warn('Apps Script getBusTracking fetch error, trying GViz fallback:', err);
+    console.warn('Error fetching Bus_Tracking via server proxy:', err);
   }
-
-  // 2. Fallback to Google Sheets GViz endpoint with cache buster
-  try {
-    const encoded = encodeURIComponent('Bus_Tracking');
-    const res = await fetch(
-      `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}&t=${Date.now()}`,
-      { headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' } }
-    );
-    if (!res.ok) return [];
-    const text = await res.text();
-    const start = text.indexOf('{');
-    const end = text.lastIndexOf('}');
-    if (start === -1 || end === -1) return [];
-    const data = JSON.parse(text.slice(start, end + 1));
-    const rows = data.table?.rows || [];
-    const records: BusTrackingRecord[] = [];
-
-    for (const r of rows) {
-      const cells = r.c || [];
-      const busId = cells[0]?.v ? String(cells[0].v).trim() : '';
-      const driverName = cells[1]?.v ? String(cells[1].v).trim() : '';
-      const currentLocation = cells[2]?.v ? String(cells[2].v).trim() : '';
-      const dateVal = cells[3]?.f || cells[3]?.v || '';
-
-      let lastUpdated = '';
-      if (typeof dateVal === 'string' && dateVal.includes('Date(')) {
-        const m = dateVal.match(/Date\((\d+),(\d+),(\d+),?(\d+)?,?(\d+)?,?(\d+)?\)/);
-        if (m) {
-          const y = m[1];
-          const mo = String(Number(m[2]) + 1).padStart(2, '0');
-          const d = String(m[3]).padStart(2, '0');
-          const h = String(m[4] || '0').padStart(2, '0');
-          const min = String(m[5] || '0').padStart(2, '0');
-          const sec = String(m[6] || '0').padStart(2, '0');
-          lastUpdated = `${d}/${mo}/${y} ${h}:${min}:${sec}`;
-        }
-      } else {
-        lastUpdated = String(dateVal || '');
-      }
-
-      if (busId || driverName) {
-        records.push({
-          Bus_ID: busId,
-          Driver_Name: driverName,
-          Current_Location: currentLocation || '30.056038, 77.419096',
-          Last_Updated: lastUpdated || new Date().toLocaleString('hi-IN'),
-        });
-      }
-    }
-    return records;
-  } catch (err) {
-    console.warn('Error fetching Bus_Tracking sheet:', err);
-    return [];
-  }
+  return [];
 };
 
 // Persistent WebSocket connection for real-time background location updates
@@ -346,6 +298,7 @@ function onOpen(e) {
       .addItem("📋 फीस मास्टर टैब बनाएं (Create Fee_Master)", "menuCreateFeeMaster")
       .addItem("📢 स्कूल नोटिस टैब बनाएं (Create School_Notices)", "menuCreateNotices")
       .addSeparator()
+      .addItem("🔒 Private API Secret सेट करें (Security Lock)", "menuSetApiSecret")
       .addItem("🔄 1 तारीख ऑटो-बिलिंग ट्रिगर इंस्टॉल करें (Install Trigger)", "setupMonthlyTrigger")
       .addItem("⏮️ पिछले महीनों का बकाया बैकफिल करें (Backfill Past Dues)", "generatePastDues")
       .addItem("📅 इस माह का मासिक शुल्क सृजित करें (Generate Dues)", "generateMonthlyDues")
@@ -356,6 +309,43 @@ function onOpen(e) {
   try {
     setupAllRequiredSheetsSilently();
   } catch(silentErr) {}
+}
+
+function getScriptApiSecret_() {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty("EVS_API_SECRET") || "").trim();
+  } catch(e) {
+    return "";
+  }
+}
+
+function isAuthorizedScriptRequest_(e, postData) {
+  var expected = getScriptApiSecret_();
+  if (!expected) return true;
+  var provided = "";
+  if (postData && postData.api_secret) provided = String(postData.api_secret).trim();
+  if (!provided && e && e.parameter && e.parameter.api_secret) provided = String(e.parameter.api_secret).trim();
+  return provided === expected;
+}
+
+function menuSetApiSecret() {
+  try {
+    var ui = SpreadsheetApp.getUi();
+    var res = ui.prompt(
+      "🔒 Private Sheet API Secret सेट करें",
+      "एक मजबूत गुप्त पासकोड लिखें (और यही कोड ऐप के Settings -> Secrets में APPS_SCRIPT_SECRET नाम से डालें)। लॉक हटाने के लिए खाली छोड़ दें:",
+      ui.ButtonSet.OK_CANCEL
+    );
+    if (res.getSelectedButton() !== ui.Button.OK) return;
+    var val = String(res.getResponseText() || "").trim();
+    if (val) {
+      PropertiesService.getScriptProperties().setProperty("EVS_API_SECRET", val);
+      ui.alert("✅ Security Lock चालू हो गया! अब यही पासकोड ऐप के Settings -> Secrets में APPS_SCRIPT_SECRET में सेव करें।");
+    } else {
+      PropertiesService.getScriptProperties().deleteProperty("EVS_API_SECRET");
+      ui.alert("🔓 Security Lock हटा दिया गया है।");
+    }
+  } catch(e) {}
 }
 
 function menuCreateFeatureBackupTabs() {
@@ -390,7 +380,7 @@ function formatToLocalIST_(val, fallbackNowStr) {
   }
   var s = String(val).trim();
   if (!s) return fallback;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) && (s.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(s))) {
+  if (/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}/.test(s) && (s.endsWith("Z") || /[+-]\\d{2}:?\\d{2}$/.test(s))) {
     var dt = new Date(s);
     if (!isNaN(dt.getTime())) {
       return Utilities.formatDate(dt, "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
@@ -410,7 +400,7 @@ function saveStudentPhotoToDrive_(base64DataUrl, studentId, studentName) {
   }
   var header = raw.substring(0, commaIdx);
   var base64Data = raw.substring(commaIdx + 1);
-  var mimeMatch = header.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/i);
+  var mimeMatch = header.match(/data:(image\\/[a-zA-Z0-9.+-]+);base64/i);
   var mimeType = mimeMatch ? mimeMatch[1] : "image/jpeg";
   var ext = "jpg";
   if (mimeType.indexOf("png") !== -1) ext = "png";
@@ -455,11 +445,11 @@ function parseTsMs_(val) {
   }
   var raw = String(val).trim();
   if (!raw) return 0;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(raw)) {
     var msD = Date.parse(raw + "T00:00:00+05:30");
     return isNaN(msD) ? 0 : msD;
   }
-  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+  if (/^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}(:\\d{2})?$/.test(raw)) {
     var iso = raw.replace(" ", "T") + (raw.length === 16 ? ":00" : "") + "+05:30";
     var msI = Date.parse(iso);
     return isNaN(msI) ? 0 : msI;
@@ -654,6 +644,21 @@ function setupAllRequiredSheets() {
 
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) ? e.parameter.action : "";
+  if (action === "ping" || action === "test") {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "success",
+      securityLockActive: Boolean(getScriptApiSecret_()),
+      message: "EVS School Apps Script Web App is Online & Active!"
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (!isAuthorizedScriptRequest_(e, null)) {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "error",
+      message: "Unauthorized: Invalid or missing API secret."
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+
   var ss = getSpreadsheet();
   
   if (!ss) {
@@ -692,12 +697,67 @@ function doGet(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 
-  // 4. TEST / PING ENDPOINT
-  if (action === "ping" || action === "test") {
-    return ContentService.createTextOutput(JSON.stringify({
-      status: "success",
-      message: "EVS School Apps Script Web App is Online & Active!"
-    })).setMimeType(ContentService.MimeType.JSON);
+  // 4. PRIVATE SHEET FULL READS (Replaces public GViz)
+  if (action === "getFeeCollection") {
+    var fcSheet = findExistingSheet_(ss, ["Fee_Collection", "Fees", "Fee Collection"]);
+    var fcData = fcSheet ? fcSheet.getDataRange().getValues() : [];
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", rows: fcData }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === "getHomeworkTracker") {
+    var htSheet = findExistingSheet_(ss, ["Homework_Tracker", "Homework Tracker"]);
+    var htData = htSheet ? htSheet.getDataRange().getValues() : [];
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", rows: htData }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === "getStaffAttendance") {
+    var saSheet = findExistingSheet_(ss, ["Staff_Attendance ", "Staff_Attendance", "Staff Attendance", "StaffAttendance", "staff_attendance"]);
+    var saData = saSheet ? saSheet.getDataRange().getValues() : [];
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", rows: saData }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === "getClasses") {
+    var clsSheet = findExistingSheet_(ss, ["Classes"]);
+    var clsData = clsSheet ? clsSheet.getDataRange().getValues() : [];
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", rows: clsData }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === "getSocialLinks") {
+    var socSheet = findExistingSheet_(ss, ["Social_Links ", "Social_Links", "Social Links", "SocialLinks", "social_links"]);
+    var socData = socSheet ? socSheet.getDataRange().getValues() : [];
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", rows: socData }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === "getUsersPublic") {
+    var uSheet = findExistingSheet_(ss, ["Users", "Staff"]);
+    var uRaw = uSheet ? uSheet.getDataRange().getValues() : [];
+    var safeRows = [];
+    if (uRaw.length > 0) {
+      var uHeaders = uRaw[0];
+      var passColIdx = -1;
+      for (var phi = 0; phi < uHeaders.length; phi++) {
+        var phName = String(uHeaders[phi] || "").trim().toLowerCase();
+        if (phName === "password" || phName === "pass" || phName.indexOf("password") !== -1) {
+          passColIdx = phi;
+          break;
+        }
+      }
+      if (passColIdx === -1 && uHeaders.length > 3) passColIdx = 3;
+      for (var uri = 0; uri < uRaw.length; uri++) {
+        var rowCopy = uRaw[uri].slice();
+        if (uri > 0 && passColIdx >= 0 && passColIdx < rowCopy.length) {
+          rowCopy[passColIdx] = ""; // Strip Password completely before returning
+        }
+        safeRows.push(rowCopy);
+      }
+    }
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", rows: safeRows }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 
   // 5. UPDATE BUS TRACKING VIA GET (FALLBACK)
@@ -851,7 +911,7 @@ function doGet(e) {
   }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit") {
+  if (action === "verifyUserLogin" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit") {
     return doPost(e);
   }
 
@@ -875,6 +935,13 @@ function doPost(e) {
     }
 
     var action = data.action || (e && e.parameter && e.parameter.action) || "";
+    if (!isAuthorizedScriptRequest_(e, data)) {
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "error",
+        message: "Unauthorized: Invalid or missing API secret."
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     var ss = getSpreadsheet();
 
     if (!ss) {
@@ -882,6 +949,74 @@ function doPost(e) {
         status: "error",
         message: "Spreadsheet access failed. Check sheet permissions."
       })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 0. VERIFY STAFF / DRIVER LOGIN SERVER-SIDE (Never leaks passwords)
+    if (action === "verifyUserLogin") {
+      var uSheet = findExistingSheet_(ss, ["Users", "Staff"]);
+      if (!uSheet) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Users sheet not found" })).setMimeType(ContentService.MimeType.JSON);
+      }
+      var queryIn = String(data.username || data.userId || data.mobile || "").trim().toLowerCase();
+      var passIn = String(data.password || "").trim();
+      var portalIn = String(data.portalType || "teacher").trim().toLowerCase();
+      var cleanQueryDigits = queryIn.replace(/\\D/g, "");
+      var uRows = uSheet.getDataRange().getValues();
+      var matchedObj = null;
+      var passMismatch = false;
+
+      for (var ui = 1; ui < uRows.length; ui++) {
+        var r = uRows[ui];
+        var rId = String(r[0] || "").trim();
+        var rMob = String(r[1] || "").trim();
+        var rUname = String(r[2] || "").trim();
+        var rPass = String(r[3] || "").trim();
+        var rName = String(r[4] || "").trim();
+        var rDesig = String(r[5] || "").trim();
+        var rClass = String(r[6] || "").trim();
+        var rMobDigits = rMob.replace(/\\D/g, "");
+
+        var isHit =
+          (rUname && rUname.toLowerCase() === queryIn) ||
+          (rId && rId.toLowerCase() === queryIn) ||
+          (rName && rName.toLowerCase() === queryIn) ||
+          (cleanQueryDigits.length >= 4 && (rMobDigits === cleanQueryDigits || rMobDigits.endsWith(cleanQueryDigits)));
+
+        if (isHit) {
+          if (rPass && (!passIn || rPass !== passIn)) {
+            passMismatch = true;
+            break;
+          }
+          if (!rPass && !passIn) {
+            passMismatch = true;
+            break;
+          }
+          matchedObj = {
+            User_ID: rId,
+            Mobile_number: rMob,
+            Username: rUname,
+            Name: rName,
+            Designation: rDesig,
+            Assigned_Class: rClass,
+            Assigned_Subjects: r[8] ? String(r[8]).trim() : "",
+            Department: r[9] ? String(r[9]).trim() : "",
+            Teacher_Photo: r[10] ? String(r[10]).trim() : ""
+          };
+          break;
+        }
+      }
+
+      if (passMismatch) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "error", code: 401, message: "Invalid credentials" })).setMimeType(ContentService.MimeType.JSON);
+      }
+      if (!matchedObj) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "error", code: 404, message: "User not found" })).setMimeType(ContentService.MimeType.JSON);
+      }
+      var desigL = String(matchedObj.Designation || "").toLowerCase();
+      if (portalIn === "manager" && desigL.indexOf("manager") === -1 && desigL.indexOf("admin") === -1 && desigL.indexOf("principal") === -1 && desigL.indexOf("director") === -1 && desigL.indexOf("head") === -1) {
+        return ContentService.createTextOutput(JSON.stringify({ status: "error", code: 403, message: "Manager/Admin role required" })).setMimeType(ContentService.MimeType.JSON);
+      }
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", verified: true, user: matchedObj })).setMimeType(ContentService.MimeType.JSON);
     }
 
     // 1. ADD / UPDATE HOMEWORK (Deduplicated)
@@ -3960,7 +4095,7 @@ function readExamDatesheetTabRows_(ss) {
   var rawHeaders = vals[0];
   var colMap = {};
   for (var h = 0; h < rawHeaders.length; h++) {
-    var keyNorm = String(rawHeaders[h] || "").trim().toLowerCase().replace(/\s+/g, " ");
+    var keyNorm = String(rawHeaders[h] || "").trim().toLowerCase().replace(/\\s+/g, " ");
     if (keyNorm) colMap[keyNorm] = h;
   }
 
@@ -6679,30 +6814,21 @@ export const syncLocationToSheetBackend = async (data: {
       }
     } catch {}
 
-    // 2A. Direct browser push via GET (using Image beacon and no-cors fetch)
-    // Image beacons are never blocked by CORS and always transmit the URL params to Google Apps Script!
-    if (activeUrl && activeUrl.startsWith('https://script.google.com/macros/s/')) {
+    // 2. Fallback direct push only when backend proxy is unreachable
+    if (!proxyOk && activeUrl && activeUrl.startsWith('https://script.google.com/macros/s/')) {
       const getUrl = `${activeUrl}?action=updateBusTracking&bus_id=${encodeURIComponent(data.busId)}&driver_name=${encodeURIComponent(data.driverName)}&current_location=${encodeURIComponent(locStr)}&t=${Date.now()}`;
-      try {
-        if (typeof Image !== 'undefined') {
-          const img = new Image();
-          img.src = getUrl;
-        }
-      } catch {}
       try {
         fetch(getUrl, { mode: 'no-cors' }).catch(() => {});
       } catch {}
+      try {
+        fetch(activeUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+        }).catch(() => {});
+      } catch {}
     }
-
-    // 2B. Direct POST fallback
-    try {
-      fetch(activeUrl, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-    } catch {}
 
     if (proxyOk) {
       return { success: true, message: 'बस लोकेशन सर्वर व शीट में रियल-टाइम अपडेट हो गई!' };
@@ -6725,36 +6851,35 @@ export const syncLocationToSheetBackend = async (data: {
 // =========================================================================
 
 /**
- * Fetch real route stops directly from Google Sheets "Route_Stops" tab via GViz
+ * Fetch real route stops from Google Sheets "Route_Stops" tab via cached private server proxy
  */
 export const fetchRouteStopsFromGoogleSheet = async (routeId: string): Promise<RouteStoppage[]> => {
   try {
-    const sheetId = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU';
-    const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=Route_Stops&t=${Date.now()}`;
-    const res = await fetch(url);
+    const activeUrl = getAppsScriptUrl();
+    const res = await fetch(`/api/sheet-data/route_stops?_t=${Date.now()}`, {
+      headers: activeUrl ? { 'x-apps-script-url': activeUrl } : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
     if (!res.ok) return [];
-    const text = await res.text();
-    const jsonStr = text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1);
-    const parsed = JSON.parse(jsonStr);
-    const rows = parsed.table?.rows || [];
-    if (!Array.isArray(rows) || rows.length === 0) return [];
+    const payload = await res.json().catch(() => null);
+    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (rows.length === 0) return [];
 
     const stops: RouteStoppage[] = [];
     for (let i = 0; i < rows.length; i++) {
-      const c = rows[i]?.c || [];
-      const stopId = String(c[0]?.v ?? '').trim();
-      const rowRoute = String(c[1]?.v ?? '').trim();
-      const stopName = String(c[2]?.v ?? '').trim();
-      const seq = Number(c[3]?.v) || (stops.length + 1);
-      const lat = Number(c[4]?.v);
-      const lng = Number(c[5]?.v);
-      const morningTime = String(c[6]?.v ?? '');
-      const eveningTime = String(c[7]?.v ?? '');
-      const village = String(c[8]?.v ?? '');
-      const studentCount = Number(c[9]?.v) || 0;
-      const notes = String(c[10]?.v ?? '');
+      const r = rows[i] || {};
+      const stopId = String(r.Stop_ID ?? r.stop_id ?? r.id ?? '').trim();
+      const rowRoute = String(r.Route_ID ?? r.route_id ?? r.routeId ?? '').trim();
+      const stopName = String(r.Stop_Name ?? r.stop_name ?? r.name ?? '').trim();
+      const seq = Number(r.Sequence_Order ?? r.sequence_order ?? r.sequence) || (stops.length + 1);
+      const lat = Number(r.Latitude ?? r.latitude ?? r.lat);
+      const lng = Number(r.Longitude ?? r.longitude ?? r.lng);
+      const morningTime = String(r.Morning_Time ?? r.morning_time ?? r.morningTime ?? r.scheduledTime ?? '');
+      const eveningTime = String(r.Evening_Time ?? r.evening_time ?? r.eveningTime ?? '');
+      const village = String(r.Village_Name ?? r.village_name ?? r.villageName ?? '');
+      const studentCount = Number(r.Student_Count ?? r.student_count ?? r.studentCount) || 0;
+      const notes = String(r.Notes ?? r.notes ?? '');
 
-      // Skip header row if returned inside rows
       if (!stopId || stopId.toLowerCase() === 'stop_id' || stopName.toLowerCase() === 'stop_name') continue;
       if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) continue;
       if (routeId && routeId !== 'all' && routeId !== 'auto' && rowRoute && rowRoute.toLowerCase() !== routeId.toLowerCase()) continue;
@@ -6778,7 +6903,7 @@ export const fetchRouteStopsFromGoogleSheet = async (routeId: string): Promise<R
     stops.sort((a, b) => a.sequence - b.sequence);
     return stops;
   } catch (err) {
-    console.warn('Error reading Route_Stops from Google Sheet GViz:', err);
+    console.warn('Error reading Route_Stops via server proxy:', err);
     return [];
   }
 };

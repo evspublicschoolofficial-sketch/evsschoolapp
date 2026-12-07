@@ -221,6 +221,21 @@ export async function directGetFromSheet(
     return { ok: false, error: 'अमान्य Google Apps Script URL' };
   }
   try {
+    const serverRes = await fetch(`/api/apps-script-get?action=${encodeURIComponent(action)}&_t=${Date.now()}`, {
+      headers: { 'x-apps-script-url': targetUrl },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (serverRes.ok) {
+      const ct = serverRes.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const proxyPayload = await serverRes.json().catch(() => null);
+        if (proxyPayload?.success && proxyPayload?.data && proxyPayload.data.status !== 'error') {
+          return { ok: true, json: proxyPayload.data };
+        }
+      }
+    }
+  } catch {}
+  try {
     const res = await fetch(`${targetUrl}?action=${encodeURIComponent(action)}&_t=${Date.now()}`, {
       redirect: 'follow',
       signal: AbortSignal.timeout(12000),

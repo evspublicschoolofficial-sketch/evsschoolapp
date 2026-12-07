@@ -297,19 +297,91 @@ function saveFeeWaiversCache() {
 // =========================================================================
 // FEE RECOVERY MANAGEMENT MODULE PERSISTENCE & ROLE-BASED SECURITY
 // =========================================================================
-const STAFF_SESSION_SECRET_FILE = '/tmp/evs_staff_session_secret.txt';
-let STAFF_SESSION_SECRET = process.env.EVS_SESSION_SECRET || '';
-if (!STAFF_SESSION_SECRET) {
+const STAFF_SESSION_SECRET = String(process.env.EVS_SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const APPS_SCRIPT_SECRET = String(process.env.APPS_SCRIPT_SECRET || '').trim();
+
+function sanitizeAppsScriptUrl(rawUrl: unknown): string {
+  const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!s) return currentAppsScriptUrl;
   try {
-    if (fs.existsSync(STAFF_SESSION_SECRET_FILE)) {
-      STAFF_SESSION_SECRET = fs.readFileSync(STAFF_SESSION_SECRET_FILE, 'utf-8').trim();
+    const parsed = new URL(s);
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === 'script.google.com' &&
+      parsed.pathname.startsWith('/macros/s/')
+    ) {
+      return parsed.toString();
     }
-    if (!STAFF_SESSION_SECRET) {
-      STAFF_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-      fs.writeFileSync(STAFF_SESSION_SECRET_FILE, STAFF_SESSION_SECRET, 'utf-8');
+  } catch {}
+  return currentAppsScriptUrl;
+}
+
+function attachSecretToGasUrl(urlStr: string): string {
+  if (!APPS_SCRIPT_SECRET) return urlStr;
+  const sep = urlStr.includes('?') ? '&' : '?';
+  return `${urlStr}${sep}api_secret=${encodeURIComponent(APPS_SCRIPT_SECRET)}`;
+}
+
+function parseRequestCookies(req: express.Request): Record<string, string> {
+  const raw = String(req.headers.cookie || '');
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  raw.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
     }
+  });
+  return out;
+}
+
+function appendSetCookie(res: express.Response, cookieLine: string) {
+  const prev = res.getHeader('Set-Cookie');
+  if (!prev) {
+    res.setHeader('Set-Cookie', cookieLine);
+  } else if (Array.isArray(prev)) {
+    res.setHeader('Set-Cookie', [...prev, cookieLine]);
+  } else {
+    res.setHeader('Set-Cookie', [String(prev), cookieLine]);
+  }
+}
+
+function setAuthSessionCookie(res: express.Response, name: string, value: string, maxAgeSeconds: number) {
+  const encoded = encodeURIComponent(value);
+  appendSetCookie(
+    res,
+    `${name}=${encoded}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function clearAuthSessionCookie(res: express.Response, name: string) {
+  appendSetCookie(
+    res,
+    `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function verifyMutationOriginOrHeader(req: express.Request): boolean {
+  const hasBearer = Boolean(String(req.headers.authorization || '').trim());
+  const hasCustom = Boolean(req.headers['x-staff-token'] || req.headers['x-requested-with']);
+  if (hasBearer || hasCustom) return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHosts = [
+      String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase(),
+      String(req.headers.host || '').trim().toLowerCase(),
+    ].filter(Boolean);
+    return expectedHosts.includes(originHost);
   } catch {
-    STAFF_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+    return false;
   }
 }
 
@@ -461,7 +533,7 @@ function signStaffSessionToken(payload: {
   name: string;
   designation: string;
   assignedClass: string;
-  portalType: 'manager' | 'teacher';
+  portalType: 'manager' | 'teacher' | 'driver';
   exp: number;
 }): string {
   const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -476,11 +548,15 @@ function verifyStaffSessionToken(req: express.Request): {
   name: string;
   designation: string;
   assignedClass: string;
-  portalType: 'manager' | 'teacher';
+  portalType: 'manager' | 'teacher' | 'driver';
   effectiveRole: 'admin' | 'fee_incharge' | 'class_teacher' | 'none';
 } | null {
   try {
-    const rawToken = String(req.headers['x-staff-token'] || req.body?.staffToken || '').trim();
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const cookies = parseRequestCookies(req);
+    const cookieToken = String(cookies.evs_staff_session || '').trim();
+    const rawToken = String(bearerToken || req.headers['x-staff-token'] || cookieToken || '').trim();
     if (!rawToken || !rawToken.includes('.')) return null;
     const [b64, sig] = rawToken.split('.');
     const expectedSig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(b64).digest('base64url');
@@ -491,12 +567,21 @@ function verifyStaffSessionToken(req: express.Request): {
     if (!decoded || !decoded.exp || Date.now() > Number(decoded.exp)) {
       return null;
     }
-    const effectiveRole = resolveEffectiveRecoveryRoleServer({
-      userId: decoded.userId,
-      username: decoded.username,
-      name: decoded.name,
-      designation: decoded.designation,
-    });
+    const portalType: 'manager' | 'teacher' | 'driver' =
+      decoded.portalType === 'manager'
+        ? 'manager'
+        : decoded.portalType === 'driver'
+        ? 'driver'
+        : 'teacher';
+    const effectiveRole =
+      portalType === 'driver'
+        ? 'none'
+        : resolveEffectiveRecoveryRoleServer({
+            userId: decoded.userId,
+            username: decoded.username,
+            name: decoded.name,
+            designation: decoded.designation,
+          });
     return {
       valid: true,
       userId: String(decoded.userId || ''),
@@ -504,8 +589,46 @@ function verifyStaffSessionToken(req: express.Request): {
       name: String(decoded.name || ''),
       designation: String(decoded.designation || ''),
       assignedClass: String(decoded.assignedClass || ''),
-      portalType: decoded.portalType === 'manager' ? 'manager' : 'teacher',
+      portalType,
       effectiveRole,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function signParentSessionToken(payload: {
+  studentIds: string[];
+  mobile: string;
+  exp: number;
+}): string {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(b64).digest('base64url');
+  return `${b64}.${sig}`;
+}
+
+function verifyParentSessionToken(req: express.Request): {
+  valid: boolean;
+  studentIds: string[];
+  mobile: string;
+} | null {
+  try {
+    const cookies = parseRequestCookies(req);
+    const rawToken = String(cookies.evs_parent_session || req.headers['x-parent-token'] || '').trim();
+    if (!rawToken || !rawToken.includes('.')) return null;
+    const [b64, sig] = rawToken.split('.');
+    const expectedSig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(b64).digest('base64url');
+    if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+    if (!decoded || !decoded.exp || Date.now() > Number(decoded.exp)) {
+      return null;
+    }
+    return {
+      valid: true,
+      studentIds: Array.isArray(decoded.studentIds) ? decoded.studentIds.map((s: any) => String(s || '').trim().toLowerCase()).filter(Boolean) : [],
+      mobile: String(decoded.mobile || '').trim(),
     };
   } catch {
     return null;
@@ -518,8 +641,8 @@ async function syncFeeRecoveryFromGoogleSheet(force = false, overrideUrl?: strin
   if (!force && now - lastFeeRecoverySheetSync < 25000) return false;
   lastFeeRecoverySheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const res = await fetch(`${baseUrl}?action=getFeeRecoveryBundle&_t=${now}`, {
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const res = await fetch(attachSecretToGasUrl(`${baseUrl}?action=getFeeRecoveryBundle&_t=${now}`), {
       redirect: 'follow',
       signal: AbortSignal.timeout(9500),
     });
@@ -822,21 +945,22 @@ function parseAppsScriptResponse(text: string): { ok: boolean; error?: string } 
 }
 
 function resolveTargetAppsScriptUrl(req?: any): string {
-  const fromBody = typeof req?.body?.appsScriptUrl === 'string' ? req.body.appsScriptUrl.trim() : '';
-  if (fromBody.startsWith('https://script.google.com/macros/s/')) return fromBody;
+  const fromBody = req?.body?.appsScriptUrl;
+  if (typeof fromBody === 'string' && fromBody.trim()) {
+    return sanitizeAppsScriptUrl(fromBody);
+  }
   const rawHeader = req?.headers?.['x-apps-script-url'];
-  const fromHeader = typeof rawHeader === 'string' ? rawHeader.trim() : '';
-  if (fromHeader.startsWith('https://script.google.com/macros/s/')) return fromHeader;
+  if (typeof rawHeader === 'string' && rawHeader.trim()) {
+    return sanitizeAppsScriptUrl(rawHeader);
+  }
   return currentAppsScriptUrl;
 }
 
 async function forwardToGoogleAppsScript(payload: any) {
   try {
-    const targetUrl = (typeof payload?.appsScriptUrl === 'string' && payload.appsScriptUrl.trim().startsWith('https://script.google.com/macros/s/'))
-      ? payload.appsScriptUrl.trim()
-      : currentAppsScriptUrl;
+    const targetUrl = sanitizeAppsScriptUrl(payload?.appsScriptUrl);
 
-    const formattedPayload = payload.action ? payload : {
+    const basePayload = payload.action ? payload : {
       action: 'updateBusTracking',
       bus_id: payload.busId || payload.bus_id || '121212',
       driver_name: payload.driverName || payload.driver_name || 'Amjad',
@@ -845,11 +969,16 @@ async function forwardToGoogleAppsScript(payload: any) {
       speed: payload.speed || 0,
       status: payload.status || 'running',
     };
+    const formattedPayload = APPS_SCRIPT_SECRET
+      ? { ...basePayload, api_secret: APPS_SCRIPT_SECRET }
+      : basePayload;
 
     // For updateBusTracking, Google Apps Script doGet is proven 100% reliable and follows redirects cleanly
     if (formattedPayload.action === 'updateBusTracking') {
       try {
-        const getUrl = `${targetUrl}?action=updateBusTracking&bus_id=${encodeURIComponent(formattedPayload.bus_id)}&driver_name=${encodeURIComponent(formattedPayload.driver_name)}&current_location=${encodeURIComponent(formattedPayload.current_location)}`;
+        const getUrl = attachSecretToGasUrl(
+          `${targetUrl}?action=updateBusTracking&bus_id=${encodeURIComponent(formattedPayload.bus_id)}&driver_name=${encodeURIComponent(formattedPayload.driver_name)}&current_location=${encodeURIComponent(formattedPayload.current_location)}`
+        );
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(10000) });
         const gText = await gRes.text();
         if (gText.includes('success') || gText.includes('updated')) {
@@ -884,7 +1013,7 @@ async function forwardToGoogleAppsScript(payload: any) {
 
     if (formattedPayload.action === 'addHomework') {
       try {
-        const getUrl = `${targetUrl}?action=addHomework&homework_id=${encodeURIComponent(formattedPayload.homework_id || '')}&date=${encodeURIComponent(formattedPayload.date || '')}&class_name=${encodeURIComponent(formattedPayload.class_name || formattedPayload.class || '')}&subject=${encodeURIComponent(formattedPayload.subject || '')}&detail=${encodeURIComponent(formattedPayload.detail || formattedPayload.Homework_Detail || '')}&teacher=${encodeURIComponent(formattedPayload.teacher || '')}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=addHomework&homework_id=${encodeURIComponent(formattedPayload.homework_id || '')}&date=${encodeURIComponent(formattedPayload.date || '')}&class_name=${encodeURIComponent(formattedPayload.class_name || formattedPayload.class || '')}&subject=${encodeURIComponent(formattedPayload.subject || '')}&detail=${encodeURIComponent(formattedPayload.detail || formattedPayload.Homework_Detail || '')}&teacher=${encodeURIComponent(formattedPayload.teacher || '')}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -892,7 +1021,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'updateHomeworkTracker') {
       try {
-        const getUrl = `${targetUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(formattedPayload.record_id || formattedPayload.id || '')}&student_id=${encodeURIComponent(formattedPayload.student_id || '')}&date=${encodeURIComponent(formattedPayload.date || '')}&class=${encodeURIComponent(formattedPayload.class || '')}&subject=${encodeURIComponent(formattedPayload.subject || '')}&status=${encodeURIComponent(formattedPayload.status || '')}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(formattedPayload.record_id || formattedPayload.id || '')}&student_id=${encodeURIComponent(formattedPayload.student_id || '')}&date=${encodeURIComponent(formattedPayload.date || '')}&class=${encodeURIComponent(formattedPayload.class || '')}&subject=${encodeURIComponent(formattedPayload.subject || '')}&status=${encodeURIComponent(formattedPayload.status || '')}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -900,7 +1029,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'addBehavior') {
       try {
-        const getUrl = `${targetUrl}?action=addBehavior&behavior_id=${encodeURIComponent(formattedPayload.behavior_id || '')}&student_id=${encodeURIComponent(formattedPayload.student_id || '')}&date=${encodeURIComponent(formattedPayload.date || '')}&class=${encodeURIComponent(formattedPayload.class || '')}&is_present=${encodeURIComponent(formattedPayload.is_present || 'Present')}&is_bathed=${encodeURIComponent(formattedPayload.is_bathed || 'Yes')}&nails_clean=${encodeURIComponent(formattedPayload.nails_clean || 'Yes')}&uniform_clean=${encodeURIComponent(formattedPayload.uniform_clean || 'Yes')}&discipline=${encodeURIComponent(formattedPayload.discipline || 'Good')}&good_manners=${encodeURIComponent(formattedPayload.good_manners || '')}&remark=${encodeURIComponent(formattedPayload.remark || '')}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=addBehavior&behavior_id=${encodeURIComponent(formattedPayload.behavior_id || '')}&student_id=${encodeURIComponent(formattedPayload.student_id || '')}&date=${encodeURIComponent(formattedPayload.date || '')}&class=${encodeURIComponent(formattedPayload.class || '')}&is_present=${encodeURIComponent(formattedPayload.is_present || 'Present')}&is_bathed=${encodeURIComponent(formattedPayload.is_bathed || 'Yes')}&nails_clean=${encodeURIComponent(formattedPayload.nails_clean || 'Yes')}&uniform_clean=${encodeURIComponent(formattedPayload.uniform_clean || 'Yes')}&discipline=${encodeURIComponent(formattedPayload.discipline || 'Good')}&good_manners=${encodeURIComponent(formattedPayload.good_manners || '')}&remark=${encodeURIComponent(formattedPayload.remark || '')}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -908,7 +1037,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'saveRouteStops') {
       try {
-        const getUrl = `${targetUrl}?action=saveRouteStops&route_id=${encodeURIComponent(formattedPayload.route_id || 'route-1')}&routeId=${encodeURIComponent(formattedPayload.route_id || 'route-1')}&stops=${encodeURIComponent(typeof formattedPayload.stops === 'string' ? formattedPayload.stops : JSON.stringify(formattedPayload.stops || []))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveRouteStops&route_id=${encodeURIComponent(formattedPayload.route_id || 'route-1')}&routeId=${encodeURIComponent(formattedPayload.route_id || 'route-1')}&stops=${encodeURIComponent(typeof formattedPayload.stops === 'string' ? formattedPayload.stops : JSON.stringify(formattedPayload.stops || []))}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -916,7 +1045,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'saveTeacherPerformance') {
       try {
-        const getUrl = `${targetUrl}?action=saveTeacherPerformance&record=${encodeURIComponent(typeof formattedPayload.record === 'string' ? formattedPayload.record : JSON.stringify(formattedPayload))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveTeacherPerformance&record=${encodeURIComponent(typeof formattedPayload.record === 'string' ? formattedPayload.record : JSON.stringify(formattedPayload))}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -924,7 +1053,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'saveSyllabusTopic') {
       try {
-        const getUrl = `${targetUrl}?action=saveSyllabusTopic&topic=${encodeURIComponent(typeof formattedPayload.topic === 'string' ? formattedPayload.topic : JSON.stringify(formattedPayload))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveSyllabusTopic&topic=${encodeURIComponent(typeof formattedPayload.topic === 'string' ? formattedPayload.topic : JSON.stringify(formattedPayload))}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -932,7 +1061,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'saveSchoolHoliday') {
       try {
-        const getUrl = `${targetUrl}?action=saveSchoolHoliday&holiday=${encodeURIComponent(typeof formattedPayload.holiday === 'string' ? formattedPayload.holiday : JSON.stringify(formattedPayload))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveSchoolHoliday&holiday=${encodeURIComponent(typeof formattedPayload.holiday === 'string' ? formattedPayload.holiday : JSON.stringify(formattedPayload))}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -940,7 +1069,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'saveWeeklyTest') {
       try {
-        const getUrl = `${targetUrl}?action=saveWeeklyTest&record=${encodeURIComponent(typeof formattedPayload.record === 'string' ? formattedPayload.record : JSON.stringify(formattedPayload))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveWeeklyTest&record=${encodeURIComponent(typeof formattedPayload.record === 'string' ? formattedPayload.record : JSON.stringify(formattedPayload))}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -953,7 +1082,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       formattedPayload.action === 'deleteExamMark'
     ) {
       try {
-        const getUrl = `${targetUrl}?action=${encodeURIComponent(formattedPayload.action)}&id=${encodeURIComponent(formattedPayload.id || '')}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=${encodeURIComponent(formattedPayload.action)}&id=${encodeURIComponent(formattedPayload.id || '')}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(12000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -962,7 +1091,7 @@ async function forwardToGoogleAppsScript(payload: any) {
     } else if (formattedPayload.action === 'saveReportCardMeta') {
       try {
         const metaStr = typeof formattedPayload.meta === 'string' ? formattedPayload.meta : JSON.stringify(formattedPayload.meta || formattedPayload);
-        const getUrl = `${targetUrl}?action=saveReportCardMeta&meta=${encodeURIComponent(metaStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveReportCardMeta&meta=${encodeURIComponent(metaStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -973,7 +1102,7 @@ async function forwardToGoogleAppsScript(payload: any) {
     } else if (formattedPayload.action === 'saveExamMarksBatch') {
       try {
         const recStr = typeof formattedPayload.records === 'string' ? formattedPayload.records : JSON.stringify(formattedPayload.records || []);
-        const getUrl = `${targetUrl}?action=saveExamMarksBatch&records=${encodeURIComponent(recStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveExamMarksBatch&records=${encodeURIComponent(recStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -984,7 +1113,7 @@ async function forwardToGoogleAppsScript(payload: any) {
     } else if (formattedPayload.action === 'saveHallPassConfig') {
       try {
         const cfgStr = typeof formattedPayload.config === 'string' ? formattedPayload.config : JSON.stringify(formattedPayload.config || formattedPayload);
-        const getUrl = `${targetUrl}?action=saveHallPassConfig&config=${encodeURIComponent(cfgStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveHallPassConfig&config=${encodeURIComponent(cfgStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -995,7 +1124,7 @@ async function forwardToGoogleAppsScript(payload: any) {
     } else if (formattedPayload.action === 'saveAcademicsConfig') {
       try {
         const cfgStr = typeof formattedPayload.config === 'string' ? formattedPayload.config : JSON.stringify(formattedPayload.config || formattedPayload);
-        const getUrl = `${targetUrl}?action=saveAcademicsConfig&config=${encodeURIComponent(cfgStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveAcademicsConfig&config=${encodeURIComponent(cfgStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1021,7 +1150,7 @@ async function forwardToGoogleAppsScript(payload: any) {
               : JSON.stringify(formattedPayload.assignmentMeta)
           );
         }
-        const getUrl = `${targetUrl}?${params.toString()}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?${params.toString()}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1041,7 +1170,7 @@ async function forwardToGoogleAppsScript(payload: any) {
           teacherName: String(formattedPayload.teacherName || ''),
           proposals: propStr,
         });
-        const getUrl = `${targetUrl}?${params.toString()}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?${params.toString()}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1051,7 +1180,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'saveFeeWaiver') {
       try {
-        const getUrl = `${targetUrl}?action=saveFeeWaiver&studentId=${encodeURIComponent(formattedPayload.studentId || '')}&isFree=${encodeURIComponent(String(Boolean(formattedPayload.isFree)))}&reason=${encodeURIComponent(formattedPayload.reason || '')}&monthlyDiscount=${encodeURIComponent(String(Math.max(0, Math.round(Number(formattedPayload.monthlyDiscount) || 0))))}&updatedAt=${encodeURIComponent(String(formattedPayload.updatedAt || Date.now()))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveFeeWaiver&studentId=${encodeURIComponent(formattedPayload.studentId || '')}&isFree=${encodeURIComponent(String(Boolean(formattedPayload.isFree)))}&reason=${encodeURIComponent(formattedPayload.reason || '')}&monthlyDiscount=${encodeURIComponent(String(Math.max(0, Math.round(Number(formattedPayload.monthlyDiscount) || 0))))}&updatedAt=${encodeURIComponent(String(formattedPayload.updatedAt || Date.now()))}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1062,7 +1191,7 @@ async function forwardToGoogleAppsScript(payload: any) {
     } else if (formattedPayload.action === 'saveFeeWaiversBatch') {
       try {
         const entStr = typeof formattedPayload.entries === 'string' ? formattedPayload.entries : JSON.stringify(formattedPayload.entries || {});
-        const getUrl = `${targetUrl}?action=saveFeeWaiversBatch&entries=${encodeURIComponent(entStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveFeeWaiversBatch&entries=${encodeURIComponent(entStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1073,7 +1202,7 @@ async function forwardToGoogleAppsScript(payload: any) {
     } else if (formattedPayload.action === 'saveParentReview') {
       try {
         const revStr = typeof formattedPayload.review === 'string' ? formattedPayload.review : JSON.stringify(formattedPayload.review || formattedPayload);
-        const getUrl = `${targetUrl}?action=saveParentReview&review=${encodeURIComponent(revStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveParentReview&review=${encodeURIComponent(revStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1090,7 +1219,7 @@ async function forwardToGoogleAppsScript(payload: any) {
         if (formattedPayload.status !== undefined) params.set('status', String(formattedPayload.status));
         if (formattedPayload.featured !== undefined) params.set('featured', String(formattedPayload.featured));
         if (formattedPayload.marketingConsent !== undefined) params.set('marketingConsent', String(formattedPayload.marketingConsent));
-        const getUrl = `${targetUrl}?${params.toString()}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?${params.toString()}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1100,7 +1229,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'deleteParentReview') {
       try {
-        const getUrl = `${targetUrl}?action=deleteParentReview&id=${encodeURIComponent(String(formattedPayload.reviewId || formattedPayload.id || ''))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=deleteParentReview&id=${encodeURIComponent(String(formattedPayload.reviewId || formattedPayload.id || ''))}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1114,7 +1243,7 @@ async function forwardToGoogleAppsScript(payload: any) {
           typeof formattedPayload.draftConfig === 'string'
             ? formattedPayload.draftConfig
             : JSON.stringify(formattedPayload.draftConfig || {});
-        const getUrl = `${targetUrl}?action=saveExamSeatingDraft&draftConfig=${encodeURIComponent(draftStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveExamSeatingDraft&draftConfig=${encodeURIComponent(draftStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1128,7 +1257,7 @@ async function forwardToGoogleAppsScript(payload: any) {
           typeof formattedPayload.accessConfig === 'string'
             ? formattedPayload.accessConfig
             : JSON.stringify(formattedPayload.accessConfig || {});
-        const getUrl = `${targetUrl}?action=saveReportCardAccess&accessConfig=${encodeURIComponent(accStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveReportCardAccess&accessConfig=${encodeURIComponent(accStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1142,7 +1271,7 @@ async function forwardToGoogleAppsScript(payload: any) {
           typeof formattedPayload.draft === 'string'
             ? formattedPayload.draft
             : JSON.stringify(formattedPayload.draft || {});
-        const getUrl = `${targetUrl}?action=saveReportCardDraft&draft=${encodeURIComponent(drStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveReportCardDraft&draft=${encodeURIComponent(drStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1163,7 +1292,7 @@ async function forwardToGoogleAppsScript(payload: any) {
         if (formattedPayload.username) {
           params.set('username', String(formattedPayload.username));
         }
-        const getUrl = `${targetUrl}?${params.toString()}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?${params.toString()}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1177,7 +1306,7 @@ async function forwardToGoogleAppsScript(payload: any) {
           typeof formattedPayload.promise === 'string'
             ? formattedPayload.promise
             : JSON.stringify(formattedPayload.promise || {});
-        const getUrl = `${targetUrl}?action=saveFeePromise&promise=${encodeURIComponent(pStr)}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=saveFeePromise&promise=${encodeURIComponent(pStr)}`);
         if (getUrl.length < 7500) {
           const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
           const gText = await gRes.text();
@@ -1195,7 +1324,7 @@ async function forwardToGoogleAppsScript(payload: any) {
         if (formattedPayload.notes !== undefined) {
           params.set('notes', String(formattedPayload.notes));
         }
-        const getUrl = `${targetUrl}?${params.toString()}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?${params.toString()}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -1203,7 +1332,7 @@ async function forwardToGoogleAppsScript(payload: any) {
       } catch {}
     } else if (formattedPayload.action === 'deleteFeePromise') {
       try {
-        const getUrl = `${targetUrl}?action=deleteFeePromise&id=${encodeURIComponent(String(formattedPayload.id || ''))}`;
+        const getUrl = attachSecretToGasUrl(`${targetUrl}?action=deleteFeePromise&id=${encodeURIComponent(String(formattedPayload.id || ''))}`);
         const gRes = await fetch(getUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
         const gText = await gRes.text();
         const gCheck = parseAppsScriptResponse(gText);
@@ -1328,8 +1457,8 @@ async function syncHallPassConfigFromGoogleSheet(force = false, overrideUrl?: st
   if (!force && now - lastHallPassSheetSync < 25000) return false;
   lastHallPassSheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getHallPassConfig&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getHallPassConfig&_t=${now}`);
     const [cfgResult, gvizRows] = await Promise.all([
       fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) })
         .then(async (res) => {
@@ -1388,8 +1517,8 @@ async function syncFeeWaiversFromGoogleSheet(force = false, overrideUrl?: string
   if (!force && now - lastFeeWaiversSheetSync < 25000) return false;
   lastFeeWaiversSheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getFeeWaivers&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getFeeWaivers&_t=${now}`);
     const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) });
     if (!res.ok) return false;
     const text = await res.text();
@@ -1440,8 +1569,8 @@ async function syncParentReviewsFromGoogleSheet(force = false, overrideUrl?: str
   if (!force && now - lastParentReviewsSheetSync < 25000) return false;
   lastParentReviewsSheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getParentReviews&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getParentReviews&_t=${now}`);
     const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) });
     if (!res.ok) return false;
     const text = await res.text();
@@ -1546,8 +1675,8 @@ async function syncTeacherPerformanceFromSheet(force = false, overrideUrl?: stri
   if (!force && now - lastTpSheetSync < 2500) return false;
   lastTpSheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getTeacherPerformance&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getTeacherPerformance&_t=${now}`);
     const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) });
     if (!res.ok) return false;
     const text = await res.text();
@@ -1653,8 +1782,8 @@ async function syncSyllabusTrackerFromSheet(force = false, overrideUrl?: string)
   if (!force && now - lastSyllabusSheetSync < 2500) return false;
   lastSyllabusSheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getSyllabusTracker&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getSyllabusTracker&_t=${now}`);
     const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) });
     if (!res.ok) return false;
     const text = await res.text();
@@ -1745,8 +1874,8 @@ async function syncWeeklyTestsFromSheet(force = false, overrideUrl?: string): Pr
   if (!force && now - lastWeeklyTestSheetSync < 2500) return false;
   lastWeeklyTestSheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getWeeklyTests&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getWeeklyTests&_t=${now}`);
     const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) });
     if (!res.ok) return false;
     const text = await res.text();
@@ -1838,8 +1967,8 @@ async function syncSchoolHolidaysFromSheet(force = false, overrideUrl?: string):
   if (!force && now - lastHolidaySheetSync < 2500) return false;
   lastHolidaySheetSync = now;
   try {
-    const baseUrl = overrideUrl || currentAppsScriptUrl;
-    const url = `${baseUrl}?action=getSchoolHolidays&_t=${now}`;
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    const url = attachSecretToGasUrl(`${baseUrl}?action=getSchoolHolidays&_t=${now}`);
     const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9000) });
     if (!res.ok) return false;
     const text = await res.text();
@@ -2116,7 +2245,7 @@ async function startServer() {
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-apps-script-url');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-apps-script-url, x-staff-token, x-parent-token');
     if (req.method === 'OPTIONS') {
       return res.sendStatus(200);
     }
@@ -2233,16 +2362,20 @@ async function startServer() {
   // Update Google Apps Script URL
   app.post('/api/apps-script-url', (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const newUrl = String(req.body?.url || '').trim();
       if (!newUrl || newUrl === DEFAULT_APPS_SCRIPT_URL) {
         currentAppsScriptUrl = DEFAULT_APPS_SCRIPT_URL;
         if (fs.existsSync(URL_CONFIG_FILE)) fs.unlinkSync(URL_CONFIG_FILE);
         return res.json({ success: true, url: DEFAULT_APPS_SCRIPT_URL, message: 'Reset to default Apps Script URL' });
       }
-      if (newUrl.startsWith('https://script.google.com/macros/s/')) {
-        currentAppsScriptUrl = newUrl;
-        fs.writeFileSync(URL_CONFIG_FILE, newUrl, 'utf-8');
-        return res.json({ success: true, url: newUrl, message: 'Apps Script URL updated successfully' });
+      const validatedUrl = sanitizeAppsScriptUrl(newUrl);
+      if (validatedUrl === newUrl) {
+        currentAppsScriptUrl = validatedUrl;
+        fs.writeFileSync(URL_CONFIG_FILE, validatedUrl, 'utf-8');
+        return res.json({ success: true, url: validatedUrl, message: 'Apps Script URL updated successfully' });
       }
       return res.status(400).json({ error: 'Invalid Google Apps Script Web App URL format' });
     } catch (e: any) {
@@ -2257,19 +2390,19 @@ async function startServer() {
     let supportsBus = false;
 
     try {
-      const pRes = await fetch(`${currentAppsScriptUrl}?action=ping`);
+      const pRes = await fetch(attachSecretToGasUrl(`${currentAppsScriptUrl}?action=ping`));
       const pText = await pRes.text();
       pingOk = pText.includes('success') || pText.includes('Active');
     } catch {}
 
     try {
-      const bRes = await fetch(`${currentAppsScriptUrl}?action=getBusTracking`);
+      const bRes = await fetch(attachSecretToGasUrl(`${currentAppsScriptUrl}?action=getBusTracking`));
       const bText = await bRes.text();
       supportsBus = !bText.includes('Invalid') && !bText.includes('<!DOCTYPE');
     } catch {}
 
     try {
-      const hRes = await fetch(`${currentAppsScriptUrl}?action=getHomework`);
+      const hRes = await fetch(attachSecretToGasUrl(`${currentAppsScriptUrl}?action=getHomework`));
       const hText = await hRes.text();
       supportsHomework = !hText.includes('Invalid') && !hText.includes('Active') && !hText.includes('<!DOCTYPE');
     } catch {}
@@ -3267,7 +3400,7 @@ async function startServer() {
     if (forceRefresh && targetUrl) {
       try {
         const sep = targetUrl.includes('?') ? '&' : '?';
-        const gRes = await fetch(`${targetUrl}${sep}action=getTeacherProfiles`, {
+        const gRes = await fetch(attachSecretToGasUrl(`${targetUrl}${sep}action=getTeacherProfiles`), {
           redirect: 'follow',
           signal: AbortSignal.timeout(8000),
         });
@@ -3446,7 +3579,7 @@ async function startServer() {
       let sheetReachable = true;
       let fetchError = '';
       try {
-        const sRes = await fetch(`${targetUrl}?action=getTeacherPerformance&_t=${Date.now()}`, {
+        const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getTeacherPerformance&_t=${Date.now()}`), {
           redirect: 'follow',
           signal: AbortSignal.timeout(9000),
         });
@@ -3639,7 +3772,7 @@ async function startServer() {
       let sheetReachable = true;
       let fetchError = '';
       try {
-        const sRes = await fetch(`${targetUrl}?action=getSyllabusTracker&_t=${Date.now()}`, {
+        const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getSyllabusTracker&_t=${Date.now()}`), {
           redirect: 'follow',
           signal: AbortSignal.timeout(9000),
         });
@@ -4003,7 +4136,7 @@ async function startServer() {
       let sheetReachable = true;
       let fetchError = '';
       try {
-        const sRes = await fetch(`${targetUrl}?action=getSchoolHolidays&_t=${Date.now()}`, {
+        const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getSchoolHolidays&_t=${Date.now()}`), {
           redirect: 'follow',
           signal: AbortSignal.timeout(9000),
         });
@@ -4190,6 +4323,9 @@ async function startServer() {
   // Forward any action payload (addStudent, addFee, etc.) to Google Apps Script
   app.post('/api/forward-apps-script', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       let payload = req.body;
       if (typeof payload === 'string') {
         try {
@@ -4289,19 +4425,20 @@ async function startServer() {
         );
       }
 
-      // Check if client provided a specific custom URL in payload or headers
-      const clientUrl = payload?.appsScriptUrl || req.headers['x-apps-script-url'];
-      const targetUrl = (typeof clientUrl === 'string' && clientUrl.trim().startsWith('https://script.google.com/macros/s/'))
-        ? clientUrl.trim()
-        : currentAppsScriptUrl;
+      // Check if client provided a specific custom URL in payload or headers (SSRF validated)
+      const rawClientUrl = payload?.appsScriptUrl || req.headers['x-apps-script-url'];
+      const targetUrl = sanitizeAppsScriptUrl(rawClientUrl);
 
-      // Update currentAppsScriptUrl cache if client provided a valid URL
-      if (typeof clientUrl === 'string' && clientUrl.trim().startsWith('https://script.google.com/macros/s/')) {
-        currentAppsScriptUrl = clientUrl.trim();
+      if (typeof rawClientUrl === 'string' && rawClientUrl.trim() && targetUrl === rawClientUrl.trim()) {
+        currentAppsScriptUrl = targetUrl;
         try {
           fs.writeFileSync(URL_CONFIG_FILE, currentAppsScriptUrl, 'utf-8');
         } catch {}
       }
+
+      const forwardBody = APPS_SCRIPT_SECRET
+        ? { ...payload, api_secret: APPS_SCRIPT_SECRET }
+        : payload;
 
       console.log(`[AppsScriptForwarder] Action: ${payload?.action}, Target: ${targetUrl}`);
 
@@ -4320,6 +4457,7 @@ async function startServer() {
             class: hwClass,
             subject: hwSubject,
             status: targetStatus,
+            ...(APPS_SCRIPT_SECRET ? { api_secret: APPS_SCRIPT_SECRET } : {}),
           };
           fetch(targetUrl, {
             method: 'POST',
@@ -4337,7 +4475,7 @@ async function startServer() {
         const response = await fetch(targetUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(forwardBody),
         });
         remoteStatus = response.status;
         responseText = await response.text();
@@ -4352,6 +4490,18 @@ async function startServer() {
       } catch {}
 
       const isRemoteSuccess = remoteOk && (!parsedJson || (parsedJson.status !== 'error' && parsedJson.error !== 'Invalid action'));
+      if (isRemoteSuccess) {
+        const actLower = String(payload?.action || '').toLowerCase();
+        if (actLower.includes('student')) invalidateServerSheetCache('students');
+        else if (actLower.includes('fee')) invalidateServerSheetCache('fee_collection');
+        else if (actLower.includes('homeworktracker')) invalidateServerSheetCache('homework_tracker');
+        else if (actLower.includes('homework')) invalidateServerSheetCache('homework');
+        else if (actLower.includes('behavior')) invalidateServerSheetCache('behavior');
+        else if (actLower.includes('staffattendance')) invalidateServerSheetCache('staff_attendance');
+        else if (actLower.includes('notice')) invalidateServerSheetCache('notices');
+        else if (actLower.includes('routestop')) invalidateServerSheetCache('route_stops');
+        else if (actLower.includes('user') || actLower.includes('teacher')) invalidateServerSheetCache('users_safe');
+      }
 
       // Broadcast real-time update to all connected clients
       try {
@@ -4440,12 +4590,8 @@ async function startServer() {
   // Ping/Test current Google Apps Script connection
   app.get('/api/test-apps-script', async (req, res) => {
     try {
-      const queryUrl = req.query?.url;
-      const targetUrl = (typeof queryUrl === 'string' && queryUrl.trim().startsWith('https://script.google.com/macros/s/'))
-        ? queryUrl.trim()
-        : currentAppsScriptUrl;
-
-      const response = await fetch(`${targetUrl}?action=ping`, { method: 'GET' });
+      const targetUrl = sanitizeAppsScriptUrl(req.query?.url);
+      const response = await fetch(attachSecretToGasUrl(`${targetUrl}?action=ping`), { method: 'GET' });
       const text = await response.text();
       if (text.includes('Page not found') || text.includes('unable to open the file')) {
         return res.json({
@@ -4681,7 +4827,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (whatsappLogsStore.length === 0 || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getWhatsappLogs&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getWhatsappLogs&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -4755,7 +4901,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (Object.keys(staffSalaryConfigStore).length === 0 || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getStaffSalaryConfig&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getStaffSalaryConfig&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -4824,7 +4970,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (staffPayrollStore.length === 0 || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getStaffSalaryPayroll&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getStaffSalaryPayroll&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -4919,7 +5065,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (!upiSettingsStore.upiId || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getUpiSettings&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getUpiSettings&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -5000,7 +5146,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (upiPaymentsStore.length === 0 || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getUpiPayments&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getUpiPayments&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -5251,7 +5397,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (examMarksStore.length === 0 || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getExamMarks&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getExamMarks&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -5405,7 +5551,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       if (Object.keys(reportCardMetaStore).length === 0 || req.query.refresh === '1') {
         try {
-          const sRes = await fetch(`${targetUrl}?action=getReportCardMeta&_t=${Date.now()}`, {
+          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getReportCardMeta&_t=${Date.now()}`), {
             redirect: 'follow',
             signal: AbortSignal.timeout(7000),
           });
@@ -5586,7 +5732,7 @@ async function startServer() {
       return true;
     }
     try {
-      const sRes = await fetch(`${targetUrl}?action=getReportCardWorkflow&_t=${Date.now()}`, {
+      const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getReportCardWorkflow&_t=${Date.now()}`), {
         redirect: 'follow',
         signal: AbortSignal.timeout(8000),
       });
@@ -6263,8 +6409,8 @@ async function startServer() {
     if (!force && now - lastAcademicsSheetSync < 6000) return false;
     lastAcademicsSheetSync = now;
     try {
-      const baseUrl = overrideUrl || currentAppsScriptUrl;
-      const url = `${baseUrl}?action=getAcademicsConfig&_t=${now}`;
+      const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+      const url = attachSecretToGasUrl(`${baseUrl}?action=getAcademicsConfig&_t=${now}`);
       let sc: any = null;
       try {
         const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
@@ -6788,8 +6934,8 @@ async function startServer() {
     if (!force && now - lastFeePromisesSheetSync < 20000) return false;
     lastFeePromisesSheetSync = now;
     try {
-      const baseUrl = overrideUrl || currentAppsScriptUrl;
-      const url = `${baseUrl}?action=getFeePromises&_t=${now}`;
+      const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+      const url = attachSecretToGasUrl(`${baseUrl}?action=getFeePromises&_t=${now}`);
       const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
       if (!res.ok) return false;
       const text = await res.text();
@@ -7053,8 +7199,8 @@ async function startServer() {
     if (!force && now - lastSkillTagsSheetSync < 20000) return false;
     lastSkillTagsSheetSync = now;
     try {
-      const baseUrl = overrideUrl || currentAppsScriptUrl;
-      const url = `${baseUrl}?action=getStudentSkillTags&_t=${now}`;
+      const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+      const url = attachSecretToGasUrl(`${baseUrl}?action=getStudentSkillTags&_t=${now}`);
       const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
       if (!res.ok) return false;
       const text = await res.text();
@@ -7369,7 +7515,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       let sheetSynced = false;
       try {
-        const gasRes = await fetch(`${targetUrl}?action=getExamSeatingPlan&_t=${Date.now()}`, {
+        const gasRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getExamSeatingPlan&_t=${Date.now()}`), {
           redirect: 'follow',
           signal: AbortSignal.timeout(8000),
         });
@@ -7422,7 +7568,7 @@ async function startServer() {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       let sheetSynced = false;
       try {
-        const gasRes = await fetch(`${targetUrl}?action=getExamSeatingHistory&_t=${Date.now()}`, {
+        const gasRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getExamSeatingHistory&_t=${Date.now()}`), {
           redirect: 'follow',
           signal: AbortSignal.timeout(9000),
         });
@@ -8075,8 +8221,302 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
   });
 
   // =========================================================================
-  // SERVER-SIDE STAFF SESSION & ROLE-BASED FEE RECOVERY MANAGEMENT ROUTES
+  // SERVER-SIDE CACHED PRIVATE SHEET PROXY & AUTHENTICATION SYSTEM
   // =========================================================================
+  interface CachedSheetPayload {
+    fetchedAt: number;
+    rows: any[];
+    source: 'apps_script' | 'gviz';
+  }
+  const serverSheetCache = new Map<string, CachedSheetPayload>();
+  function invalidateServerSheetCache(key?: string) {
+    if (!key) {
+      serverSheetCache.clear();
+    } else {
+      serverSheetCache.delete(key);
+    }
+  }
+
+  function parseRawMatrixToObjects(matrix: any[][]): Record<string, any>[] {
+    if (!Array.isArray(matrix) || matrix.length < 2) return [];
+    const headers = (matrix[0] || []).map((h, i) => String(h ?? '').trim() || `Col_${i}`);
+    const out: Record<string, any>[] = [];
+    for (let r = 1; r < matrix.length; r++) {
+      const row = matrix[r] || [];
+      const obj: Record<string, any> = {};
+      let hasVal = false;
+      for (let c = 0; c < headers.length; c++) {
+        const val = row[c] !== undefined && row[c] !== null ? row[c] : '';
+        if (String(val).trim() !== '') hasVal = true;
+        obj[headers[c]] = val;
+      }
+      if (hasVal) out.push(obj);
+    }
+    return out;
+  }
+
+  function parseGvizJsonPayload(text: string): Record<string, any>[] {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start === -1 || end === -1) return [];
+    const parsed = JSON.parse(text.slice(start, end + 1));
+    const rawCols: any[] = parsed?.table?.cols || [];
+    const rows: any[] = parsed?.table?.rows || [];
+    if (rows.length === 0) return [];
+
+    let colLabels = rawCols.map((c: any) => String(c?.label || '').trim());
+    const hasLabels = colLabels.some((l) => Boolean(l));
+    let startRow = 0;
+    if (!hasLabels && rows.length > 0) {
+      colLabels = (rows[0]?.c || []).map((cell: any, idx: number) => {
+        const val = cell ? (cell.f !== undefined ? cell.f : cell.v) : '';
+        return val ? String(val).trim() : (rawCols[idx]?.id || `Col_${idx}`);
+      });
+      startRow = 1;
+    } else if (hasLabels && rows.length > 0) {
+      const firstRowVals = (rows[0]?.c || []).map((c: any) => String(c?.v || c?.f || '').trim().toLowerCase());
+      const isDupHeader = firstRowVals.some((v: string, i: number) => Boolean(v) && colLabels[i] && v === colLabels[i].toLowerCase());
+      if (isDupHeader) startRow = 1;
+    }
+
+    const out: Record<string, any>[] = [];
+    for (let rIdx = startRow; rIdx < rows.length; rIdx++) {
+      const cells = rows[rIdx]?.c || [];
+      const item: Record<string, any> = {};
+      let hasVal = false;
+      colLabels.forEach((col, idx) => {
+        if (!col) return;
+        const cell = cells[idx];
+        let val = cell ? (cell.f !== undefined ? cell.f : cell.v) : '';
+        if (typeof val === 'string' && val.includes('Date(')) {
+          const m = val.match(/Date\((\d+),(\d+),(\d+)/);
+          if (m) {
+            val = `${m[1]}-${String(Number(m[2]) + 1).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+          }
+        }
+        if (val !== undefined && val !== null && String(val).trim() !== '') hasVal = true;
+        item[col] = val !== undefined && val !== null ? val : '';
+      });
+      if (hasVal) out.push(item);
+    }
+    return out;
+  }
+
+  function stripSensitiveUserFields(u: Record<string, any>): Record<string, any> {
+    const clean: Record<string, any> = {};
+    Object.keys(u || {}).forEach((k) => {
+      const kl = k.toLowerCase();
+      if (kl === 'password' || kl === 'pass' || kl.includes('password')) return;
+      clean[k] = u[k];
+    });
+    clean.Password = '';
+    return clean;
+  }
+
+  const SHEET_KEY_CONFIG: Record<string, { gasAction: string; gvizTabs: string[]; ttlMs: number }> = {
+    students: { gasAction: 'getStudents', gvizTabs: ['Students'], ttlMs: 35000 },
+    homework: { gasAction: 'getHomework', gvizTabs: ['Homework'], ttlMs: 35000 },
+    homework_tracker: { gasAction: 'getHomeworkTracker', gvizTabs: ['Homework_Tracker', 'Homework Tracker'], ttlMs: 30000 },
+    fee_collection: { gasAction: 'getFeeCollection', gvizTabs: ['Fee_Collection', 'Fees', 'Fee Collection'], ttlMs: 30000 },
+    behavior: { gasAction: 'getBehavior', gvizTabs: ['Student_Behavior', 'Behavior'], ttlMs: 30000 },
+    staff_attendance: { gasAction: 'getStaffAttendance', gvizTabs: ['Staff_Attendance ', 'Staff_Attendance', 'Staff Attendance'], ttlMs: 30000 },
+    classes: { gasAction: 'getClasses', gvizTabs: ['Classes'], ttlMs: 120000 },
+    fee_master: { gasAction: 'getFeeMaster', gvizTabs: ['Fee_Master', 'FeeMaster', 'Fee Master'], ttlMs: 120000 },
+    fee_waivers: { gasAction: 'getFeeWaivers', gvizTabs: ['Fee_Waivers', 'FeeWaivers', 'Fee Waivers'], ttlMs: 45000 },
+    notices: { gasAction: 'getNotices', gvizTabs: ['School_Notices', 'Notices'], ttlMs: 45000 },
+    exam_datesheet: { gasAction: 'getExamDatesheet', gvizTabs: ['Exam_Datesheet', 'Exam Datesheet', 'Datesheet'], ttlMs: 120000 },
+    bus_tracking: { gasAction: 'getBusTracking', gvizTabs: ['Bus_Tracking', 'Bus Tracking'], ttlMs: 12000 },
+    route_stops: { gasAction: 'getRouteStops', gvizTabs: ['Route_Stops', 'Route_Stop', 'Stoppages'], ttlMs: 60000 },
+    social_links: { gasAction: 'getSocialLinks', gvizTabs: ['Social_Links ', 'Social_Links', 'Social Links'], ttlMs: 120000 },
+    users_safe: { gasAction: 'getUsersPublic', gvizTabs: ['Users'], ttlMs: 60000 },
+  };
+
+  async function fetchSheetDatasetServer(key: string, force = false, overrideUrl?: string): Promise<CachedSheetPayload | null> {
+    const cfg = SHEET_KEY_CONFIG[key];
+    if (!cfg) return null;
+    const now = Date.now();
+    const cached = serverSheetCache.get(key);
+    if (!force && cached && now - cached.fetchedAt < cfg.ttlMs) {
+      return cached;
+    }
+
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    // 1. Primary: Read via private Google Apps Script endpoint (works even when Sheet is Restricted!)
+    try {
+      const gasUrl = attachSecretToGasUrl(`${baseUrl}?action=${encodeURIComponent(cfg.gasAction)}&_t=${now}`);
+      const res = await fetch(gasUrl, { redirect: 'follow', signal: AbortSignal.timeout(10000) });
+      if (res.ok) {
+        const text = await res.text();
+        if (text && !text.trim().startsWith('<')) {
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.status !== 'error') {
+            let rows: any[] = [];
+            if (Array.isArray(parsed)) {
+              rows = parseRawMatrixToObjects(parsed);
+            } else if (Array.isArray(parsed.rows)) {
+              rows = Array.isArray(parsed.rows[0]) ? parseRawMatrixToObjects(parsed.rows) : parsed.rows;
+            } else if (Array.isArray(parsed.behavior)) {
+              rows = parsed.behavior;
+            } else if (Array.isArray(parsed.notices)) {
+              rows = parsed.notices;
+            } else if (Array.isArray(parsed.stops)) {
+              rows = parsed.stops;
+            } else if (Array.isArray(parsed.waivers)) {
+              rows = parsed.waivers;
+            } else if (parsed.waivers && typeof parsed.waivers === 'object') {
+              rows = Object.entries(parsed.waivers).map(([sid, val]: [string, any]) => ({
+                Student_ID: sid,
+                Is_Free: Boolean(val?.isFree),
+                Reason: String(val?.reason || ''),
+                Monthly_Discount: Math.max(0, Math.round(Number(val?.monthlyDiscount) || 0)),
+                Updated_TS: Number(val?.updatedAt) || 0,
+              }));
+            } else if (parsed.configs && typeof parsed.configs === 'object') {
+              rows = [parsed.configs];
+            }
+            if (key === 'users_safe') {
+              rows = rows.map(stripSensitiveUserFields);
+            }
+            if (rows.length > 0 || key === 'behavior' || key === 'fee_waivers' || key === 'homework_tracker') {
+              const entry: CachedSheetPayload = { fetchedAt: now, rows, source: 'apps_script' };
+              serverSheetCache.set(key, entry);
+              return entry;
+            }
+          }
+        }
+      }
+    } catch {}
+
+    // 2. Fallback: Server-side GViz read (supports zero-downtime before Code.gs redeployment)
+    for (const tab of cfg.gvizTabs) {
+      try {
+        const gvizUrl = `https://docs.google.com/spreadsheets/d/${SERVER_SPREADSHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(tab)}&_t=${now}`;
+        const gRes = await fetch(gvizUrl, { signal: AbortSignal.timeout(8000) });
+        if (!gRes.ok) continue;
+        const text = await gRes.text();
+        if (!text || text.trim().startsWith('<')) continue;
+        let rows = parseGvizJsonPayload(text);
+        if (rows.length === 0) continue;
+        if (key === 'users_safe') {
+          rows = rows.map(stripSensitiveUserFields);
+        }
+        const entry: CachedSheetPayload = { fetchedAt: now, rows, source: 'gviz' };
+        serverSheetCache.set(key, entry);
+        return entry;
+      } catch {}
+    }
+
+    return cached || null;
+  }
+
+  // Unified Private Sheet Data Endpoint (Replaces all browser-side public GViz reads)
+  app.get('/api/sheet-data/:key', async (req, res) => {
+    try {
+      const key = String(req.params.key || '').trim();
+      if (!SHEET_KEY_CONFIG[key]) {
+        return res.status(404).json({ success: false, error: 'Unknown sheet key' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      const parent = verifyParentSessionToken(req);
+
+      const protectedKeys = new Set(['students', 'fee_collection', 'homework_tracker', 'behavior', 'staff_attendance']);
+      if (protectedKeys.has(key)) {
+        if (!staff && (!parent || key === 'staff_attendance')) {
+          return res.status(401).json({ success: false, authRequired: true, rows: [] });
+        }
+      }
+
+      const fresh = req.query.fresh === '1' || req.query.refresh === '1';
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const dataset = await fetchSheetDatasetServer(key, fresh, targetUrl);
+      if (!dataset) {
+        return res.status(503).json({ success: false, rows: [], error: 'Sheet source temporarily unavailable' });
+      }
+
+      let rows = dataset.rows;
+      if (key === 'users_safe') {
+        rows = rows.map(stripSensitiveUserFields);
+        if (!staff) {
+          // When unauthenticated, return only driver display info for Driver Portal login pills
+          rows = rows.filter((u: any) => {
+            const d = String(u.Designation || '').trim().toLowerCase();
+            const n = String(u.Name || '').trim().toLowerCase();
+            return d === 'driver' || n.includes('amjad');
+          }).map((u: any) => ({
+            User_ID: u.User_ID || '',
+            Name: u.Name || '',
+            Designation: u.Designation || 'Driver',
+            Mobile_number: u.Mobile_number || '',
+          }));
+        }
+      } else if (!staff && parent && ['students', 'fee_collection', 'homework_tracker', 'behavior'].includes(key)) {
+        // Strictly scope parent access to their own verified children!
+        const allowedIds = new Set(parent.studentIds.map((s) => s.toLowerCase()));
+        rows = rows.filter((row: any) => {
+          const sid = String(row.Student_ID || row.student_id || row.ID || '').trim().toLowerCase();
+          const mob = String(row.Parent_Mobile || '').replace(/\D/g, '').slice(-10);
+          return (sid && allowedIds.has(sid)) || (key === 'students' && parent.mobile && mob === parent.mobile);
+        });
+      }
+
+      return res.json({
+        success: true,
+        source: dataset.source,
+        rows,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, rows: [], error: err?.message || 'Sheet fetch error' });
+    }
+  });
+
+  // Allowlisted GET proxy for Apps Script read actions
+  app.get('/api/apps-script-get', async (req, res) => {
+    try {
+      const action = String(req.query.action || '').trim();
+      const allowedActions = new Set([
+        'ping',
+        'getHomework',
+        'getFeeMaster',
+        'getFeeWaivers',
+        'getNotices',
+        'getExamDatesheet',
+        'getHallPassConfig',
+        'getBusTracking',
+        'getRouteStops',
+        'getParentReviews',
+        'getWeeklyTests',
+        'getSyllabusTracker',
+        'getSchoolHolidays',
+        'getAcademicsConfig',
+        'getTeacherPerformance',
+        'getExamMarks',
+        'getReportCardMeta',
+        'getReportCardWorkflow',
+        'getTeacherProfiles',
+        'getStudentSkillTags',
+        'getFeeRecoveryBundle',
+        'getFeePromises',
+        'getExamSeatingPlan',
+        'getExamSeatingHistory',
+      ]);
+      if (!allowedActions.has(action)) {
+        return res.status(403).json({ success: false, error: 'Action not allowed' });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const url = attachSecretToGasUrl(`${targetUrl}?action=${encodeURIComponent(action)}&_t=${Date.now()}`);
+      const gasRes = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10000) });
+      const text = await gasRes.text();
+      try {
+        const json = JSON.parse(text);
+        return res.json({ success: gasRes.ok, data: json });
+      } catch {
+        return res.status(gasRes.ok ? 200 : 502).json({ success: false, error: 'Non-JSON Apps Script response' });
+      }
+    } catch (err: any) {
+      return res.status(502).json({ success: false, error: err?.message || 'Apps Script unreachable' });
+    }
+  });
+
   let cachedUsersForAuth: { fetchedAt: number; users: any[] } = { fetchedAt: 0, users: [] };
   async function loadServerUsersList(): Promise<any[]> {
     if (Date.now() - cachedUsersForAuth.fetchedAt < 60000 && cachedUsersForAuth.users.length > 0) {
@@ -8087,23 +8527,25 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       const res = await fetch(gvizUrl, { signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         const text = await res.text();
-        const s = text.indexOf('{');
-        const e = text.lastIndexOf('}');
-        if (s !== -1 && e !== -1) {
-          const parsed = JSON.parse(text.slice(s, e + 1));
-          const cols = (parsed?.table?.cols || []).map((c: any) => String(c?.label || '').trim());
-          const rows = parsed?.table?.rows || [];
-          const list = rows.map((r: any) => {
-            const obj: Record<string, any> = {};
-            (r.c || []).forEach((cell: any, idx: number) => {
-              const key = cols[idx] || `col_${idx}`;
-              obj[key] = cell?.v ?? '';
+        if (!text.trim().startsWith('<')) {
+          const s = text.indexOf('{');
+          const e = text.lastIndexOf('}');
+          if (s !== -1 && e !== -1) {
+            const parsed = JSON.parse(text.slice(s, e + 1));
+            const cols = (parsed?.table?.cols || []).map((c: any) => String(c?.label || '').trim());
+            const rows = parsed?.table?.rows || [];
+            const list = rows.map((r: any) => {
+              const obj: Record<string, any> = {};
+              (r.c || []).forEach((cell: any, idx: number) => {
+                const key = cols[idx] || `col_${idx}`;
+                obj[key] = cell?.v ?? '';
+              });
+              return obj;
             });
-            return obj;
-          });
-          if (list.length > 0) {
-            cachedUsersForAuth = { fetchedAt: Date.now(), users: list };
-            return list;
+            if (list.length > 0) {
+              cachedUsersForAuth = { fetchedAt: Date.now(), users: list };
+              return list;
+            }
           }
         }
       }
@@ -8111,53 +8553,192 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     return cachedUsersForAuth.users;
   }
 
+  // Server-verified Parent Login (verifies child match & issues HttpOnly scoped cookie)
+  app.post('/api/parent-login', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const query = String(req.body?.query || '').trim();
+      const cleanDigits = query.replace(/\D/g, '');
+      const cleanLower = query.toLowerCase();
+      if (!cleanDigits && !cleanLower) {
+        return res.status(400).json({ success: false, error: 'कृपया मोबाइल नंबर या Student ID दर्ज करें।' });
+      }
+
+      const dataset = await fetchSheetDatasetServer('students', false, resolveTargetAppsScriptUrl(req));
+      const allStudents = dataset?.rows || [];
+      let matched: any[] = [];
+
+      if (cleanDigits.length >= 4) {
+        matched = allStudents.filter((s: any) => {
+          const mob = String(s.Parent_Mobile || '').replace(/\D/g, '');
+          return mob && (mob === cleanDigits || (cleanDigits.length >= 10 && mob.endsWith(cleanDigits.slice(-10))) || (mob.length >= 10 && cleanDigits.endsWith(mob.slice(-10))));
+        });
+      }
+      if (matched.length === 0) {
+        const directHits = allStudents.filter((s: any) => {
+          const sId = String(s.Student_ID || '').trim().toLowerCase();
+          const adm = String(s.Admission_Number || '').trim().toLowerCase();
+          return (sId && sId === cleanLower) || (adm && adm === cleanLower);
+        });
+        if (directHits.length > 0) {
+          const hitMob = String(directHits[0].Parent_Mobile || '').replace(/\D/g, '').slice(-10);
+          matched = hitMob.length >= 10
+            ? allStudents.filter((s: any) => String(s.Parent_Mobile || '').replace(/\D/g, '').slice(-10) === hitMob)
+            : directHits;
+        }
+      }
+
+      if (matched.length === 0) {
+        return res.status(404).json({ success: false, matchedChildren: [], error: 'कोई छात्र रिकॉर्ड नहीं मिला।' });
+      }
+
+      const studentIds = matched.map((s: any) => String(s.Student_ID || '').trim()).filter(Boolean);
+      const primaryMob = String(matched[0].Parent_Mobile || cleanDigits).replace(/\D/g, '').slice(-10);
+      const parentToken = signParentSessionToken({
+        studentIds,
+        mobile: primaryMob,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
+      setAuthSessionCookie(res, 'evs_parent_session', parentToken, 7 * 24 * 60 * 60);
+
+      return res.json({
+        success: true,
+        matchedChildren: matched,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Parent login error' });
+    }
+  });
+
+  app.get('/api/auth/session', (req, res) => {
+    const staff = verifyStaffSessionToken(req);
+    const parent = verifyParentSessionToken(req);
+    return res.json({
+      authenticated: Boolean(staff || parent),
+      staff: staff
+        ? {
+            userId: staff.userId,
+            username: staff.username,
+            name: staff.name,
+            designation: staff.designation,
+            assignedClass: staff.assignedClass,
+            portalType: staff.portalType,
+            effectiveRole: staff.effectiveRole,
+          }
+        : null,
+      parent: parent ? { studentIds: parent.studentIds } : null,
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    clearAuthSessionCookie(res, 'evs_staff_session');
+    clearAuthSessionCookie(res, 'evs_parent_session');
+    return res.json({ success: true });
+  });
+
   app.post('/api/auth/staff-session', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const body = req.body || {};
       const query = String(body.username || body.userId || body.mobile || '').trim().toLowerCase();
       const password = String(body.password || '').trim();
-      const portalType = body.portalType === 'manager' ? 'manager' : 'teacher';
-      const fallbackUser = body.user && typeof body.user === 'object' ? body.user : null;
+      const portalType: 'manager' | 'teacher' | 'driver' =
+        body.portalType === 'manager'
+          ? 'manager'
+          : body.portalType === 'driver'
+          ? 'driver'
+          : 'teacher';
 
-      let matchedUser: any = null;
-      const users = await loadServerUsersList();
-      if (users.length > 0 && query) {
-        const cleanDigits = query.replace(/\D/g, '');
-        matchedUser = users.find((u: any) => {
-          const uName = String(u.Username || '').trim().toLowerCase();
-          const uId = String(u.User_ID || '').trim().toLowerCase();
-          const uFull = String(u.Name || '').trim().toLowerCase();
-          const uMob = String(u.Mobile_number || '').replace(/\D/g, '');
-          return (
-            uName === query ||
-            uId === query ||
-            uFull === query ||
-            (cleanDigits.length >= 4 && (uMob === cleanDigits || uMob.endsWith(cleanDigits)))
-          );
-        });
+      if (!query || !password) {
+        return res.status(400).json({ success: false, error: 'यूजरनेम/मोबाइल और पासवर्ड दोनों आवश्यक हैं।' });
       }
 
-      if (matchedUser) {
+      let matchedUser: any = null;
+      let verifiedByGas = false;
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+
+      // 1. Primary: Verify directly inside Private Google Apps Script (never transmits passwords!)
+      try {
+        const gasRes = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'verifyUserLogin',
+            username: query,
+            userId: query,
+            mobile: query,
+            password,
+            portalType,
+            ...(APPS_SCRIPT_SECRET ? { api_secret: APPS_SCRIPT_SECRET } : {}),
+          }),
+          redirect: 'follow',
+          signal: AbortSignal.timeout(10000),
+        });
+        const gasText = await gasRes.text();
+        if (gasText && !gasText.trim().startsWith('<')) {
+          const gasJson = JSON.parse(gasText);
+          if (gasJson?.status === 'success' && gasJson?.verified && gasJson?.user) {
+            matchedUser = gasJson.user;
+            verifiedByGas = true;
+          } else if (gasJson?.status === 'error' && (gasJson?.code === 401 || gasJson?.code === 403 || gasJson?.code === 404)) {
+            return res.status(Number(gasJson.code) || 401).json({
+              success: false,
+              error: gasJson.message || 'Invalid credentials',
+            });
+          }
+        }
+      } catch {}
+
+      // 2. Fallback: Server-side Users sheet verification (when old Apps Script lacks verifyUserLogin)
+      if (!verifiedByGas) {
+        const users = await loadServerUsersList();
+        if (users.length > 0) {
+          const cleanDigits = query.replace(/\D/g, '');
+          matchedUser = users.find((u: any) => {
+            const uName = String(u.Username || '').trim().toLowerCase();
+            const uId = String(u.User_ID || '').trim().toLowerCase();
+            const uFull = String(u.Name || '').trim().toLowerCase();
+            const uMob = String(u.Mobile_number || '').replace(/\D/g, '');
+            return (
+              uName === query ||
+              uId === query ||
+              uFull === query ||
+              (cleanDigits.length >= 4 && (uMob === cleanDigits || uMob.endsWith(cleanDigits)))
+            );
+          });
+        }
+
+        if (!matchedUser) {
+          return res.status(404).json({ success: false, error: 'User not found' });
+        }
+
         const expectedPass = String(matchedUser.Password || '').trim();
-        if (expectedPass && password && expectedPass !== password) {
+        if (expectedPass && expectedPass !== password) {
           return res.status(401).json({ success: false, error: 'Invalid credentials' });
         }
-      } else if (fallbackUser) {
-        matchedUser = fallbackUser;
-      } else {
-        return res.status(404).json({ success: false, error: 'User not found' });
       }
 
       const designation = String(matchedUser.Designation || '').trim();
+      const desigLower = designation.toLowerCase();
       if (portalType === 'manager' && !isAdminDesignationServer(designation)) {
         return res.status(403).json({ success: false, error: 'Manager/Admin role required' });
+      }
+      if (portalType === 'driver' && desigLower !== 'driver' && !String(matchedUser.Name || '').toLowerCase().includes('amjad')) {
+        return res.status(403).json({ success: false, error: 'Driver role required' });
       }
 
       const userId = String(matchedUser.User_ID || matchedUser.Username || '').trim();
       const username = String(matchedUser.Username || '').trim();
       const name = String(matchedUser.Name || 'Staff').trim();
       const assignedClass = String(matchedUser.Assigned_Class || '').trim();
-      const effectiveRole = resolveEffectiveRecoveryRoleServer({ userId, username, name, designation });
+      const effectiveRole = portalType === 'driver' ? 'none' : resolveEffectiveRecoveryRoleServer({ userId, username, name, designation });
 
       const staffToken = signStaffSessionToken({
         userId,
@@ -8168,11 +8749,14 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         portalType,
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       });
+      setAuthSessionCookie(res, 'evs_staff_session', staffToken, 7 * 24 * 60 * 60);
 
+      const safeUser = stripSensitiveUserFields(matchedUser);
       return res.json({
         success: true,
         staffToken,
         effectiveRole,
+        user: safeUser,
         config: feeRecoveryConfigStore,
       });
     } catch (err: any) {
@@ -8229,6 +8813,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.post('/api/fee-recovery/config', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const session = verifyStaffSessionToken(req);
       if (!session || session.effectiveRole !== 'admin') {
         return res.status(403).json({
@@ -8306,6 +8893,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.post('/api/fee-recovery/followups', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const session = verifyStaffSessionToken(req);
       if (!session || session.effectiveRole === 'none') {
         return res.status(403).json({
@@ -8378,6 +8968,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.post('/api/fee-recovery/installments', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const session = verifyStaffSessionToken(req);
       if (!session || session.effectiveRole === 'none') {
         return res.status(403).json({
@@ -8432,6 +9025,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.post('/api/fee-recovery/targets', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const session = verifyStaffSessionToken(req);
       if (!session || session.effectiveRole !== 'admin') {
         return res.status(403).json({ success: false, error: 'केवल Manager/Admin ही Recovery Targets सेट कर सकते हैं।' });
@@ -8484,6 +9080,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.post('/api/fee-recovery/reverse-receipt', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
       const session = verifyStaffSessionToken(req);
       if (!session || session.effectiveRole !== 'admin') {
         return res.status(403).json({
@@ -8796,7 +9395,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
   // Ensures whenever driver's location updates in Google Sheet, server cache & all connected screens update instantly!
   const syncBusTrackingFromSheet = async () => {
     try {
-      const url = `${currentAppsScriptUrl}?action=getBusTracking&_t=${Date.now()}`;
+      const url = attachSecretToGasUrl(`${currentAppsScriptUrl}?action=getBusTracking&_t=${Date.now()}`);
       const response = await fetch(url, { signal: AbortSignal.timeout(6000) });
       if (response.ok) {
         const data = await response.json();

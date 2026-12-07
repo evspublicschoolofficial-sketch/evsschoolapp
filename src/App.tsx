@@ -1363,19 +1363,28 @@ export const getSingleInitialSession = (): InitialSessionData => {
     let manager: SchoolUser | null = null;
     const mStr = localStorage.getItem('evs_manager_user');
     if (mStr) {
-      try { manager = JSON.parse(mStr); } catch {}
+      try {
+        const parsedM = JSON.parse(mStr);
+        if (parsedM) manager = { ...parsedM, Password: '' };
+      } catch {}
     }
 
     let teacher: SchoolUser | null = null;
     const tStr = localStorage.getItem('evs_teacher_user');
     if (tStr) {
-      try { teacher = JSON.parse(tStr); } catch {}
+      try {
+        const parsedT = JSON.parse(tStr);
+        if (parsedT) teacher = { ...parsedT, Password: '' };
+      } catch {}
     }
 
     let driver: SchoolUser | null = null;
     const dStr = localStorage.getItem('evs_logged_driver');
     if (dStr) {
-      try { driver = JSON.parse(dStr); } catch {}
+      try {
+        const parsedD = JSON.parse(dStr);
+        if (parsedD) driver = { ...parsedD, Password: '' };
+      } catch {}
     }
 
     const finalParent = hasParent && !!parentStudent;
@@ -2090,6 +2099,11 @@ export default function App() {
       }
       if (roleKeep === 'none') {
         setStoredStaffToken('');
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        }).catch(() => {});
       }
     } catch (e) {
       console.warn('Error purging sessions:', e);
@@ -2482,7 +2496,7 @@ export default function App() {
     }
   };
 
-  // Fetch Students with automatic fallback and LocalStorage caching
+  // Fetch Students via private backend proxy (supports Restricted/Private Google Sheet)
   const fetchStudents = async (silent = false) => {
     if (!silent && students.length === 0) {
       setLoadingStudents(true);
@@ -2490,53 +2504,31 @@ export default function App() {
     try {
       let parsed: Student[] = [];
       let success = false;
-      let usedAppsScript = false;
       const cacheBust = `_t=${Date.now()}`;
 
-      // 1. Try Google Apps Script endpoint first (10s timeout so mobile networks don't drop prematurely)
       try {
-        const res = await fetch(`${getEffectiveApiUrl()}?action=getStudents&${cacheBust}`, {
-          signal: AbortSignal.timeout(10000),
+        const res = await fetch(`/api/sheet-data/students?fresh=1&${cacheBust}`, {
+          credentials: 'include',
+          headers: getStaffAuthHeaders(false),
+          signal: AbortSignal.timeout(12000),
         });
+        if (res.status === 401) {
+          // Protected endpoint: visitor is not signed in yet
+          return [];
+        }
         if (res.ok) {
           const data = await res.json();
-          parsed = parseSheetData(data) as Student[];
-          if (parsed && parsed.length > 0) {
+          const rawRows = Array.isArray(data?.rows) ? data.rows : [];
+          parsed = rawRows as Student[];
+          if (parsed.length > 0) {
             success = true;
-            usedAppsScript = true;
           }
-        } else {
-          console.warn(`Apps Script getStudents returned HTTP ${res.status}, falling back to Google Sheets GViz...`);
         }
       } catch (scriptErr) {
-        console.warn('Apps Script getStudents error, falling back to Google Sheets GViz...', scriptErr);
-      }
-
-      // 2. Fallback to direct Google Sheets GViz endpoint
-      if (!success) {
-        try {
-          const encoded = encodeURIComponent('Students');
-          const gvizRes = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encoded}&${cacheBust}`, {
-            signal: AbortSignal.timeout(7000),
-          });
-          if (gvizRes.ok) {
-            const text = await gvizRes.text();
-            parsed = parseGvizData(text) as Student[];
-            if (parsed && parsed.length > 0) {
-              success = true;
-            }
-          }
-        } catch (gvizErr) {
-          console.warn('Google Sheets GViz getStudents fallback error:', gvizErr);
-        }
+        console.warn('Server sheet-data students error:', scriptErr);
       }
 
       if (success && parsed.length > 0) {
-        // Protect full cached roster if GViz fallback only returned a truncated preview slice
-        if (!usedAppsScript && parsed.length < 30 && students.length > parsed.length) {
-          console.warn(`Ignoring truncated GViz Students fallback (${parsed.length} rows vs ${students.length} cached)`);
-          return students;
-        }
         // Load persistent deleted students set from localStorage and server
         let deletedStudentsSet = new Set<string>();
         try {
@@ -2679,41 +2671,23 @@ export default function App() {
       let parsed: Homework[] = [];
       let success = false;
 
-      // 1. Try Google Apps Script endpoint first (5s timeout)
+      // 1. Fetch via private backend proxy (handles Apps Script secret + cache)
       try {
-        const res = await fetch(`${getEffectiveApiUrl()}?action=getHomework&${cacheBust}`, {
-          signal: AbortSignal.timeout(5000),
+        const res = await fetch(`/api/sheet-data/homework?fresh=1&${cacheBust}`, {
+          credentials: 'include',
+          headers: getStaffAuthHeaders(false),
+          signal: AbortSignal.timeout(10000),
         });
         if (res.ok) {
           const data = await res.json();
-          parsed = parseSheetData(data) as Homework[];
-          if (parsed && parsed.length > 0) {
+          const rawRows = Array.isArray(data?.rows) ? data.rows : [];
+          parsed = rawRows as Homework[];
+          if (parsed.length > 0) {
             success = true;
           }
-        } else {
-          console.warn(`Apps Script getHomework returned HTTP ${res.status}, falling back to Google Sheets GViz...`);
         }
       } catch (scriptErr) {
-        console.warn('Apps Script getHomework error, falling back to Google Sheets GViz...', scriptErr);
-      }
-
-      // 2. If Apps Script failed (HTTP 404, etc.) or returned empty, fetch directly via Google Sheets GViz
-      if (!success) {
-        try {
-          const encoded = encodeURIComponent('Homework');
-          const gvizRes = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}&${cacheBust}`, {
-            signal: AbortSignal.timeout(6000),
-          });
-          if (gvizRes.ok) {
-            const text = await gvizRes.text();
-            parsed = parseGvizData(text) as Homework[];
-            if (parsed && parsed.length > 0) {
-              success = true;
-            }
-          }
-        } catch (gvizErr) {
-          console.warn('Google Sheets GViz getHomework fallback error:', gvizErr);
-        }
+        console.warn('Server sheet-data homework error:', scriptErr);
       }
 
       // 3. Load locally and server-persisted custom homework
@@ -2833,24 +2807,24 @@ export default function App() {
     }
   };
 
-  // Fetch dynamic Classes mapping from Google Sheets (Classes sheet)
+  // Fetch dynamic Classes mapping via private backend proxy
   const fetchClasses = async () => {
     try {
-      const encoded = encodeURIComponent('Classes');
-      const res = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}`);
+      const res = await fetch(`/api/sheet-data/classes?_t=${Date.now()}`, {
+        credentials: 'include',
+        headers: getStaffAuthHeaders(false),
+        signal: AbortSignal.timeout(10000),
+      });
       if (!res.ok) return;
-      const text = await res.text();
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      if (start === -1 || end === -1) return;
-      const data = JSON.parse(text.slice(start, end + 1));
-      const rows = data.table?.rows || [];
+      const data = await res.json();
+      const rows = Array.isArray(data?.rows) ? data.rows : [];
       const newMap: Record<string, string> = { ...DEFAULT_CLASS_MAP };
       for (const r of rows) {
-        const cells = (r.c || []).map((c: any) => c?.v);
-        const cId = cells[0] ? String(cells[0]).trim() : '';
-        const cName = cells[1] ? String(cells[1]).trim() : '';
-        if (cId && cName && cId !== 'Class_ID') {
+        if (!r || typeof r !== 'object') continue;
+        const vals = Object.values(r);
+        const cId = String(r.Class_ID ?? r.class_id ?? vals[0] ?? '').trim();
+        const cName = String(r.Class_Name ?? r.class_name ?? r.Class ?? vals[1] ?? '').trim();
+        if (cId && cName && cId.toLowerCase() !== 'class_id') {
           newMap[cId] = cName;
         }
       }
@@ -2861,49 +2835,38 @@ export default function App() {
     }
   };
 
-  // Fetch Fee Collection records and balance amounts by Student ID directly from Google Sheets
+  // Fetch Fee Collection records and balance amounts by Student ID via private backend proxy
   const fetchFeeCollection = async (studentsList?: Student[]) => {
     if (feeRecords.length === 0) {
       setLoadingFees(true);
     }
     try {
-      const encoded = encodeURIComponent('Fee_Collection');
-      const res = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}&_t=${Date.now()}`);
-      if (!res.ok) return;
-      const text = await res.text();
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      if (start === -1 || end === -1) return;
-      const data = JSON.parse(text.slice(start, end + 1));
-      const rows = data.table?.rows || [];
-      const cols = (data.table?.cols || []).map((c: any) =>
-        String(c?.label || c?.id || '').trim().toLowerCase()
-      );
+      const res = await fetch(`/api/sheet-data/fee_collection?fresh=1&_t=${Date.now()}`, {
+        credentials: 'include',
+        headers: getStaffAuthHeaders(false),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (res.status === 401 || !res.ok) return;
+      const data = await res.json();
+      const rows = Array.isArray(data?.rows) ? data.rows : [];
 
-      const findIdx = (...names: string[]): number => {
+      const pickField = (row: Record<string, any>, names: string[]): any => {
+        if (!row || typeof row !== 'object') return undefined;
+        const keys = Object.keys(row);
         for (const n of names) {
-          const i = cols.findIndex((l: string) => l === n || l.includes(n));
-          if (i !== -1) return i;
+          const exact = keys.find((k) => k.trim().toLowerCase() === n);
+          if (exact !== undefined && row[exact] !== undefined && row[exact] !== null && String(row[exact]).trim() !== '') {
+            return row[exact];
+          }
         }
-        return -1;
+        for (const n of names) {
+          const partial = keys.find((k) => k.trim().toLowerCase().includes(n));
+          if (partial !== undefined && row[partial] !== undefined && row[partial] !== null && String(row[partial]).trim() !== '') {
+            return row[partial];
+          }
+        }
+        return undefined;
       };
-
-      const receiptNoIdx = findIdx('receipt_number', 'receipt', 'rec_no');
-      const studentIdIdx = findIdx('student_id', 'student id', 'studentid');
-      const dateIdx = findIdx('date', 'tarikh');
-      const feeTypeIdx = findIdx('fee_type', 'fee type', 'type');
-      const monthIdx = findIdx('month', 'maheena');
-      const totalAmtIdx = findIdx('total_amount', 'total');
-      const discountIdx = findIdx('discount', 'chhoot');
-      const amtPaidIdx = findIdx('amount_paid', 'paid');
-      const balAmtIdx = findIdx('balance_amount', 'balance', 'due');
-      const payModeIdx = findIdx('payment_mode', 'mode');
-      const receivedByIdx = findIdx('received_by', 'receiver');
-      const notesIdx = findIdx('notes', 'remarks', 'tippani');
-      const statusIdx = findIdx('status', 'receipt_status', 'sthiti');
-      const revReasonIdx = findIdx('reversal_reason', 'reverse_reason');
-      const revByIdx = findIdx('reversed_by');
-      const revAtIdx = findIdx('reversed_at');
 
       const balances: Record<string, number> = {};
       const records: FeeCollectionRecord[] = [];
@@ -2926,9 +2889,10 @@ export default function App() {
       } catch {}
 
       for (const r of rows) {
-        const cells = (r.c || []).map((c: any) => c?.v);
-        const receiptNo = String(cells[receiptNoIdx !== -1 ? receiptNoIdx : 0] || '').trim();
-        const studentId = String(cells[studentIdIdx !== -1 ? studentIdIdx : 1] || '').trim();
+        if (!r || typeof r !== 'object') continue;
+        const vals = Object.values(r);
+        const receiptNo = String(pickField(r, ['receipt_number', 'receipt_no', 'receipt', 'rec_no']) ?? vals[0] ?? '').trim();
+        const studentId = String(pickField(r, ['student_id', 'student id', 'studentid']) ?? vals[1] ?? '').trim();
 
         // Strictly omit deleted receipts
         const cleanRec = receiptNo.replace(/^#/, '').trim().toLowerCase();
@@ -2936,35 +2900,35 @@ export default function App() {
           continue;
         }
 
-        let dateVal = cells[dateIdx !== -1 ? dateIdx : 2];
+        let dateVal = pickField(r, ['date', 'tarikh']) ?? vals[2];
         if (dateVal && typeof dateVal === 'string' && dateVal.includes('Date(')) {
           const m = dateVal.match(/Date\((\d+),(\d+),(\d+)/);
           if (m) dateVal = `${m[1]}-${String(Number(m[2]) + 1).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
         }
-        const feeType = String(cells[feeTypeIdx !== -1 ? feeTypeIdx : 3] || '').trim();
-        const month = String(cells[monthIdx !== -1 ? monthIdx : 4] || '').trim();
+        const feeType = String(pickField(r, ['fee_type', 'fee type', 'type']) ?? vals[3] ?? '').trim();
+        const month = String(pickField(r, ['month', 'maheena']) ?? vals[4] ?? '').trim();
 
-        const rawTotal = cells[totalAmtIdx !== -1 ? totalAmtIdx : 5];
+        const rawTotal = pickField(r, ['total_amount', 'total']) ?? vals[5];
         const totalAmt = rawTotal !== undefined && rawTotal !== null && rawTotal !== '' ? Number(rawTotal) : 0;
 
-        const rawDiscount = discountIdx !== -1 ? cells[discountIdx] : null;
+        const rawDiscount = pickField(r, ['discount', 'chhoot']);
         const discountAmt = rawDiscount !== undefined && rawDiscount !== null && rawDiscount !== '' ? Number(rawDiscount) : 0;
 
-        // Correct column for Amount_Paid (Index 8 in 12/13-col sheet)
-        const rawPaid = cells[amtPaidIdx !== -1 ? amtPaidIdx : 8];
+        // Correct column for Amount_Paid (Index 8 in 12/13-col sheet fallback)
+        const rawPaid = pickField(r, ['amount_paid', 'paid']) ?? vals[8];
         let amtPaid = rawPaid !== undefined && rawPaid !== null && rawPaid !== '' ? Number(rawPaid) : 0;
 
-        // Correct column for Balance_Amount (Index 9 in 12/13-col sheet)
-        const rawBal = cells[balAmtIdx !== -1 ? balAmtIdx : 9];
+        // Correct column for Balance_Amount (Index 9 in 12/13-col sheet fallback)
+        const rawBal = pickField(r, ['balance_amount', 'balance', 'due']) ?? vals[9];
         let balAmt = rawBal !== undefined && rawBal !== null && rawBal !== '' ? Number(rawBal) : (totalAmt - amtPaid);
 
-        let payMode = String(cells[payModeIdx !== -1 ? payModeIdx : 10] || 'Cash').trim();
-        const receivedBy = String(cells[receivedByIdx !== -1 ? receivedByIdx : 11] || '').trim();
-        const rawNotes = notesIdx !== -1 ? String(cells[notesIdx] || '').trim() : '';
-        const rawStatus = statusIdx !== -1 ? String(cells[statusIdx] || '').trim() : '';
-        const rawRevReason = revReasonIdx !== -1 ? String(cells[revReasonIdx] || '').trim() : '';
-        const rawRevBy = revByIdx !== -1 ? String(cells[revByIdx] || '').trim() : '';
-        const rawRevAt = revAtIdx !== -1 ? String(cells[revAtIdx] || '').trim() : '';
+        let payMode = String(pickField(r, ['payment_mode', 'mode']) ?? vals[10] ?? 'Cash').trim();
+        const receivedBy = String(pickField(r, ['received_by', 'receiver']) ?? vals[11] ?? '').trim();
+        const rawNotes = String(pickField(r, ['notes', 'remarks', 'tippani']) ?? '').trim();
+        const rawStatus = String(pickField(r, ['status', 'receipt_status', 'sthiti']) ?? '').trim();
+        const rawRevReason = String(pickField(r, ['reversal_reason', 'reverse_reason']) ?? '').trim();
+        const rawRevBy = String(pickField(r, ['reversed_by']) ?? '').trim();
+        const rawRevAt = String(pickField(r, ['reversed_at']) ?? '').trim();
         const localRevMeta = cleanRec ? reversedMap[cleanRec] : undefined;
         const isSheetReversed =
           rawStatus.toLowerCase() === 'reversed' ||
@@ -3064,49 +3028,40 @@ export default function App() {
     saveToPhoneMemory(CACHE_KEY_FEES_BALANCES, balances);
   }, [students, feeRecords, waiverVersion]);
 
-  // Fetch real School Notices directly from Google Sheets (School_Notices sheet)
+  // Fetch real School Notices via private backend proxy
   const fetchSchoolNotices = async () => {
     try {
-      const encoded = encodeURIComponent('School_Notices');
-      const res = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}`);
+      const res = await fetch(`/api/sheet-data/notices?_t=${Date.now()}`, {
+        credentials: 'include',
+        headers: getStaffAuthHeaders(false),
+        signal: AbortSignal.timeout(10000),
+      });
       if (!res.ok) return;
-      const text = await res.text();
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      if (start === -1 || end === -1) return;
-      const data = JSON.parse(text.slice(start, end + 1));
-      const cols = (data.table?.cols || []).map((c: any) => String(c?.label || c?.id || '').trim().toLowerCase());
+      const data = await res.json();
+      const rows = Array.isArray(data?.rows) ? data.rows : [];
+      if (rows.length === 0) return;
 
-      const hasNoticeCol = cols.some((c: string) => c.includes('notice') || c.includes('title') || c.includes('desc'));
-      if (!hasNoticeCol) return;
-
-      const rows = data.table?.rows || [];
-      const findIdx = (...names: string[]): number => {
+      const pickField = (row: Record<string, any>, names: string[]): any => {
+        if (!row || typeof row !== 'object') return undefined;
+        const keys = Object.keys(row);
         for (const n of names) {
-          const i = cols.findIndex((l: string) => l === n || l.includes(n));
-          if (i !== -1) return i;
+          const hit = keys.find((k) => k.trim().toLowerCase() === n || k.trim().toLowerCase().includes(n));
+          if (hit !== undefined && row[hit] !== undefined && row[hit] !== null && String(row[hit]).trim() !== '') {
+            return row[hit];
+          }
         }
-        return -1;
+        return undefined;
       };
-
-      const idIdx = findIdx('notice_id', 'id');
-      const dateIdx = findIdx('date', 'tarikh');
-      const catIdx = findIdx('category');
-      const titleIdx = findIdx('title');
-      const descIdx = findIdx('description', 'desc', 'detail');
-      const targetIdx = findIdx('target_class', 'class', 'target');
-      const issuedIdx = findIdx('issued_by', 'issued');
-      const pinnedIdx = findIdx('is_pinned', 'pinned');
-      const emergIdx = findIdx('is_emergency', 'emergency');
 
       const parsed: SchoolNotice[] = [];
       for (const r of rows) {
-        const cells = (r.c || []).map((c: any) => c?.v);
-        const title = String(cells[titleIdx !== -1 ? titleIdx : 3] || '').trim();
+        if (!r || typeof r !== 'object') continue;
+        const vals = Object.values(r);
+        const title = String(pickField(r, ['title']) ?? vals[3] ?? '').trim();
         if (!title || title.toLowerCase() === 'title') continue;
 
-        const id = String(cells[idIdx !== -1 ? idIdx : 0] || `not-${Date.now()}`);
-        let dateVal = cells[dateIdx !== -1 ? dateIdx : 1];
+        const id = String(pickField(r, ['notice_id', 'id']) ?? vals[0] ?? `not-${Date.now()}`);
+        let dateVal = pickField(r, ['date', 'tarikh']) ?? vals[1];
         if (dateVal && typeof dateVal === 'string' && dateVal.includes('Date(')) {
           const m = dateVal.match(/Date\((\d+),(\d+),(\d+)/);
           if (m) dateVal = `${m[1]}-${String(Number(m[2]) + 1).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
@@ -3115,12 +3070,14 @@ export default function App() {
           if (!isNaN(d.getTime())) dateVal = getLocalDateYMD(d);
         }
 
-        const desc = String(cells[descIdx !== -1 ? descIdx : 4] || '').trim();
-        const cat = String(cells[catIdx !== -1 ? catIdx : 2] || 'general').toLowerCase();
-        const target = String(cells[targetIdx !== -1 ? targetIdx : 5] || 'All');
-        const issued = String(cells[issuedIdx !== -1 ? issuedIdx : 6] || 'स्कूल प्रबंधन');
-        const pinned = String(cells[pinnedIdx !== -1 ? pinnedIdx : 7] || '').toLowerCase() === 'true';
-        const emerg = String(cells[emergIdx !== -1 ? emergIdx : 8] || '').toLowerCase() === 'true';
+        const desc = String(pickField(r, ['description', 'desc', 'detail']) ?? vals[4] ?? '').trim();
+        const cat = String(pickField(r, ['category']) ?? vals[2] ?? 'general').toLowerCase();
+        const target = String(pickField(r, ['targetclass', 'target_class', 'class', 'target']) ?? vals[5] ?? 'All');
+        const issued = String(pickField(r, ['issuedby', 'issued_by', 'issued']) ?? vals[6] ?? 'स्कूल प्रबंधन');
+        const pinnedRaw = pickField(r, ['ispinned', 'is_pinned', 'pinned']) ?? vals[7];
+        const emergRaw = pickField(r, ['isemergency', 'is_emergency', 'emergency']) ?? vals[8];
+        const pinned = pinnedRaw === true || String(pinnedRaw || '').toLowerCase() === 'true';
+        const emerg = emergRaw === true || String(emergRaw || '').toLowerCase() === 'true';
 
         parsed.push({
           id,
@@ -3144,19 +3101,19 @@ export default function App() {
     }
   };
 
-  // Fetch real Fee Master directly from Google Sheets (Fee_Maseter or Fee_Master sheet)
+  // Fetch real Fee Master via private backend proxy
   const fetchFeeMaster = async () => {
     try {
       const config = await fetchFeeMasterDirectGViz(SPREADSHEET_ID);
       if (config) {
-        console.log('Fee Master loaded directly from Google Sheet:', config);
+        console.log('Fee Master loaded from server:', config);
       }
     } catch (err) {
       console.warn('Error fetching Fee Master sheet:', err);
     }
   };
 
-  // Fetch Homework Tracker records from Google Sheets (Homework_Tracker sheet)
+  // Fetch Homework Tracker records via private backend proxy
   const fetchHomeworkTracker = async (showToast = false, forceLoading = false) => {
     if (forceLoading || hwTrackerList.length === 0) {
       setLoadingHwTracker(true);
@@ -3165,79 +3122,78 @@ export default function App() {
     try {
       const records: HomeworkTrackerRecord[] = [];
 
-      // 1. Fetch from Google Sheets GViz (in isolated try-catch so network/sheet errors do not block local/server sync)
+      // 1. Fetch via private backend proxy
       try {
-        const encoded = encodeURIComponent('Homework_Tracker');
-        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}&${cacheBust}`);
+        const res = await fetch(`/api/sheet-data/homework_tracker?fresh=1&${cacheBust}`, {
+          credentials: 'include',
+          headers: getStaffAuthHeaders(false),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status === 401) {
+          return;
+        }
         if (res.ok) {
-          const text = await res.text();
-          const start = text.indexOf('{');
-          const end = text.lastIndexOf('}');
-          if (start !== -1 && end !== -1) {
-            const data = JSON.parse(text.slice(start, end + 1));
-            const rows = data.table?.rows || [];
-
-            for (let i = 0; i < rows.length; i++) {
-              const r = rows[i];
-              const cells = r.c || [];
-              const rawCol0 = cells[0]?.v ? String(cells[0].v).trim() : '';
-              const dateVal = cells[1]?.f || cells[1]?.v || '';
-              let formattedDate = String(dateVal || '');
-              if (typeof dateVal === 'string' && dateVal.includes('Date(')) {
-                const m = dateVal.match(/Date\((\d+),(\d+),(\d+)/);
-                if (m) {
-                  const y = m[1];
-                  const mo = String(Number(m[2]) + 1).padStart(2, '0');
-                  const d = String(m[3]).padStart(2, '0');
-                  formattedDate = `${d}/${mo}/${y}`;
-                }
+          const data = await res.json();
+          const rows = Array.isArray(data?.rows) ? data.rows : [];
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            if (!r || typeof r !== 'object') continue;
+            const vals = Object.values(r);
+            const rawCol0 = String(r.ID ?? r.id ?? vals[0] ?? '').trim();
+            const dateVal = r.Date ?? r.date ?? vals[1] ?? '';
+            let formattedDate = String(dateVal || '');
+            if (typeof dateVal === 'string' && dateVal.includes('Date(')) {
+              const m = dateVal.match(/Date\((\d+),(\d+),(\d+)/);
+              if (m) {
+                const y = m[1];
+                const mo = String(Number(m[2]) + 1).padStart(2, '0');
+                const d = String(m[3]).padStart(2, '0');
+                formattedDate = `${d}/${mo}/${y}`;
               }
-              const rawCol2 = cells[2]?.v ? String(cells[2].v).trim() : '';
-              const rawCol3 = cells[3]?.v ? String(cells[3].v).trim() : '';
-              const rawCol4 = cells[4]?.v ? String(cells[4].v).trim() : '';
-              const rawCol5 = cells[5]?.v ? String(cells[5].v).trim() : '';
+            }
+            const rawCol2 = String(r.Class ?? r.class ?? vals[2] ?? '').trim();
+            const rawCol3 = String(r.Student_ID ?? r.student_id ?? vals[3] ?? '').trim();
+            const rawCol4 = String(r.Subject ?? r.subject ?? vals[4] ?? '').trim();
+            const rawCol5 = String(r.Last_homework_Status ?? r.last_homework_status ?? r.Status ?? vals[5] ?? '').trim();
 
-              // CRITICAL: Skip header row if returned as a row by GViz
-              if (
-                rawCol0.toLowerCase() === 'id' ||
-                rawCol3.toLowerCase() === 'student_id' ||
-                rawCol5.toLowerCase() === 'last_homework_status' ||
-                rawCol2.toLowerCase() === 'class'
-              ) {
-                continue;
-              }
+            if (
+              rawCol0.toLowerCase() === 'id' ||
+              rawCol3.toLowerCase() === 'student_id' ||
+              rawCol5.toLowerCase() === 'last_homework_status' ||
+              rawCol2.toLowerCase() === 'class'
+            ) {
+              continue;
+            }
 
-              let sId = rawCol3;
-              let recId = rawCol0;
+            let sId = rawCol3;
+            const recId = rawCol0;
+            if (!sId && rawCol0) {
+              sId = rawCol0;
+            }
 
-              if (!sId && rawCol0) {
-                sId = rawCol0;
-              }
+            let normStatus: 'Completed' | 'Incompleted' = 'Completed';
+            if (/incom|pend|adhura|not/i.test(rawCol5)) {
+              normStatus = 'Incompleted';
+            } else if (/comp|done|poora|yes/i.test(rawCol5)) {
+              normStatus = 'Completed';
+            } else if (rawCol5) {
+              normStatus = rawCol5 as any;
+            }
 
-              let normStatus: 'Completed' | 'Incompleted' = 'Completed';
-              if (/incom|pend|adhura|not/i.test(rawCol5)) {
-                normStatus = 'Incompleted';
-              } else if (/comp|done|poora|yes/i.test(rawCol5)) {
-                normStatus = 'Completed';
-              } else if (rawCol5) {
-                normStatus = rawCol5 as any;
-              }
-
-              if (rawCol0 || sId || rawCol5) {
-                records.push({
-                  ID: recId || `HWT-${i + 1}`,
-                  Date: formattedDate,
-                  Class: rawCol2,
-                  Student_ID: sId,
-                  Subject: rawCol4 || 'General / All Subjects',
-                  Last_homework_Status: normStatus,
-                });
-              }
+            if (rawCol0 || sId || rawCol5) {
+              records.push({
+                ID: recId || `HWT-${i + 1}`,
+                Date: formattedDate,
+                Class: rawCol2,
+                Student_ID: sId,
+                Subject: rawCol4 || 'General / All Subjects',
+                Last_homework_Status: normStatus,
+              });
             }
           }
         }
       } catch (sheetErr) {
-        console.warn('Google Sheets fetchHomeworkTracker note:', sheetErr);
+        console.warn('Server fetchHomeworkTracker note:', sheetErr);
       }
 
       // 2. Load custom status overrides and newly added tracker entries from server API and localStorage
@@ -3344,101 +3300,93 @@ export default function App() {
     try {
       const records: StudentBehaviorRecord[] = [];
 
-      // 1. Fetch from Google Sheets GViz (in isolated try-catch)
+      // 1. Fetch via private backend proxy
       try {
-        const encoded = encodeURIComponent('Student_Behavior');
-        const res = await fetch(
-          `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}&${cacheBust}`
-        );
+        const res = await fetch(`/api/sheet-data/behavior?fresh=1&${cacheBust}`, {
+          credentials: 'include',
+          headers: getStaffAuthHeaders(false),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status === 401) {
+          return;
+        }
         if (res.ok) {
-          const text = await res.text();
-          const start = text.indexOf('{');
-          const end = text.lastIndexOf('}');
-          if (start !== -1 && end !== -1) {
-            const data = JSON.parse(text.slice(start, end + 1));
-            const rows = data.table?.rows || [];
+          const data = await res.json();
+          const rows = Array.isArray(data?.rows) ? data.rows : [];
 
-            const parseCleanlinessCell = (cell: any): boolean => {
-              if (!cell) return false;
-              const val = cell.v !== undefined && cell.v !== null ? cell.v : cell.f;
-              if (val === false || val === 0) return false;
-              if (val === true || val === 1) return true;
-              const s = String(val ?? '').trim().toLowerCase();
-              if (!s || s === 'no' || s === 'false' || s === '0' || s === 'needs improvement' || s === 'n/a' || s === 'na' || s === '—' || s === '-' || s === 'pending') {
-                return false;
-              }
-              return true;
-            };
+          const parseCleanlinessVal = (val: any): boolean => {
+            if (val === false || val === 0) return false;
+            if (val === true || val === 1) return true;
+            const s = String(val ?? '').trim().toLowerCase();
+            if (!s || s === 'no' || s === 'false' || s === '0' || s === 'needs improvement' || s === 'n/a' || s === 'na' || s === '—' || s === '-' || s === 'pending') {
+              return false;
+            }
+            return true;
+          };
 
-            const parseIsPresentCell = (cell: any): boolean => {
-              if (!cell) return true;
-              const val = cell.v !== undefined && cell.v !== null ? cell.v : cell.f;
-              if (val === false || val === 0) return false;
-              if (val === true || val === 1) return true;
-              const s = String(val ?? '').trim().toLowerCase();
-              if (s === 'absent' || s === 'no' || s === 'false' || s === '0' || s === 'a' || s === 'anupasthit') return false;
-              if (s === 'present' || s === 'yes' || s === 'true' || s === '1' || s === 'p' || s === 'upasthit') return true;
-              return true;
-            };
+          const parseIsPresentVal = (val: any): boolean => {
+            if (val === false || val === 0) return false;
+            if (val === true || val === 1) return true;
+            const s = String(val ?? '').trim().toLowerCase();
+            if (s === 'absent' || s === 'no' || s === 'false' || s === '0' || s === 'a' || s === 'anupasthit') return false;
+            if (s === 'present' || s === 'yes' || s === 'true' || s === '1' || s === 'p' || s === 'upasthit') return true;
+            return true;
+          };
 
-            for (const r of rows) {
-              const cells = r.c || [];
-              const bId = cells[0]?.v ? String(cells[0].v).trim() : '';
-              const sId = cells[1]?.v ? String(cells[1].v).trim() : '';
+          for (const r of rows) {
+            if (!r || typeof r !== 'object') continue;
+            const vals = Object.values(r);
+            const bId = String(r.Behavior_ID ?? r.behavior_id ?? vals[0] ?? '').trim();
+            const sId = String(r.Student_ID ?? r.student_id ?? vals[1] ?? '').trim();
 
-              // CRITICAL: Skip header row if returned as a row by GViz
-              if (
-                bId.toLowerCase() === 'behavior_id' ||
-                sId.toLowerCase() === 'student_id'
-              ) {
-                continue;
-              }
+            if (bId.toLowerCase() === 'behavior_id' || sId.toLowerCase() === 'student_id') {
+              continue;
+            }
 
-              const dateVal = cells[2]?.f || cells[2]?.v || '';
-              const formattedDate = normalizeDateISO(dateVal);
-              const cls = cells[3]?.v ? String(cells[3].v).trim() : '';
-              const goodManners = cells[7]?.v ? String(cells[7].v).trim() : '';
-              const isPresent = parseIsPresentCell(cells[9]);
-              const remark = cells[10]?.v ? String(cells[10].v).trim() : '';
-              const aiFeedback = cells[11]?.v ? String(cells[11].v).trim() : '';
+            const dateVal = r.Date ?? r.date ?? vals[2] ?? '';
+            const formattedDate = normalizeDateISO(dateVal);
+            const cls = String(r.Class ?? r.class ?? vals[3] ?? '').trim();
+            const goodManners = String(r.Good_Manners ?? r.good_manners ?? vals[7] ?? '').trim();
+            const isPresent = parseIsPresentVal(r.Is_Present ?? r.is_present ?? vals[9]);
+            const remark = String(r.Remark ?? r.remark ?? vals[10] ?? '').trim();
+            const aiFeedback = String(r.AI_Feedback ?? r.ai_feedback ?? vals[11] ?? '').trim();
 
-              const isAttOnly =
-                bId.toUpperCase().startsWith('ATT-') ||
-                goodManners === 'केवल उपस्थिति (QR)' ||
-                goodManners === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
-                goodManners === 'Not Marked (QR Attendance)' ||
-                goodManners === 'N/A' ||
-                goodManners === 'लागू नहीं (अनुपस्थित)' ||
-                /QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only/i.test(remark);
+            const isAttOnly =
+              bId.toUpperCase().startsWith('ATT-') ||
+              goodManners === 'केवल उपस्थिति (QR)' ||
+              goodManners === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
+              goodManners === 'Not Marked (QR Attendance)' ||
+              goodManners === 'N/A' ||
+              goodManners === 'लागू नहीं (अनुपस्थित)' ||
+              /QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only/i.test(remark);
 
-              const isBathed = isAttOnly ? false : parseCleanlinessCell(cells[4]);
-              const nailsClean = isAttOnly ? false : parseCleanlinessCell(cells[5]);
-              const uniformClean = isAttOnly ? false : parseCleanlinessCell(cells[6]);
-              const discipline = isAttOnly ? false : parseCleanlinessCell(cells[8]);
+            const isBathed = isAttOnly ? false : parseCleanlinessVal(r.Is_Bathed ?? r.is_bathed ?? vals[4]);
+            const nailsClean = isAttOnly ? false : parseCleanlinessVal(r.Nails_Clean ?? r.nails_clean ?? vals[5]);
+            const uniformClean = isAttOnly ? false : parseCleanlinessVal(r.Uniform_clean ?? r.Uniform_Clean ?? r.uniform_clean ?? vals[6]);
+            const discipline = isAttOnly ? false : parseCleanlinessVal(r.Discipline ?? r.discipline ?? vals[8]);
 
-              if (bId || sId) {
-                records.push({
-                  Behavior_ID: bId,
-                  Student_ID: sId,
-                  Date: formattedDate,
-                  Class: cls,
-                  attendance_only: isAttOnly,
-                  Is_Present: isPresent,
-                  is_present: isPresent ? 'Present' : 'Absent',
-                  Is_Bathed: isBathed,
-                  Nails_Clean: nailsClean,
-                  Uniform_clean: uniformClean,
-                  Good_Manners: isAttOnly ? 'केवल उपस्थिति (QR)' : (goodManners || 'Good'),
-                  Discipline: discipline,
-                  Remark: remark || (isAttOnly ? 'QR स्कैन द्वारा केवल उपस्थिति दर्ज' : 'OK'),
-                  AI_Feedback: isAttOnly ? '' : aiFeedback,
-                });
-              }
+            if (bId || sId) {
+              records.push({
+                Behavior_ID: bId,
+                Student_ID: sId,
+                Date: formattedDate,
+                Class: cls,
+                attendance_only: isAttOnly,
+                Is_Present: isPresent,
+                is_present: isPresent ? 'Present' : 'Absent',
+                Is_Bathed: isBathed,
+                Nails_Clean: nailsClean,
+                Uniform_clean: uniformClean,
+                Good_Manners: isAttOnly ? 'केवल उपस्थिति (QR)' : (goodManners || 'Good'),
+                Discipline: discipline,
+                Remark: remark || (isAttOnly ? 'QR स्कैन द्वारा केवल उपस्थिति दर्ज' : 'OK'),
+                AI_Feedback: isAttOnly ? '' : aiFeedback,
+              });
             }
           }
         }
       } catch (sheetErr) {
-        console.warn('Google Sheets fetchStudentBehavior note:', sheetErr);
+        console.warn('Server fetchStudentBehavior note:', sheetErr);
       }
 
       // 2. Merge server-persisted behavior records
@@ -3606,90 +3554,67 @@ export default function App() {
     let sheetRecords: StaffAttendanceRecord[] = [];
     let foundSheet = false;
 
-    // Fetch directly from Google Sheets
-    for (const tab of staffTabs) {
-      try {
-        const encoded = encodeURIComponent(tab);
-        const gvizRes = await fetch(
-          `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}&_t=${Date.now()}`,
-          { signal: AbortSignal.timeout(5500) }
-        );
-        if (!gvizRes.ok) continue;
-        const text = await gvizRes.text();
-        const start = text.indexOf('{');
-        const end = text.lastIndexOf('}');
-        if (start === -1 || end === -1) continue;
-        const data = JSON.parse(text.slice(start, end + 1));
-        const cols = (data.table?.cols || []).map((c: any) =>
-          String(c?.label || c?.id || '').trim().toLowerCase()
-        );
-
-        // Verify this is actually the Staff_Attendance tab (and not fallback to Users tab)
-        const hasAttendanceCols = cols.some(
-          (c: string) => c.includes('check_in') || c.includes('check in') || c.includes('late_minutes') || c.includes('extra_hours')
-        );
-
-        if (hasAttendanceCols) {
+    // Fetch via private backend proxy
+    try {
+      const res = await fetch(`/api/sheet-data/staff_attendance?fresh=1&_t=${Date.now()}`, {
+        credentials: 'include',
+        headers: getStaffAuthHeaders(false),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const rows = Array.isArray(data?.rows) ? data.rows : [];
+        if (rows.length > 0) {
           foundSheet = true;
-          const rows = data.table?.rows || [];
-
-          const idIdx = cols.findIndex((c: string) => c === 'id');
-          const nameIdx = cols.findIndex((c: string) => c.includes('name'));
-          const userIdx = cols.findIndex((c: string) => c.includes('user') || c.includes('uid'));
-          const desIdx = cols.findIndex((c: string) => c.includes('desig') || c === 'd');
-          const dateIdx = cols.findIndex((c: string) => c.includes('date'));
-          const inIdx = cols.findIndex((c: string) => c.includes('check_in') || (c.includes('in') && !c.includes('late')));
-          const outIdx = cols.findIndex((c: string) => c.includes('check_out') || c.includes('out'));
-          const statusIdx = cols.findIndex((c: string) => c.includes('status'));
-          const methodIdx = cols.findIndex((c: string) => c.includes('method'));
-          const locIdx = cols.findIndex((c: string) => c.includes('loc'));
-          const remIdx = cols.findIndex((c: string) => c.includes('rem') || c.includes('note'));
+          const pickField = (row: Record<string, any>, names: string[]): any => {
+            if (!row || typeof row !== 'object') return undefined;
+            const keys = Object.keys(row);
+            for (const n of names) {
+              const hit = keys.find((k) => k.trim().toLowerCase() === n || k.trim().toLowerCase().includes(n));
+              if (hit !== undefined && row[hit] !== undefined && row[hit] !== null && String(row[hit]).trim() !== '') {
+                return row[hit];
+              }
+            }
+            return undefined;
+          };
 
           const parsedList: StaffAttendanceRecord[] = [];
+          for (const r of rows) {
+            if (!r || typeof r !== 'object') continue;
+            const vals = Object.values(r);
+            const recUserId = String(pickField(r, ['user_id', 'uid', 'user']) ?? vals[2] ?? vals[0] ?? '').trim();
+            const recName = String(pickField(r, ['name']) ?? vals[1] ?? 'Staff Member').trim();
+            const rawDateVal = pickField(r, ['date']) ?? vals[4];
+            const recDate = parseGvizDate(rawDateVal) || String(rawDateVal || '').trim();
+            if (!recUserId || !recDate || recUserId.toLowerCase() === 'user_id') continue;
 
-          for (let i = 0; i < rows.length; i++) {
-            const r = rows[i];
-            const cells = (r.c || []).map((c: any) =>
-              c ? (c.f !== undefined && c.f !== null ? c.f : c.v) : ''
-            );
-
-            const recUserId = String((userIdx !== -1 ? cells[userIdx] : '') || cells[2] || cells[0] || '').trim();
-            const recName = String((nameIdx !== -1 ? cells[nameIdx] : '') || cells[1] || 'Staff Member').trim();
-            const rawDateVal = dateIdx !== -1 ? r.c?.[dateIdx]?.v : cells[4];
-            const recDate = parseGvizDate(rawDateVal) || String(cells[dateIdx !== -1 ? dateIdx : 4] || '').trim();
-
-            if (!recUserId || !recDate) continue;
-
-            const recId = String((idIdx !== -1 ? cells[idIdx] : '') || `STAFF-ATT-${recUserId}-${recDate}`).trim();
-            const rawInVal = inIdx !== -1 ? r.c?.[inIdx]?.v : cells[5];
-            const rawOutVal = outIdx !== -1 ? r.c?.[outIdx]?.v : cells[6];
-
-            const parsedIn = parseGvizTime(rawInVal, false) || (cells[inIdx !== -1 ? inIdx : 5] ? String(cells[inIdx !== -1 ? inIdx : 5]).trim() : undefined);
-            const parsedOut = parseGvizTime(rawOutVal, true) || (cells[outIdx !== -1 ? outIdx : 6] ? String(cells[outIdx !== -1 ? outIdx : 6]).trim() : undefined);
+            const recId = String(pickField(r, ['id']) ?? `STAFF-ATT-${recUserId}-${recDate}`).trim();
+            const rawInVal = pickField(r, ['check_in']) ?? vals[5];
+            const rawOutVal = pickField(r, ['check_out']) ?? vals[6];
+            const parsedIn = parseGvizTime(rawInVal, false) || (rawInVal ? String(rawInVal).trim() : undefined);
+            const parsedOut = parseGvizTime(rawOutVal, true) || (rawOutVal ? String(rawOutVal).trim() : undefined);
 
             parsedList.push({
               id: recId,
               user_id: recUserId,
               name: recName,
-              designation: String((desIdx !== -1 ? cells[desIdx] : '') || cells[3] || 'Teacher').trim(),
+              designation: String(pickField(r, ['desig']) ?? vals[3] ?? 'Teacher').trim(),
               date: recDate,
               check_in_time: parsedIn,
               check_out_time: parsedOut,
-              status: ((statusIdx !== -1 ? cells[statusIdx] : cells[7]) ? String(cells[statusIdx !== -1 ? statusIdx : 7]).trim() : 'Present') as any,
-              method: ((methodIdx !== -1 ? cells[methodIdx] : cells[10]) ? String(cells[methodIdx !== -1 ? methodIdx : 10]).trim() : 'School QR Scan') as any,
-              location: String((locIdx !== -1 ? cells[locIdx] : cells[11]) || 'School Campus').trim(),
-              remark: (remIdx !== -1 ? cells[remIdx] : cells[12]) ? String(cells[remIdx !== -1 ? remIdx : 12]).trim() : '',
+              status: String(pickField(r, ['status']) ?? vals[7] ?? 'Present').trim() as any,
+              method: String(pickField(r, ['method']) ?? vals[10] ?? 'School QR Scan').trim() as any,
+              location: String(pickField(r, ['loc']) ?? vals[11] ?? 'School Campus').trim(),
+              remark: String(pickField(r, ['rem', 'note']) ?? vals[12] ?? '').trim(),
               timestamp: Date.now(),
               created_at: getLocalTimestamp(),
             });
           }
-
           sheetRecords = parsedList;
-          break; // Found and parsed Staff_Attendance tab
         }
-      } catch (gvizErr) {
-        console.warn('Google Sheets Staff_Attendance fetch check:', gvizErr);
       }
+    } catch (gvizErr) {
+      console.warn('Server Staff_Attendance fetch check:', gvizErr);
     }
 
     let finalList: StaffAttendanceRecord[] = [];
@@ -3960,35 +3885,29 @@ export default function App() {
         teacherProfilesMap = await fetchTeacherProfilesFromServer(getEffectiveApiUrl(), false);
       } catch {}
 
-      // 2. Fetch Users sheet from Google Sheets
-      const encoded = encodeURIComponent('Users');
-      const res = await fetch(
-        `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encoded}`
-      );
+      // 2. Fetch password-stripped Users via private backend proxy
+      const res = await fetch(`/api/sheet-data/users_safe?_t=${Date.now()}`, {
+        credentials: 'include',
+        headers: getStaffAuthHeaders(false),
+        signal: AbortSignal.timeout(10000),
+      });
       if (!res.ok) return [];
-      const text = await res.text();
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      if (start === -1 || end === -1) return [];
-      const data = JSON.parse(text.slice(start, end + 1));
-      const rows = data.table?.rows || [];
+      const data = await res.json();
+      const rows = Array.isArray(data?.rows) ? data.rows : [];
       const userRecords: SchoolUser[] = [];
 
       for (const r of rows) {
-        const cells = (r.c || []).map((c: any) =>
-          c ? (c.f !== undefined && c.f !== null ? c.f : c.v) : ''
-        );
-        const uId = cells[0] ? String(cells[0]).trim() : '';
-        const mobile = cells[1] ? String(cells[1]).trim() : '';
-        const username = cells[2] ? String(cells[2]).trim() : '';
-        const password = cells[3] ? String(cells[3]).trim() : '';
-        const name = cells[4] ? String(cells[4]).trim() : '';
-        const designation = cells[5] ? String(cells[5]).trim() : '';
-        let assignedClass = cells[6] ? String(cells[6]).trim() : '';
-        const lastAiRun = cells[7] ? String(cells[7]).trim() : '';
-        let assignedSubjects = cells[8] ? String(cells[8]).trim() : '';
-        let department = cells[9] ? String(cells[9]).trim() : '';
-        let teacherPhoto = cells[10] ? String(cells[10]).trim() : '';
+        if (!r || typeof r !== 'object') continue;
+        const uId = String(r.User_ID ?? r.user_id ?? '').trim();
+        const mobile = String(r.Mobile_number ?? r.mobile_number ?? r.Mobile ?? '').trim();
+        const username = String(r.Username ?? r.username ?? '').trim();
+        const name = String(r.Name ?? r.name ?? '').trim();
+        const designation = String(r.Designation ?? r.designation ?? '').trim();
+        let assignedClass = String(r.Assigned_Class ?? r.assigned_class ?? '').trim();
+        const lastAiRun = String(r.Last_AI_Run ?? r.last_ai_run ?? '').trim();
+        let assignedSubjects = String(r.Assigned_Subjects ?? r.assigned_subjects ?? '').trim();
+        let department = String(r.Department ?? r.department ?? '').trim();
+        let teacherPhoto = String(r.Teacher_Photo ?? r.teacher_photo ?? '').trim();
 
         // Check if override exists in assignedMap (case-insensitive keys for User_ID, Username, Name, Mobile)
         const keysToCheck = [
@@ -4029,7 +3948,7 @@ export default function App() {
             User_ID: uId,
             Mobile_number: mobile,
             Username: username,
-            Password: password,
+            Password: '',
             Name: name,
             Designation: designation,
             Assigned_Class: assignedClass,
@@ -4284,11 +4203,12 @@ export default function App() {
     let syncErrorDetail = '';
     let resolvedPhotoUrl = cleanPhoto;
 
-    // Step A: Primary via server proxy (avoids CORS restrictions)
+    // Step A: Primary via server proxy (avoids CORS restrictions and attaches API secret)
     try {
       const proxyRes = await fetch('/api/forward-apps-script', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify(payload),
       });
       if (proxyRes.ok) {
@@ -4542,7 +4462,8 @@ export default function App() {
     try {
       await fetch('/api/deleted-students', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({ student_id: sId }),
       });
     } catch {}
@@ -4551,7 +4472,8 @@ export default function App() {
     try {
       await fetch('/api/forward-apps-script', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: getStaffAuthHeaders(true),
         body: JSON.stringify({
           action: 'deleteStudent',
           student_id: sId,
@@ -4634,7 +4556,7 @@ export default function App() {
         setBehaviorList(hydrated[CACHE_KEY_BEHAVIOR]);
       }
       if (usersList.length === 0 && Array.isArray(hydrated[CACHE_KEY_USERS]) && hydrated[CACHE_KEY_USERS].length > 0) {
-        setUsersList(hydrated[CACHE_KEY_USERS]);
+        setUsersList(hydrated[CACHE_KEY_USERS].map((u: any) => ({ ...u, Password: '' })));
       }
       if (staffAttendanceList.length === 0 && Array.isArray(hydrated[CACHE_KEY_STAFF_ATTENDANCE]) && hydrated[CACHE_KEY_STAFF_ATTENDANCE].length > 0) {
         setStaffAttendanceList(hydrated[CACHE_KEY_STAFF_ATTENDANCE]);
@@ -4855,16 +4777,52 @@ export default function App() {
       })
       .catch(() => {});
 
-    // Issue staff HMAC session token if persisted & load Fee Recovery CRM bundle
-    if (initialSession.managerUser) {
-      ensureStaffSessionToken(initialSession.managerUser, 'manager').catch(() => {});
-    } else if (initialSession.teacherUser) {
-      ensureStaffSessionToken(initialSession.teacherUser, 'teacher').catch(() => {});
-    }
-    fetchFeeRecoveryBundle(true)
-      .then((res) => {
-        if (isMounted && res?.snapshot) {
-          setFeeRecoverySnapshot(res.snapshot);
+    // Verify active server HttpOnly cookie session on mount (auto-renew parent scope or clear stale unverified staff state)
+    fetch('/api/auth/session', {
+      credentials: 'include',
+      headers: getStaffAuthHeaders(false),
+      signal: AbortSignal.timeout(8000),
+    })
+      .then(async (res) => (res.ok ? res.json() : null))
+      .then(async (sess) => {
+        if (!isMounted) return;
+        const hadStaff = Boolean(initialSession.managerUser || initialSession.teacherUser || initialSession.driverUser);
+        if (hadStaff && !sess?.staff) {
+          purgeAllSessionsExcept('none');
+          return;
+        }
+        if (initialSession.parentLoggedIn && initialSession.selectedStudent && !sess?.parent) {
+          const parentQuery = String(
+            initialSession.selectedStudent.Student_ID || initialSession.parentMobileInput || ''
+          ).trim();
+          if (parentQuery) {
+            try {
+              const pRes = await fetch('/api/parent-login', {
+                method: 'POST',
+                credentials: 'include',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'x-apps-script-url': getEffectiveApiUrl(),
+                },
+                body: JSON.stringify({ query: parentQuery }),
+                signal: AbortSignal.timeout(10000),
+              });
+              if (pRes.ok && isMounted) {
+                fetchStudents(true);
+                fetchFeeCollection();
+                fetchHomeworkTracker();
+                fetchStudentBehavior();
+              }
+            } catch {}
+          }
+        }
+        if (sess?.staff || sess?.parent) {
+          fetchFeeRecoveryBundle(true)
+            .then((r) => {
+              if (isMounted && r?.snapshot) setFeeRecoverySnapshot(r.snapshot);
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {});
@@ -4990,7 +4948,7 @@ export default function App() {
     return 0;
   };
 
-  // Parent Portal: Handle Mobile / Student Lookup (Supports Multiple Children)
+  // Parent Portal: Server-verified Mobile / Student Lookup (issues HttpOnly scoped cookie)
   const handleParentLogin = async (e?: React.FormEvent, customQuery?: string) => {
     if (e) e.preventDefault();
     setParentSearchAttempted(true);
@@ -5005,38 +4963,68 @@ export default function App() {
       return;
     }
 
-    if (!students || students.length === 0) {
-      setLoadingStudents(true);
-      try {
-        await fetchStudents();
-      } catch (err) {
-        console.error('Error fetching students:', err);
-      } finally {
-        setLoadingStudents(false);
-      }
-    }
-
-    const currentCached = getCachedData<Student[]>(CACHE_KEY_STUDENTS, students);
-    const studentData = currentCached && currentCached.length > 0 ? currentCached : students;
-
-    // 1. Search by registered Parent_Mobile (finds all siblings enrolled under this mobile)
     let matched: Student[] = [];
-    if (cleanDigits.length >= 4) {
-      matched = findFamilyStudentsByMobile(studentData, cleanDigits);
+    let serverHandled = false;
+
+    try {
+      const res = await fetch('/api/parent-login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'x-apps-script-url': getEffectiveApiUrl(),
+        },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        serverHandled = true;
+        if (data?.success && Array.isArray(data.matchedChildren)) {
+          matched = (data.matchedChildren as Student[]).map((s) => {
+            const existingQr = String(s['QR code'] || s['QR_code'] || s['QRCode'] || s.qr_code || '').trim();
+            const sId = String(s.Student_ID || '').trim();
+            return {
+              ...s,
+              'QR code': existingQr || (sId ? `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(sId)}&size=250x250` : ''),
+              Session_Start_Month:
+                s.Session_Start_Month ||
+                s.session_start_month ||
+                s['Session_Start_Month'] ||
+                s['Fee_Start_Month'] ||
+                s['Start_Month'] ||
+                'April',
+              Gender: String(s.Gender ?? (s as any).gender ?? '').trim(),
+              Section: String(s.Section ?? (s as any).section ?? '').trim(),
+            };
+          });
+        }
+      } else if (res.status === 404) {
+        serverHandled = true;
+        matched = [];
+      }
+    } catch (err) {
+      console.warn('Server parent-login fallback check:', err);
     }
 
-    // 2. If no mobile match, check if input matches Student_ID or Admission_Number
-    if (matched.length === 0) {
-      const byIdOrAdm = studentData.filter((s) => {
-        const sId = String(s.Student_ID || '').trim().toLowerCase();
-        const adm = String(s.Admission_Number || '').trim().toLowerCase();
-        return sId === cleanLower || adm === cleanLower;
-      });
-
-      if (byIdOrAdm.length > 0) {
-        // If matched by Student ID/Admission number, also lookup siblings sharing the same Parent_Mobile
-        const siblings = findSiblingsForStudent(studentData, byIdOrAdm[0]);
-        matched = siblings.length > 0 ? siblings : byIdOrAdm;
+    // Offline cache fallback only if server was unreachable (e.g. offline mode)
+    if (!serverHandled) {
+      const currentCached = getCachedData<Student[]>(CACHE_KEY_STUDENTS, students);
+      const studentData = currentCached && currentCached.length > 0 ? currentCached : students;
+      if (cleanDigits.length >= 4) {
+        matched = findFamilyStudentsByMobile(studentData, cleanDigits);
+      }
+      if (matched.length === 0) {
+        const byIdOrAdm = studentData.filter((s) => {
+          const sId = String(s.Student_ID || '').trim().toLowerCase();
+          const adm = String(s.Admission_Number || '').trim().toLowerCase();
+          return sId === cleanLower || adm === cleanLower;
+        });
+        if (byIdOrAdm.length > 0) {
+          const siblings = findSiblingsForStudent(studentData, byIdOrAdm[0]);
+          matched = siblings.length > 0 ? siblings : byIdOrAdm;
+        }
       }
     }
 
@@ -5059,6 +5047,14 @@ export default function App() {
         localStorage.setItem('evs_parent_mobile_input', query);
         localStorage.setItem('evs_active_tab', 'parent');
       } catch {}
+
+      // Fetch parent-scoped records immediately under the newly minted HttpOnly session cookie
+      Promise.allSettled([
+        fetchStudents(true),
+        fetchFeeCollection(matched),
+        fetchHomeworkTracker(false, false),
+        fetchStudentBehavior(false, false),
+      ]).catch(() => {});
     } else {
       setParentChildren([]);
       setSelectedStudent(null);
@@ -6150,13 +6146,12 @@ export default function App() {
     });
   }, [behaviorList, managerBehaviorSearch, managerBehaviorClassFilter, managerBehaviorDateFilter, managerBehaviorSortOrder, classMap]);
 
-  // Manager Login handler using Users sheet
+  // Manager Login handler (Verified server-side via Apps Script / Server — zero client passwords)
   const handleManagerLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setManagerLoginError(null);
 
-    const cleanInput = managerLoginInput.trim().toLowerCase();
-    const cleanDigits = cleanInput.replace(/\D/g, '');
+    const cleanInput = managerLoginInput.trim();
     const pass = managerPasswordInput.trim();
 
     if (!cleanInput) {
@@ -6169,40 +6164,22 @@ export default function App() {
     }
 
     setManagerLoginSubmitting(true);
-    let currentUsers = usersList;
-    if (currentUsers.length === 0) {
-      currentUsers = await fetchUsers();
-    }
-
     try {
-      const matched = currentUsers.filter((u) => {
-        const uName = String(u.Username || '').trim().toLowerCase();
-        const uMobile = String(u.Mobile_number || '').replace(/\D/g, '');
-        const uId = String(u.User_ID || '').trim().toLowerCase();
-        const isUserMatch =
-          uName === cleanInput ||
-          uId === cleanInput ||
-          (cleanDigits.length >= 10 && uMobile.endsWith(cleanDigits)) ||
-          (uMobile.length >= 10 && cleanDigits.endsWith(uMobile));
-        return isUserMatch;
-      });
+      const authResult = await ensureStaffSessionToken(
+        { Username: cleanInput, User_ID: cleanInput, Mobile_number: cleanInput },
+        'manager',
+        pass
+      );
 
-      if (matched.length === 0) {
-        setManagerLoginError('यह यूजरनेम/मोबाइल स्कूल Users शीट में दर्ज नहीं है। कृपया पुनः जांचें।');
-        setManagerLoginSubmitting(false);
+      if (!authResult.token || !authResult.user) {
+        setManagerLoginError(
+          authResult.error || 'गलत यूजरनेम/मोबाइल या पासवर्ड! कृपया पुनः जांचें।'
+        );
         return;
       }
 
-      const user = matched[0];
-      const expectedPass = String(user.Password || '').trim();
-      // If sheet has password, check match
-      if (expectedPass && expectedPass !== pass) {
-        setManagerLoginError('गलत पासवर्ड! कृपया सही पासवर्ड दर्ज करें।');
-        setManagerLoginSubmitting(false);
-        return;
-      }
-
-      const desig = String(user.Designation || '').trim().toLowerCase();
+      const safeUser: SchoolUser = { ...authResult.user, Password: '' };
+      const desig = String(safeUser.Designation || '').trim().toLowerCase();
       const isManager =
         desig.includes('manager') ||
         desig.includes('admin') ||
@@ -6212,31 +6189,38 @@ export default function App() {
 
       if (!isManager) {
         setManagerLoginError(
-          `यह खाता '${user.Name}' (${user.Designation || 'Staff'}) का है, जो स्कूल मैनेजर नहीं है। मैनेजर पोर्टल केवल स्कूल मैनेजर के लिए आरक्षित है।`
+          `यह खाता '${safeUser.Name}' (${safeUser.Designation || 'Staff'}) का है, जो स्कूल मैनेजर नहीं है। मैनेजर पोर्टल केवल स्कूल मैनेजर के लिए आरक्षित है।`
         );
-        setManagerLoginSubmitting(false);
         return;
       }
 
-      // Successful login
+      // Successful server-verified login
       purgeAllSessionsExcept('manager');
-      setManagerUser(user);
+      setManagerUser(safeUser);
       setManagerTab('home');
       setIsManagerMenuOpen(false);
       setActiveTab('manager');
       try {
-        localStorage.setItem('evs_manager_user', JSON.stringify(user));
+        localStorage.setItem('evs_manager_user', JSON.stringify(safeUser));
         localStorage.setItem('evs_active_tab', 'manager');
         localStorage.setItem('evs_manager_tab', 'home');
       } catch (err) {
         console.warn('LocalStorage error:', err);
       }
-      ensureStaffSessionToken(user, 'manager')
-        .then(() => fetchFeeRecoveryBundle(true).then((r) => setFeeRecoverySnapshot(r.snapshot)))
-        .catch(() => {});
       setManagerLoginInput('');
       setManagerPasswordInput('');
       setManagerLoginError(null);
+
+      // Load protected school datasets under the newly issued staff session
+      Promise.allSettled([
+        fetchFeeRecoveryBundle(true).then((r) => setFeeRecoverySnapshot(r.snapshot)),
+        fetchStudents(true),
+        fetchFeeCollection(),
+        fetchUsers(),
+        fetchHomeworkTracker(false, false),
+        fetchStudentBehavior(false, false),
+        fetchStaffAttendance(true),
+      ]).catch(() => {});
     } finally {
       setManagerLoginSubmitting(false);
     }
@@ -6247,13 +6231,13 @@ export default function App() {
     setActiveTab('home');
   };
 
-  // Teacher Authentication Handler
-  const handleTeacherLogin = (e: React.FormEvent) => {
+  // Teacher Authentication Handler (Verified server-side via Apps Script / Server — zero client passwords)
+  const handleTeacherLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setTeacherLoginError(null);
     setTeacherLoginSubmitting(true);
 
-    const query = teacherLoginInput.trim().toLowerCase();
+    const query = teacherLoginInput.trim();
     const password = teacherPasswordInput.trim();
 
     if (!query || !password) {
@@ -6262,111 +6246,105 @@ export default function App() {
       return;
     }
 
-    const cleanDigits = query.replace(/\D/g, '');
-
-    const user = usersList.find((u) => {
-      const uUsername = String(u.Username || '').trim().toLowerCase();
-      const uMobile = String(u.Mobile_number || '').trim().replace(/\D/g, '');
-      const uId = String(u.User_ID || '').trim().toLowerCase();
-      const uName = String(u.Name || '').trim().toLowerCase();
-
-      return (
-        uUsername === query ||
-        uId === query ||
-        uName === query ||
-        (cleanDigits.length >= 4 && (uMobile === cleanDigits || uMobile.endsWith(cleanDigits)))
+    try {
+      const authResult = await ensureStaffSessionToken(
+        { Username: query, User_ID: query, Mobile_number: query },
+        'teacher',
+        password
       );
-    });
 
-    if (!user) {
-      setTeacherLoginError('यह यूजर Users शीट में नहीं मिला। कृपया अपना यूजरनेम या मोबाइल नंबर सही दर्ज करें।');
-      setTeacherLoginSubmitting(false);
-      return;
-    }
-
-    const pass = String(user.Password || '').trim();
-    if (pass && pass !== password) {
-      setTeacherLoginError('दर्ज किया गया पासवर्ड गलत है। कृपया पुनः प्रयास करें।');
-      setTeacherLoginSubmitting(false);
-      return;
-    }
-
-    // Designation check
-    const desig = String(user.Designation || '').trim().toLowerCase();
-    const isTeacherAllowed =
-      desig.includes('teacher') ||
-      desig.includes('faculty') ||
-      desig.includes('instructor') ||
-      desig.includes('incharge') ||
-      desig.includes('head') ||
-      desig.includes('manager') ||
-      desig.includes('admin') ||
-      desig.includes('principal') ||
-      desig.includes('director') ||
-      desig === '';
-
-    if (!isTeacherAllowed) {
-      setTeacherLoginError(`आपका पद '${user.Designation}' है। टीचर पोर्टल केवल अध्यापकों के लिए उपलब्ध है।`);
-      setTeacherLoginSubmitting(false);
-      return;
-    }
-
-    // Success
-    purgeAllSessionsExcept('teacher');
-
-    // Look for any persistent assignment from localStorage overrides
-    let effectiveAssignedClass = user.Assigned_Class || '';
-    try {
-      const saved = localStorage.getItem('evs_custom_teacher_class_assignments');
-      if (saved) {
-        const m = JSON.parse(saved);
-        const hit =
-          m[user.User_ID] ||
-          m[String(user.User_ID || '').toLowerCase()] ||
-          m[user.Username || ''] ||
-          m[String(user.Username || '').toLowerCase()] ||
-          m[user.Name || ''] ||
-          m[String(user.Name || '').toLowerCase()];
-        if (hit && String(hit).trim()) {
-          effectiveAssignedClass = String(hit).trim();
-        }
+      if (!authResult.token || !authResult.user) {
+        setTeacherLoginError(
+          authResult.error || 'दर्ज किया गया यूजरनेम या पासवर्ड गलत है। कृपया पुनः प्रयास करें।'
+        );
+        return;
       }
-    } catch {}
 
-    const resolvedUser: SchoolUser = { ...user, Assigned_Class: effectiveAssignedClass };
-    setTeacherUser(resolvedUser);
-    setTeacherPortalTab('home');
-    setIsTeacherMenuOpen(false);
-    setActiveTab('teacher');
-    try {
-      localStorage.setItem('evs_teacher_user', JSON.stringify(resolvedUser));
-      localStorage.setItem('evs_active_tab', 'teacher');
-      localStorage.setItem('evs_teacher_portal_tab', 'home');
-    } catch (e) {
-      console.warn('LocalStorage error:', e);
-    }
-    ensureStaffSessionToken(resolvedUser, 'teacher')
-      .then(() => fetchFeeRecoveryBundle(true).then((r) => setFeeRecoverySnapshot(r.snapshot)))
-      .catch(() => {});
+      const user: SchoolUser = { ...authResult.user, Password: '' };
 
-    if (resolvedUser.Name) {
-      setActiveTeacherName(resolvedUser.Name);
-    }
-    if (resolvedUser.Assigned_Class) {
-      const firstCls = parseAssignedClasses(resolvedUser.Assigned_Class)[0] || resolvedUser.Assigned_Class;
-      setHwClass(firstCls);
-      setTeacherTrackerClassFilter(firstCls);
-      setBehaviorClassFilter(firstCls);
-    }
-    setTeacherLoginInput('');
-    setTeacherPasswordInput('');
-    setTeacherLoginError(null);
-    setTeacherLoginSubmitting(false);
+      // Designation check
+      const desig = String(user.Designation || '').trim().toLowerCase();
+      const isTeacherAllowed =
+        desig.includes('teacher') ||
+        desig.includes('faculty') ||
+        desig.includes('instructor') ||
+        desig.includes('incharge') ||
+        desig.includes('head') ||
+        desig.includes('manager') ||
+        desig.includes('admin') ||
+        desig.includes('principal') ||
+        desig.includes('director') ||
+        desig === '';
 
-    // Quietly fetch only any missing datasets on login without wiping/reloading already-loaded data
-    setTimeout(() => {
-      fetchMissingTeacherData();
-    }, 100);
+      if (!isTeacherAllowed) {
+        setTeacherLoginError(`आपका पद '${user.Designation}' है। टीचर पोर्टल केवल अध्यापकों के लिए उपलब्ध है।`);
+        return;
+      }
+
+      // Success
+      purgeAllSessionsExcept('teacher');
+
+      // Look for any persistent assignment from localStorage overrides
+      let effectiveAssignedClass = user.Assigned_Class || '';
+      try {
+        const saved = localStorage.getItem('evs_custom_teacher_class_assignments');
+        if (saved) {
+          const m = JSON.parse(saved);
+          const hit =
+            m[user.User_ID] ||
+            m[String(user.User_ID || '').toLowerCase()] ||
+            m[user.Username || ''] ||
+            m[String(user.Username || '').toLowerCase()] ||
+            m[user.Name || ''] ||
+            m[String(user.Name || '').toLowerCase()];
+          if (hit && String(hit).trim()) {
+            effectiveAssignedClass = String(hit).trim();
+          }
+        }
+      } catch {}
+
+      const resolvedUser: SchoolUser = { ...user, Assigned_Class: effectiveAssignedClass, Password: '' };
+      setTeacherUser(resolvedUser);
+      setTeacherPortalTab('home');
+      setIsTeacherMenuOpen(false);
+      setActiveTab('teacher');
+      try {
+        localStorage.setItem('evs_teacher_user', JSON.stringify(resolvedUser));
+        localStorage.setItem('evs_active_tab', 'teacher');
+        localStorage.setItem('evs_teacher_portal_tab', 'home');
+      } catch (e) {
+        console.warn('LocalStorage error:', e);
+      }
+
+      if (resolvedUser.Name) {
+        setActiveTeacherName(resolvedUser.Name);
+      }
+      if (resolvedUser.Assigned_Class) {
+        const firstCls = parseAssignedClasses(resolvedUser.Assigned_Class)[0] || resolvedUser.Assigned_Class;
+        setHwClass(firstCls);
+        setTeacherTrackerClassFilter(firstCls);
+        setBehaviorClassFilter(firstCls);
+      }
+      setTeacherLoginInput('');
+      setTeacherPasswordInput('');
+      setTeacherLoginError(null);
+
+      // Load protected school datasets + missing teacher datasets under newly minted staff session
+      Promise.allSettled([
+        fetchFeeRecoveryBundle(true).then((r) => setFeeRecoverySnapshot(r.snapshot)),
+        fetchStudents(true),
+        fetchFeeCollection(),
+        fetchUsers(),
+        fetchHomeworkTracker(false, false),
+        fetchStudentBehavior(false, false),
+        fetchStaffAttendance(true),
+      ]).catch(() => {});
+      setTimeout(() => {
+        fetchMissingTeacherData();
+      }, 100);
+    } finally {
+      setTeacherLoginSubmitting(false);
+    }
   };
 
   const handleTeacherLogout = () => {

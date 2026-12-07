@@ -75,109 +75,96 @@ export const FloatingSocialBar: React.FC<FloatingSocialBarProps> = ({
     return String(val).replace(/\.0+$/, '').replace(/\D/g, '');
   };
 
-  // Auto-fetch from Google Sheets 'Social_Links ' or 'Social_Links' sheet
-  const fetchSocialLinksFromSheet = async (manual = false) => {
-    if (!spreadsheetId) return;
+  // Auto-fetch from server proxy (/api/sheet-data/social_links) so private Google Sheets remain supported
+  const fetchSocialLinksFromSheet = async (_manual = false) => {
     setIsSyncingSheet(true);
-    // Try variations including with trailing space as created by user
-    const tabVariations = ['Social_Links ', 'Social_Links', 'Social Links', 'SocialLinks', 'social_links'];
-    let found = false;
+    try {
+      const res = await fetch(`/api/sheet-data/social_links?_t=${Date.now()}`, {
+        credentials: 'include',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const rows = Array.isArray(data?.rows) ? data.rows : [];
+        if (rows.length > 0) {
+          const newCfg: Partial<SocialLinkConfig> = {};
 
-    for (const tab of tabVariations) {
-      try {
-        const encoded = encodeURIComponent(tab);
-        const res = await fetch(
-          `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:json&sheet=${encoded}&_t=${Date.now()}`
-        );
-        if (!res.ok) continue;
-        const text = await res.text();
-        const start = text.indexOf('{');
-        const end = text.lastIndexOf('}');
-        if (start === -1 || end === -1) continue;
-        const data = JSON.parse(text.slice(start, end + 1));
-        const cols = (data.table?.cols || []).map((c: any) =>
-          String(c?.label || c?.id || '').trim().toLowerCase()
-        );
-
-        // Verify this sheet is actually the Social Links sheet (and not fallback to Users tab)
-        const isActualSocialTab = cols.some(
-          (c: string) => c.includes('platform') || c.includes('url') || c.includes('number') || c.includes('is_active')
-        );
-        if (!isActualSocialTab) continue;
-
-        const rows = data.table?.rows || [];
-        if (rows.length === 0) continue;
-
-        const newCfg: Partial<SocialLinkConfig> = {};
-
-        for (const r of rows) {
-          const cells = (r.c || []).map((c: any) =>
-            c ? (c.f !== undefined && c.f !== null ? c.f : c.v) : ''
-          );
-          const col0 = String(cells[0] || '').trim().toLowerCase();
-          const col1 = cells[1] !== undefined && cells[1] !== null ? String(cells[1]).trim() : '';
-          const col2 = cells[2] !== undefined && cells[2] !== null ? String(cells[2]).trim() : '';
-
-          // Match WhatsApp, Instagram, Facebook, Phone rows
-          if (col0.includes('whatsapp')) {
-            const num = cleanNumber(col1);
-            if (num) newCfg.whatsappNumber = num;
-            if (col2 && !col2.toLowerCase().includes('true')) newCfg.whatsappMessage = col2;
-          } else if (col0.includes('instagram') || col0.includes('insta')) {
-            if (col1 && col1.toLowerCase() !== 'null' && col1.toLowerCase() !== 'none' && col1.trim() !== '') {
-              newCfg.instagramUrl = col1.startsWith('http')
-                ? col1.trim()
-                : `https://instagram.com/${col1.replace('@', '').trim()}`;
-            } else {
-              newCfg.instagramUrl = 'https://instagram.com';
+          const pickField = (row: Record<string, any>, candidates: string[]): string => {
+            const keys = Object.keys(row || {});
+            for (const cand of candidates) {
+              const foundKey = keys.find((k) => k.trim().toLowerCase().includes(cand));
+              if (foundKey && row[foundKey] !== undefined && row[foundKey] !== null) {
+                return String(row[foundKey]).trim();
+              }
             }
-          } else if (col0.includes('facebook') || col0.includes('fb')) {
-            if (col1 && col1.toLowerCase() !== 'null' && col1.toLowerCase() !== 'none' && col1.trim() !== '') {
-              newCfg.facebookUrl = col1.startsWith('http')
-                ? col1.trim()
-                : `https://facebook.com/${col1.trim()}`;
-            } else {
-              newCfg.facebookUrl = 'https://facebook.com';
-            }
-          } else if (col0.includes('phone') || col0.includes('call') || col0.includes('mobile') || col0.includes('helpline')) {
-            const num = cleanNumber(col1);
-            if (num) newCfg.phoneNumber = num;
-          } else if (col0.includes('youtube') || col0.includes('yt')) {
-            if (col1 && col1.toLowerCase() !== 'null' && col1.toLowerCase() !== 'none' && col1.trim() !== '') {
-              newCfg.youtubeUrl = col1.trim();
-            } else {
-              newCfg.youtubeUrl = '';
+            return '';
+          };
+
+          for (const r of rows) {
+            if (!r || typeof r !== 'object') continue;
+            const values = Object.values(r).map((v) => (v !== undefined && v !== null ? String(v).trim() : ''));
+            const col0 = (pickField(r, ['platform', 'type', 'channel', 'name']) || values[0] || '').toLowerCase();
+            const col1 = pickField(r, ['url', 'number', 'link', 'value', 'handle', 'mobile', 'phone']) || values[1] || '';
+            const col2 = pickField(r, ['message', 'text', 'default']) || values[2] || '';
+
+            if (col0.includes('whatsapp')) {
+              const num = cleanNumber(col1);
+              if (num) newCfg.whatsappNumber = num;
+              if (col2 && !col2.toLowerCase().includes('true')) newCfg.whatsappMessage = col2;
+            } else if (col0.includes('instagram') || col0.includes('insta')) {
+              if (col1 && col1.toLowerCase() !== 'null' && col1.toLowerCase() !== 'none' && col1.trim() !== '') {
+                newCfg.instagramUrl = col1.startsWith('http')
+                  ? col1.trim()
+                  : `https://instagram.com/${col1.replace('@', '').trim()}`;
+              } else {
+                newCfg.instagramUrl = 'https://instagram.com';
+              }
+            } else if (col0.includes('facebook') || col0.includes('fb')) {
+              if (col1 && col1.toLowerCase() !== 'null' && col1.toLowerCase() !== 'none' && col1.trim() !== '') {
+                newCfg.facebookUrl = col1.startsWith('http')
+                  ? col1.trim()
+                  : `https://facebook.com/${col1.trim()}`;
+              } else {
+                newCfg.facebookUrl = 'https://facebook.com';
+              }
+            } else if (col0.includes('phone') || col0.includes('call') || col0.includes('mobile') || col0.includes('helpline')) {
+              const num = cleanNumber(col1);
+              if (num) newCfg.phoneNumber = num;
+            } else if (col0.includes('youtube') || col0.includes('yt')) {
+              if (col1 && col1.toLowerCase() !== 'null' && col1.toLowerCase() !== 'none' && col1.trim() !== '') {
+                newCfg.youtubeUrl = col1.trim();
+              } else {
+                newCfg.youtubeUrl = '';
+              }
             }
           }
-        }
 
-        if (Object.keys(newCfg).length > 0) {
-          const finalConfig: SocialLinkConfig = {
-            whatsappNumber: newCfg.whatsappNumber || DEFAULT_CONFIG.whatsappNumber,
-            whatsappMessage: newCfg.whatsappMessage || DEFAULT_CONFIG.whatsappMessage,
-            instagramUrl: newCfg.instagramUrl || DEFAULT_CONFIG.instagramUrl,
-            facebookUrl: newCfg.facebookUrl || DEFAULT_CONFIG.facebookUrl,
-            youtubeUrl: newCfg.youtubeUrl || '',
-            phoneNumber: newCfg.phoneNumber || DEFAULT_CONFIG.phoneNumber,
-          };
-          setConfig(finalConfig);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(finalConfig));
-          } catch {}
-          setEditConfig(finalConfig);
-          setSheetSyncInfo({
-            tabName: tab.trim(),
-            syncedCount: Object.keys(newCfg).length,
-            time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
-            whatsApp: newCfg.whatsappNumber,
-            phone: newCfg.phoneNumber,
-          });
-          found = true;
-          break; // Successfully loaded from this tab
+          if (Object.keys(newCfg).length > 0) {
+            const finalConfig: SocialLinkConfig = {
+              whatsappNumber: newCfg.whatsappNumber || DEFAULT_CONFIG.whatsappNumber,
+              whatsappMessage: newCfg.whatsappMessage || DEFAULT_CONFIG.whatsappMessage,
+              instagramUrl: newCfg.instagramUrl || DEFAULT_CONFIG.instagramUrl,
+              facebookUrl: newCfg.facebookUrl || DEFAULT_CONFIG.facebookUrl,
+              youtubeUrl: newCfg.youtubeUrl || '',
+              phoneNumber: newCfg.phoneNumber || DEFAULT_CONFIG.phoneNumber,
+            };
+            setConfig(finalConfig);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(finalConfig));
+            } catch {}
+            setEditConfig(finalConfig);
+            setSheetSyncInfo({
+              tabName: 'Social_Links',
+              syncedCount: Object.keys(newCfg).length,
+              time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
+              whatsApp: newCfg.whatsappNumber,
+              phone: newCfg.phoneNumber,
+            });
+          }
         }
-      } catch (err) {
-        // Continue to next variation
       }
+    } catch {
+      // Ignore network/offline error silently
     }
     setIsSyncingSheet(false);
   };

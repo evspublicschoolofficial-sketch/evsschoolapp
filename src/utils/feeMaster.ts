@@ -227,125 +227,108 @@ export const fetchFeeMasterFromGoogleSheet = async (
   apiUrl: string
 ): Promise<Record<string, ClassFeeConfig> | null> => {
   try {
-    const res = await fetch(`${apiUrl}?action=getFeeMaster`);
-    const json = await res.json();
-    if (json.status === 'success' && json.configs && typeof json.configs === 'object') {
-      const merged = { ...FEE_MASTER_CONFIG, ...json.configs };
+    const res = await fetch(`/api/apps-script-get?action=getFeeMaster&_t=${Date.now()}`, {
+      headers: apiUrl ? { 'x-apps-script-url': apiUrl } : undefined,
+    });
+    if (res.ok) {
+      const payload = await res.json();
+      const json = payload?.data;
+      if (json?.status === 'success' && json?.configs && typeof json.configs === 'object') {
+        const merged = { ...FEE_MASTER_CONFIG, ...json.configs };
+        saveActiveFeeMasterConfig(merged);
+        return merged;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not fetch Fee Master from server proxy:', e);
+  }
+  return null;
+};
+
+/**
+ * Fetch Fee Master via private server sheet proxy (Apps Script primary + server GViz fallback)
+ */
+export const fetchFeeMasterDirectGViz = async (
+  _spreadsheetId: string = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU'
+): Promise<Record<string, ClassFeeConfig> | null> => {
+  try {
+    const res = await fetch(`/api/sheet-data/fee_master?_t=${Date.now()}`);
+    if (!res.ok) return null;
+    const payload = await res.json().catch(() => null);
+    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (rows.length === 0) return null;
+
+    const result: Record<string, ClassFeeConfig> = {};
+    // 1. If server returned Apps Script configs object in rows[0]
+    if (rows.length === 1 && rows[0] && typeof rows[0] === 'object' && !Array.isArray(rows[0]) && ('play' in rows[0] || 'nursery' in rows[0] || '1st' in rows[0])) {
+      Object.entries(rows[0]).forEach(([k, val]: [string, any]) => {
+        if (!val || typeof val !== 'object') return;
+        const classKey = normalizeClassKey(k);
+        const defCfg = FEE_MASTER_CONFIG[classKey] || DEFAULT_FEE_CONFIG;
+        result[classKey] = {
+          admissionFee: !isNaN(Number(val.admissionFee)) ? Number(val.admissionFee) : defCfg.admissionFee,
+          monthlyTuition: !isNaN(Number(val.monthlyTuition)) ? Number(val.monthlyTuition) : defCfg.monthlyTuition,
+          examFee: !isNaN(Number(val.examFee)) ? Number(val.examFee) : defCfg.examFee,
+          booksFee: !isNaN(Number(val.booksFee)) ? Number(val.booksFee) : defCfg.booksFee,
+        };
+      });
+    } else {
+      // 2. Parse tabular rows returned by server GViz / raw matrix
+      for (const r of rows) {
+        if (!r || typeof r !== 'object') continue;
+        const keys = Object.keys(r);
+        if (keys.some((k) => k.toLowerCase().includes('password') || k.toLowerCase().includes('user_id'))) continue;
+        const rawClass = String(r.Class ?? r.class ?? r.Class_Key ?? Object.values(r)[0] ?? '').trim();
+        if (!rawClass || rawClass.toLowerCase() === 'class') continue;
+        const classKey = normalizeClassKey(rawClass);
+        const defCfg = FEE_MASTER_CONFIG[classKey] || DEFAULT_FEE_CONFIG;
+        const admKey = keys.find((k) => k.toLowerCase().includes('admission'));
+        const tutKey = keys.find((k) => /tuition|tution|monthly/i.test(k));
+        const examKey = keys.find((k) => k.toLowerCase().includes('exam'));
+        const bookKey = keys.find((k) => k.toLowerCase().includes('book'));
+        const rawAdm = admKey ? Number(r[admKey]) : NaN;
+        const rawTut = tutKey ? Number(r[tutKey]) : NaN;
+        const rawExam = examKey ? Number(r[examKey]) : NaN;
+        const rawBooks = bookKey ? Number(r[bookKey]) : NaN;
+        result[classKey] = {
+          admissionFee: !isNaN(rawAdm) && rawAdm >= 0 ? rawAdm : defCfg.admissionFee,
+          monthlyTuition: !isNaN(rawTut) && rawTut >= 0 ? rawTut : defCfg.monthlyTuition,
+          examFee: !isNaN(rawExam) && rawExam >= 0 ? rawExam : defCfg.examFee,
+          booksFee: !isNaN(rawBooks) && rawBooks >= 0 ? rawBooks : defCfg.booksFee,
+        };
+      }
+    }
+
+    if (Object.keys(result).length > 0) {
+      const merged = { ...FEE_MASTER_CONFIG, ...result };
       saveActiveFeeMasterConfig(merged);
       return merged;
     }
   } catch (e) {
-    console.warn('Could not fetch Fee Master from Google Sheet via Apps Script:', e);
+    console.warn('Error fetching Fee Master from server:', e);
   }
   return null;
 };
 
 /**
- * Fetch Fee Master directly from Google Sheets via GViz (Supports 'Fee_Maseter', 'Fee_Master', etc.)
- */
-export const fetchFeeMasterDirectGViz = async (
-  spreadsheetId: string = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU'
-): Promise<Record<string, ClassFeeConfig> | null> => {
-  const tabCandidates = ['Fee_Master', 'FeeMaster', 'Fee Master'];
-  for (const sheetName of tabCandidates) {
-    try {
-      const encoded = encodeURIComponent(sheetName);
-      const res = await fetch(`https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:json&sheet=${encoded}&_t=${Date.now()}`);
-      if (!res.ok) continue;
-      const text = await res.text();
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      if (start === -1 || end === -1) continue;
-      const data = JSON.parse(text.slice(start, end + 1));
-      const rawCols = (data.table?.cols || []).map((c: any) => String(c?.label || '').trim().toLowerCase());
-      const rawRows = data.table?.rows || [];
-      if (rawRows.length === 0) continue;
-
-      // Determine where the headers are located (in table cols or in first row cells)
-      let headerList = rawCols;
-      let startRowIdx = 0;
-
-      const firstRowCells = (rawRows[0]?.c || []).map((cell: any) => String(cell?.v || '').trim().toLowerCase());
-      const colsHasHeaders = headerList.some((c) => c.includes('class') || c.includes('admission') || c.includes('tution') || c.includes('tuition') || c.includes('fee'));
-      const rowHasHeaders = firstRowCells.some((c: string) => c.includes('class') || c.includes('admission') || c.includes('tution') || c.includes('tuition') || c.includes('fee'));
-
-      if (!colsHasHeaders && rowHasHeaders) {
-        headerList = firstRowCells;
-        startRowIdx = 1;
-      } else if (colsHasHeaders && rowHasHeaders) {
-        // If cols has headers AND row 0 also repeats the header row
-        if (firstRowCells[0] && (firstRowCells[0] === 'class' || firstRowCells[0] === 'c1' || firstRowCells[0].includes('class'))) {
-          if (firstRowCells[0] === 'class') {
-            startRowIdx = 1;
-          }
-        }
-      }
-
-      // Reject if this is not a fee sheet (e.g. Google Sheets served Users sheet fallback with password/user_id)
-      if (headerList.some((c) => c.includes('password') || c.includes('user_id'))) continue;
-      const hasRealFeeCol = headerList.some((c) => c.includes('admission') || c.includes('tution') || c.includes('tuition'));
-      if (!hasRealFeeCol) continue;
-
-      const classIdx = headerList.findIndex((c: string) => c.includes('class') && !c.includes('name'));
-      const admIdx = headerList.findIndex((c: string) => c.includes('admission'));
-      const tutionIdx = headerList.findIndex((c: string) => c.includes('tution') || c.includes('tuition') || c.includes('monthly'));
-      const examIdx = headerList.findIndex((c: string) => c.includes('exam'));
-      const booksIdx = headerList.findIndex((c: string) => c.includes('book'));
-
-      // If headers not detected at all, default indices based on standard sheet layout
-      const effectiveClassIdx = classIdx !== -1 ? classIdx : 0;
-      const effectiveAdmIdx = admIdx !== -1 ? admIdx : 3; // Col D is usually admission in user's sheet
-      const effectiveTutIdx = tutionIdx !== -1 ? tutionIdx : 2; // Col C is usually tuition in user's sheet
-      const effectiveExamIdx = examIdx !== -1 ? examIdx : 4; // Col E is usually exam in user's sheet
-      const effectiveBooksIdx = booksIdx !== -1 ? booksIdx : (headerList.length > 7 ? 7 : 5); // Col H or Col F
-
-      const result: Record<string, ClassFeeConfig> = {};
-      for (let r = startRowIdx; r < rawRows.length; r++) {
-        const cells = (rawRows[r].c || []).map((c: any) => c?.v);
-        const rawClass = String(cells[effectiveClassIdx] || '').trim();
-        if (!rawClass || rawClass.toLowerCase() === 'class') continue;
-
-        const classKey = normalizeClassKey(rawClass);
-        const rawAdm = Number(cells[effectiveAdmIdx]);
-        const rawTut = Number(cells[effectiveTutIdx]);
-        const rawExam = Number(cells[effectiveExamIdx]);
-        const rawBooks = Number(cells[effectiveBooksIdx]);
-
-        const defaultClassCfg = FEE_MASTER_CONFIG[classKey] || DEFAULT_FEE_CONFIG;
-        result[classKey] = {
-          admissionFee: !isNaN(rawAdm) && rawAdm >= 0 ? rawAdm : defaultClassCfg.admissionFee,
-          monthlyTuition: !isNaN(rawTut) && rawTut >= 0 ? rawTut : defaultClassCfg.monthlyTuition,
-          examFee: !isNaN(rawExam) && rawExam >= 0 ? rawExam : defaultClassCfg.examFee,
-          booksFee: !isNaN(rawBooks) && rawBooks >= 0 ? rawBooks : defaultClassCfg.booksFee,
-        };
-      }
-
-      if (Object.keys(result).length > 0) {
-        const merged = { ...FEE_MASTER_CONFIG, ...result };
-        saveActiveFeeMasterConfig(merged);
-        return merged;
-      }
-    } catch (e) {
-      console.warn(`Error reading Fee Master sheet ${sheetName}:`, e);
-    }
-  }
-  return null;
-};
-
-/**
- * Fetch School Notices directly from Google Sheet (Option B)
+ * Fetch School Notices via private server proxy
  */
 export const fetchNoticesFromGoogleSheet = async (
   apiUrl: string
 ): Promise<any[] | null> => {
   try {
-    const res = await fetch(`${apiUrl}?action=getNotices`);
-    const json = await res.json();
-    if (json.status === 'success' && Array.isArray(json.notices)) {
-      return json.notices;
+    const res = await fetch(`/api/apps-script-get?action=getNotices&_t=${Date.now()}`, {
+      headers: apiUrl ? { 'x-apps-script-url': apiUrl } : undefined,
+    });
+    if (res.ok) {
+      const payload = await res.json();
+      const json = payload?.data;
+      if (json?.status === 'success' && Array.isArray(json.notices)) {
+        return json.notices;
+      }
     }
   } catch (e) {
-    console.warn('Could not fetch Notices from Google Sheet:', e);
+    console.warn('Could not fetch Notices from server proxy:', e);
   }
   return null;
 };
@@ -601,113 +584,59 @@ export const tagStudentMonthlyDiscount = (
 };
 
 /**
- * Fetch Fee_Waivers directly from Google Sheet via GViz (Read fallback even if Apps Script isn't updated yet)
+ * Fetch Fee_Waivers via private server proxy
  */
 export const fetchFeeWaiversDirectGViz = async (
-  spreadsheetId: string = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU'
+  _spreadsheetId: string = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU'
 ): Promise<Record<string, FeeWaiverEntry> | null> => {
-  const tabCandidates = [
-    'Fee_Waivers',
-    'Fee Waivers',
-    'FeeWaivers',
-    'Fee_Waiver',
-    'Fee Waiver',
-    'Fees_Waiver',
-    'Fees_Waivers',
-  ];
-  const isIdHeader = (c: string) =>
-    c === 'student_id' ||
-    c === 'student id' ||
-    c === 'id' ||
-    c === 'admission_number' ||
-    c === 'adm_no' ||
-    c === 'admission no' ||
-    c.includes('student_id') ||
-    c.includes('student id');
-  const isFreeHeader = (c: string) =>
-    c === 'is_free' ||
-    c === 'is free' ||
-    c === 'free' ||
-    c === 'fee_waiver' ||
-    c === 'fee waiver' ||
-    c === 'is_free_student' ||
-    c === 'status' ||
-    c.includes('waiv') ||
-    c.includes('माफ');
+  try {
+    const res = await fetch(`/api/sheet-data/fee_waivers?_t=${Date.now()}`);
+    if (!res.ok) return null;
+    const payload = await res.json().catch(() => null);
+    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    if (rows.length === 0) return null;
 
-  for (const sheetName of tabCandidates) {
-    try {
-      const encoded = encodeURIComponent(sheetName);
-      const res = await fetch(`https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:json&sheet=${encoded}&_t=${Date.now()}`);
-      if (!res.ok) continue;
-      const text = await res.text();
-      const start = text.indexOf('{');
-      const end = text.lastIndexOf('}');
-      if (start === -1 || end === -1) continue;
-      const data = JSON.parse(text.slice(start, end + 1));
-      const rawCols = (data.table?.cols || []).map((c: any) => String(c?.label || '').trim().toLowerCase());
-      const rawRows = data.table?.rows || [];
-      if (rawRows.length === 0) continue;
+    const result: Record<string, FeeWaiverEntry> = {};
+    for (const r of rows) {
+      if (!r || typeof r !== 'object') continue;
+      const keys = Object.keys(r);
+      if (keys.some((k) => /password|user_id|father_name|receipt/i.test(k))) continue;
+      const idKey = keys.find((k) => /student_id|student id|^id$/i.test(k)) || keys[0];
+      const freeKey = keys.find((k) => /is_free|fee_waiv|waiv|free/i.test(k)) || keys[1];
+      const reasonKey = keys.find((k) => /reason|remark|note/i.test(k));
+      const discKey = keys.find((k) => /discount/i.test(k));
+      const tsKey = keys.find((k) => /updated_ts/i.test(k));
+      const atKey = keys.find((k) => /updated_at/i.test(k));
 
-      let headerList = rawCols;
-      let startRowIdx = 0;
-      const firstRowCells = (rawRows[0]?.c || []).map((cell: any) => String(cell?.v ?? '').trim().toLowerCase());
-      const colsHaveHeaders = headerList.some((c: string) => isIdHeader(c) || isFreeHeader(c));
-      const rowHasHeaders = firstRowCells.some((c: string) => isIdHeader(c) || isFreeHeader(c));
-
-      if (!colsHaveHeaders && rowHasHeaders) {
-        headerList = firstRowCells;
-        startRowIdx = 1;
-      } else if (colsHaveHeaders && rowHasHeaders && isIdHeader(firstRowCells[0])) {
-        startRowIdx = 1;
+      const sid = String(r[idKey] || '').trim().toLowerCase();
+      if (!sid || sid === 'student_id' || sid === 'id') continue;
+      const rawFree = r[freeKey];
+      const freeStr = String(rawFree ?? '').trim().toLowerCase();
+      const isNegativeExplicit = /^(false|no|none|0|नहीं|normal)$/i.test(freeStr);
+      const isFree =
+        !isNegativeExplicit &&
+        (rawFree === true ||
+          freeStr === 'true' ||
+          freeStr === 'yes' ||
+          freeStr === '1' ||
+          freeStr === '100%' ||
+          /(free|waiv|rte|exempt|माफ|निःशुल्क|फ्री)/i.test(freeStr));
+      const reason = reasonKey ? String(r[reasonKey] || '') : '';
+      const monthlyDiscount = discKey ? Math.max(0, Math.round(Number(r[discKey]) || 0)) : 0;
+      let tsNum = tsKey ? Number(r[tsKey]) : 0;
+      if ((!tsNum || isNaN(tsNum)) && atKey && r[atKey]) {
+        const parsed = Date.parse(String(r[atKey]));
+        if (!isNaN(parsed)) tsNum = parsed;
       }
-
-      // Guard: Reject unrelated tabs (GViz returns first tab like Students/Users if sheetName missing!)
-      if (headerList.some((c: string) => c.includes('password') || c.includes('user_id') || c.includes('father_name') || c.includes('receipt'))) {
-        continue;
-      }
-      const idIdx = headerList.findIndex((c: string) => isIdHeader(c));
-      const freeIdx = headerList.findIndex((c: string) => isFreeHeader(c));
-      if (idIdx === -1 || freeIdx === -1) continue;
-
-      const reasonIdx = headerList.findIndex((c: string) => c.includes('reason') || c.includes('remark') || c.includes('note'));
-      const updAtIdx = headerList.findIndex((c: string) => c === 'updated_at' || c === 'updated at');
-      const updTsIdx = headerList.findIndex((c: string) => c === 'updated_ts' || c === 'updated ts');
-      const discIdx = headerList.findIndex((c: string) => c === 'monthly_discount' || c === 'monthlydiscount' || c === 'discount' || c.includes('discount'));
-
-      const result: Record<string, FeeWaiverEntry> = {};
-      for (let r = startRowIdx; r < rawRows.length; r++) {
-        const cells = (rawRows[r].c || []).map((c: any) => c?.v);
-        const sid = String(cells[idIdx] || '').trim().toLowerCase();
-        if (!sid || isIdHeader(sid)) continue;
-        const rawFree = cells[freeIdx];
-        const freeStr = String(rawFree ?? '').trim().toLowerCase();
-        const isNegativeExplicit = /^(false|no|none|0|नहीं|normal)$/i.test(freeStr);
-        const isFree =
-          !isNegativeExplicit &&
-          (rawFree === true ||
-            freeStr === 'true' ||
-            freeStr === 'yes' ||
-            freeStr === '1' ||
-            freeStr === '100%' ||
-            /(free|waiv|rte|exempt|माफ|निःशुल्क|फ्री)/i.test(freeStr));
-        const reason = reasonIdx !== -1 ? String(cells[reasonIdx] || '') : '';
-        const monthlyDiscount = discIdx !== -1 ? Math.max(0, Math.round(Number(cells[discIdx]) || 0)) : 0;
-        let tsNum = updTsIdx !== -1 ? Number(cells[updTsIdx]) : 0;
-        if ((!tsNum || isNaN(tsNum)) && updAtIdx !== -1 && cells[updAtIdx]) {
-          const parsed = Date.parse(String(cells[updAtIdx]));
-          if (!isNaN(parsed)) tsNum = parsed;
-        }
-        result[sid] = {
-          isFree,
-          reason,
-          monthlyDiscount,
-          updatedAt: tsNum && !isNaN(tsNum) ? tsNum : 0,
-        };
-      }
-      return result;
-    } catch {}
-  }
+      result[sid] = {
+        isFree,
+        reason,
+        monthlyDiscount,
+        updatedAt: tsNum && !isNaN(tsNum) ? tsNum : 0,
+      };
+    }
+    return Object.keys(result).length > 0 ? result : null;
+  } catch {}
   return null;
 };
 

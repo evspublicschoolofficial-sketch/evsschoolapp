@@ -595,73 +595,52 @@ const matchDatesheetColumnName = (rawHeader: string): (typeof DATESHEET_CLASS_CO
 };
 
 export async function fetchExamDatesheetFromGoogleSheetDirect(): Promise<HallPassDatesheetRow[] | null> {
-  const tabCandidates = ['Exam_Datesheet', 'Exam Datesheet', 'Datesheet'];
-  for (const tab of tabCandidates) {
-    try {
-      const gvizUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tab)}&_t=${Date.now()}`;
-      const res = await fetch(gvizUrl, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      if (!res.ok) continue;
-      const text = await res.text();
-      const match = text.match(/setResponse\(([\s\S]*)\);?\s*$/);
-      if (!match) continue;
-      const json = JSON.parse(match[1]);
-      const cols = Array.isArray(json?.table?.cols) ? json.table.cols : [];
-      const rows = Array.isArray(json?.table?.rows) ? json.table.rows : [];
-      if (rows.length === 0) continue;
-
-      const hasColLabels = cols.some((c: any) => String(c?.label || '').trim().length > 0);
-      const rawHeaders: string[] = hasColLabels
-        ? cols.map((c: any) => String(c?.label || '').trim())
-        : (rows[0]?.c || []).map((c: any) => formatGvizCellText(c, false));
-      const dataRows = hasColLabels ? rows : rows.slice(1);
-
-      const mappedCols = rawHeaders.map((h) => matchDatesheetColumnName(h));
-      const dateIdx = mappedCols.indexOf('date');
-      const hasClassCol = mappedCols.some((m) => m && m !== 'date' && m !== 'day');
-      if (dateIdx === -1 || !hasClassCol) continue;
-
-      const parsedRows: HallPassDatesheetRow[] = [];
-      for (const r of dataRows) {
-        const cells = Array.isArray(r?.c) ? r.c : [];
-        let dateVal = '';
-        let dayVal = '';
-        const subjects: Record<string, string> = {};
-        DATESHEET_CLASS_COLUMNS.forEach((col) => {
-          subjects[col] = '';
-        });
-
-        let hasContent = false;
-        mappedCols.forEach((colTarget, idx) => {
-          if (!colTarget) return;
-          const cellText = formatGvizCellText(cells[idx], colTarget === 'date');
-          if (colTarget === 'date') {
-            dateVal = cellText;
-          } else if (colTarget === 'day') {
-            dayVal = cellText;
-          } else {
-            subjects[colTarget] = cellText;
-            if (cellText) hasContent = true;
-          }
-        });
-
-        if (!subjects.Play && subjects.M1) {
-          subjects.Play = subjects.M1;
-        }
-        if (dateVal || dayVal || hasContent) {
-          parsedRows.push({ date: dateVal, day: dayVal, subjects });
-        }
-      }
-
-      if (parsedRows.length > 0) {
-        return parsedRows;
-      }
-    } catch {}
-  }
-
   try {
     const direct = await directGetFromSheet('getExamDatesheet', getAppsScriptUrl());
     if (direct.ok && Array.isArray(direct.json?.rows) && direct.json.rows.length > 0) {
       return direct.json.rows;
+    }
+  } catch {}
+
+  try {
+    const res = await fetch(`/api/sheet-data/exam_datesheet?_t=${Date.now()}`, {
+      signal: AbortSignal.timeout(9000),
+    });
+    if (res.ok) {
+      const payload = await res.json().catch(() => null);
+      const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+      if (rows.length > 0) {
+        if (rows[0]?.subjects && typeof rows[0].subjects === 'object') {
+          return rows;
+        }
+        const parsedRows: HallPassDatesheetRow[] = [];
+        for (const r of rows) {
+          if (!r || typeof r !== 'object') continue;
+          let dateVal = '';
+          let dayVal = '';
+          const subjects: Record<string, string> = {};
+          DATESHEET_CLASS_COLUMNS.forEach((col) => {
+            subjects[col] = '';
+          });
+          let hasContent = false;
+          Object.entries(r).forEach(([rawKey, val]) => {
+            const target = matchDatesheetColumnName(rawKey);
+            if (!target) return;
+            const text = String(val ?? '').trim();
+            if (target === 'date') dateVal = text;
+            else if (target === 'day') dayVal = text;
+            else {
+              subjects[target] = text;
+              if (text) hasContent = true;
+            }
+          });
+          if (!subjects.Play && subjects.M1) subjects.Play = subjects.M1;
+          if (dateVal || dayVal || hasContent) {
+            parsedRows.push({ date: dateVal, day: dayVal, subjects });
+          }
+        }
+        if (parsedRows.length > 0) return parsedRows;
+      }
     }
   } catch {}
 
