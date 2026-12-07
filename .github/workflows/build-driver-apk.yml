@@ -36,7 +36,9 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
       - name: Install Driver APK dependencies
         working-directory: driver-apk
@@ -76,7 +78,7 @@ jobs:
         working-directory: driver-apk/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK artifact
         run: cp driver-apk/android/app/build/outputs/apk/debug/app-debug.apk EVS-Driver-Background-GPS.apk
