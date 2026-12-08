@@ -663,4 +663,103 @@ export interface FeeRecoverySnapshot {
   auditLogs: FeeAuditLogRecord[];
 }
 
+// =========================================================================
+// 90-DAY FLN & CONTINUOUS STUDENT PROGRESS MODULE INTERFACES
+// =========================================================================
+
+export type FlnClassGroup = 'pre_primary' | 'class_1_2' | 'class_3_5' | 'class_6_8';
+
+export type FlnSkillKey = 'reading' | 'writing' | 'maths' | 'speaking';
+
+export type FlnSupportLevel =
+  | 'not_assessed'
+  | 'group_3'
+  | 'group_2'
+  | 'group_1'
+  | 'group_1_plus';
+
+export interface FlnAssessmentRecord {
+  id: string;
+  studentId: string; // Permanent Student_ID
+  studentName: string;
+  className: string;
+  classGroup: FlnClassGroup;
+  sessionId: string; // e.g. '2026-27'
+  cycleId: string; // e.g. 'baseline', 'cycle_1'...'cycle_6', 'endline'
+  cycleLabel: string;
+  isBaseline: boolean;
+  subject: string; // e.g. 'All Foundational', 'Hindi', 'English', 'Mathematics'
+  skills: Record<FlnSkillKey, FlnSupportLevel>;
+  microGaps: string[];
+  stretchGoals: string[]; // For Group 1 / 1+ qualified students
+  actionPlan: string;
+  teacherNote: string;
+  assessedBy: string;
+  assessedById?: string;
+  assessedByRole: string;
+  assessedDate: string; // YYYY-MM-DD
+  updatedAt: string; // YYYY-MM-DD HH:mm:ss
+}
+
+export interface FlnPracticeLogRecord {
+  id: string;
+  sessionId: string;
+  date: string; // YYYY-MM-DD
+  className: string;
+  subject: string;
+  readingDone: boolean;
+  writingDone: boolean;
+  mathsDone: boolean;
+  speakingDone: boolean;
+  note: string;
+  loggedBy: string;
+  loggedById?: string;
+  updatedAt: string;
+}
+
+export type FlnRuleRating = 'good' | 'needs_attention' | 'improved';
+
+export interface FlnWeeklyBehaviorRecord {
+  id: string;
+  sessionId: string;
+  weekKey: string; // e.g. '2026-W50'
+  weekLabel: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  rulePunctual: FlnRuleRating;
+  ruleCleanliness: FlnRuleRating;
+  ruleRespect: FlnRuleRating;
+  ruleResponsibility: FlnRuleRating;
+  ruleSafety: FlnRuleRating;
+  note: string;
+  loggedBy: string;
+  loggedById?: string;
+  updatedAt: string;
+}
+
+export interface FlnSpotCheckRecord {
+  id: string;
+  sessionId: string;
+  date: string; // YYYY-MM-DD
+  className: string;
+  teacherName: string;
+  durationMinutes?: number; // Flexible Manager inspection duration (default 60, range 5-180)
+  observedReadingWritingMaths: boolean;
+  booklessSpotCheckSummary: string;
+  weakSkillNoted: string;
+  nextStepNote: string;
+  checkedBy: string;
+  checkedById?: string;
+  updatedAt: string;
+}
+
+export interface FlnProgressSnapshot {
+  assessments: FlnAssessmentRecord[];
+  practiceLogs: FlnPracticeLogRecord[];
+  weeklyBehaviors: FlnWeeklyBehaviorRecord[];
+  spotChecks: FlnSpotCheckRecord[];
+}
+
+
 

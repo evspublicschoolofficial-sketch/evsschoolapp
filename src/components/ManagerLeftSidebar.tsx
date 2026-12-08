@@ -6,6 +6,7 @@ export type ManagerTabId =
   | 'homework'
   | 'behavior'
   | 'teacherPerformance'
+  | 'student_progress'
   | 'reportCards'
   | 'hallPass'
   | 'academics'
@@ -90,6 +91,16 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-700',
     keywords: 'teacher leaderboard performance syllabus points शिक्षक लीडरबोर्ड',
+  },
+  {
+    id: 'student_progress',
+    category: 'academics',
+    title: 'विद्यार्थी प्रगति (FLN व 90-Day)',
+    subtitle: 'पढ़ना-लिखना-गणित स्तर, 15-दिन समीक्षा व Spot Check',
+    iconClass: 'fa-solid fa-chart-line',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'student progress fln 90 day baseline reading writing maths spot check प्रगति कौशल',
   },
   {
     id: 'reportCards',
@@ -277,6 +288,8 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
         return 'रूट्स';
       case 'teacherPerformance':
         return '100 Pts';
+      case 'student_progress':
+        return 'FLN 90d';
       case 'reportCards':
         return counts.reportCardsPending > 0 ? `${counts.reportCardsPending} Pending` : 'PDF';
       case 'hallPass':

@@ -13,6 +13,7 @@ export type TeacherTabId =
   | 'performance'
   | 'syllabus'
   | 'weekly_tests'
+  | 'student_progress'
   | 'report_card'
   | 'seating_plan'
   | 'timetable'
@@ -163,6 +164,17 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     keywords: 'weekly subject test marks वीकली टेस्ट',
   },
   {
+    id: 'student_progress',
+    category: 'exams',
+    titleEn: 'Student Progress (FLN 90-Day)',
+    titleHi: 'विद्यार्थी प्रगति (FLN व 90-Day)',
+    subtitleHi: '4-कौशल स्तर, 15-दिन समीक्षा व Action Plan',
+    iconClass: 'fa-solid fa-chart-line',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'student progress fln 90 day baseline reading writing maths समूह प्रगति कौशल',
+  },
+  {
     id: 'syllabus',
     category: 'exams',
     titleEn: 'Weekly Syllabus Tracker',
@@ -286,6 +298,8 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
         return '30 Pts';
       case 'weekly_tests':
         return '25 Pts';
+      case 'student_progress':
+        return 'FLN 90d';
       case 'performance':
         return '100 Pts';
       case 'notices':

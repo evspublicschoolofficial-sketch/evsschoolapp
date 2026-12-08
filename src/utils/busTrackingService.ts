@@ -352,7 +352,7 @@ function menuCreateFeatureBackupTabs() {
   var ss = getSpreadsheet();
   ensureFeatureBackupTabs(ss);
   try {
-    SpreadsheetApp.getUi().alert("✅ 'WhatsApp_Alert_Logs', 'Staff_Salary_Config', 'Staff_Salary_Payroll', 'UPI_Settings', 'UPI_Payments', 'Fee_Promises', 'Exam_Marks', 'Report_Cards_Backup', 'Weekly_Tests', 'Teacher_Performance', 'Syllabus_Tracker', 'School_Holidays', 'Academics_Config', 'Class_Sections', 'Class_Timetable', 'Teacher_Substitutions', 'Student_Skill_Tags' सभी टैब Google Sheet में तैयार हैं!");
+    SpreadsheetApp.getUi().alert("✅ 'WhatsApp_Alert_Logs', 'Staff_Salary_Config', 'Staff_Salary_Payroll', 'UPI_Settings', 'UPI_Payments', 'Fee_Promises', 'Exam_Marks', 'Report_Cards_Backup', 'Weekly_Tests', 'Teacher_Performance', 'Syllabus_Tracker', 'School_Holidays', 'Academics_Config', 'Class_Sections', 'Class_Timetable', 'Teacher_Substitutions', 'Student_Skill_Tags', 'FLN_Assessments', 'FLN_Practice_Logs', 'FLN_Weekly_Behavior', 'FLN_Spot_Checks' सभी टैब Google Sheet में तैयार हैं!");
   } catch(e) {}
 }
 
@@ -531,6 +531,10 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "Fee_Installments", ["Fee Installments", "FeeInstallments"], ["Plan_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Total_Due_At_Plan", "Plan_Title", "Installments_JSON", "Notes", "Status", "Created_By", "Created_By_ID", "Created_At", "Updated_At"], added);
   ensureTabSafe_(ss, "Recovery_Targets", ["Recovery Targets", "RecoveryTargets"], ["Target_ID", "Month_Key", "Scope_Type", "Scope_Key", "Scope_Label", "Target_Amount", "Updated_By", "Updated_At"], added);
   ensureTabSafe_(ss, "Fee_Audit_Logs", ["Fee Audit Logs", "FeeAuditLogs"], ["Audit_ID", "Action", "Receipt_Number", "Student_ID", "Student_Name", "Amount_Before", "Amount_After", "Reason", "Before_Summary", "After_Summary", "Actor_Name", "Actor_ID", "Actor_Role", "Created_At"], added);
+  ensureTabSafe_(ss, "FLN_Assessments", ["FLN Assessments", "FLNAssessments"], ["Record_ID", "Student_ID", "Student_Name", "Class", "Class_Group", "Session_ID", "Cycle_ID", "Cycle_Label", "Is_Baseline", "Subject", "Skills_JSON", "Micro_Gaps_JSON", "Stretch_Goals_JSON", "Action_Plan", "Teacher_Note", "Assessed_By", "Assessed_By_ID", "Assessed_By_Role", "Assessed_Date", "Updated_At"], added);
+  ensureTabSafe_(ss, "FLN_Practice_Logs", ["FLN Practice Logs", "FLNPracticeLogs"], ["Log_ID", "Session_ID", "Date", "Class", "Subject", "Reading_Done", "Writing_Done", "Maths_Done", "Speaking_Done", "Note", "Logged_By", "Logged_By_ID", "Updated_At"], added);
+  ensureTabSafe_(ss, "FLN_Weekly_Behavior", ["FLN Weekly Behavior", "FLNWeeklyBehavior"], ["Behavior_Week_ID", "Session_ID", "Week_Key", "Week_Label", "Student_ID", "Student_Name", "Class", "Rule_Punctual", "Rule_Cleanliness", "Rule_Respect", "Rule_Responsibility", "Rule_Safety", "Note", "Logged_By", "Logged_By_ID", "Updated_At"], added);
+  ensureTabSafe_(ss, "FLN_Spot_Checks", ["FLN Spot Checks", "FLNSpotChecks"], ["Spot_ID", "Session_ID", "Date", "Class", "Teacher_Name", "Observed_RWM", "Bookless_Summary", "Weak_Skill_Noted", "Next_Step_Note", "Checked_By", "Checked_By_ID", "Updated_At", "Duration_Minutes"], added);
   return added;
 }
 
@@ -909,9 +913,12 @@ function doGet(e) {
   if (action === "getFeeRecoveryBundle") {
     return handleGetFeeRecoveryBundle(ss);
   }
+  if (action === "getFlnProgressData") {
+    return handleGetFlnProgressData(ss);
+  }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "verifyUserLogin" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit") {
+  if (action === "verifyUserLogin" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit" || action === "saveFlnAssessmentsBatch" || action === "saveFlnPracticeLog" || action === "saveFlnWeeklyBehaviorBatch" || action === "saveFlnSpotCheck") {
     return doPost(e);
   }
 
@@ -1835,6 +1842,20 @@ function doPost(e) {
     }
     if (action === "logFeeAudit") {
       return handleLogFeeAudit(ss, data);
+    }
+
+    // 23. 90-DAY FLN & CONTINUOUS STUDENT PROGRESS MODULE
+    if (action === "saveFlnAssessmentsBatch") {
+      return handleSaveFlnAssessmentsBatch(ss, data);
+    }
+    if (action === "saveFlnPracticeLog") {
+      return handleSaveFlnPracticeLog(ss, data);
+    }
+    if (action === "saveFlnWeeklyBehaviorBatch") {
+      return handleSaveFlnWeeklyBehaviorBatch(ss, data);
+    }
+    if (action === "saveFlnSpotCheck") {
+      return handleSaveFlnSpotCheck(ss, data);
     }
 
     return ContentService.createTextOutput(JSON.stringify({
@@ -6635,6 +6656,319 @@ function handleReverseFeeReceipt(ss, data) {
 function handleLogFeeAudit(ss, data) {
   ensureFeatureBackupTabs(ss);
   if (data.audit) appendFeeAuditRow_(ss, data.audit);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+}
+
+// =========================================================================
+// 23. 90-DAY FLN & CONTINUOUS STUDENT PROGRESS MODULE (4-Tab 2-Way Sync)
+// =========================================================================
+function parseSafeJson_(raw, fallback) {
+  try {
+    if (typeof raw === "object" && raw !== null) return raw;
+    if (typeof raw === "string" && raw.trim()) return JSON.parse(raw);
+  } catch (e) {}
+  return fallback;
+}
+
+function handleGetFlnProgressData(ss) {
+  ensureFeatureBackupTabs(ss);
+  var aSheet = findExistingSheet_(ss, ["FLN_Assessments", "FLN Assessments"]);
+  var pSheet = findExistingSheet_(ss, ["FLN_Practice_Logs", "FLN Practice Logs"]);
+  var wSheet = findExistingSheet_(ss, ["FLN_Weekly_Behavior", "FLN Weekly Behavior"]);
+  var sSheet = findExistingSheet_(ss, ["FLN_Spot_Checks", "FLN Spot Checks"]);
+
+  var assessments = [];
+  if (aSheet && aSheet.getLastRow() >= 2) {
+    var aRows = aSheet.getDataRange().getValues();
+    for (var i = 1; i < aRows.length; i++) {
+      var r = aRows[i];
+      if (!String(r[0] || "").trim() && !String(r[1] || "").trim()) continue;
+      assessments.push({
+        id: String(r[0] || ""),
+        studentId: String(r[1] || ""),
+        studentName: String(r[2] || ""),
+        className: String(r[3] || ""),
+        classGroup: String(r[4] || "class_1_2"),
+        sessionId: String(r[5] || "2026-27"),
+        cycleId: String(r[6] || "baseline"),
+        cycleLabel: String(r[7] || ""),
+        isBaseline: String(r[8] || "").toLowerCase() === "true" || r[8] === true,
+        subject: String(r[9] || "All Foundational"),
+        skills: parseSafeJson_(r[10], { reading: "not_assessed", writing: "not_assessed", maths: "not_assessed", speaking: "not_assessed" }),
+        microGaps: parseSafeJson_(r[11], []),
+        stretchGoals: parseSafeJson_(r[12], []),
+        actionPlan: String(r[13] || ""),
+        teacherNote: String(r[14] || ""),
+        assessedBy: String(r[15] || ""),
+        assessedById: String(r[16] || ""),
+        assessedByRole: String(r[17] || ""),
+        assessedDate: String(r[18] || ""),
+        updatedAt: String(r[19] || "")
+      });
+    }
+  }
+
+  var practiceLogs = [];
+  if (pSheet && pSheet.getLastRow() >= 2) {
+    var pRows = pSheet.getDataRange().getValues();
+    for (var p = 1; p < pRows.length; p++) {
+      var pr = pRows[p];
+      if (!String(pr[0] || "").trim()) continue;
+      practiceLogs.push({
+        id: String(pr[0] || ""),
+        sessionId: String(pr[1] || "2026-27"),
+        date: String(pr[2] || ""),
+        className: String(pr[3] || ""),
+        subject: String(pr[4] || "All Foundational"),
+        readingDone: String(pr[5] || "").toLowerCase() === "true" || pr[5] === true,
+        writingDone: String(pr[6] || "").toLowerCase() === "true" || pr[6] === true,
+        mathsDone: String(pr[7] || "").toLowerCase() === "true" || pr[7] === true,
+        speakingDone: String(pr[8] || "").toLowerCase() === "true" || pr[8] === true,
+        note: String(pr[9] || ""),
+        loggedBy: String(pr[10] || ""),
+        loggedById: String(pr[11] || ""),
+        updatedAt: String(pr[12] || "")
+      });
+    }
+  }
+
+  var weeklyBehaviors = [];
+  if (wSheet && wSheet.getLastRow() >= 2) {
+    var wRows = wSheet.getDataRange().getValues();
+    for (var w = 1; w < wRows.length; w++) {
+      var wr = wRows[w];
+      if (!String(wr[0] || "").trim()) continue;
+      weeklyBehaviors.push({
+        id: String(wr[0] || ""),
+        sessionId: String(wr[1] || "2026-27"),
+        weekKey: String(wr[2] || ""),
+        weekLabel: String(wr[3] || ""),
+        studentId: String(wr[4] || ""),
+        studentName: String(wr[5] || ""),
+        className: String(wr[6] || ""),
+        rulePunctual: String(wr[7] || "good"),
+        ruleCleanliness: String(wr[8] || "good"),
+        ruleRespect: String(wr[9] || "good"),
+        ruleResponsibility: String(wr[10] || "good"),
+        ruleSafety: String(wr[11] || "good"),
+        note: String(wr[12] || ""),
+        loggedBy: String(wr[13] || ""),
+        loggedById: String(wr[14] || ""),
+        updatedAt: String(wr[15] || "")
+      });
+    }
+  }
+
+  var spotChecks = [];
+  if (sSheet && sSheet.getLastRow() >= 2) {
+    var sRows = sSheet.getDataRange().getValues();
+    for (var s = 1; s < sRows.length; s++) {
+      var sr = sRows[s];
+      if (!String(sr[0] || "").trim()) continue;
+      spotChecks.push({
+        id: String(sr[0] || ""),
+        sessionId: String(sr[1] || "2026-27"),
+        date: String(sr[2] || ""),
+        className: String(sr[3] || ""),
+        teacherName: String(sr[4] || ""),
+        observedReadingWritingMaths: String(sr[5] || "").toLowerCase() === "true" || sr[5] === true,
+        booklessSpotCheckSummary: String(sr[6] || ""),
+        weakSkillNoted: String(sr[7] || ""),
+        nextStepNote: String(sr[8] || ""),
+        checkedBy: String(sr[9] || ""),
+        checkedById: String(sr[10] || ""),
+        updatedAt: String(sr[11] || ""),
+        durationMinutes: Number(sr[12]) > 0 ? Number(sr[12]) : 60
+      });
+    }
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    snapshot: {
+      assessments: assessments,
+      practiceLogs: practiceLogs,
+      weeklyBehaviors: weeklyBehaviors,
+      spotChecks: spotChecks
+    }
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveFlnAssessmentsBatch(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["FLN_Assessments", "FLN Assessments"]);
+  var incoming = parseSafeJson_(data.records, []);
+  if (!Array.isArray(incoming)) incoming = [];
+  var allowBaselineOverwrite = data.allowBaselineOverwrite === true || String(data.allowBaselineOverwrite || "") === "true";
+
+  var existingVals = sheet.getDataRange().getValues();
+  var rowMap = {};
+  for (var i = 1; i < existingVals.length; i++) {
+    var key = String(existingVals[i][0] || "").trim();
+    if (key) {
+      rowMap[key] = {
+        rowNum: i + 1,
+        isBaseline: String(existingVals[i][8] || "").toLowerCase() === "true" || existingVals[i][8] === true
+      };
+    }
+  }
+
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var savedCount = 0;
+
+  for (var j = 0; j < incoming.length; j++) {
+    var rec = incoming[j];
+    if (!rec || !rec.id || !rec.studentId) continue;
+    var rowData = [
+      String(rec.id),
+      String(rec.studentId),
+      String(rec.studentName || ""),
+      String(rec.className || ""),
+      String(rec.classGroup || "class_1_2"),
+      String(rec.sessionId || "2026-27"),
+      String(rec.cycleId || "baseline"),
+      String(rec.cycleLabel || ""),
+      rec.isBaseline ? "TRUE" : "FALSE",
+      String(rec.subject || "All Foundational"),
+      JSON.stringify(rec.skills || {}),
+      JSON.stringify(rec.microGaps || []),
+      JSON.stringify(rec.stretchGoals || []),
+      String(rec.actionPlan || ""),
+      String(rec.teacherNote || ""),
+      String(rec.assessedBy || ""),
+      String(rec.assessedById || ""),
+      String(rec.assessedByRole || ""),
+      String(rec.assessedDate || ""),
+      String(rec.updatedAt || nowIst)
+    ];
+
+    var found = rowMap[String(rec.id)];
+    if (found) {
+      if (found.isBaseline && !allowBaselineOverwrite) {
+        continue;
+      }
+      sheet.getRange(found.rowNum, 1, 1, rowData.length).setValues([rowData]);
+      savedCount++;
+    } else {
+      sheet.appendRow(rowData);
+      savedCount++;
+    }
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    savedCount: savedCount
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveFlnPracticeLog(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["FLN_Practice_Logs", "FLN Practice Logs"]);
+  var rec = parseSafeJson_(data.record, data);
+  if (!rec || !rec.id) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Missing practice log ID" })).setMimeType(ContentService.MimeType.JSON);
+  }
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var rowData = [
+    String(rec.id),
+    String(rec.sessionId || "2026-27"),
+    String(rec.date || ""),
+    String(rec.className || ""),
+    String(rec.subject || "All Foundational"),
+    rec.readingDone ? "TRUE" : "FALSE",
+    rec.writingDone ? "TRUE" : "FALSE",
+    rec.mathsDone ? "TRUE" : "FALSE",
+    rec.speakingDone ? "TRUE" : "FALSE",
+    String(rec.note || ""),
+    String(rec.loggedBy || ""),
+    String(rec.loggedById || ""),
+    String(rec.updatedAt || nowIst)
+  ];
+
+  var vals = sheet.getDataRange().getValues();
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === String(rec.id)) {
+      sheet.getRange(i + 1, 1, 1, rowData.length).setValues([rowData]);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+  sheet.appendRow(rowData);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveFlnWeeklyBehaviorBatch(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["FLN_Weekly_Behavior", "FLN Weekly Behavior"]);
+  var incoming = parseSafeJson_(data.records, []);
+  if (!Array.isArray(incoming)) incoming = [];
+  var existingVals = sheet.getDataRange().getValues();
+  var rowMap = {};
+  for (var i = 1; i < existingVals.length; i++) {
+    var k = String(existingVals[i][0] || "").trim();
+    if (k) rowMap[k] = i + 1;
+  }
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  for (var j = 0; j < incoming.length; j++) {
+    var rec = incoming[j];
+    if (!rec || !rec.id) continue;
+    var rowData = [
+      String(rec.id),
+      String(rec.sessionId || "2026-27"),
+      String(rec.weekKey || ""),
+      String(rec.weekLabel || ""),
+      String(rec.studentId || ""),
+      String(rec.studentName || ""),
+      String(rec.className || ""),
+      String(rec.rulePunctual || "good"),
+      String(rec.ruleCleanliness || "good"),
+      String(rec.ruleRespect || "good"),
+      String(rec.ruleResponsibility || "good"),
+      String(rec.ruleSafety || "good"),
+      String(rec.note || ""),
+      String(rec.loggedBy || ""),
+      String(rec.loggedById || ""),
+      String(rec.updatedAt || nowIst)
+    ];
+    if (rowMap[String(rec.id)]) {
+      sheet.getRange(rowMap[String(rec.id)], 1, 1, rowData.length).setValues([rowData]);
+    } else {
+      sheet.appendRow(rowData);
+    }
+  }
+  return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveFlnSpotCheck(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["FLN_Spot_Checks", "FLN Spot Checks"]);
+  var rec = parseSafeJson_(data.record, data);
+  if (!rec || !rec.id) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Missing spot check ID" })).setMimeType(ContentService.MimeType.JSON);
+  }
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var rowData = [
+    String(rec.id),
+    String(rec.sessionId || "2026-27"),
+    String(rec.date || ""),
+    String(rec.className || ""),
+    String(rec.teacherName || ""),
+    rec.observedReadingWritingMaths ? "TRUE" : "FALSE",
+    String(rec.booklessSpotCheckSummary || ""),
+    String(rec.weakSkillNoted || ""),
+    String(rec.nextStepNote || ""),
+    String(rec.checkedBy || ""),
+    String(rec.checkedById || ""),
+    String(rec.updatedAt || nowIst),
+    Number(rec.durationMinutes) > 0 ? Number(rec.durationMinutes) : 60
+  ];
+  var vals = sheet.getDataRange().getValues();
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === String(rec.id)) {
+      sheet.getRange(i + 1, 1, 1, rowData.length).setValues([rowData]);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+  sheet.appendRow(rowData);
   return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
 }
 `;

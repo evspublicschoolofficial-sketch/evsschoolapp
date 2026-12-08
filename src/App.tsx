@@ -169,6 +169,7 @@ const ParentTimetableView = lazyWithRetry(() => import('./components/ParentTimet
 const TeacherAssignmentsPanel = lazyWithRetry(() => import('./components/TeacherAssignmentsPanel').then((m) => ({ default: m.TeacherAssignmentsPanel })));
 const ManagerTeacherAssignmentsView = lazyWithRetry(() => import('./components/ManagerTeacherAssignmentsView').then((m) => ({ default: m.ManagerTeacherAssignmentsView })));
 const FeeRecoveryWorkspace = lazyWithRetry(() => import('./components/FeeRecoveryWorkspace').then((m) => ({ default: m.FeeRecoveryWorkspace })));
+const StudentProgressFLNView = lazyWithRetry(() => import('./components/StudentProgressFLNView').then((m) => ({ default: m.StudentProgressFLNView })));
 
 // Non-inlined static asset paths (prevents 1.4 MB image bloat inside main JS bundle)
 const studentFarahPhoto = '/assets/student_farah_1789483069291.jpg';
@@ -2138,6 +2139,7 @@ export default function App() {
           'seating_plan',
           'timetable',
           'fee_recovery',
+          'student_progress',
         ].includes(saved)
       ) {
         return saved as TeacherTabId;
@@ -2327,6 +2329,7 @@ export default function App() {
           'academics',
           'teacherAssignments',
           'parentReviews',
+          'student_progress',
         ].includes(saved)
       ) {
         return saved as ManagerTabId;
@@ -12507,6 +12510,8 @@ export default function App() {
                   ? assignedRoomsLabel
                   : teacherPortalTab === 'notices'
                   ? `${schoolNotices.length}`
+                  : teacherPortalTab === 'student_progress'
+                  ? 'FLN 90d'
                   : '';
 
               return (
@@ -14386,6 +14391,34 @@ export default function App() {
                 />
               </Suspense>
             )}
+
+            {/* TAB 15: STUDENT PROGRESS & 90-DAY FLN ASSESSMENT */}
+            {teacherPortalTab === 'student_progress' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
+                    <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 mr-2 text-2xl"></i>
+                    <span>विद्यार्थी प्रगति व 90-दिन FLN ट्रैकर लोड हो रहा है...</span>
+                  </div>
+                }
+              >
+                <StudentProgressFLNView
+                  students={students}
+                  behaviorList={behaviorList}
+                  homeworkTracker={hwTrackerList}
+                  classMap={classMap}
+                  academicsConfig={academicsConfig}
+                  isManager={false}
+                  currentUser={{
+                    id: teacherUser.User_ID,
+                    name: teacherUser.Name,
+                    role: teacherUser.Designation || 'Teacher',
+                    assignedClass: activeTeacherAssignedClass || teacherUser.Assigned_Class || '',
+                    assignedSubjects: teacherUser.Assigned_Subjects || '',
+                  }}
+                />
+              </Suspense>
+            )}
           </div>
         )}
 
@@ -14591,6 +14624,8 @@ export default function App() {
                 : 'Assign & Track'
               : managerTab === 'parentReviews'
               ? `${parentReviewsList.length}`
+              : managerTab === 'student_progress'
+              ? 'FLN 90d'
               : '';
 
           const pendingTeacherProposalsCount = (academicsConfig.teacherProposals || []).filter(
@@ -16719,6 +16754,32 @@ export default function App() {
                   isManager={true}
                   classMap={classMap}
                   academicsConfig={academicsConfig}
+                />
+              </Suspense>
+            )}
+
+            {/* VIEW 11B: STUDENT PROGRESS & 90-DAY FLN IMPROVEMENT SYSTEM */}
+            {managerTab === 'student_progress' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
+                    <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 mr-2 text-2xl"></i>
+                    <span>विद्यार्थी प्रगति व 90-दिन FLN ट्रैकर लोड हो रहा है...</span>
+                  </div>
+                }
+              >
+                <StudentProgressFLNView
+                  students={students}
+                  behaviorList={behaviorList}
+                  homeworkTracker={hwTrackerList}
+                  classMap={classMap}
+                  academicsConfig={academicsConfig}
+                  isManager={true}
+                  currentUser={{
+                    id: managerUser?.User_ID || 'MANAGER',
+                    name: managerUser?.Name || 'प्रबंधक / प्रधानाचार्य',
+                    role: 'Manager',
+                  }}
                 />
               </Suspense>
             )}

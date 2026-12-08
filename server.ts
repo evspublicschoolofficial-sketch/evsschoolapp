@@ -7340,6 +7340,448 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     }
   });
 
+  // =========================================================================
+  // 90-DAY FLN & CONTINUOUS STUDENT PROGRESS API ROUTES (Authenticated)
+  // =========================================================================
+  const FLN_PROGRESS_CACHE_FILE = '/tmp/evs_fln_progress_snapshot.json';
+  type FlnProgressStore = {
+    assessments: any[];
+    practiceLogs: any[];
+    weeklyBehaviors: any[];
+    spotChecks: any[];
+  };
+
+  let flnProgressStore: FlnProgressStore = {
+    assessments: [],
+    practiceLogs: [],
+    weeklyBehaviors: [],
+    spotChecks: [],
+  };
+
+  try {
+    if (fs.existsSync(FLN_PROGRESS_CACHE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(FLN_PROGRESS_CACHE_FILE, 'utf-8'));
+      if (raw && typeof raw === 'object') {
+        flnProgressStore = {
+          assessments: Array.isArray(raw.assessments) ? raw.assessments : [],
+          practiceLogs: Array.isArray(raw.practiceLogs) ? raw.practiceLogs : [],
+          weeklyBehaviors: Array.isArray(raw.weeklyBehaviors) ? raw.weeklyBehaviors : [],
+          spotChecks: Array.isArray(raw.spotChecks) ? raw.spotChecks : [],
+        };
+      }
+    }
+  } catch {}
+
+  function saveFlnProgressCache() {
+    try {
+      fs.writeFileSync(FLN_PROGRESS_CACHE_FILE, JSON.stringify(flnProgressStore, null, 2), 'utf-8');
+    } catch {}
+  }
+
+  function mergeFlnListById(incoming: any[], existing: any[]): any[] {
+    const map = new Map<string, any>();
+    (Array.isArray(existing) ? existing : []).forEach((item) => {
+      if (item?.id) map.set(String(item.id), item);
+    });
+    (Array.isArray(incoming) ? incoming : []).forEach((item) => {
+      if (!item?.id) return;
+      const key = String(item.id);
+      const prev = map.get(key);
+      if (!prev || String(item.updatedAt || '') >= String(prev.updatedAt || '')) {
+        map.set(key, item);
+      }
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    );
+  }
+
+  let lastFlnSheetSyncAt = 0;
+  async function syncFlnProgressFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
+    const now = Date.now();
+    if (!force && now - lastFlnSheetSyncAt < 8000 && flnProgressStore.assessments.length > 0) {
+      return false;
+    }
+    const baseUrl = overrideUrl || currentAppsScriptUrl || DEFAULT_APPS_SCRIPT_URL;
+    if (!baseUrl || !baseUrl.startsWith('https://script.google.com/macros/s/')) return false;
+
+    try {
+      const resp = await fetch(attachSecretToGasUrl(`${baseUrl}?action=getFlnProgressData&_t=${now}`), {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!resp.ok) return false;
+      const text = await resp.text();
+      if (!text || text.trim().startsWith('<')) return false;
+      const parsed = JSON.parse(text);
+      if (!parsed || parsed.status !== 'success' || !parsed.snapshot) return false;
+
+      const s = parsed.snapshot;
+      flnProgressStore = {
+        assessments: mergeFlnListById(s.assessments || [], flnProgressStore.assessments),
+        practiceLogs: mergeFlnListById(s.practiceLogs || [], flnProgressStore.practiceLogs),
+        weeklyBehaviors: mergeFlnListById(s.weeklyBehaviors || [], flnProgressStore.weeklyBehaviors),
+        spotChecks: mergeFlnListById(s.spotChecks || [], flnProgressStore.spotChecks),
+      };
+      lastFlnSheetSyncAt = now;
+      saveFlnProgressCache();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function broadcastFlnUpdate(action: string) {
+    const broadcastMsg = JSON.stringify({
+      type: 'APP_DATA_UPDATED',
+      entity: 'fln_progress',
+      action,
+      timestamp: Date.now(),
+    });
+    for (const client of clients) {
+      if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+    }
+  }
+
+  app.get('/api/fln-progress', async (req, res) => {
+    const staff = verifyStaffSessionToken(req);
+    const parent = verifyParentSessionToken(req);
+
+    if (!staff && !parent) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+    if (staff && staff.portalType === 'driver') {
+      return res.status(403).json({ success: false, error: 'Academic progress is restricted to school staff and parents' });
+    }
+
+    const force = req.query.fresh === '1' || req.query.refresh === '1';
+    const targetUrl = resolveTargetAppsScriptUrl(req);
+    const sheetSynced = await syncFlnProgressFromGoogleSheet(force, targetUrl);
+
+    if (parent && !staff) {
+      const allowedSet = new Set((parent.studentIds || []).map((id) => String(id).trim().toLowerCase()));
+      const sanitizedAssessments = flnProgressStore.assessments
+        .filter((a) => allowedSet.has(String(a?.studentId || '').trim().toLowerCase()))
+        .map((a) => {
+          const safeLevelLabel = (lvl: string) => {
+            if (lvl === 'group_1_plus') return 'उत्कृष्ट विस्तार (Mastery+)';
+            if (lvl === 'group_1') return 'स्वतंत्र स्तर पूर्ण';
+            if (lvl === 'group_2') return 'मार्गदर्शन सहित प्रगति पर';
+            if (lvl === 'group_3') return 'अतिरिक्त अभ्यास जारी है';
+            return 'आकलन प्रक्रिया में';
+          };
+          const skillsObj = a?.skills || {};
+          return {
+            id: a.id,
+            studentId: a.studentId,
+            studentName: a.studentName,
+            className: a.className,
+            classGroup: a.classGroup,
+            sessionId: a.sessionId,
+            cycleId: a.cycleId,
+            cycleLabel: a.cycleLabel,
+            isBaseline: Boolean(a.isBaseline),
+            assessedDate: a.assessedDate,
+            updatedAt: a.updatedAt,
+            positiveSkills: {
+              reading: safeLevelLabel(String(skillsObj.reading || '')),
+              writing: safeLevelLabel(String(skillsObj.writing || '')),
+              maths: safeLevelLabel(String(skillsObj.maths || '')),
+              speaking: safeLevelLabel(String(skillsObj.speaking || '')),
+            },
+            stretchGoals: Array.isArray(a.stretchGoals) ? a.stretchGoals : [],
+          };
+        });
+      return res.json({
+        success: true,
+        sheetSynced,
+        parentMode: true,
+        snapshot: {
+          assessments: sanitizedAssessments,
+          practiceLogs: [],
+          weeklyBehaviors: [],
+          spotChecks: [],
+        },
+      });
+    }
+
+    return res.json({
+      success: true,
+      sheetSynced,
+      snapshot: flnProgressStore,
+    });
+  });
+
+  app.post('/api/fln-progress/assessments-batch', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || staff.portalType === 'driver') {
+        return res.status(401).json({ success: false, error: 'Staff authentication required' });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const rawRecords = Array.isArray(req.body?.records) ? req.body.records : [];
+      if (rawRecords.length === 0 || rawRecords.length > 250) {
+        return res.status(400).json({ success: false, error: 'Provide 1 to 250 assessment records' });
+      }
+
+      const isManagerUser = staff.portalType === 'manager' || staff.effectiveRole === 'admin';
+      const allowBaselineOverwrite = Boolean(req.body?.allowBaselineOverwrite) && isManagerUser;
+      const nowIst = getLocalTimestampIST();
+
+      const existingById = new Map<string, any>();
+      flnProgressStore.assessments.forEach((item) => {
+        if (item?.id) existingById.set(String(item.id), item);
+      });
+
+      const validLevels = new Set(['not_assessed', 'group_3', 'group_2', 'group_1', 'group_1_plus']);
+      const cleanLevel = (v: any) => (validLevels.has(String(v || '')) ? String(v) : 'not_assessed');
+
+      const accepted: any[] = [];
+      for (const r of rawRecords) {
+        const studentId = String(r?.studentId || '').trim();
+        const sessionId = String(r?.sessionId || '2026-27').trim();
+        const cycleId = String(r?.cycleId || 'baseline').trim();
+        if (!studentId || !sessionId || !cycleId) continue;
+
+        const recId = String(r?.id || `FLN-${sessionId}-${cycleId}-${studentId}`).trim();
+        const prev = existingById.get(recId);
+        if (prev && (prev.isBaseline || prev.cycleId === 'baseline') && !allowBaselineOverwrite) {
+          continue;
+        }
+
+        const record = {
+          id: recId,
+          studentId,
+          studentName: String(r?.studentName || '').trim().slice(0, 120),
+          className: String(r?.className || '').trim().slice(0, 60),
+          classGroup: String(r?.classGroup || 'class_1_2').trim(),
+          sessionId,
+          cycleId,
+          cycleLabel: String(r?.cycleLabel || cycleId).trim().slice(0, 120),
+          isBaseline: cycleId === 'baseline' || Boolean(r?.isBaseline),
+          subject: String(r?.subject || 'All Foundational').trim().slice(0, 80),
+          skills: {
+            reading: cleanLevel(r?.skills?.reading),
+            writing: cleanLevel(r?.skills?.writing),
+            maths: cleanLevel(r?.skills?.maths),
+            speaking: cleanLevel(r?.skills?.speaking),
+          },
+          microGaps: Array.isArray(r?.microGaps) ? r.microGaps.map((x: any) => String(x)).slice(0, 12) : [],
+          stretchGoals: Array.isArray(r?.stretchGoals) ? r.stretchGoals.map((x: any) => String(x)).slice(0, 8) : [],
+          actionPlan: String(r?.actionPlan || '').trim().slice(0, 500),
+          teacherNote: String(r?.teacherNote || '').trim().slice(0, 500),
+          assessedBy: staff.name || String(r?.assessedBy || 'Teacher').trim(),
+          assessedById: staff.userId || String(r?.assessedById || '').trim(),
+          assessedByRole: staff.portalType === 'manager' ? 'Manager' : (staff.designation || 'Teacher'),
+          assessedDate: String(r?.assessedDate || nowIst.slice(0, 10)).slice(0, 10),
+          updatedAt: nowIst,
+        };
+        accepted.push(record);
+      }
+
+      if (accepted.length > 0) {
+        flnProgressStore.assessments = mergeFlnListById(accepted, flnProgressStore.assessments);
+        saveFlnProgressCache();
+      }
+
+      const gasResult = accepted.length > 0
+        ? await forwardToGoogleAppsScript({
+            action: 'saveFlnAssessmentsBatch',
+            records: accepted,
+            allowBaselineOverwrite,
+            appsScriptUrl: targetUrl,
+          })
+        : { ok: true, error: undefined };
+
+      broadcastFlnUpdate('saveFlnAssessmentsBatch');
+
+      return res.json({
+        success: true,
+        savedCount: accepted.length,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        snapshot: flnProgressStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save FLN assessments' });
+    }
+  });
+
+  app.post('/api/fln-progress/practice-log', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || staff.portalType === 'driver') {
+        return res.status(401).json({ success: false, error: 'Staff authentication required' });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const raw = req.body?.record || req.body || {};
+      const className = String(raw.className || '').trim();
+      const date = String(raw.date || '').trim().slice(0, 10);
+      if (!className || !date) {
+        return res.status(400).json({ success: false, error: 'Class and date required' });
+      }
+      const nowIst = getLocalTimestampIST();
+      const sessionId = String(raw.sessionId || '2026-27').trim();
+      const subject = String(raw.subject || 'All Foundational').trim().slice(0, 80);
+      const record = {
+        id: String(raw.id || `PRAC-${sessionId}-${date}-${className}-${subject}`).trim(),
+        sessionId,
+        date,
+        className: className.slice(0, 60),
+        subject,
+        readingDone: Boolean(raw.readingDone),
+        writingDone: Boolean(raw.writingDone),
+        mathsDone: Boolean(raw.mathsDone),
+        speakingDone: Boolean(raw.speakingDone),
+        note: String(raw.note || '').trim().slice(0, 300),
+        loggedBy: staff.name || 'Teacher',
+        loggedById: staff.userId || '',
+        updatedAt: nowIst,
+      };
+
+      flnProgressStore.practiceLogs = mergeFlnListById([record], flnProgressStore.practiceLogs);
+      saveFlnProgressCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveFlnPracticeLog',
+        record,
+        appsScriptUrl: targetUrl,
+      });
+      broadcastFlnUpdate('saveFlnPracticeLog');
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        snapshot: flnProgressStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save practice log' });
+    }
+  });
+
+  app.post('/api/fln-progress/weekly-behavior-batch', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || staff.portalType === 'driver') {
+        return res.status(401).json({ success: false, error: 'Staff authentication required' });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const rawRecords = Array.isArray(req.body?.records) ? req.body.records : [];
+      if (rawRecords.length === 0 || rawRecords.length > 250) {
+        return res.status(400).json({ success: false, error: 'Provide 1 to 250 weekly behavior records' });
+      }
+      const nowIst = getLocalTimestampIST();
+      const validRatings = new Set(['good', 'needs_attention', 'improved']);
+      const cleanRating = (v: any) => (validRatings.has(String(v || '')) ? String(v) : 'good');
+
+      const accepted = rawRecords
+        .filter((r: any) => r?.studentId && r?.weekKey)
+        .map((r: any) => {
+          const sessionId = String(r.sessionId || '2026-27').trim();
+          const weekKey = String(r.weekKey || '').trim().slice(0, 24);
+          const studentId = String(r.studentId || '').trim();
+          return {
+            id: String(r.id || `WBEH-${sessionId}-${weekKey}-${studentId}`).trim(),
+            sessionId,
+            weekKey,
+            weekLabel: String(r.weekLabel || weekKey).trim().slice(0, 80),
+            studentId,
+            studentName: String(r.studentName || '').trim().slice(0, 120),
+            className: String(r.className || '').trim().slice(0, 60),
+            rulePunctual: cleanRating(r.rulePunctual),
+            ruleCleanliness: cleanRating(r.ruleCleanliness),
+            ruleRespect: cleanRating(r.ruleRespect),
+            ruleResponsibility: cleanRating(r.ruleResponsibility),
+            ruleSafety: cleanRating(r.ruleSafety),
+            note: String(r.note || '').trim().slice(0, 300),
+            loggedBy: staff.name || 'Teacher',
+            loggedById: staff.userId || '',
+            updatedAt: nowIst,
+          };
+        });
+
+      if (accepted.length > 0) {
+        flnProgressStore.weeklyBehaviors = mergeFlnListById(accepted, flnProgressStore.weeklyBehaviors);
+        saveFlnProgressCache();
+      }
+
+      const gasResult = accepted.length > 0
+        ? await forwardToGoogleAppsScript({
+            action: 'saveFlnWeeklyBehaviorBatch',
+            records: accepted,
+            appsScriptUrl: targetUrl,
+          })
+        : { ok: true, error: undefined };
+      broadcastFlnUpdate('saveFlnWeeklyBehaviorBatch');
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        snapshot: flnProgressStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save weekly behavior' });
+    }
+  });
+
+  app.post('/api/fln-progress/spot-check', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && staff.effectiveRole !== 'admin')) {
+        return res.status(403).json({ success: false, error: 'Principal / Manager access required for Spot Check' });
+      }
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const raw = req.body?.record || req.body || {};
+      const className = String(raw.className || '').trim();
+      const date = String(raw.date || '').trim().slice(0, 10);
+      if (!className || !date) {
+        return res.status(400).json({ success: false, error: 'Class and date required' });
+      }
+      const nowIst = getLocalTimestampIST();
+      const sessionId = String(raw.sessionId || '2026-27').trim();
+      const parsedDuration = Number(raw.durationMinutes);
+      const durationMinutes = Number.isFinite(parsedDuration)
+        ? Math.min(180, Math.max(5, Math.round(parsedDuration)))
+        : 60;
+      const record = {
+        id: String(raw.id || `SPOT-${sessionId}-${date}-${Date.now().toString(36)}`).trim(),
+        sessionId,
+        date,
+        className: className.slice(0, 60),
+        teacherName: String(raw.teacherName || '').trim().slice(0, 120),
+        durationMinutes,
+        observedReadingWritingMaths: Boolean(raw.observedReadingWritingMaths),
+        booklessSpotCheckSummary: String(raw.booklessSpotCheckSummary || '').trim().slice(0, 500),
+        weakSkillNoted: String(raw.weakSkillNoted || '').trim().slice(0, 300),
+        nextStepNote: String(raw.nextStepNote || '').trim().slice(0, 400),
+        checkedBy: staff.name || 'Principal / Manager',
+        checkedById: staff.userId || '',
+        updatedAt: nowIst,
+      };
+
+      flnProgressStore.spotChecks = mergeFlnListById([record], flnProgressStore.spotChecks);
+      saveFlnProgressCache();
+
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveFlnSpotCheck',
+        record,
+        appsScriptUrl: targetUrl,
+      });
+      broadcastFlnUpdate('saveFlnSpotCheck');
+
+      return res.json({
+        success: true,
+        sheetSynced: gasResult.ok,
+        sheetError: gasResult.ok ? undefined : gasResult.error,
+        snapshot: flnProgressStore,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save spot check' });
+    }
+  });
+
   const EXAM_SEATING_CACHE_FILE = '/tmp/evs_exam_seating_plan.json';
   const EXAM_SEATING_HISTORY_FILE = '/tmp/evs_exam_seating_history.json';
   let examSeatingStore: {

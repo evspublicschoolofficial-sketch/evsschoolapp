@@ -257,6 +257,7 @@ export async function dualSyncWriteToSheet(params: {
   apiBody?: Record<string, any>;
   directPayload: Record<string, any>;
   overrideUrl?: string;
+  extraHeaders?: Record<string, string>;
 }): Promise<{
   serverOk: boolean;
   sheetSynced: boolean;
@@ -271,9 +272,11 @@ export async function dualSyncWriteToSheet(params: {
   try {
     const res = await fetch(params.apiPath, {
       method: params.method || 'POST',
+      credentials: 'include',
       headers: {
         ...(params.method !== 'DELETE' ? { 'Content-Type': 'application/json' } : {}),
         'x-apps-script-url': activeUrl,
+        ...(params.extraHeaders || {}),
       },
       body: params.method === 'DELETE' ? undefined : JSON.stringify({ ...(params.apiBody || {}), appsScriptUrl: activeUrl }),
       signal: AbortSignal.timeout(28000),

@@ -302,7 +302,8 @@
     overflow: visible !important;
   }
 
-  body.printing-performance-report #printable-performance-report-sheet {
+  body.printing-performance-report #printable-performance-report-sheet,
+  body.printing-fln-report #printable-fln-comparison-sheet {
     page: performance-landscape;
     position: static !important;
     width: 100% !important;
@@ -314,6 +315,40 @@
     page-break-inside: avoid;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  body.printing-fln-report header,
+  body.printing-fln-report footer,
+  body.printing-fln-report .no-print,
+  body.printing-fln-report *:not(#printable-fln-comparison-sheet):not(:has(#printable-fln-comparison-sheet)):not(#printable-fln-comparison-sheet *) {
+    display: none !important;
+  }
+
+  body.printing-fln-report,
+  body.printing-fln-report #root,
+  body.printing-fln-report #root *,
+  body.printing-fln-report main,
+  body.printing-fln-report main * {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  body.printing-fln-report,
+  body.printing-fln-report #root,
+  body.printing-fln-report #root > *,
+  body.printing-fln-report main,
+  body.printing-fln-report main > *,
+  body.printing-fln-report *:has(> #printable-fln-comparison-sheet),
+  body.printing-fln-report *:has(> * > #printable-fln-comparison-sheet) {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
   }
 
   body.printing-family-receipt * {
