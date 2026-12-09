@@ -4647,6 +4647,13 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         }
       }
 
+      if (process.env.VERCEL || process.env.VERCEL_ENV) {
+        await Promise.race([
+          forwardToGoogleAppsScript(telemetry).catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, 4500)),
+        ]);
+      }
+
       res.json({
         success: true,
         message: 'Location saved to server',

@@ -302,8 +302,7 @@
     overflow: visible !important;
   }
 
-  body.printing-performance-report #printable-performance-report-sheet,
-  body.printing-fln-report #printable-fln-comparison-sheet {
+  body.printing-performance-report #printable-performance-report-sheet {
     page: performance-landscape;
     position: static !important;
     width: 100% !important;
@@ -315,6 +314,23 @@
     page-break-inside: avoid;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  body.printing-fln-report #printable-fln-comparison-sheet {
+    page: performance-landscape;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.printing-fln-report #printable-fln-comparison-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   body.printing-fln-report header,

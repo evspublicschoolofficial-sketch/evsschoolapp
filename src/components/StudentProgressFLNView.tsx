@@ -43,6 +43,7 @@ import {
 } from '../utils/flnProgressHelper';
 import { normalizeClassToken, resolveStudentSection } from '../utils/classPerformanceReportHelper';
 import { getLocalDateYMD, getLocalTimestamp } from '../utils/localTime';
+import { CLIENT_TAB_ID, realtimeSync } from '../utils/realtimeSync';
 
 interface StudentProgressFLNViewProps {
   students: Student[];
@@ -102,26 +103,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const sessionOptions = useMemo(() => {
-    const base = [
-      { id: '2026-27', label: '2026-27 (90-दिवसीय अभियान)' },
-      { id: '2027-28', label: '2027-28 (पूर्ण वार्षिक सत्र)' },
-    ];
-    const fromCfg = (academicsConfig?.sessions || []).map((s) => ({
-      id: s.id,
-      label: s.name || s.id,
-    }));
-    const map = new Map<string, string>();
-    base.forEach((b) => map.set(b.id, b.label));
-    fromCfg.forEach((f) => {
-      if (f.id && !map.has(f.id)) map.set(f.id, f.label);
-    });
-    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
-  }, [academicsConfig]);
-
-  const [selectedSession, setSelectedSession] = useState<string>(
-    academicsConfig?.activeSessionId || '2026-27'
-  );
+  const selectedSession = academicsConfig?.activeSessionId || '2026-27';
   const cycleOptions = useMemo(() => getFlnCyclesForSession(selectedSession), [selectedSession]);
   const [selectedCycleId, setSelectedCycleId] = useState<string>('baseline');
 
@@ -250,6 +232,12 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
 
   useEffect(() => {
     loadSnapshot(false);
+    const unsub = realtimeSync.subscribe((evt) => {
+      if (evt.entity === 'fln_progress' && evt.originTabId !== CLIENT_TAB_ID) {
+        loadSnapshot(false);
+      }
+    });
+    return unsub;
   }, []);
 
   const availableSections = useMemo(() => {
@@ -541,6 +529,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
 
       setSnapshot(res.snapshot);
       setDraftsByStudent({});
+      realtimeSync.broadcastUpdate('fln_progress', 'assessments_batch');
       setStatusNotice({
         type: 'ok',
         text: res.sheetSynced
@@ -758,6 +747,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
       setSnapshot(res.snapshot);
       setEditingPlanStudentId(null);
       setEditingPlanText('');
+      realtimeSync.broadcastUpdate('fln_progress', 'action_plan');
       setStatusNotice({
         type: 'ok',
         text: `${row.insight.student.Student_Name} का 15-दिन उपाय (Action Plan) सहेजा गया।`,
@@ -836,6 +826,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
     try {
       const res = await saveFlnPracticeLogDualSync(rec);
       setSnapshot(res.snapshot);
+      realtimeSync.broadcastUpdate('fln_progress', 'practice_log');
       setStatusNotice({
         type: 'ok',
         text: `${getDisplayClassName(selectedClass)} का ${practiceDate} का 20–30 मिनट अभ्यास सहेजा गया।`,
@@ -962,6 +953,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
       const res = await saveFlnWeeklyBehaviorBatchDualSync(recordsToSave);
       setSnapshot(res.snapshot);
       setWeeklyBehaviorDrafts({});
+      realtimeSync.broadcastUpdate('fln_progress', 'weekly_behavior');
       setStatusNotice({
         type: 'ok',
         text: `${activeWeekInfo.weekLabel} के 5 व्यवहार नियम (${recordsToSave.length} विद्यार्थी) सहेजे गए।`,
@@ -1017,6 +1009,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
       setSpotBooklessSummary('');
       setSpotWeakSkill('');
       setSpotNextStep('');
+      realtimeSync.broadcastUpdate('fln_progress', 'spot_check');
       setStatusNotice({
         type: 'ok',
         text: `${getDisplayClassName(selectedClass)} का ${clampedMinutes}-मिनट Spot Check रिकॉर्ड सहेजा गया।`,
@@ -1173,21 +1166,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
         </div>
 
         {/* Selectors Row */}
-        <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">सत्र (Session)</label>
-            <select
-              value={selectedSession}
-              onChange={(e) => setSelectedSession(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium"
-            >
-              {sessionOptions.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
 
           {activeSubTab === 'assess' ? (
             <div>
