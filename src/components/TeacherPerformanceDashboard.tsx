@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalDateYMD, getLocalTimestamp } from '../utils/localTime';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   AcademicsConfigSnapshot,
   ExamMarkRecord,
@@ -554,7 +555,7 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
 
   // Complete 2-Way Google Apps Script Snippet (doGet + doPost for all 3 Tabs)
   const appsScriptCode = `// ============================================================
-// E.V.S. PUBLIC SCHOOL - 3 TABS 2-WAY SYNC (READ + WRITE + DELETE)
+// ${getSchoolConfig().schoolDisplayName} - 3 TABS 2-WAY SYNC (READ + WRITE + DELETE)
 // 1) अपने Code.gs में function doGet(e) के अंदर यह जोड़ें:
 // ============================================================
 /*
@@ -809,7 +810,7 @@ function handleDeleteRowById(ss, sheetName, id) {
           <div>
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider mb-3 shadow-md">
               <i className="fa-solid fa-crown text-amber-900"></i>
-              <span>E.V.S. Academic Excellence System</span>
+              <span>{getSchoolConfig().schoolShortName} Academic Excellence System</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
               <span>शिक्षक प्रदर्शन एवं मासिक लीडरबोर्ड</span>
@@ -1395,7 +1396,7 @@ function handleDeleteRowById(ss, sheetName, id) {
 
               <div className="max-w-3xl mx-auto text-center space-y-4">
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-500 to-amber-600 text-white font-black text-xs uppercase tracking-widest shadow-md">
-                  <span>👑 E.V.S. PUBLIC SCHOOL ANNUAL HONOUR 👑</span>
+                  <span>👑 {getSchoolConfig().schoolName} ANNUAL HONOUR 👑</span>
                 </div>
 
                 <h3 className="text-3xl sm:text-4xl font-extrabold text-[#0c2340] tracking-tight">
@@ -1731,14 +1732,30 @@ function handleDeleteRowById(ss, sheetName, id) {
                   <i className={`fa-solid ${copiedFullCode ? 'fa-check' : fullCodeLoading ? 'fa-spinner fa-spin' : 'fa-copy'}`}></i>
                   <span>{copiedFullCode ? '✅ पूरा Code.gs कॉपी हो गया!' : 'पूरा Code.gs कॉपी करें'}</span>
                 </button>
-                <a
-                  href="/EVS_Complete_Code.gs.txt"
-                  download="EVS_Code_gs.txt"
-                  className="px-4 py-2.5 bg-white hover:bg-slate-50 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-2"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const { GOOGLE_APPS_SCRIPT_CODE } = await import('../utils/busTrackingService');
+                      const blob = new Blob([GOOGLE_APPS_SCRIPT_CODE], { type: 'text/plain;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `${getSchoolConfig().schoolCode}_Complete_Code.gs.txt`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      URL.revokeObjectURL(url);
+                    } catch {
+                      setSyncStatus('⚠️ फाइल डाउनलोड नहीं हो सकी। कृपया "पूरा Code.gs कॉपी करें" बटन उपयोग करें।');
+                      setTimeout(() => setSyncStatus(null), 5000);
+                    }
+                  }}
+                  className="px-4 py-2.5 bg-white hover:bg-slate-50 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-2 cursor-pointer"
                 >
                   <i className="fa-solid fa-download"></i>
                   <span>फाइल डाउनलोड करें</span>
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -2133,7 +2150,7 @@ function handleDeleteRowById(ss, sheetName, id) {
 
             <div className="space-y-1">
               <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 block">
-                E.V.S. PUBLIC SCHOOL • CHILKANA SULTANPUR
+                {getSchoolConfig().schoolName} • {getSchoolConfig().schoolLocality.toUpperCase()}
               </span>
               <h3 className="text-2xl font-black text-[#0c2340]">
                 शिक्षक प्रदर्शन उत्कृष्टता प्रमाण-पत्र

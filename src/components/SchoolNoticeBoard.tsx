@@ -13,6 +13,7 @@ import {
 import { getAppsScriptUrl } from '../utils/busTrackingService';
 import { realtimeSync } from '../utils/realtimeSync';
 import { showDeviceNotification } from '../utils/notificationService';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface SchoolNoticeBoardProps {
   isManager?: boolean;
@@ -63,7 +64,7 @@ export const DEFAULT_SEED_NOTICES: SchoolNotice[] = [
     category: 'ptm',
     description: 'माह अक्टूबर की अभिभावक-शिक्षक संगोष्ठी आगामी शनिवार को प्रातः 09:00 बजे से दोपहर 12:30 बजे तक आयोजित होगी। सभी अभिभावकों से सादर अनुरोध है कि अपने पाल्य की प्रगति व व्यवहार पर चर्चा हेतु अनिवार्यतः उपस्थित हों।',
     targetClass: 'All',
-    issuedBy: 'ई.वी.एस. स्कूल प्रबंधन',
+    issuedBy: 'स्कूल प्रबंधन (School Management)',
     isPinned: false,
   },
   {
@@ -81,12 +82,14 @@ export const DEFAULT_SEED_NOTICES: SchoolNotice[] = [
 export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
   isManager = false,
   isTeacher = false,
-  schoolName = 'E.V.S. PUBLIC SCHOOL',
+  schoolName: schoolNameProp,
   onNoticeCountChange,
   notices: propNotices,
   onNoticesUpdate,
   className = '',
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const schoolName = schoolNameProp || schoolCfg.schoolName;
   const [internalNotices, setInternalNotices] = useState<SchoolNotice[]>(() => {
     try {
       const stored = localStorage.getItem('evs_school_notices');

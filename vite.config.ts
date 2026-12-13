@@ -4,35 +4,46 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig, Plugin } from 'vite';
 
-// Server-side in-memory live location store for cross-device synchronization
-const busLocationsCache: Record<string, any> = {
-  ecad7ddc: {
-    busId: 'ecad7ddc',
-    driverName: 'Amjad',
-    driverPhone: '9761081818',
-    currentLocationStr: '30.056038, 77.419096',
-    latitude: 30.056038,
-    longitude: 77.419096,
-    accuracy: 8,
-    speed: 0,
-    heading: 0,
-    lastUpdated: new Date().toISOString(),
-    status: 'running',
-  },
-  '756cedc0': {
-    busId: '756cedc0',
-    driverName: 'Amjad',
-    driverPhone: '9761081818',
-    currentLocationStr: '30.056038, 77.419096',
-    latitude: 30.056038,
-    longitude: 77.419096,
-    accuracy: 10,
-    speed: 0,
-    heading: 0,
-    lastUpdated: new Date().toISOString(),
-    status: 'running',
-  },
-};
+const BUILD_SCHOOL_CODE = String(process.env.VITE_SCHOOL_CODE || process.env.SCHOOL_CODE || 'EVS')
+  .trim()
+  .toUpperCase()
+  .replace(/[^A-Z0-9]/g, '')
+  .slice(0, 12) || 'EVS';
+const IS_CLEAN_TEMPLATE_BUILD =
+  String(process.env.VITE_CLEAN_TEMPLATE || process.env.CLEAN_TEMPLATE || '').toLowerCase() === 'true' ||
+  BUILD_SCHOOL_CODE !== 'EVS';
+
+// Server-side in-memory live location store for cross-device synchronization (dev fallback)
+const busLocationsCache: Record<string, any> = IS_CLEAN_TEMPLATE_BUILD
+  ? {}
+  : {
+      ecad7ddc: {
+        busId: 'ecad7ddc',
+        driverName: 'Amjad',
+        driverPhone: '9761081818',
+        currentLocationStr: '30.056038, 77.419096',
+        latitude: 30.056038,
+        longitude: 77.419096,
+        accuracy: 8,
+        speed: 0,
+        heading: 0,
+        lastUpdated: new Date().toISOString(),
+        status: 'running',
+      },
+      '756cedc0': {
+        busId: '756cedc0',
+        driverName: 'Amjad',
+        driverPhone: '9761081818',
+        currentLocationStr: '30.056038, 77.419096',
+        latitude: 30.056038,
+        longitude: 77.419096,
+        accuracy: 10,
+        speed: 0,
+        heading: 0,
+        lastUpdated: new Date().toISOString(),
+        status: 'running',
+      },
+    };
 
 function busTrackingApiPlugin(): Plugin {
   return {
@@ -142,15 +153,103 @@ function pwaBuildVersionPlugin(buildVersion: string, isBuild: boolean): Plugin {
         'utf-8'
       );
 
-      // 2. Stamp dist/sw.js CACHE_NAME so every GitHub/Cloud build triggers SW byte change
+      // 2. Stamp dist/sw.js CACHE_NAME & school branding so every build triggers SW byte change and matches school identity
+      const schoolName = String(process.env.VITE_SCHOOL_NAME || process.env.SCHOOL_NAME || 'E.V.S. PUBLIC SCHOOL').trim();
+      const schoolDisplayName = String(
+        process.env.VITE_SCHOOL_DISPLAY_NAME || process.env.SCHOOL_DISPLAY_NAME || schoolName || 'E.V.S. Public School'
+      ).trim();
+      const schoolLocality = String(
+        process.env.VITE_SCHOOL_LOCALITY || process.env.SCHOOL_LOCALITY || (BUILD_SCHOOL_CODE === 'EVS' ? 'चिलकाना सुल्तानपुर, सहारनपुर' : '')
+      ).trim();
+      const pwaShortName = String(
+        process.env.VITE_PWA_SHORT_NAME || process.env.PWA_SHORT_NAME || (BUILD_SCHOOL_CODE === 'EVS' ? 'EVS School' : `${BUILD_SCHOOL_CODE} School`)
+      ).trim();
+      const schoolPrefixLower = BUILD_SCHOOL_CODE.toLowerCase();
+
       const swPath = path.join(distDir, 'sw.js');
       if (fs.existsSync(swPath)) {
-        const rawSw = fs.readFileSync(swPath, 'utf-8');
-        const stampedSw = rawSw.replace(
+        let rawSw = fs.readFileSync(swPath, 'utf-8');
+        rawSw = rawSw.replace(
           /const CACHE_NAME\s*=\s*['"][^'"]+['"];/,
-          `const CACHE_NAME = 'evs-school-pwa-${buildVersion}';`
+          `const CACHE_NAME = '${schoolPrefixLower}-school-pwa-${buildVersion}';`
         );
-        fs.writeFileSync(swPath, stampedSw, 'utf-8');
+        rawSw = rawSw.replace(/E\.V\.S\. PUBLIC SCHOOL/g, schoolName);
+        rawSw = rawSw.replace(/evs-school-alert/g, `${schoolPrefixLower}-school-alert`);
+        rawSw = rawSw.replace(/evs-push-alert/g, `${schoolPrefixLower}-push-alert`);
+        fs.writeFileSync(swPath, rawSw, 'utf-8');
+      }
+
+      // 3. Stamp dist/index.html metadata & initial splash title for white-label deployments
+      const indexHtmlPath = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexHtmlPath)) {
+        let html = fs.readFileSync(indexHtmlPath, 'utf-8');
+        const portalTitle = `${schoolDisplayName} Portal`;
+        const portalDesc = `Official Web Portal for ${schoolDisplayName} featuring Parent Portal, Teacher Dashboard, Manager Dashboard, and Driver Portal with real-time GPS van tracking.`;
+        html = html.replace(/<title>[^<]*<\/title>/, `<title>${portalTitle}</title>`);
+        html = html.replace(
+          /<meta name="description" content="[^"]*"\s*\/>/,
+          `<meta name="description" content="${portalDesc.replace(/"/g, '&quot;')}" />`
+        );
+        html = html.replace(
+          /<meta property="og:title" content="[^"]*"\s*\/>/,
+          `<meta property="og:title" content="${portalTitle.replace(/"/g, '&quot;')}" />`
+        );
+        html = html.replace(
+          /<meta property="og:description" content="[^"]*"\s*\/>/,
+          `<meta property="og:description" content="${portalDesc.replace(/"/g, '&quot;')}" />`
+        );
+        html = html.replace(
+          /<meta name="apple-mobile-web-app-title" content="[^"]*"\s*\/>/,
+          `<meta name="apple-mobile-web-app-title" content="${pwaShortName.replace(/"/g, '&quot;')}" />`
+        );
+        html = html.replace(/E\.V\.S\. PUBLIC SCHOOL/g, schoolName);
+        if (schoolLocality) {
+          html = html.replace(/चिलकाना सुल्तानपुर, सहारनपुर/g, schoolLocality);
+        }
+        fs.writeFileSync(indexHtmlPath, html, 'utf-8');
+      }
+
+      // 4. Stamp dist/manifest.json & dist/manifest.webmanifest
+      for (const mf of ['manifest.json', 'manifest.webmanifest']) {
+        const mfPath = path.join(distDir, mf);
+        if (fs.existsSync(mfPath)) {
+          try {
+            const manifestObj = JSON.parse(fs.readFileSync(mfPath, 'utf-8'));
+            manifestObj.name = `${schoolDisplayName} Portal`;
+            manifestObj.short_name = pwaShortName;
+            manifestObj.description = `Official Web Portal for ${schoolDisplayName} featuring Parent Portal, Teacher Dashboard, Manager Dashboard, and Driver Portal with real-time GPS van tracking.`;
+            fs.writeFileSync(mfPath, JSON.stringify(manifestObj, null, 2), 'utf-8');
+          } catch {}
+        }
+      }
+
+      // 5. Stamp dist/.well-known/assetlinks.json if configured
+      const assetPkg = String(process.env.ASSETLINKS_PACKAGE_NAME || '').trim();
+      const assetSha = String(process.env.ASSETLINKS_SHA256 || '').trim();
+      if (assetPkg || assetSha) {
+        const assetPath = path.join(distDir, '.well-known', 'assetlinks.json');
+        fs.mkdirSync(path.dirname(assetPath), { recursive: true });
+        const fingerprints = assetSha
+          ? assetSha.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)
+          : ['REPLACE_WITH_YOUR_PWABUILDER_SHA256_FINGERPRINT'];
+        fs.writeFileSync(
+          assetPath,
+          JSON.stringify(
+            [
+              {
+                relation: ['delegate_permission/common.handle_all_urls'],
+                target: {
+                  namespace: 'android_app',
+                  package_name: assetPkg || 'com.evspublicschool.app',
+                  sha256_cert_fingerprints: fingerprints,
+                },
+              },
+            ],
+            null,
+            2
+          ),
+          'utf-8'
+        );
       }
     },
   };

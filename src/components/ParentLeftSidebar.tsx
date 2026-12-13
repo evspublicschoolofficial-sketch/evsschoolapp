@@ -1,4 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import {
+  getRequiredModuleForParentSection,
+  isModuleEnabled,
+  type SchoolLicenseState,
+} from '../config/licenseConfig';
 
 export type ParentSectionId =
   | 'overview'
@@ -148,6 +154,7 @@ interface ParentLeftSidebarProps {
   onRefreshData: () => void;
   isRefreshing: boolean;
   onOpenAppQrModal?: () => void;
+  license?: SchoolLicenseState;
   counts: {
     homeworkCount: number;
     incompleteTrackerCount: number;
@@ -166,6 +173,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
   onRefreshData,
   isRefreshing,
   onOpenAppQrModal,
+  license,
   counts,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -238,7 +246,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                 {currentLang === 'en' ? 'Parent Menu' : 'अभिभावक मेन्यू (Menu)'}
               </h2>
               <p className="text-[11px] text-blue-100/90 truncate">
-                {studentName || 'Student'} · E.V.S. Public School
+                {studentName || 'Student'} · {useSchoolConfig().schoolDisplayName}
               </p>
             </div>
           </div>
@@ -333,6 +341,8 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
               filteredItems.map((item) => {
                 const isActive = activeSection === item.id;
                 const badge = getBadgeLabel(item.id);
+                const reqMod = getRequiredModuleForParentSection(item.id);
+                const isLockedMod = !isModuleEnabled(license, reqMod);
                 return (
                   <button
                     key={item.id}
@@ -342,6 +352,8 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                     className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                       isActive
                         ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs'
+                        : isLockedMod
+                        ? 'bg-slate-50/70 hover:bg-amber-50/50 border-transparent hover:border-amber-200 text-slate-600'
                         : 'bg-white hover:bg-slate-50 border-transparent hover:border-slate-200 text-slate-900'
                     }`}
                   >
@@ -350,10 +362,12 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                         className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0 ${
                           isActive
                             ? 'bg-white/15 text-amber-300'
+                            : isLockedMod
+                            ? 'bg-slate-100 text-slate-500'
                             : `${item.accentBg} ${item.accentText}`
                         }`}
                       >
-                        <i className={item.iconClass} aria-hidden="true"></i>
+                        <i className={isLockedMod ? 'fa-solid fa-lock' : item.iconClass} aria-hidden="true"></i>
                       </span>
                       <div className="min-w-0">
                         <div className="font-bold text-xs sm:text-[13px] truncate">
@@ -368,14 +382,21 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                         </div>
                       </div>
                     </div>
-                    {badge && (
-                      <span
-                        className={`text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
-                          isActive ? 'text-amber-300' : 'text-slate-600'
-                        }`}
-                      >
-                        {badge}
+                    {isLockedMod ? (
+                      <span className="text-[11px] font-bold text-amber-700 whitespace-nowrap shrink-0 flex items-center gap-1">
+                        <i className="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
+                        <span>Pro</span>
                       </span>
+                    ) : (
+                      badge && (
+                        <span
+                          className={`text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                            isActive ? 'text-amber-300' : 'text-slate-600'
+                          }`}
+                        >
+                          {badge}
+                        </span>
+                      )
                     )}
                   </button>
                 );

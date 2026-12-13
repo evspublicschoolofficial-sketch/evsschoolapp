@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FeeCollectionRecord, Student } from '../types';
 import { getLocalDateYMD } from '../utils/localTime';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   buildFamilyGroups,
   buildFamilyWhatsappPaymentReceipt,
@@ -813,7 +814,7 @@ export const FamilyFeeCollectionModal: React.FC<FamilyFeeCollectionModalProps> =
                     <div className="text-[10px] font-black uppercase tracking-widest text-amber-700">
                       OFFICIAL COMBINED FAMILY FEE RECEIPT
                     </div>
-                    <h2 className="text-xl font-black text-[#0c2340]">E.V.S. PUBLIC SCHOOL</h2>
+                    <h2 className="text-xl font-black text-[#0c2340]">{getSchoolConfig().schoolName}</h2>
                     <p className="text-xs text-slate-600">
                       संयुक्त पारिवारिक शुल्क रसीद • बैच सं: <span className="font-mono font-bold">#{savedReceipt.batchReceiptId}</span>
                     </p>

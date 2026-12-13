@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { getLocalDateYMD } from '../utils/localTime';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   ResponsiveContainer,
   LineChart,
@@ -1431,8 +1432,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     const className = matchedStudent ? getClassName(matchedStudent.Class) : 'N/A';
     const parentMobile = String(matchedStudent?.Parent_Mobile || '').replace(/\D/g, '');
 
+    const schoolCfg = getSchoolConfig();
     const message =
-      `*ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)*\n` +
+      `*${schoolCfg.schoolName} (${schoolCfg.schoolDisplayName})*\n` +
       `*आधिकारिक फीस भुगतान रसीद (Official Fee Receipt)*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `📄 *रसीद सं:* ${fee.Receipt_Number || 'REC-N/A'}\n` +
@@ -1448,7 +1450,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       `💳 *भुगतान माध्यम:* ${fee.Payment_Mode || 'Cash'}\n` +
       `✍️ *प्राप्तकर्ता:* ${fee.Received_By || managerName}\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `_शुल्क भुगतान के लिए धन्यवाद। E.V.S. Public School_`;
+      `_शुल्क भुगतान के लिए धन्यवाद। ${schoolCfg.schoolDisplayName}_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl =
@@ -3621,7 +3623,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
                   const link = document.createElement('a');
                   link.href = URL.createObjectURL(blob);
-                  link.download = `EVS_UPI_Payments_Backup_${getLocalDateYMD()}.csv`;
+                  link.download = `${getSchoolConfig().schoolCode}_UPI_Payments_Backup_${getLocalDateYMD()}.csv`;
                   link.click();
                 }}
                 className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
@@ -5387,7 +5389,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
         onClose={() => setPrintingReceiptRecord(null)}
         student={printingReceiptRecord?.student}
         feeRecord={printingReceiptRecord?.fee}
-        schoolName="E.V.S. PUBLIC SCHOOL"
+        schoolName={getSchoolConfig().schoolName}
         managerName={managerName}
       />
 
@@ -5595,7 +5597,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     type="text"
                     value={upiSettingsForm.payeeName}
                     onChange={(e) => setUpiSettingsForm({ ...upiSettingsForm, payeeName: e.target.value })}
-                    placeholder="E.V.S. Public School"
+                    placeholder={getSchoolConfig().schoolDisplayName}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold outline-none focus:border-blue-900"
                   />
                 </div>

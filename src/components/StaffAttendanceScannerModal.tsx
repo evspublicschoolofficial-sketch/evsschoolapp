@@ -12,6 +12,8 @@ import {
   SchoolLocationConfig,
 } from '../utils/schoolLocationService';
 import { SchoolLocationModal } from './SchoolLocationModal';
+import { matchesCampusAttendanceQr } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface StaffAttendanceScannerModalProps {
   isOpen: boolean;
@@ -37,6 +39,8 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
   onCheckInSuccess,
   isManager = false,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const schoolDisplayName = schoolCfg.schoolDisplayName || schoolCfg.schoolName;
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -135,12 +139,12 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
     if (!payload) return false;
     const clean = payload.trim();
     if (clean === SCHOOL_CHECKIN_CODE) return true;
-    if (clean.includes('EVS-CAMPUS-ATTENDANCE')) return true;
-    if (clean.includes('evs-school-checkin')) return true;
+    if (matchesCampusAttendanceQr(clean, schoolCfg)) return true;
+    if (clean.includes('evs-school-checkin') || clean.includes('school-checkin')) return true;
     if (clean.toLowerCase().includes('attendance') && clean.toLowerCase().includes('school')) return true;
     try {
       const parsed = JSON.parse(clean);
-      if (parsed.protocol === 'evs-school-checkin' || parsed.type === 'STAFF_ATTENDANCE' || parsed.code === SCHOOL_CHECKIN_CODE) {
+      if (parsed.protocol === 'evs-school-checkin' || parsed.protocol === 'school-checkin' || parsed.type === 'STAFF_ATTENDANCE' || parsed.code === SCHOOL_CHECKIN_CODE) {
         return true;
       }
     } catch {}
@@ -246,7 +250,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
         lat: userCoords.lat,
         lng: userCoords.lng,
         radiusMeters: Math.max(schoolCoords.radiusMeters || 2500, 2500),
-        name: 'E.V.S. Public School (Campus Gate Calibrated)',
+        name: `${schoolDisplayName} (Campus Gate Calibrated)`,
         geofenceEnabled: true,
       }, currentUser.Name || (isManagerRole ? 'Manager' : 'Staff Calibration'));
 
@@ -777,7 +781,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                     स्कूल आगमन / चेक-इन (Check-In)
                   </h4>
                   <p className="text-xs text-emerald-700 mt-0.5 font-medium">
-                    E.V.S. Public School • उपस्थिति सत्यापन केंद्र
+                    {schoolDisplayName} • उपस्थिति सत्यापन केंद्र
                   </p>
                 </div>
               )}
@@ -910,7 +914,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                     : 'स्कूल चेक-इन सफलतापूर्वक दर्ज! 🎉'}
                 </h4>
                 <p className="text-sm font-semibold text-emerald-700 mt-1">
-                  समय: {successStatus.time} • E.V.S. Public School
+                  समय: {successStatus.time} • {schoolDisplayName}
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
                   {currentUser.Name} ({currentUser.Designation || 'Teacher'})

@@ -1,4 +1,4 @@
-// Decoupled Dynamic ETA Calculation Engine for EVS Public School Van Tracking
+// Decoupled Dynamic ETA Calculation Engine for School Van Tracking
 import {
   RouteStoppage,
   RouteConfig,
@@ -6,20 +6,24 @@ import {
   EtaCalculationResult,
 } from '../types/routeTracking';
 import { DEFAULT_SCHOOL_COORDS, stoppageDistanceFilter } from './busTrackingService';
+import { getSchoolConfig, isCleanTemplateMode } from '../config/schoolConfig';
 
 // Clean slate: Stoppages will be dynamically added by manager as auto travels along the route
 export const DEFAULT_ROUTE_STOPPAGES: RouteStoppage[] = [];
 
+const initialSchoolCfg = getSchoolConfig();
+const initialCleanMode = isCleanTemplateMode(initialSchoolCfg);
+
 export const DEFAULT_ROUTE_CONFIG: RouteConfig = {
   routeId: 'route-1',
-  routeName: 'रूट #1: चिलकाना - सुल्तानपुर - रामपुर मार्ग',
-  assignedBusId: 'ecad7ddc',
-  assignedDriver: 'Amjad (अमजद)',
+  routeName: initialCleanMode ? 'रूट #1 (Primary Van Route)' : 'रूट #1: चिलकाना - सुल्तानपुर - रामपुर मार्ग',
+  assignedBusId: initialCleanMode ? '' : 'ecad7ddc',
+  assignedDriver: initialCleanMode ? 'Driver' : 'Amjad (अमजद)',
   shift: 'morning',
   schoolOrigin: {
     lat: DEFAULT_SCHOOL_COORDS.lat,
     lng: DEFAULT_SCHOOL_COORDS.lng,
-    name: 'ई.वी.एस. पब्लिक स्कूल (E.V.S. Campus)',
+    name: `${initialSchoolCfg.schoolName} Campus`,
     address: DEFAULT_SCHOOL_COORDS.address,
   },
   stoppages: DEFAULT_ROUTE_STOPPAGES,

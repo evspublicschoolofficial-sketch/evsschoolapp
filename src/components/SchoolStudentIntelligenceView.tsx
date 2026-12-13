@@ -19,6 +19,7 @@ import {
 import { normalizeClassToken } from '../utils/classPerformanceReportHelper';
 import { getLocalTimestamp } from '../utils/localTime';
 import { logWhatsappAlertBackup } from '../utils/whatsappReminders';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface SchoolStudentIntelligenceViewProps {
   students: Student[];
@@ -94,6 +95,7 @@ export const SchoolStudentIntelligenceView: React.FC<SchoolStudentIntelligenceVi
   isManager,
   currentUser,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const [skillTags, setSkillTags] = useState<StudentSkillTagRecord[]>(() =>
     loadLocalStudentSkillTags()
   );
@@ -469,7 +471,7 @@ export const SchoolStudentIntelligenceView: React.FC<SchoolStudentIntelligenceVi
         : '';
 
     const msg =
-      `*E.V.S. PUBLIC SCHOOL — Academic Guidance Report*\n` +
+      `*${schoolCfg.schoolName} — Academic Guidance Report*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `*Assalamualaikum, Respected Parent,*\n\n` +
       `Please find the subject-wise and topic-wise learning progress for your ward:\n\n` +
@@ -483,7 +485,7 @@ export const SchoolStudentIntelligenceView: React.FC<SchoolStudentIntelligenceVi
       `\n_(कृपया घर पर कमज़ोर टॉपिक का नियमित अभ्यास कराएँ। किसी भी सहायता के लिए विद्यालय में संपर्क करें।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `_Warm Regards,_\n` +
-      `*Academic Office — E.V.S. Public School*`;
+      `*Academic Office — ${schoolCfg.schoolDisplayName}*`;
 
     logWhatsappAlertBackup({
       alertType: 'WhatsApp Alert',
@@ -633,7 +635,7 @@ export const SchoolStudentIntelligenceView: React.FC<SchoolStudentIntelligenceVi
         <div className="hidden print:flex items-center justify-between border-b-2 border-slate-800 pb-2 mb-3">
           <div>
             <h1 className="text-lg font-black text-slate-900">
-              E.V.S. Public School — Student Strength & Topic Focus List
+              {schoolCfg.schoolDisplayName} — Student Strength & Topic Focus List
             </h1>
             <p className="text-xs text-slate-600">
               Scope: {selectedClass === 'ALL' ? 'All Classes' : selectedClass} | Category: {categoryFilter} | Subject: {selectedSubjectKey} | Total Listed: {visibleProfiles.length}

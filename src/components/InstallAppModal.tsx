@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface InstallAppModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   isIOS: propIOS,
   isInAppBrowser: propInApp,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const [fallbackIOS, setFallbackIOS] = useState(false);
   const [fallbackInApp, setFallbackInApp] = useState(false);
   const [fallbackStandalone, setFallbackStandalone] = useState(false);
@@ -121,7 +123,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 App Installed! / ऐप पहले से इंस्टॉल है
               </h4>
               <p className="text-xs text-emerald-800">
-                You can open E.V.S. Public School Portal directly from your phone&apos;s home screen.
+                You can open {schoolCfg.schoolDisplayName} Portal directly from your phone&apos;s home screen.
                 <br />
                 यह ऐप आपकी होम स्क्रीन पर पहले से मौजूद है।
               </p>
@@ -315,7 +317,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-xs text-slate-500 font-bold">
             <i className="fa-solid fa-shield-halved text-emerald-600"></i>
-            <span>E.V.S. Public School App</span>
+            <span>{schoolCfg.schoolDisplayName} App</span>
           </div>
 
           <button

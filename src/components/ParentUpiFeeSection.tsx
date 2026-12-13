@@ -11,6 +11,7 @@ import {
   buildUpiIntentUri,
   compressReceiptImageFile,
 } from '../utils/upiFeeHelper';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 export interface FamilySiblingOption {
   student: Student;
@@ -62,6 +63,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
   externalPrefillAmount,
   externalPrefillEpoch,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const hasMultipleChildren = siblings.length > 1;
   const effectiveFamilyDue = useMemo(
     () =>
@@ -168,7 +170,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
         : `${student.Student_Name} Fee ${student.Student_ID}`;
     return buildUpiIntentUri({
       upiId: upiSettings.upiId,
-      payeeName: upiSettings.payeeName || 'E.V.S. Public School',
+      payeeName: upiSettings.payeeName || schoolCfg.defaultPayeeName || schoolCfg.schoolDisplayName,
       amount: numericAmount,
       note: noteText,
     });
@@ -402,7 +404,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
           {hasConfiguredUpi || upiSettings.staticQrImage ? (
             <>
               <div className="w-full flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-800">{upiSettings.payeeName || 'E.V.S. Public School'}</span>
+                <span className="font-bold text-slate-800">{upiSettings.payeeName || schoolCfg.defaultPayeeName || schoolCfg.schoolDisplayName}</span>
                 {upiSettings.bankName && (
                   <span className="text-[11px] font-semibold text-slate-500">{upiSettings.bankName}</span>
                 )}

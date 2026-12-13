@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { getLocalDateYMD } from '../utils/localTime';
 import { StudentRecordForScan } from './StudentQRScannerModal';
 import type { StudentBehaviorRecord } from '../types';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 export interface StudentBehaviorInput {
   Behavior_ID?: string;
@@ -58,6 +59,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
   getStudentPhoto = (_s?: any) => '',
   behaviorRecords = [],
 }) => {
+  const schoolCfg = useSchoolConfig();
   const todayStr = getLocalDateYMD();
 
   const [date, setDate] = useState<string>(todayStr);
@@ -179,7 +181,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
       if (!isPresent) {
         // WhatsApp message for Absent Student (No conduct details)
         msg =
-          `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
+          `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
           `*Assalamualaikum, Respected Parent,*\n\n` +
           `Please be informed that your ward *${student.Student_Name}* (ID: ${student.Student_ID || '—'}) has been marked *Absent* on *${date}*.\n\n` +
@@ -188,13 +190,13 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
           `\n_(किसी आवश्यक कारणवश अनुपस्थिति होने पर कृपया विद्यालय को सूचित करें।)_\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
           `_Warm Regards,_\n` +
-          `*${teacherName} — E.V.S. Public School*`;
+          `*${teacherName} — ${schoolCfg.schoolDisplayName}*`;
       } else {
         // WhatsApp message for Present Student with Conduct Breakdown
         const hygieneText = `${isBathed ? 'Bath: ✅' : 'Bath: ❌'} | ${uniformClean ? 'Uniform: ✅ Clean' : 'Uniform: ❌ Needs Care'} | ${nailsClean ? 'Nails: ✅ Clean' : 'Nails: ❌ Needs Trimming'}`;
 
         msg =
-          `*E.V.S. PUBLIC SCHOOL — Daily Conduct & Hygiene Report*\n` +
+          `*${schoolCfg.schoolName} — Daily Conduct & Hygiene Report*\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
           `*Assalamualaikum, Respected Parent,*\n\n` +
           `Please find today's conduct and hygiene update for your ward:\n\n` +
@@ -208,7 +210,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
           `\n_(बच्चे के उत्तम आचरण व स्वच्छता बनाए रखने में आपके सहयोग के लिए धन्यवाद।)_\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
           `_Warm Regards,_\n` +
-          `*${teacherName} — E.V.S. Public School*`;
+          `*${teacherName} — ${schoolCfg.schoolDisplayName}*`;
       }
 
       const encoded = encodeURIComponent(msg);

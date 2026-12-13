@@ -18,6 +18,7 @@ import {
   findHolidayForDate,
   subscribeSchoolHolidaysUpdates,
 } from '../utils/schoolHolidaysHelper';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface StaffAttendanceViewProps {
   currentUser: SchoolUser;
@@ -42,6 +43,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
   isLoading = false,
   isManager = false,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const [activeSubTab, setActiveSubTab] = useState<'my_attendance' | 'all_today' | 'history' | 'monthly_report'>(
     isManager ? 'all_today' : 'my_attendance'
   );
@@ -305,21 +307,25 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
           </div>
           <div className="space-y-0.5">
             <div className="font-black text-slate-900 flex flex-wrap items-center gap-2">
-              <span>EVS PUBLIC SCHOOL, Chilkana Sultanpur</span>
+              <span>{schoolCfg.schoolDisplayName}</span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                 आधिकारिक स्कूल लोकेशन
               </span>
             </div>
             <p className="text-[11px] text-slate-600 flex items-center gap-1">
               <i className="fa-solid fa-map-pin text-rose-500"></i>
-              <span>Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231</span>
+              <span>{schoolCfg.schoolAddress}</span>
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
           <a
-            href="https://maps.app.goo.gl/TCqvnXrQN2326Lpp6"
+            href={
+              schoolCfg.schoolCode === 'EVS'
+                ? 'https://maps.app.goo.gl/TCqvnXrQN2326Lpp6'
+                : `https://www.google.com/maps?q=${schoolCfg.campusLat},${schoolCfg.campusLng}`
+            }
             target="_blank"
             rel="noopener noreferrer"
             className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all"

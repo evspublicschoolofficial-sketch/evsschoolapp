@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalTimestamp } from '../utils/localTime';
 import { SchoolUser, StaffAttendanceRecord, SchoolHolidayRecord } from '../types';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   calculateStaffMonthlyStats,
   StaffMonthlyReport,
@@ -42,7 +43,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
   allStaffUsers = [],
   attendanceRecords = [],
   isManager = false,
-  schoolName = 'Eastern Valley School',
+  schoolName = getSchoolConfig().schoolName,
   defaultStaffId,
 }) => {
   // Current month string "YYYY-MM"
@@ -1410,7 +1411,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                             const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
                             const link = document.createElement('a');
                             link.href = URL.createObjectURL(blob);
-                            link.download = `EVS_Staff_Payroll_${selectedMonth}.csv`;
+                            link.download = `${getSchoolConfig().schoolCode}_Staff_Payroll_${selectedMonth}.csv`;
                             link.click();
                           }}
                           className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -1761,8 +1762,9 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
         const calc = calculateStaffMonthlySalary(paySlipStaff, cfg);
 
         const handleShareSalaryWhatsapp = () => {
+          const schoolCfg = getSchoolConfig();
           const msg =
-            `*E.V.S. PUBLIC SCHOOL — मासिक वेतन पर्ची (Salary Pay-Slip)*\n` +
+            `*${schoolCfg.schoolName} — मासिक वेतन पर्ची (Salary Pay-Slip)*\n` +
             `━━━━━━━━━━━━━━━━━━━━━━\n` +
             `🗓️ *माह:* ${paySlipStaff.monthName}\n` +
             `👤 *नाम:* ${paySlipStaff.name} (${paySlipStaff.designation})\n` +
@@ -1774,7 +1776,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
             `➖ *अनुपस्थिति / लेट कटौती:* -₹${calc.totalDeductions.toLocaleString('en-IN')}\n` +
             `✅ *शुद्ध देय वेतन (Net Payable):* *₹${calc.netPayable.toLocaleString('en-IN')}*\n` +
             `━━━━━━━━━━━━━━━━━━━━━━\n` +
-            `_सादर, लेखा व प्रबंधन कार्यालय — ई.वी.एस. पब्लिक स्कूल_`;
+            `_सादर, लेखा व प्रबंधन कार्यालय — ${schoolCfg.schoolDisplayName}_`;
           openWhatsappAlert(paySlipStaff.mobile, msg, {
             alertType: 'Staff Salary Slip',
             recipientType: 'Staff',

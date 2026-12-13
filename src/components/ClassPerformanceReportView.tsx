@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   AcademicsConfigSnapshot,
   ExamMarkRecord,
@@ -385,7 +386,7 @@ export const ClassPerformanceReportView: React.FC<ClassPerformanceReportViewProp
             </div>
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-amber-300 tracking-wide">
-                E.V.S. PUBLIC SCHOOL · Academic Analytics
+                {getSchoolConfig().schoolName} · Academic Analytics
               </div>
               <h2 className="text-base sm:text-lg font-black text-white leading-tight truncate">
                 Class Performance Report
@@ -829,7 +830,7 @@ export const ClassPerformanceReportView: React.FC<ClassPerformanceReportViewProp
                   </div>
 
                   <div className="mt-3 pt-2 border-t border-emerald-200/70 flex items-center justify-between text-[10px] text-emerald-900/80 font-semibold tabular-nums">
-                    <span>E.V.S. Public School · Official Class Report</span>
+                    <span>{getSchoolConfig().schoolDisplayName} · Official Class Report</span>
                     <span>Session {report.session}</span>
                   </div>
                 </div>

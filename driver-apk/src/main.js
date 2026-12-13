@@ -27,6 +27,16 @@ const el = {
   countVal: document.getElementById('countVal'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   sosBtn: document.getElementById('sosBtn'),
+  brandTitle: document.getElementById('brandTitle'),
+  brandSubtitle: document.getElementById('brandSubtitle'),
+};
+
+let appConfig = {
+  schoolName: 'E.V.S. Public School',
+  appName: 'EVS Driver GPS',
+  backgroundTitle: 'EVS Driver GPS चालू है',
+  serverUrl: '',
+  defaultBusId: '121212',
 };
 
 let driverProfile = null;
@@ -137,7 +147,11 @@ function renderUI() {
 async function transmitCoordinates(lat, lng, speedMs, accuracy, bearing, forcedStatus) {
   latestFix = { lat, lng, speedMs, accuracy, bearing };
 
-  const busId = String(el.busIdInput.value || '121212').trim() || '121212';
+  const busId = String(el.busIdInput.value || appConfig.defaultBusId || '').trim();
+  if (!busId) {
+    showError('कृपया वैन / बस नंबर (Bus ID) दर्ज करें।');
+    return;
+  }
   localStorage.setItem(STORAGE_BUS_KEY, busId);
 
   const speedKmh = typeof speedMs === 'number' && Number.isFinite(speedMs) && speedMs >= 0
@@ -215,6 +229,11 @@ function startHeartbeatLoop() {
 
 async function startTracking() {
   if (isTracking) return;
+  const busId = String(el.busIdInput.value || appConfig.defaultBusId || '').trim();
+  if (!busId) {
+    showError('कृपया ट्रैकिंग शुरू करने से पहले वैन / बस नंबर (Bus ID) दर्ज करें।');
+    return;
+  }
   showError('');
   isTracking = true;
   renderUI();
@@ -224,8 +243,8 @@ async function startTracking() {
     try {
       watcherId = await BackgroundGeolocation.addWatcher(
         {
-          backgroundMessage: 'वैन की लाइव लोकेशन स्कूल व अभिभावकों को भेजी जा रही है।',
-          backgroundTitle: 'EVS Driver GPS चालू है',
+          backgroundMessage: `${appConfig.schoolName}: वैन की लाइव लोकेशन स्कूल व अभिभावकों को भेजी जा रही है।`,
+          backgroundTitle: appConfig.backgroundTitle || `${appConfig.appName} चालू है`,
           requestPermissions: true,
           stale: false,
           distanceFilter: 0,
@@ -382,7 +401,7 @@ el.openSettingsBtn.addEventListener('click', async () => {
     try {
       await BackgroundGeolocation.openSettings();
     } catch (e) {
-      showError('सेटिंग्स सीधे नहीं खुल सकीं, कृपया फोन की Settings -> Apps -> EVS Driver GPS में जाएं।');
+      showError(`सेटिंग्स सीधे नहीं खुल सकीं, कृपया फोन की Settings -> Apps -> ${appConfig.appName} में जाएं।`);
     }
   } else {
     showError('यह बटन Android APK में काम करता है।');
@@ -396,14 +415,37 @@ el.sosBtn.addEventListener('click', () => {
     : '🚨 SOS Alert: बंद (चालू करने के लिए दबाएं)';
 });
 
+function applyBrandingUI() {
+  const appName = appConfig.appName || 'Driver GPS';
+  const schoolName = appConfig.schoolName || 'School Transport';
+  document.title = appName;
+  if (el.brandTitle) {
+    el.brandTitle.textContent =
+      appName === 'EVS Driver GPS' ? 'EVS Driver Background GPS' : appName;
+  }
+  if (el.brandSubtitle) {
+    el.brandSubtitle.textContent = `${schoolName} • स्क्रीन बंद होने पर भी लाइव वैन लोकेशन`;
+  }
+}
+
 async function init() {
   try {
     const cfgRes = await fetch('./config.json');
     const cfg = await cfgRes.json();
-    serverUrl = localStorage.getItem(STORAGE_SERVER_KEY) || cfg.serverUrl || '';
+    appConfig = {
+      schoolName: String(cfg.schoolName || appConfig.schoolName).trim(),
+      appName: String(cfg.appName || appConfig.appName).trim(),
+      backgroundTitle: String(cfg.backgroundTitle || `${cfg.appName || appConfig.appName} चालू है`).trim(),
+      serverUrl: String(cfg.serverUrl || '').trim(),
+      defaultBusId: cfg.defaultBusId !== undefined ? String(cfg.defaultBusId).trim() : '',
+    };
+    serverUrl = localStorage.getItem(STORAGE_SERVER_KEY) || appConfig.serverUrl || '';
     el.serverUrlInput.value = serverUrl;
-    el.busIdInput.value = localStorage.getItem(STORAGE_BUS_KEY) || cfg.defaultBusId || '121212';
+    const savedBusId = localStorage.getItem(STORAGE_BUS_KEY);
+    el.busIdInput.value = savedBusId !== null ? savedBusId : appConfig.defaultBusId;
   } catch {}
+
+  applyBrandingUI();
 
   try {
     const saved = localStorage.getItem(STORAGE_DRIVER_KEY);

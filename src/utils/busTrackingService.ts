@@ -2,36 +2,44 @@
 // Synchronizes with Google Sheets ("Bus_Tracking" & "Users") and real-time backend API
 import { RouteStoppage } from '../types/routeTracking';
 import { getLocalTimestamp } from './localTime';
+import { getSchoolConfig, getScopedStorageKey } from '../config/schoolConfig';
 
 export const SPREADSHEET_ID = '1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU';
-export const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbwVy51K14qu6IXipAZXP4NspFcAUHpLcYv8-zjhkYnBlUI17TzGi_KaJU9TRmNT8D5vvQ/exec';
+export const DEFAULT_API_URL = getSchoolConfig().defaultScriptUrl;
+
+const getAppsScriptStorageKey = () => {
+  const cfg = getSchoolConfig();
+  return cfg.schoolCode === 'EVS' ? 'evs_custom_apps_script_url' : getScopedStorageKey('custom_apps_script_url', cfg);
+};
 
 // Get active Google Apps Script URL (supports custom deployment URLs entered by user)
 export const getAppsScriptUrl = (): string => {
   try {
-    const custom = localStorage.getItem('evs_custom_apps_script_url');
+    const custom = localStorage.getItem(getAppsScriptStorageKey());
     if (custom && custom.trim().startsWith('https://script.google.com/macros/s/')) {
       return custom.trim();
     }
   } catch {}
-  return DEFAULT_API_URL;
+  return getSchoolConfig().defaultScriptUrl || DEFAULT_API_URL;
 };
 
 // Set custom Google Apps Script Web App URL and broadcast change
 export const setAppsScriptUrl = (newUrl: string): boolean => {
   try {
     const trimmed = (newUrl || '').trim();
+    const storageKey = getAppsScriptStorageKey();
+    const fallbackUrl = getSchoolConfig().defaultScriptUrl || DEFAULT_API_URL;
     if (!trimmed) {
-      localStorage.removeItem('evs_custom_apps_script_url');
+      localStorage.removeItem(storageKey);
       fetch('/api/apps-script-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: DEFAULT_API_URL }),
+        body: JSON.stringify({ url: fallbackUrl }),
       }).catch(() => {});
       return true;
     }
     if (trimmed.startsWith('https://script.google.com/macros/s/')) {
-      localStorage.setItem('evs_custom_apps_script_url', trimmed);
+      localStorage.setItem(storageKey, trimmed);
       fetch('/api/apps-script-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -71,13 +79,14 @@ export interface VanTelemetry {
   isLiveFromSheet?: boolean;
 }
 
-// School Campus Coordinates (EVS PUBLIC SCHOOL, Saharanpur Road, Chilkana Sultanpur)
+// School Campus Coordinates derived from central schoolConfig
+const _initialSchoolCfg = getSchoolConfig();
 export const DEFAULT_SCHOOL_COORDS = {
-  lat: 30.071520,
-  lng: 77.473969,
-  name: 'EVS PUBLIC SCHOOL, Chilkana Sultanpur',
-  address: 'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231',
-  mapsUrl: 'https://maps.app.goo.gl/TCqvnXrQN2326Lpp6',
+  lat: _initialSchoolCfg.campusLat,
+  lng: _initialSchoolCfg.campusLng,
+  name: _initialSchoolCfg.schoolDisplayName || _initialSchoolCfg.schoolName,
+  address: _initialSchoolCfg.schoolAddress,
+  mapsUrl: _initialSchoolCfg.campusMapsUrl,
 };
 
 // Parse coordinates string like "30.056038, 77.419096"
@@ -266,12 +275,12 @@ export const fetchTelemetryFromSharedApi = async (): Promise<Record<string, VanT
 
 // // Ready-to-copy Google Apps Script Code for Google Sheets (Code.gs)
 export const GOOGLE_APPS_SCRIPT_CODE = `// ============================================================
-// E.V.S. PUBLIC SCHOOL - GOOGLE APPS SCRIPT (Code.gs)
+// SCHOOL MANAGEMENT PORTAL - GOOGLE APPS SCRIPT (Code.gs)
 // Handles: Students, Homework, Fees, Behavior, & Bus Tracking
-// Spreadsheet ID: 1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU
+// Auto-connects to the active Google Spreadsheet
 // ============================================================
 
-var SPREADSHEET_ID = "1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU";
+var SPREADSHEET_ID = "";
 
 function getSpreadsheet() {
   try {
@@ -292,7 +301,7 @@ function getSpreadsheet() {
 function onOpen(e) {
   try {
     var ui = SpreadsheetApp.getUi();
-    ui.createMenu("🏫 EVS स्कूल ऑटोमेशन")
+    ui.createMenu("🏫 स्कूल ऑटोमेशन (School Automation)")
       .addItem("⚡ सभी आवश्यक टैब स्वतः बनाएं (Auto-Create All Tabs)", "setupAllRequiredSheets")
       .addItem("💾 फीचर 2, 5, 6 बैकअप टैब बनाएं (WhatsApp/Salary/UPI)", "menuCreateFeatureBackupTabs")
       .addItem("📋 फीस मास्टर टैब बनाएं (Create Fee_Master)", "menuCreateFeeMaster")
@@ -549,7 +558,6 @@ function setupAllRequiredSheetsSilently() {
   if (!busSheet) {
     busSheet = ss.insertSheet("Bus_Tracking");
     busSheet.appendRow(["Bus_ID", "Driver_Name", "Current_Location", "Last_Updated"]);
-    busSheet.appendRow(["ecad7ddc", "Amjad", "30.056038, 77.419096", Utilities.formatDate(new Date(), "Asia/Kolkata", "dd/MM/yyyy HH:mm:ss")]);
   }
   ensureFeatureBackupTabs(ss);
   seedExamDatesheetIfEmpty_(ss);
@@ -583,7 +591,6 @@ function setupAllRequiredSheets() {
   if (!findExistingSheet_(ss, ["Bus_Tracking", "Bus Tracking"])) {
     var busSheet = ss.insertSheet("Bus_Tracking");
     busSheet.appendRow(["Bus_ID", "Driver_Name", "Current_Location", "Last_Updated"]);
-    busSheet.appendRow(["ecad7ddc", "Amjad", "30.056038, 77.419096", Utilities.formatDate(new Date(), "Asia/Kolkata", "dd/MM/yyyy HH:mm:ss")]);
     created.push("Bus_Tracking");
   }
 
@@ -694,7 +701,6 @@ function doGet(e) {
     if (!sheet) {
       sheet = ss.insertSheet("Bus_Tracking");
       sheet.appendRow(["Bus_ID", "Driver_Name", "Current_Location", "Last_Updated"]);
-      sheet.appendRow(["ecad7ddc", "Amjad", "30.056038, 77.419096", Utilities.formatDate(new Date(), "Asia/Kolkata", "dd/MM/yyyy HH:mm:ss")]);
     }
     var data = sheet.getDataRange().getValues();
     return ContentService.createTextOutput(JSON.stringify(data))
@@ -1891,8 +1897,8 @@ function handleUpdateBusTracking(ss, data) {
     sheet.appendRow(["Bus_ID", "Driver_Name", "Current_Location", "Last_Updated"]);
   }
 
-  var busId = String(data.bus_id || data.busId || "ecad7ddc").trim();
-  var driverName = String(data.driver_name || data.driverName || "Amjad").trim();
+  var busId = String(data.bus_id || data.busId || "BUS1").trim();
+  var driverName = String(data.driver_name || data.driverName || "Driver").trim();
   var location = String(data.current_location || data.currentLocationStr || "").trim();
   
   // Current timestamp formatted in Indian Standard Time (IST)
@@ -3279,7 +3285,7 @@ function handleGetUpiSettings(ss) {
     status: "success",
     settings: {
       upiId: String(r[1] || ""),
-      payeeName: String(r[2] || "E.V.S. Public School"),
+      payeeName: String(r[2] || "School Office"),
       bankName: String(r[3] || ""),
       instructions: String(r[4] || ""),
       updatedAt: String(r[6] || "")
@@ -3298,7 +3304,7 @@ function handleSaveUpiSettings(ss, data) {
   var rowArr = [
     "SCHOOL_UPI",
     String(s.upiId || ""),
-    String(s.payeeName || "E.V.S. Public School"),
+    String(s.payeeName || "School Office"),
     String(s.bankName || ""),
     String(s.instructions || ""),
     (s.hasStaticQr || (s.staticQrImage && String(s.staticQrImage).length > 10)) ? "YES" : "NO",

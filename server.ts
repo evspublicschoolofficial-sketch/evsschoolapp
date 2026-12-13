@@ -53,9 +53,351 @@ function getLocalDateIST(d: Date = new Date()): string {
 const PORT = 3000;
 const SERVER_BOOT_AT = getLocalTimestampIST();
 const SERVER_BOOT_VERSION = `srv-${SERVER_BOOT_AT.replace(/[-: ]/g, '').slice(0, 14)}`;
-const TELEMETRY_CACHE_FILE = '/tmp/evs_bus_telemetry.json';
-const URL_CONFIG_FILE = '/tmp/evs_apps_script_url.txt';
-const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVy51K14qu6IXipAZXP4NspFcAUHpLcYv8-zjhkYnBlUI17TzGi_KaJU9TRmNT8D5vvQ/exec';
+
+const readServerEnv = (...keys: string[]): string => {
+  for (const k of keys) {
+    const v = process.env[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return '';
+};
+
+const SERVER_SCHOOL_CODE =
+  readServerEnv('SCHOOL_CODE', 'VITE_SCHOOL_CODE')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 12) || 'EVS';
+const SERVER_TMP_PREFIX = SERVER_SCHOOL_CODE.toLowerCase();
+const IS_CLEAN_TEMPLATE_SERVER =
+  readServerEnv('CLEAN_TEMPLATE', 'VITE_CLEAN_TEMPLATE').toLowerCase() === 'true' ||
+  SERVER_SCHOOL_CODE !== 'EVS';
+
+const TELEMETRY_CACHE_FILE = `/tmp/${SERVER_TMP_PREFIX}_bus_telemetry.json`;
+const URL_CONFIG_FILE = `/tmp/${SERVER_TMP_PREFIX}_apps_script_url.txt`;
+const SCHOOL_PROFILE_FILE = `/tmp/${SERVER_TMP_PREFIX}_school_profile.json`;
+const LICENSE_CACHE_FILE = `/tmp/${SERVER_TMP_PREFIX}_license_cache.json`;
+const FALLBACK_EVS_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbwVy51K14qu6IXipAZXP4NspFcAUHpLcYv8-zjhkYnBlUI17TzGi_KaJU9TRmNT8D5vvQ/exec';
+const DEFAULT_APPS_SCRIPT_URL =
+  readServerEnv('APPS_SCRIPT_URL', 'VITE_APPS_SCRIPT_URL') || FALLBACK_EVS_APPS_SCRIPT_URL;
+
+// =========================================================================
+// MASTER CONTROL LICENSE, TRIAL EXPIRY & MODULE SWITCHING (SERVER-SIDE ONLY)
+// =========================================================================
+type ServerModuleKey = 'fees' | 'vanTracking' | 'examsReports' | 'staffPayroll' | 'proAcademics';
+
+interface ServerLicenseState {
+  schoolId: string;
+  schoolName: string;
+  plan: 'Pro' | 'Basic' | 'Trial';
+  status: string;
+  expiryDate: string;
+  daysRemaining: number | null;
+  isLocked: boolean;
+  lockReason: 'none' | 'inactive' | 'expired' | 'suspended';
+  lockMessage: string;
+  modules: Record<ServerModuleKey, boolean>;
+  supportName: string;
+  supportPhone: string;
+  supportWhatsapp: string;
+  source: 'master_sheet' | 'env' | 'default_open';
+  checkedAt: string;
+}
+
+const SERVER_SCHOOL_ID = (
+  readServerEnv('SCHOOL_ID', 'VITE_SCHOOL_ID') ||
+  (SERVER_SCHOOL_CODE === 'EVS' ? 'SCH001' : SERVER_SCHOOL_CODE)
+).toUpperCase();
+
+const RAW_OWNER_TOOLS_ENV = readServerEnv('OWNER_TOOLS', 'ENABLE_OWNER_TOOLS');
+const SERVER_OWNER_TOOLS_ENABLED = RAW_OWNER_TOOLS_ENV
+  ? ['true', '1', 'yes', 'on', 'y'].includes(RAW_OWNER_TOOLS_ENV.toLowerCase())
+  : !IS_CLEAN_TEMPLATE_SERVER && SERVER_SCHOOL_CODE === 'EVS' && SERVER_SCHOOL_ID === 'SCH001';
+
+const MASTER_CONTROL_URL = readServerEnv('MASTER_CONTROL_URL');
+const MASTER_CONTROL_SECRET = readServerEnv('MASTER_CONTROL_SECRET');
+
+function sanitizeMasterControlUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'script.google.com') {
+      return parsed.pathname.startsWith('/macros/s/') ? parsed.toString() : '';
+    }
+    if (host === 'script.googleusercontent.com') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function parseBoolEnv(val: string, fallback: boolean): boolean {
+  const s = String(val || '').trim().toLowerCase();
+  if (!s) return fallback;
+  if (['true', '1', 'yes', 'on', 'y'].includes(s)) return true;
+  if (['false', '0', 'no', 'off', 'n'].includes(s)) return false;
+  return fallback;
+}
+
+function parseDateDaysRemainingIST(expiryDateStr: string): number | null {
+  const clean = String(expiryDateStr || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return null;
+  const todayIST = getLocalDateIST();
+  const [ey, em, ed] = clean.split('-').map(Number);
+  const [ty, tm, td] = todayIST.split('-').map(Number);
+  const expMs = Date.UTC(ey, em - 1, ed);
+  const todayMs = Date.UTC(ty, tm - 1, td);
+  if (!Number.isFinite(expMs) || !Number.isFinite(todayMs)) return null;
+  return Math.round((expMs - todayMs) / (24 * 60 * 60 * 1000));
+}
+
+function normalizeLicensePlan(rawPlan: string): 'Pro' | 'Basic' | 'Trial' {
+  const lower = String(rawPlan || '').trim().toLowerCase();
+  if (lower.includes('trial') || lower.includes('demo')) return 'Trial';
+  if (lower.includes('basic') || lower.includes('free') || lower.includes('starter')) return 'Basic';
+  return 'Pro';
+}
+
+function buildEnvFallbackLicense(): ServerLicenseState {
+  const envPlan = readServerEnv('LICENSE_PLAN');
+  const envStatus = readServerEnv('LICENSE_STATUS') || 'Active';
+  const envExpiry = readServerEnv('LICENSE_EXPIRY_DATE');
+  const hasAnyEnvRule = Boolean(
+    envPlan ||
+      readServerEnv('LICENSE_STATUS') ||
+      envExpiry ||
+      readServerEnv('MODULE_FEES') ||
+      readServerEnv('MODULE_VAN_TRACKING') ||
+      readServerEnv('MODULE_EXAMS_REPORTS') ||
+      readServerEnv('MODULE_STAFF_PAYROLL') ||
+      readServerEnv('MODULE_PRO_ACADEMICS')
+  );
+
+  const plan = normalizeLicensePlan(envPlan || 'Pro');
+  const baseUnlockByPlan = plan !== 'Basic';
+  const modules: Record<ServerModuleKey, boolean> = {
+    fees: parseBoolEnv(readServerEnv('MODULE_FEES'), baseUnlockByPlan),
+    vanTracking: parseBoolEnv(readServerEnv('MODULE_VAN_TRACKING'), baseUnlockByPlan),
+    examsReports: parseBoolEnv(readServerEnv('MODULE_EXAMS_REPORTS'), baseUnlockByPlan),
+    staffPayroll: parseBoolEnv(readServerEnv('MODULE_STAFF_PAYROLL'), baseUnlockByPlan),
+    proAcademics: parseBoolEnv(readServerEnv('MODULE_PRO_ACADEMICS'), baseUnlockByPlan),
+  };
+
+  const daysRemaining = parseDateDaysRemainingIST(envExpiry);
+  const statusLower = envStatus.trim().toLowerCase();
+  let isLocked = false;
+  let lockReason: ServerLicenseState['lockReason'] = 'none';
+  if (statusLower === 'suspended') {
+    isLocked = true;
+    lockReason = 'suspended';
+  } else if (['inactive', 'locked', 'disabled', 'cancelled', 'canceled'].includes(statusLower)) {
+    isLocked = true;
+    lockReason = 'inactive';
+  } else if (daysRemaining !== null && daysRemaining < 0) {
+    isLocked = true;
+    lockReason = 'expired';
+  }
+
+  return {
+    schoolId: SERVER_SCHOOL_ID,
+    schoolName: readServerEnv('SCHOOL_DISPLAY_NAME', 'SCHOOL_NAME', 'VITE_SCHOOL_DISPLAY_NAME', 'VITE_SCHOOL_NAME') || '',
+    plan,
+    status: envStatus,
+    expiryDate: envExpiry ? envExpiry.slice(0, 10) : '',
+    daysRemaining,
+    isLocked,
+    lockReason,
+    lockMessage: '',
+    modules,
+    supportName: readServerEnv('SUPPORT_NAME') || 'App Admin Support',
+    supportPhone: readServerEnv('SUPPORT_PHONE'),
+    supportWhatsapp: readServerEnv('SUPPORT_WHATSAPP') || readServerEnv('SUPPORT_PHONE'),
+    source: hasAnyEnvRule ? 'env' : 'default_open',
+    checkedAt: getLocalTimestampIST(),
+  };
+}
+
+let cachedLicenseState: { fetchedAtMs: number; license: ServerLicenseState } | null = null;
+try {
+  if (fs.existsSync(LICENSE_CACHE_FILE)) {
+    const rawLic = JSON.parse(fs.readFileSync(LICENSE_CACHE_FILE, 'utf-8'));
+    if (rawLic?.license && rawLic?.license?.schoolId === SERVER_SCHOOL_ID) {
+      cachedLicenseState = rawLic;
+    }
+  }
+} catch {}
+
+async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerLicenseState> {
+  const nowMs = Date.now();
+  if (!forceRefresh && cachedLicenseState && nowMs - cachedLicenseState.fetchedAtMs < 45_000) {
+    return cachedLicenseState.license;
+  }
+
+  const fallback = buildEnvFallbackLicense();
+  const safeControlUrl = sanitizeMasterControlUrl(MASTER_CONTROL_URL);
+  if (!safeControlUrl) {
+    cachedLicenseState = { fetchedAtMs: nowMs, license: fallback };
+    return fallback;
+  }
+
+  try {
+    const url = new URL(safeControlUrl);
+    url.searchParams.set('action', 'getSchoolLicense');
+    url.searchParams.set('schoolId', SERVER_SCHOOL_ID);
+    url.searchParams.set('_t', String(nowMs));
+    if (MASTER_CONTROL_SECRET) {
+      url.searchParams.set('secret', MASTER_CONTROL_SECRET);
+    }
+
+    const res = await fetch(url.toString(), {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(6500),
+    });
+    if (res.ok) {
+      const data: any = await res.json().catch(() => null);
+      if (data?.success && data?.found && data?.license) {
+        const raw = data.license;
+        const plan = normalizeLicensePlan(String(raw.plan || fallback.plan));
+        const status = String(raw.status || 'Active').trim() || 'Active';
+        const expiryDate = String(raw.expiryDate || '').trim().slice(0, 10);
+        const daysRemaining = parseDateDaysRemainingIST(expiryDate);
+        const statusLower = status.toLowerCase();
+
+        let isLocked = false;
+        let lockReason: ServerLicenseState['lockReason'] = 'none';
+        if (statusLower === 'suspended') {
+          isLocked = true;
+          lockReason = 'suspended';
+        } else if (['inactive', 'locked', 'disabled', 'cancelled', 'canceled'].includes(statusLower)) {
+          isLocked = true;
+          lockReason = 'inactive';
+        } else if (daysRemaining !== null && daysRemaining < 0) {
+          isLocked = true;
+          lockReason = 'expired';
+        }
+
+        const modRaw = raw.modules || {};
+        const defaultModVal = plan !== 'Basic';
+        const resolved: ServerLicenseState = {
+          schoolId: String(raw.schoolId || SERVER_SCHOOL_ID).toUpperCase(),
+          schoolName: String(raw.schoolName || fallback.schoolName || '').trim(),
+          plan,
+          status,
+          expiryDate,
+          daysRemaining,
+          isLocked,
+          lockReason,
+          lockMessage: String(raw.lockMessage || '').trim(),
+          modules: {
+            fees: typeof modRaw.fees === 'boolean' ? modRaw.fees : defaultModVal,
+            vanTracking: typeof modRaw.vanTracking === 'boolean' ? modRaw.vanTracking : defaultModVal,
+            examsReports: typeof modRaw.examsReports === 'boolean' ? modRaw.examsReports : defaultModVal,
+            staffPayroll: typeof modRaw.staffPayroll === 'boolean' ? modRaw.staffPayroll : defaultModVal,
+            proAcademics: typeof modRaw.proAcademics === 'boolean' ? modRaw.proAcademics : defaultModVal,
+          },
+          supportName: fallback.supportName,
+          supportPhone: fallback.supportPhone,
+          supportWhatsapp: fallback.supportWhatsapp,
+          source: 'master_sheet',
+          checkedAt: getLocalTimestampIST(),
+        };
+
+        cachedLicenseState = { fetchedAtMs: nowMs, license: resolved };
+        try {
+          fs.writeFileSync(LICENSE_CACHE_FILE, JSON.stringify(cachedLicenseState), 'utf-8');
+        } catch {}
+        return resolved;
+      }
+    }
+  } catch (err: any) {
+    console.warn('[MasterControl] Fetch failed, using cached/fallback license:', err?.message || err);
+    if (cachedLicenseState?.license) {
+      return cachedLicenseState.license;
+    }
+  }
+
+  cachedLicenseState = { fetchedAtMs: nowMs, license: fallback };
+  return fallback;
+}
+
+const buildServerSchoolProfileFromEnv = () => {
+  const schoolName = readServerEnv('SCHOOL_NAME', 'VITE_SCHOOL_NAME') || 'E.V.S. PUBLIC SCHOOL';
+  const schoolDisplayName =
+    readServerEnv('SCHOOL_DISPLAY_NAME', 'VITE_SCHOOL_DISPLAY_NAME') || schoolName || 'E.V.S. Public School';
+  const schoolShortName =
+    readServerEnv('SCHOOL_SHORT_NAME', 'VITE_SCHOOL_SHORT_NAME') ||
+    (SERVER_SCHOOL_CODE === 'EVS' ? 'E.V.S.' : SERVER_SCHOOL_CODE);
+  const schoolAddress =
+    readServerEnv('SCHOOL_ADDRESS', 'VITE_SCHOOL_ADDRESS') ||
+    'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231';
+  const schoolLocality = readServerEnv('SCHOOL_LOCALITY', 'VITE_SCHOOL_LOCALITY') || 'Chilkana Sultanpur';
+  const schoolPhone = readServerEnv('SCHOOL_PHONE', 'VITE_SCHOOL_PHONE') || '';
+  const schoolLogoUrl = readServerEnv('SCHOOL_LOGO_URL', 'VITE_SCHOOL_LOGO_URL') || '/icon.svg';
+  const latParsed = Number(readServerEnv('SCHOOL_LAT', 'VITE_SCHOOL_LAT'));
+  const lngParsed = Number(readServerEnv('SCHOOL_LNG', 'VITE_SCHOOL_LNG'));
+  const radiusParsed = Number(readServerEnv('SCHOOL_RADIUS_METERS', 'VITE_SCHOOL_RADIUS_METERS'));
+  const campusLat = Number.isFinite(latParsed) && latParsed !== 0 ? latParsed : 30.07152;
+  const campusLng = Number.isFinite(lngParsed) && lngParsed !== 0 ? lngParsed : 77.473969;
+  const campusRadiusMeters = Number.isFinite(radiusParsed) && radiusParsed > 0 ? radiusParsed : 4000;
+  const campusMapsUrl =
+    readServerEnv('SCHOOL_MAPS_URL', 'VITE_SCHOOL_MAPS_URL') ||
+    `https://www.google.com/maps?q=${campusLat},${campusLng}`;
+  const defaultPayeeName = readServerEnv('SCHOOL_UPI_NAME', 'VITE_SCHOOL_UPI_NAME') || schoolDisplayName;
+  const pwaShortName =
+    readServerEnv('PWA_SHORT_NAME', 'VITE_PWA_SHORT_NAME') ||
+    (SERVER_SCHOOL_CODE === 'EVS' ? 'EVS School' : `${SERVER_SCHOOL_CODE} School`);
+  const apkAppName =
+    readServerEnv('APK_APP_NAME', 'VITE_APK_APP_NAME') || `${SERVER_SCHOOL_CODE} Driver GPS`;
+  const apkPackageId =
+    readServerEnv('APK_PACKAGE_ID', 'VITE_APK_PACKAGE_ID') ||
+    (SERVER_SCHOOL_CODE === 'EVS'
+      ? 'com.evspublicschool.driver'
+      : `com.school.${SERVER_SCHOOL_CODE.toLowerCase()}.driver`);
+
+  return {
+    schoolName,
+    schoolDisplayName,
+    schoolShortName,
+    schoolCode: SERVER_SCHOOL_CODE,
+    schoolAddress,
+    schoolLocality,
+    schoolPhone,
+    schoolLogoUrl,
+    campusLat,
+    campusLng,
+    campusRadiusMeters,
+    campusMapsUrl,
+    defaultPayeeName,
+    pwaShortName,
+    defaultScriptUrl: DEFAULT_APPS_SCRIPT_URL,
+    cleanTemplate: IS_CLEAN_TEMPLATE_SERVER,
+    ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED,
+    apkAppName,
+    apkPackageId,
+  };
+};
+
+const getServerSchoolProfile = () => {
+  const base = buildServerSchoolProfileFromEnv();
+  try {
+    if (fs.existsSync(SCHOOL_PROFILE_FILE)) {
+      const saved = JSON.parse(fs.readFileSync(SCHOOL_PROFILE_FILE, 'utf-8'));
+      if (saved && typeof saved === 'object') {
+        return {
+          ...base,
+          ...saved,
+          ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED,
+        };
+      }
+    }
+  } catch {}
+  return base;
+};
 
 let currentAppsScriptUrl = DEFAULT_APPS_SCRIPT_URL;
 try {
@@ -80,8 +422,11 @@ try {
   console.warn('Could not read telemetry cache file:', e);
 }
 
-// Pre-seed real coordinates for Bus 121212 (Amjad) from Google Sheet
-if (!liveTelemetryStore['121212'] || liveTelemetryStore['121212'].currentLocationStr === '30.078676, 77.469929') {
+// Pre-seed real coordinates for EVS primary bus ONLY when not running in Clean Template mode
+if (
+  !IS_CLEAN_TEMPLATE_SERVER &&
+  (!liveTelemetryStore['121212'] || liveTelemetryStore['121212'].currentLocationStr === '30.078676, 77.469929')
+) {
   liveTelemetryStore['121212'] = {
     busId: '121212',
     driverName: 'Amjad',
@@ -2268,11 +2613,134 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
+      schoolId: SERVER_SCHOOL_ID,
+      ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED,
       timestamp: getLocalTimestampIST(),
       buses: Object.keys(liveTelemetryStore),
-      appsScriptUrl: currentAppsScriptUrl,
+      ...(SERVER_OWNER_TOOLS_ENABLED ? { appsScriptUrl: currentAppsScriptUrl } : {}),
       wsClients: clients.size,
     });
+  });
+
+  // Master Control License Status (never leaks MASTER_CONTROL_URL or secrets)
+  app.get('/api/license-status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const license = await resolveServerLicenseStatus(forceRefresh);
+    return res.json({ success: true, license });
+  });
+
+  // Server-Side License & Module Enforcement Middleware
+  const LICENSE_EXEMPT_API_PATHS = new Set([
+    '/api/health',
+    '/api/app-version',
+    '/api/version',
+    '/api/school-config',
+    '/api/license-status',
+    '/api/auth/logout',
+    '/api/auth/session',
+  ]);
+
+  function getRequiredModuleForApiMutation(req: express.Request): ServerModuleKey | null {
+    const p = req.path || '';
+    if (p.startsWith('/api/bus-tracking') || p.startsWith('/api/route-stops')) return 'vanTracking';
+    if (
+      p.startsWith('/api/exam-marks') ||
+      p.startsWith('/api/report-cards') ||
+      p.startsWith('/api/hall-pass') ||
+      p.startsWith('/api/exam-seating')
+    ) {
+      return 'examsReports';
+    }
+    if (p.startsWith('/api/staff-attendance') || p.startsWith('/api/staff-salary')) {
+      return 'staffPayroll';
+    }
+    if (
+      p.startsWith('/api/teacher-performance') ||
+      p.startsWith('/api/syllabus-tracker') ||
+      p.startsWith('/api/weekly-tests') ||
+      p.startsWith('/api/academics-config') ||
+      p.startsWith('/api/teacher-period-proposals') ||
+      p.startsWith('/api/teacher-assignments') ||
+      p.startsWith('/api/student-skill-tags') ||
+      p.startsWith('/api/fln-progress') ||
+      p.startsWith('/api/parent-reviews') ||
+      p.startsWith('/api/ai-parent-review-draft')
+    ) {
+      return 'proAcademics';
+    }
+    if (
+      p.startsWith('/api/fee-recovery') ||
+      p.startsWith('/api/upi-payments') ||
+      p.startsWith('/api/upi-settings') ||
+      p.startsWith('/api/fee-promises') ||
+      p.startsWith('/api/fee-waivers') ||
+      p.startsWith('/api/deleted-receipts')
+    ) {
+      return 'fees';
+    }
+    if (p === '/api/forward-apps-script') {
+      let bodyObj: any = req.body;
+      if (typeof bodyObj === 'string') {
+        try {
+          bodyObj = JSON.parse(bodyObj);
+        } catch {}
+      }
+      const action = String(bodyObj?.action || '').trim();
+      if (
+        ['addFee', 'editFee', 'deleteFee', 'reverseFeeReceipt', 'saveFeeWaiver', 'updateFeeWaiver', 'addFeePromise', 'updateFeePromiseStatus', 'saveFeeRecoveryConfig', 'saveFeeRecoveryFollowup', 'saveFeeRecoveryInstallments'].includes(action)
+      ) {
+        return 'fees';
+      }
+      if (action === 'updateBusTracking' || action === 'saveRouteStops') return 'vanTracking';
+      if (['recordStaffAttendance', 'addStaffAttendance', 'saveStaffSalaryConfig', 'saveStaffSalaryPayroll'].includes(action)) {
+        return 'staffPayroll';
+      }
+      if (['saveExamMarks', 'saveReportCardMeta', 'saveHallPassConfig', 'saveExamSeatingPlan', 'saveExamDatesheet'].includes(action)) {
+        return 'examsReports';
+      }
+      if (
+        ['saveAcademicsConfig', 'saveTeacherPerformance', 'saveWeeklyTest', 'saveSyllabusTracker', 'addParentReview', 'saveTeacherPeriodProposal', 'saveTeacherAssignment'].includes(action)
+      ) {
+        return 'proAcademics';
+      }
+    }
+    return null;
+  }
+
+  app.use('/api', async (req, res, next) => {
+    const fullPath = `/api${req.path === '/' ? '' : req.path}`;
+    if (LICENSE_EXEMPT_API_PATHS.has(fullPath)) {
+      return next();
+    }
+    try {
+      const lic = await resolveServerLicenseStatus(false);
+      if (lic.isLocked) {
+        return res.status(403).json({
+          success: false,
+          code: 'LICENSE_LOCKED',
+          reason: lic.lockReason,
+          error:
+            lic.lockMessage ||
+            (lic.lockReason === 'expired'
+              ? 'इस विद्यालय का ट्रायल / लाइसेंस समाप्त हो गया है। पुनः सक्रिय करने के लिए एडमिन से संपर्क करें।'
+              : 'इस विद्यालय का पोर्टल अस्थायी रूप से लॉक है। एडमिन से संपर्क करें।'),
+        });
+      }
+
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+        const reqMod = getRequiredModuleForApiMutation(req);
+        if (reqMod && lic.modules[reqMod] === false) {
+          return res.status(403).json({
+            success: false,
+            code: 'MODULE_LOCKED',
+            moduleKey: reqMod,
+            error: 'यह Pro फीचर आपके वर्तमान प्लान में लॉक है। अपग्रेड के लिए एडमिन से संपर्क करें।',
+          });
+        }
+      }
+    } catch {}
+    return next();
   });
 
   // Live App Version endpoint for installed PWA + GitHub update detection
@@ -2366,11 +2834,17 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     res.json({ url: currentAppsScriptUrl, isDefault: currentAppsScriptUrl === DEFAULT_APPS_SCRIPT_URL });
   });
 
-  // Update Google Apps Script URL
+  // Update Google Apps Script URL (Owner Mode only)
   app.post('/api/apps-script-url', (req, res) => {
     try {
       if (!verifyMutationOriginOrHeader(req)) {
         return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      if (!SERVER_OWNER_TOOLS_ENABLED) {
+        return res.status(403).json({
+          success: false,
+          error: 'Apps Script URL परिवर्तन केवल App Owner मोड में अनुमत है।',
+        });
       }
       const newUrl = String(req.body?.url || '').trim();
       if (!newUrl || newUrl === DEFAULT_APPS_SCRIPT_URL) {
@@ -2535,17 +3009,21 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     return assignments;
   };
 
-  const DEFAULT_SCHOOL_LOCATION = {
-    lat: 30.078676,
-    lng: 77.469929,
-    radiusMeters: 4000,
-    name: 'EVS PUBLIC SCHOOL, Chilkana Sultanpur',
-    address: 'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231',
-    mapsUrl: 'https://maps.app.goo.gl/TCqvnXrQN2326Lpp6',
-    geofenceEnabled: true,
-    updated_at: getLocalTimestampIST(),
-    updated_by: 'School Location Registered',
+  const buildDefaultSchoolLocation = () => {
+    const prof = getServerSchoolProfile();
+    return {
+      lat: prof.campusLat,
+      lng: prof.campusLng,
+      radiusMeters: prof.campusRadiusMeters || 4000,
+      name: prof.schoolDisplayName || prof.schoolName,
+      address: prof.schoolAddress,
+      mapsUrl: prof.campusMapsUrl,
+      geofenceEnabled: true,
+      updated_at: getLocalTimestampIST(),
+      updated_by: 'School Location Registered',
+    };
   };
+  const DEFAULT_SCHOOL_LOCATION = buildDefaultSchoolLocation();
 
   const DEFAULT_SCHOOL_SHIFT_SETTINGS = {
     schoolOpeningTime: '08:00 AM',
@@ -2621,25 +3099,27 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   };
 
   const getSchoolLocation = () => {
+    const fallback = buildDefaultSchoolLocation();
     try {
       if (fs.existsSync(SCHOOL_LOCATION_FILE)) {
-        return { ...DEFAULT_SCHOOL_LOCATION, ...JSON.parse(fs.readFileSync(SCHOOL_LOCATION_FILE, 'utf-8')) };
+        return { ...fallback, ...JSON.parse(fs.readFileSync(SCHOOL_LOCATION_FILE, 'utf-8')) };
       }
     } catch (e) {
       console.warn('Error reading school location file:', e);
     }
-    return DEFAULT_SCHOOL_LOCATION;
+    return fallback;
   };
 
   const saveSchoolLocation = (body: any) => {
     const current = getSchoolLocation();
+    const prof = getServerSchoolProfile();
     const updated = {
       lat: typeof body.lat === 'number' ? body.lat : current.lat,
       lng: typeof body.lng === 'number' ? body.lng : current.lng,
       radiusMeters: typeof body.radiusMeters === 'number' ? body.radiusMeters : current.radiusMeters,
-      name: body.name || current.name || 'EVS PUBLIC SCHOOL, Chilkana Sultanpur',
-      address: body.address || current.address || 'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231',
-      mapsUrl: body.mapsUrl || current.mapsUrl || 'https://maps.app.goo.gl/TCqvnXrQN2326Lpp6',
+      name: body.name || current.name || prof.schoolDisplayName,
+      address: body.address || current.address || prof.schoolAddress,
+      mapsUrl: body.mapsUrl || current.mapsUrl || prof.campusMapsUrl,
       geofenceEnabled: body.geofenceEnabled !== undefined ? Boolean(body.geofenceEnabled) : current.geofenceEnabled,
       updated_at: getLocalTimestampIST(),
       updated_by: body.updated_by || 'Manager',
@@ -2649,6 +3129,78 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     } catch (e) {
       console.warn('Error writing school location file:', e);
     }
+    return updated;
+  };
+
+  const saveServerSchoolProfile = (body: any) => {
+    const current = getServerSchoolProfile();
+    const latNum = Number(body?.campusLat);
+    const lngNum = Number(body?.campusLng);
+    const radiusNum = Number(body?.campusRadiusMeters);
+    const nextCode = SERVER_OWNER_TOOLS_ENABLED
+      ? String(body?.schoolCode || current.schoolCode || 'EVS')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 12) || current.schoolCode
+      : current.schoolCode;
+    const updated = {
+      ...current,
+      schoolName: String(body?.schoolName || current.schoolName).trim(),
+      schoolDisplayName: String(body?.schoolDisplayName || body?.schoolName || current.schoolDisplayName).trim(),
+      schoolShortName: String(body?.schoolShortName || current.schoolShortName).trim(),
+      schoolCode: nextCode,
+      schoolAddress: String(body?.schoolAddress || current.schoolAddress).trim(),
+      schoolLocality: String(body?.schoolLocality || current.schoolLocality).trim(),
+      schoolPhone: typeof body?.schoolPhone === 'string' ? body.schoolPhone.trim() : current.schoolPhone,
+      schoolLogoUrl: String(body?.schoolLogoUrl || current.schoolLogoUrl).trim(),
+      campusLat: Number.isFinite(latNum) && latNum !== 0 ? latNum : current.campusLat,
+      campusLng: Number.isFinite(lngNum) && lngNum !== 0 ? lngNum : current.campusLng,
+      campusRadiusMeters: Number.isFinite(radiusNum) && radiusNum > 0 ? radiusNum : current.campusRadiusMeters,
+      campusMapsUrl: String(body?.campusMapsUrl || current.campusMapsUrl).trim(),
+      defaultPayeeName: String(body?.defaultPayeeName || current.defaultPayeeName).trim(),
+      pwaShortName: String(body?.pwaShortName || current.pwaShortName).trim(),
+      defaultScriptUrl: SERVER_OWNER_TOOLS_ENABLED
+        ? String(body?.defaultScriptUrl || current.defaultScriptUrl).trim()
+        : current.defaultScriptUrl,
+      cleanTemplate: SERVER_OWNER_TOOLS_ENABLED
+        ? typeof body?.cleanTemplate === 'boolean'
+          ? body.cleanTemplate
+          : current.cleanTemplate
+        : current.cleanTemplate,
+      ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED,
+      apkAppName: SERVER_OWNER_TOOLS_ENABLED
+        ? String(body?.apkAppName || current.apkAppName).trim()
+        : current.apkAppName,
+      apkPackageId: SERVER_OWNER_TOOLS_ENABLED
+        ? String(body?.apkPackageId || current.apkPackageId).trim()
+        : current.apkPackageId,
+      updatedAt: getLocalTimestampIST(),
+      updatedBy: String(body?.updatedBy || 'Manager').trim(),
+    };
+    try {
+      fs.writeFileSync(SCHOOL_PROFILE_FILE, JSON.stringify(updated, null, 2), 'utf-8');
+    } catch (e) {
+      console.warn('Error writing school profile file:', e);
+    }
+    if (
+      SERVER_OWNER_TOOLS_ENABLED &&
+      body?.defaultScriptUrl &&
+      String(body.defaultScriptUrl).startsWith('https://script.google.com/macros/s/')
+    ) {
+      currentAppsScriptUrl = String(body.defaultScriptUrl).trim();
+      try {
+        fs.writeFileSync(URL_CONFIG_FILE, currentAppsScriptUrl, 'utf-8');
+      } catch {}
+    }
+    saveSchoolLocation({
+      lat: updated.campusLat,
+      lng: updated.campusLng,
+      radiusMeters: updated.campusRadiusMeters,
+      name: updated.schoolDisplayName,
+      address: updated.schoolAddress,
+      mapsUrl: updated.campusMapsUrl,
+      updated_by: updated.updatedBy,
+    });
     return updated;
   };
 
@@ -3259,7 +3811,20 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     res.json({ success: true, records: list });
   });
 
-  // Endpoints for School Campus GPS Location
+  // Endpoints for School Campus GPS Location & Central School Profile
+  app.get('/api/school-config', (_req, res) => {
+    res.json({ success: true, config: getServerSchoolProfile() });
+  });
+
+  app.post('/api/school-config', (req, res) => {
+    try {
+      const updated = saveServerSchoolProfile(req.body || {});
+      res.json({ success: true, config: updated });
+    } catch (e: any) {
+      res.status(500).json({ success: false, error: e?.message || 'Failed to save school config' });
+    }
+  });
+
   app.get('/api/school-location', (_req, res) => {
     res.json(getSchoolLocation());
   });
@@ -9841,8 +10406,37 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     }
   });
 
+  // Dynamic Web App Manifest routes reflecting configured school branding
+  app.get(['/manifest.json', '/manifest.webmanifest'], (_req, res) => {
+    const prof = getServerSchoolProfile();
+    res.setHeader('Content-Type', 'application/manifest+json');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      id: '/',
+      name: `${prof.schoolDisplayName} Portal`,
+      short_name: prof.pwaShortName,
+      description: `Official Web Portal for ${prof.schoolDisplayName} featuring Parent Portal, Teacher Dashboard, Manager Dashboard, and Driver Portal with real-time GPS van tracking.`,
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      orientation: 'portrait',
+      background_color: '#0c2340',
+      theme_color: '#0c2340',
+      categories: ['education', 'productivity', 'utilities'],
+      icons: [
+        { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    });
+  });
+
   app.get('/.well-known/assetlinks.json', (_req, res) => {
-    const pkgName = String(process.env.ASSETLINKS_PACKAGE_NAME || 'com.evspublicschool.app').trim() || 'com.evspublicschool.app';
+    const prof = getServerSchoolProfile();
+    const pkgName =
+      String(process.env.ASSETLINKS_PACKAGE_NAME || '').trim() ||
+      (prof.schoolCode === 'EVS' ? 'com.evspublicschool.app' : `com.school.${prof.schoolCode.toLowerCase()}.app`);
     const rawSha = String(process.env.ASSETLINKS_SHA256 || '').trim();
     if (rawSha) {
       const fingerprints = rawSha
@@ -9947,7 +10541,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
             const row = data[i];
             if (Array.isArray(row) && row[0]) {
               const busId = String(row[0]).trim();
-              const driverName = String(row[1] || 'Amjad').trim();
+              const driverName = String(row[1] || 'Driver').trim();
               const locStr = String(row[2] || '').trim();
               const lastUpdated = String(row[3] || '').trim();
 
@@ -10000,7 +10594,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
                     const telemetry = {
                       busId,
                       driverName,
-                      driverPhone: existing?.driverPhone || '9761081818',
+                      driverPhone: existing?.driverPhone || '',
                       currentLocationStr: locStr,
                       latitude: lat,
                       longitude: lng,

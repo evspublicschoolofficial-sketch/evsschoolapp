@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExamTermType, FeeCollectionRecord, HallPassCardLayout, HallPassConfig, HallPassDatesheetRow, SchoolUser, Student } from '../types';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   chunkIntoPages,
   computeStudentHallPassEligibility,
@@ -21,6 +22,7 @@ import { HallPassCard } from './HallPassCard';
 import { HallPassDatesheetCard } from './HallPassDatesheetCard';
 import { generateAndDownloadHallPassPdf, HallPassPdfMode } from '../utils/hallPassPdfGenerator';
 import { GoogleSheetSyncModal } from './GoogleSheetSyncModal';
+import { isOwnerToolsEnabled } from '../config/schoolConfig';
 import { ExamSeatingPlanView } from './ExamSeatingPlanView';
 
 interface HallPassManagerViewProps {
@@ -381,8 +383,9 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
     if (!mobile) return;
     const examTitle = getExamDisplayTitle(config.examType, config.customExamTitle);
     const rollText = item.student.Roll_Number ? ` (Roll No: ${item.student.Roll_Number})` : '';
+    const schoolCfg = getSchoolConfig();
     const msg =
-      `*E.V.S. PUBLIC SCHOOL — Admit Card / Hall Pass Notice*\n` +
+      `*${schoolCfg.schoolName} — Admit Card / Hall Pass Notice*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `*Assalamualaikum, Respected Parent,*\n\n` +
       `The Hall Pass / Admit Card for *${examTitle}* is scheduled to be issued for your ward *${item.student.Student_Name}*${rollText} (ID: ${item.student.Student_ID}).\n\n` +
@@ -391,7 +394,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
       `_(कृपया परीक्षा से पहले बकाया शुल्क जमा कराएं ताकि एडमिट कार्ड समय पर जारी किया जा सके।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `_Warm Regards,_\n` +
-      `*Examination & Accounts Office — E.V.S. Public School*`;
+      `*Examination & Accounts Office — ${schoolCfg.schoolDisplayName}*`;
     openWhatsappAlert(mobile, msg, {
       alertType: 'Fee Due Reminder',
       recipientType: 'Parent',
@@ -495,7 +498,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
           students={students}
           config={config}
           getClassName={getClassName}
-          onOpenSheetSetup={() => setShowSheetSetupModal(true)}
+          onOpenSheetSetup={isOwnerToolsEnabled() ? () => setShowSheetSetupModal(true) : undefined}
           userRole="manager"
           currentUserName={managerName}
           users={users}
@@ -1226,10 +1229,12 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
         </>
       )}
 
-      <GoogleSheetSyncModal
-        isOpen={showSheetSetupModal}
-        onClose={() => setShowSheetSetupModal(false)}
-      />
+      {isOwnerToolsEnabled() && (
+        <GoogleSheetSyncModal
+          isOpen={showSheetSetupModal}
+          onClose={() => setShowSheetSetupModal(false)}
+        />
+      )}
     </div>
   );
 };

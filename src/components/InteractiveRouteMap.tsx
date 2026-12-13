@@ -82,8 +82,8 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
   isSchoolPinMode = false,
   onToggleSchoolPinMode,
   focusedStoppage,
-  driverName = 'Amjad',
-  driverPhone = '9761081818',
+  driverName = 'Driver',
+  driverPhone = '',
 }) => {
   const mapWrapperRef = useRef<HTMLDivElement | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);

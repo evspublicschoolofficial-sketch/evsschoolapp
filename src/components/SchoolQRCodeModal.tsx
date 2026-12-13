@@ -1,5 +1,7 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
 import QRCode from 'qrcode';
+import { getCampusQrPrefix, getSchoolConfig } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface SchoolQRCodeModalProps {
   isOpen: boolean;
@@ -8,10 +10,10 @@ interface SchoolQRCodeModalProps {
   campusName?: string;
 }
 
-export const SCHOOL_CHECKIN_CODE = 'EVS-CAMPUS-ATTENDANCE-2026';
+export const SCHOOL_CHECKIN_CODE = `${getCampusQrPrefix(getSchoolConfig())}-2026`;
 export const SCHOOL_QR_PAYLOAD = JSON.stringify({
   protocol: 'evs-school-checkin',
-  school: 'E.V.S. PUBLIC SCHOOL',
+  school: getSchoolConfig().schoolName,
   code: SCHOOL_CHECKIN_CODE,
   type: 'STAFF_ATTENDANCE',
   campus: 'Main Gate & Reception',
@@ -21,9 +23,25 @@ export const SCHOOL_QR_PAYLOAD = JSON.stringify({
 export const SchoolQRCodeModal: React.FC<SchoolQRCodeModalProps> = ({
   isOpen,
   onClose,
-  schoolName = 'E.V.S. PUBLIC SCHOOL',
+  schoolName: schoolNameProp,
   campusName = 'Main Campus & Gate Reception',
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const schoolName = schoolNameProp || schoolCfg.schoolName;
+  const checkinCode = `${getCampusQrPrefix(schoolCfg)}-2026`;
+  const qrPayload = useMemo(
+    () =>
+      JSON.stringify({
+        protocol: 'evs-school-checkin',
+        school: schoolName,
+        code: checkinCode,
+        type: 'STAFF_ATTENDANCE',
+        campus: 'Main Gate & Reception',
+        valid: true,
+      }),
+    [schoolName, checkinCode]
+  );
+
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<string>('');
@@ -50,7 +68,7 @@ export const SchoolQRCodeModal: React.FC<SchoolQRCodeModalProps> = ({
 
   // Generate QR Code data URL
   useEffect(() => {
-    QRCode.toDataURL(SCHOOL_QR_PAYLOAD, {
+    QRCode.toDataURL(qrPayload, {
       width: 480,
       margin: 2,
       color: {
@@ -61,7 +79,7 @@ export const SchoolQRCodeModal: React.FC<SchoolQRCodeModalProps> = ({
     })
       .then((url) => setQrDataUrl(url))
       .catch((err) => console.error('Failed to generate School QR:', err));
-  }, []);
+  }, [qrPayload]);
 
   if (!isOpen) return null;
 
@@ -70,7 +88,7 @@ export const SchoolQRCodeModal: React.FC<SchoolQRCodeModalProps> = ({
   };
 
   const handleCopyCode = () => {
-    navigator.clipboard?.writeText(SCHOOL_CHECKIN_CODE);
+    navigator.clipboard?.writeText(checkinCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

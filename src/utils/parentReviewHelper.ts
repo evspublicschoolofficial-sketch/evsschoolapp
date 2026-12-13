@@ -57,8 +57,8 @@ export const SURVEY_QUESTIONS: SurveyQuestionConfig[] = [
   {
     id: 'q_recommend',
     topic: 'संपूर्ण संतुष्टि व सिफारिश',
-    questionHi: 'क्या आप अन्य अभिभावकों को भी E.V.S. Public School में दाखिले की सलाह देंगे?',
-    questionEn: 'Would you happily recommend E.V.S. Public School to other parents?',
+    questionHi: 'क्या आप अन्य अभिभावकों को भी हमारे विद्यालय में दाखिले की सलाह देंगे?',
+    questionEn: 'Would you happily recommend our school to other parents?',
     icon: 'fa-award',
   },
 ];
@@ -487,43 +487,48 @@ export function compressReviewPhoto(file: File, maxDim = 360, quality = 0.72): P
   });
 }
 
+import { getSchoolConfig as _getReviewSchoolConfig } from '../config/schoolConfig';
+
 export function buildWhatsappReviewInviteMessage(
   parentName?: string,
   studentName?: string,
   googleReviewLink?: string
 ): string {
+  const cfg = _getReviewSchoolConfig();
   const greeting = parentName
     ? `*Assalamualaikum, Respected ${parentName},*`
     : '*Assalamualaikum, Respected Parent,*';
   const childLine = studentName
     ? `Your feedback as the parent of *${studentName}* is truly valuable to us.`
-    : 'Your feedback as a valued member of the E.V.S. Public School family means a great deal to us.';
+    : `Your feedback as a valued member of the ${cfg.schoolDisplayName} family means a great deal to us.`;
   const linkBlock = googleReviewLink?.trim()
     ? `\n\n📍 *Share your 5-Star Review on Google:*\n${googleReviewLink.trim()}`
     : '';
 
   return (
-    `*E.V.S. PUBLIC SCHOOL — Parent Feedback Request*\n` +
+    `*${cfg.schoolName} — Parent Feedback Request*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `${greeting}\n\n` +
     `${childLine}\n\n` +
     `We kindly request 30 seconds of your time to share your experience via *Parent Portal → "Review Us"* or by replying to this message on:\n` +
     `1️⃣ Improvement in your child's studies & handwriting\n` +
     `2️⃣ Teachers' guidance & School Portal experience\n` +
-    `3️⃣ Whether you would recommend E.V.S. Public School to other parents${linkBlock}\n\n` +
+    `3️⃣ Whether you would recommend ${cfg.schoolDisplayName} to other parents${linkBlock}\n\n` +
     `_(आपके बहुमूल्य सुझाव हमें बच्चों की शिक्षा को और बेहतर बनाने की प्रेरणा देते हैं।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `_Warm Regards,_\n` +
-    `*Principal & Management — E.V.S. Public School*`
+    `*Principal & Management — ${cfg.schoolDisplayName}*`
   );
 }
 
 export function buildSocialMarketingCaption(review: ParentReviewRecord): string {
+  const cfg = _getReviewSchoolConfig();
   const stars = '⭐'.repeat(Math.min(5, Math.max(1, review.rating)));
   const parentTitle = review.parentName || (review.fatherName ? `श्री ${review.fatherName}` : 'अभिभावक');
   const studentMeta = [review.studentName, review.className].filter(Boolean).join(' · ');
+  const tagSlug = (cfg.schoolCode || 'School').replace(/[^a-zA-Z0-9]/g, '');
 
-  return `${stars} *अभिभावक विश्वास — E.V.S. Public School* ${stars}\n\n"${review.reviewText}"\n\n— *${parentTitle}*${studentMeta ? ` (${studentMeta})` : ''}\n\n🎓 *Admissions Open (Session 2026-27)* | Play Group to Class 8th\n✅ अनुभवी शिक्षक · डिजिटल लाइव ऐप · सुरक्षित वैन ट्रैकिंग\n📍 Saharanpur Road, Chilkana Sultanpur (UP)\n\n#EVSPublicSchool #ParentTestimonial #AdmissionsOpen #BestSchoolChilkana`;
+  return `${stars} *अभिभावक विश्वास — ${cfg.schoolDisplayName}* ${stars}\n\n"${review.reviewText}"\n\n— *${parentTitle}*${studentMeta ? ` (${studentMeta})` : ''}\n\n🎓 *Admissions Open (Session 2026-27)* | Play Group to Class 8th\n✅ अनुभवी शिक्षक · डिजिटल लाइव ऐप · सुरक्षित वैन ट्रैकिंग\n📍 ${cfg.schoolAddress}\n\n#${tagSlug}School #ParentTestimonial #AdmissionsOpen`;
 }
 
 function drawRoundedRectPath(
@@ -643,21 +648,22 @@ export async function generateTestimonialPosterDataUrl(
   drawRoundedRectPath(ctx, 72, 68, 72, 72, 18);
   ctx.fill();
 
+  const schoolCfg = _getReviewSchoolConfig();
   ctx.fillStyle = '#0C2340';
   ctx.font = '800 32px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('EVS', 108, 105);
+  ctx.fillText((schoolCfg.schoolCode || 'SCH').slice(0, 4), 108, 105);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = textHeading;
   ctx.font = '800 36px "Plus Jakarta Sans", "Noto Sans Devanagari", sans-serif';
-  ctx.fillText('E.V.S. PUBLIC SCHOOL', 164, 100);
+  ctx.fillText(schoolCfg.schoolName, 164, 100);
 
   ctx.fillStyle = textSub;
   ctx.font = '600 21px "Plus Jakarta Sans", "Noto Sans Devanagari", sans-serif';
-  ctx.fillText('Chilkana Sultanpur, Saharanpur · English Medium', 164, 132);
+  ctx.fillText(`${schoolCfg.schoolLocality || 'Campus'} · English Medium`, 164, 132);
 
   // Top-right Editorial Label
   ctx.fillStyle = isNavy ? 'rgba(229, 160, 13, 0.16)' : 'rgba(12, 35, 64, 0.08)';
@@ -779,7 +785,7 @@ export async function generateTestimonialPosterDataUrl(
     ctx.fillStyle = '#0C2340';
     drawRoundedRectPath(ctx, avatarX, avatarY, avatarSize, avatarSize, 22);
     ctx.fill();
-    const displayInitial = (review.parentName || review.studentName || 'EVS')
+    const displayInitial = (review.parentName || review.studentName || schoolCfg.schoolCode || 'SC')
       .trim()
       .slice(0, 2)
       .toUpperCase();
@@ -841,7 +847,7 @@ export async function generateTestimonialPosterDataUrl(
   ctx.font = '600 21px "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif';
   ctx.fillText(
     options.schoolPhone
-      ? `📞 संपर्क: ${options.schoolPhone}  ·  Saharanpur Road, Chilkana Sultanpur`
+      ? `📞 संपर्क: ${options.schoolPhone}  ·  ${schoolCfg.schoolLocality || schoolCfg.schoolAddress}`
       : '✨ अनुभवी शिक्षक  ·  डिजिटल होमवर्क व फीस ऐप  ·  सुरक्षित लाइव बस ट्रैकिंग',
     104,
     footerY + 86
@@ -855,12 +861,13 @@ export async function downloadTestimonialPosterPng(
   options: PosterGeneratorOptions = {}
 ): Promise<string> {
   const dataUrl = await generateTestimonialPosterDataUrl(review, options);
+  const cfg = _getReviewSchoolConfig();
   const a = document.createElement('a');
   const safeName = (review.parentName || review.studentName || 'parent')
     .replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, '_')
     .slice(0, 28);
   a.href = dataUrl;
-  a.download = `EVS_Review_Poster_${safeName || 'Card'}.png`;
+  a.download = `${cfg.schoolCode || 'School'}_Review_Poster_${safeName || 'Card'}.png`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

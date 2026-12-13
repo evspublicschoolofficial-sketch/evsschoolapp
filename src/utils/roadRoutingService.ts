@@ -273,18 +273,24 @@ export const DEFAULT_ROUTE_2_STOPPAGES: RouteStoppage[] = [];
 // =========================================================================
 // TWO ROUTES (दो रूट) DEFAULT CONFIGURATIONS
 // =========================================================================
+import { getSchoolConfig as _getRouteSchoolCfg, getScopedStorageKey as _getRouteScopedKey, isCleanTemplateMode as _isCleanRouteTemplate } from '../config/schoolConfig';
+
+const _routeSchoolCfg = _getRouteSchoolCfg();
+const _cleanRouteTpl = _isCleanRouteTemplate(_routeSchoolCfg);
+const _campusLabel = `${_routeSchoolCfg.schoolDisplayName} Campus`;
+
 export const SCHOOL_ROUTES_CONFIG: Record<string, RouteConfig> = {
   'route-1': {
     routeId: 'route-1',
-    routeName: 'रूट #1: चिलकाना - सुल्तानपुर - रामपुर मार्ग',
-    assignedBusId: '121212', // Real Google Sheet ID for Amjad
-    assignedDriver: 'Amjad (अमजद)',
+    routeName: _cleanRouteTpl ? 'रूट #1 (Primary Route)' : 'रूट #1: चिलकाना - सुल्तानपुर - रामपुर मार्ग',
+    assignedBusId: _cleanRouteTpl ? '' : '121212',
+    assignedDriver: _cleanRouteTpl ? 'School Van 1' : 'Amjad (अमजद)',
     shift: 'morning',
     schoolOrigin: {
-      lat: DEFAULT_SCHOOL_COORDS.lat,
-      lng: DEFAULT_SCHOOL_COORDS.lng,
-      name: 'ई.वी.एस. पब्लिक स्कूल (E.V.S. Campus)',
-      address: DEFAULT_SCHOOL_COORDS.address,
+      lat: _routeSchoolCfg.campusLat || DEFAULT_SCHOOL_COORDS.lat,
+      lng: _routeSchoolCfg.campusLng || DEFAULT_SCHOOL_COORDS.lng,
+      name: _campusLabel,
+      address: _routeSchoolCfg.schoolAddress || DEFAULT_SCHOOL_COORDS.address,
     },
     stoppages: DEFAULT_ROUTE_1_STOPPAGES,
     averageSpeedKmH: 26,
@@ -292,15 +298,15 @@ export const SCHOOL_ROUTES_CONFIG: Record<string, RouteConfig> = {
   },
   'route-2': {
     routeId: 'route-2',
-    routeName: 'रूट #2: पटनी - दुमझेड़ा - देहात मार्ग',
-    assignedBusId: '123556', // Real Google Sheet ID for Mh salik
-    assignedDriver: 'Mh salik (चालक 2)',
+    routeName: _cleanRouteTpl ? 'रूट #2 (Secondary Route)' : 'रूट #2: पटनी - दुमझेड़ा - देहात मार्ग',
+    assignedBusId: _cleanRouteTpl ? '' : '123556',
+    assignedDriver: _cleanRouteTpl ? 'School Van 2' : 'Mh salik (चालक 2)',
     shift: 'morning',
     schoolOrigin: {
-      lat: DEFAULT_SCHOOL_COORDS.lat,
-      lng: DEFAULT_SCHOOL_COORDS.lng,
-      name: 'ई.वी.एस. पब्लिक स्कूल (E.V.S. Campus)',
-      address: DEFAULT_SCHOOL_COORDS.address,
+      lat: _routeSchoolCfg.campusLat || DEFAULT_SCHOOL_COORDS.lat,
+      lng: _routeSchoolCfg.campusLng || DEFAULT_SCHOOL_COORDS.lng,
+      name: _campusLabel,
+      address: _routeSchoolCfg.schoolAddress || DEFAULT_SCHOOL_COORDS.address,
     },
     stoppages: DEFAULT_ROUTE_2_STOPPAGES,
     averageSpeedKmH: 26,
@@ -309,9 +315,15 @@ export const SCHOOL_ROUTES_CONFIG: Record<string, RouteConfig> = {
 };
 
 export const getRouteStorageKey = (routeId: string): string => {
-  return `evs_van_route_stoppages_${routeId}`;
+  const cfg = _getRouteSchoolCfg();
+  return cfg.schoolCode === 'EVS'
+    ? `evs_van_route_stoppages_${routeId}`
+    : _getRouteScopedKey(`van_route_stoppages_${routeId}`, cfg);
 };
 
 export const getRouteShiftStorageKey = (routeId: string): string => {
-  return `evs_van_route_shift_${routeId}`;
+  const cfg = _getRouteSchoolCfg();
+  return cfg.schoolCode === 'EVS'
+    ? `evs_van_route_shift_${routeId}`
+    : _getRouteScopedKey(`van_route_shift_${routeId}`, cfg);
 };

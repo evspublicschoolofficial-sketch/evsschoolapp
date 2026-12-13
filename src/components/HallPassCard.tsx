@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { HallPassConfig } from '../types';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   getClassExamFee,
   getExamDisplayTitle,
@@ -89,14 +90,14 @@ export const HallPassCard: React.FC<HallPassCardProps> = ({
                       isStandalone ? 'text-lg' : isPolypackInset ? 'text-[11.5px]' : 'text-[14px]'
                     }`}
                   >
-                    E.V.S. PUBLIC SCHOOL
+                    {getSchoolConfig().schoolName}
                   </div>
                   <div
                     className={`text-blue-100 font-bold leading-tight truncate ${
                       isStandalone ? 'text-xs mt-1' : isPolypackInset ? 'text-[7.2px] mt-[2px]' : 'text-[8.2px] mt-[2px]'
                     }`}
                   >
-                    Chilkana Sultanpur, Saharanpur (U.P.)
+                    {getSchoolConfig().schoolAddress}
                   </div>
                 </div>
 
@@ -405,14 +406,14 @@ export const HallPassCard: React.FC<HallPassCardProps> = ({
                   isStandalone ? 'text-lg' : 'text-[13.5px]'
                 }`}
               >
-                E.V.S. PUBLIC SCHOOL
+                {getSchoolConfig().schoolName}
               </div>
               <div
                 className={`text-blue-100 font-bold leading-tight truncate mt-1 ${
                   isStandalone ? 'text-xs' : 'text-[8.8px]'
                 }`}
               >
-                Chilkana Sultanpur, Saharanpur (U.P.)
+                {getSchoolConfig().schoolAddress}
               </div>
             </div>
             <div

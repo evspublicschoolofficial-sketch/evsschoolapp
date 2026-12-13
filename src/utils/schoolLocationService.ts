@@ -1,4 +1,4 @@
-import { DEFAULT_SCHOOL_COORDS } from './busTrackingService';
+import { getSchoolConfig, getScopedStorageKey } from '../config/schoolConfig';
 import { getLocalTimestamp } from './localTime';
 
 export interface SchoolLocationConfig {
@@ -20,17 +20,18 @@ export interface LiveUserLocation {
   timestamp: number;
 }
 
-const STORAGE_KEY_LOCATION = 'evs_school_geo_coords';
-const STORAGE_KEY_PREWARMED_LOC = 'evs_prewarmed_user_coords';
+const _cfg = getSchoolConfig();
+const STORAGE_KEY_LOCATION = _cfg.schoolCode === 'EVS' ? 'evs_school_geo_coords' : getScopedStorageKey('school_geo_coords', _cfg);
+const STORAGE_KEY_PREWARMED_LOC = _cfg.schoolCode === 'EVS' ? 'evs_prewarmed_user_coords' : getScopedStorageKey('prewarmed_user_coords', _cfg);
 
-// Default school location configuration (EVS Public School, Saharanpur Road, Chilkana Sultanpur)
+// Default school location configuration derived from central schoolConfig
 export const DEFAULT_CONFIG: SchoolLocationConfig = {
-  lat: DEFAULT_SCHOOL_COORDS.lat,
-  lng: DEFAULT_SCHOOL_COORDS.lng,
-  radiusMeters: 4000,
-  name: 'EVS PUBLIC SCHOOL (Chilkana Sultanpur)',
-  address: 'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231',
-  mapsUrl: 'https://maps.app.goo.gl/TCqvnXrQN2326Lpp6',
+  lat: _cfg.campusLat,
+  lng: _cfg.campusLng,
+  radiusMeters: _cfg.campusRadiusMeters || 4000,
+  name: _cfg.schoolDisplayName || _cfg.schoolName,
+  address: _cfg.schoolAddress,
+  mapsUrl: _cfg.campusMapsUrl,
   geofenceEnabled: true,
 };
 

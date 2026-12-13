@@ -36,7 +36,7 @@ export const StoppageTimelineSidebar: React.FC<StoppageTimelineSidebarProps> = (
   onEditStoppage,
   onDeleteStoppage,
   activeStoppageId,
-  selectedBusName = 'वैन (Amjad)',
+  selectedBusName = 'स्कूल वैन (Van)',
   activeRouteId = 'route-1',
   onSelectRoute,
   activeShift = 'morning',

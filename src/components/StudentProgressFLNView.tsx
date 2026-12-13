@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   AcademicsConfigSnapshot,
   FlnAssessmentRecord,
@@ -1698,7 +1699,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
           <div className="hidden print:block border-b-2 border-slate-800 pb-3 mb-3">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-lg font-black text-slate-900">E.V.S. PUBLIC SCHOOL</div>
+                <div className="text-lg font-black text-slate-900">{getSchoolConfig().schoolName}</div>
                 <div className="text-xs font-bold text-slate-700">
                   विद्यार्थी बुनियादी कौशल प्रगति व 15-दिवसीय तुलना रिपोर्ट ({selectedSession})
                 </div>

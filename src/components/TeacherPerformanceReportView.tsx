@@ -15,6 +15,7 @@ import {
   buildTeacherPerformanceReport,
   ReportTermScope,
 } from '../utils/teacherPerformanceReportHelper';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface TeacherPerformanceReportViewProps {
   teachers: SchoolUser[];
@@ -85,6 +86,9 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
   academicsConfig,
   session = CURRENT_ACADEMIC_SESSION,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const schoolDisplayName = schoolCfg.schoolDisplayName || schoolCfg.schoolName;
+  const getSchoolCfgBadge = () => (schoolCfg.schoolCode || 'SCH').slice(0, 4);
   const [termScope, setTermScope] = useState<ReportTermScope>('all');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [includeEmptyProfileSubjects, setIncludeEmptyProfileSubjects] = useState<boolean>(false);
@@ -336,11 +340,11 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
         <div className="bg-gradient-to-r from-[#0c2340] via-[#133563] to-[#1d5fa7] text-white px-5 py-3 sm:px-6 print:px-4 print:py-2.5 flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center sm:justify-between print:justify-between gap-2">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 print:w-8 print:h-8 rounded-xl bg-amber-400 text-[#0c2340] flex items-center justify-center font-black text-sm shrink-0">
-              EVS
+              {getSchoolCfgBadge()}
             </div>
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                E.V.S. Public School · Academic Analytics
+                {schoolDisplayName} · Academic Analytics
               </div>
               <h2 className="text-base sm:text-lg print:text-base font-extrabold tracking-tight text-white leading-tight">
                 Teacher Performance Report
@@ -900,7 +904,7 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
               </div>
 
               <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10px] print:text-[9px] text-slate-500">
-                <span>E.V.S. Public School · Official Record</span>
+                <span>{schoolDisplayName} · Official Record</span>
                 <span className="tabular-nums">Session {session}</span>
               </div>
             </div>

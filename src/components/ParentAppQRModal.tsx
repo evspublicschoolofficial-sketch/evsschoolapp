@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildWhatsappUrl } from '../utils/whatsappReminders';
+import { getSchoolConfig, getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface ParentAppQRModalProps {
   isOpen: boolean;
@@ -9,26 +11,36 @@ interface ParentAppQRModalProps {
   schoolAddress?: string;
 }
 
-const CUSTOM_APP_URL_STORAGE_KEY = 'evs_parent_app_qr_url_v2';
+const getAppQrStorageKey = () => {
+  const cfg = getSchoolConfig();
+  return cfg.schoolCode === 'EVS' ? 'evs_parent_app_qr_url_v2' : getScopedStorageKey('parent_app_qr_url_v2', cfg);
+};
 const OFFICIAL_PARENT_APP_URL = 'https://evsschoolapp.vercel.app';
 
 const getDefaultAppOrigin = (): string => {
-  if (typeof window === 'undefined') return OFFICIAL_PARENT_APP_URL;
+  const cfg = getSchoolConfig();
+  if (typeof window === 'undefined') return isCleanTemplateMode(cfg) ? '' : OFFICIAL_PARENT_APP_URL;
   try {
-    const saved = localStorage.getItem(CUSTOM_APP_URL_STORAGE_KEY);
+    const saved = localStorage.getItem(getAppQrStorageKey());
     if (saved && /^https?:\/\//i.test(saved.trim())) {
       return saved.trim().replace(/\/+$/, '');
     }
   } catch {}
+  if (isCleanTemplateMode(cfg) && window.location?.origin) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
   return OFFICIAL_PARENT_APP_URL;
 };
 
 export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
   isOpen,
   onClose,
-  schoolName = 'E.V.S. PUBLIC SCHOOL',
-  schoolAddress = 'Chilkana Sultanpur, Saharanpur (U.P.)',
+  schoolName,
+  schoolAddress,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const effectiveSchoolName = schoolName || schoolCfg.schoolName;
+  const effectiveSchoolAddress = schoolAddress || schoolCfg.schoolAddress;
   const [appUrl, setAppUrl] = useState<string>(getDefaultAppOrigin);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
@@ -37,8 +49,11 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
   const effectiveUrl = useMemo(() => {
     const trimmed = appUrl.trim().replace(/\/+$/, '');
     if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (typeof window !== 'undefined' && isCleanTemplateMode(schoolCfg)) {
+      return window.location.origin.replace(/\/+$/, '');
+    }
     return OFFICIAL_PARENT_APP_URL;
-  }, [appUrl]);
+  }, [appUrl, schoolCfg]);
 
   const isDevPreviewUrl = /ais-dev-/i.test(effectiveUrl) || /localhost/i.test(effectiveUrl);
 
@@ -79,10 +94,10 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
 
   const whatsappShareUrl = useMemo(() => {
     const msg =
-      `*${schoolName} — Official Parent Mobile App*\n` +
+      `*${effectiveSchoolName} — Official Parent Mobile App*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `*Assalamualaikum, Respected Parent,*\n\n` +
-      `You can now check daily attendance, homework, school notices, live van tracking, and fee receipts directly on your phone using the official *E.V.S. Public School App*.\n\n` +
+      `You can now check daily attendance, homework, school notices, live van tracking, and fee receipts directly on your phone using the official *${schoolCfg.schoolDisplayName} App*.\n\n` +
       `🔗 *Open & Install School App:*\n${effectiveUrl}\n\n` +
       `📲 *How to Install (2 Easy Steps):*\n` +
       `1. Open the link above in *Chrome* (Android) or *Safari* (iPhone).\n` +
@@ -90,29 +105,35 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
       `_(स्कूल ऐप इंस्टॉल करने के लिए ऊपर दिए लिंक को खोलें और "Install School App" पर टैप करें।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `_Warm Regards,_\n` +
-      `*Administration Office — ${schoolName}*`;
+      `*Administration Office — ${effectiveSchoolName}*`;
     return buildWhatsappUrl('', msg);
-  }, [schoolName, effectiveUrl]);
+  }, [effectiveSchoolName, schoolCfg.schoolDisplayName, effectiveUrl]);
 
   if (!isOpen) return null;
+
+  const fallbackDefaultUrl =
+    isCleanTemplateMode(schoolCfg) && typeof window !== 'undefined'
+      ? window.location.origin.replace(/\/+$/, '')
+      : OFFICIAL_PARENT_APP_URL;
 
   const handleSaveCustomUrl = (nextVal: string) => {
     setAppUrl(nextVal);
     try {
+      const storageKey = getAppQrStorageKey();
       const cleaned = nextVal.trim().replace(/\/+$/, '');
-      if (cleaned && cleaned !== OFFICIAL_PARENT_APP_URL && /^https?:\/\//i.test(cleaned)) {
-        localStorage.setItem(CUSTOM_APP_URL_STORAGE_KEY, cleaned);
-      } else if (!cleaned || cleaned === OFFICIAL_PARENT_APP_URL) {
-        localStorage.removeItem(CUSTOM_APP_URL_STORAGE_KEY);
+      if (cleaned && cleaned !== fallbackDefaultUrl && /^https?:\/\//i.test(cleaned)) {
+        localStorage.setItem(storageKey, cleaned);
+      } else if (!cleaned || cleaned === fallbackDefaultUrl) {
+        localStorage.removeItem(storageKey);
       }
     } catch {}
   };
 
   const handleResetUrl = () => {
-    setAppUrl(OFFICIAL_PARENT_APP_URL);
+    setAppUrl(fallbackDefaultUrl);
     setEditingUrl(false);
     try {
-      localStorage.removeItem(CUSTOM_APP_URL_STORAGE_KEY);
+      localStorage.removeItem(getAppQrStorageKey());
     } catch {}
   };
 
@@ -353,7 +374,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             {qrDataUrl && (
               <a
                 href={qrDataUrl}
-                download="EVS-Public-School-App-QR.png"
+                download={`${schoolCfg.schoolCode || 'School'}-App-QR.png`}
                 className="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs flex items-center gap-1.5 transition"
                 title="Download QR image PNG for fee slips or pamphlets"
               >

@@ -170,21 +170,45 @@ const TeacherAssignmentsPanel = lazyWithRetry(() => import('./components/Teacher
 const ManagerTeacherAssignmentsView = lazyWithRetry(() => import('./components/ManagerTeacherAssignmentsView').then((m) => ({ default: m.ManagerTeacherAssignmentsView })));
 const FeeRecoveryWorkspace = lazyWithRetry(() => import('./components/FeeRecoveryWorkspace').then((m) => ({ default: m.FeeRecoveryWorkspace })));
 const StudentProgressFLNView = lazyWithRetry(() => import('./components/StudentProgressFLNView').then((m) => ({ default: m.StudentProgressFLNView })));
+const SchoolProfileSettingsModal = lazyWithRetry(() => import('./components/SchoolProfileSettingsModal').then((m) => ({ default: m.SchoolProfileSettingsModal })));
+import {
+  applyDocumentBranding,
+  getCampusQrPrefix,
+  getSchoolConfig,
+  getScopedStorageKey,
+  isCleanTemplateMode,
+  isOwnerToolsEnabled,
+  syncSchoolConfigFromServer,
+} from './config/schoolConfig';
+import { useSchoolConfig } from './hooks/useSchoolConfig';
+import { useSchoolLicense } from './hooks/useSchoolLicense';
+import { LicenseLockScreen } from './components/LicenseLockScreen';
+import { ModuleUpgradeModal } from './components/ModuleUpgradeModal';
+import {
+  getRequiredModuleForManagerTab,
+  getRequiredModuleForParentSection,
+  getRequiredModuleForTeacherTab,
+  isModuleEnabled,
+  type ModuleFeatureKey,
+} from './config/licenseConfig';
 
 // Non-inlined static asset paths (prevents 1.4 MB image bloat inside main JS bundle)
 const studentFarahPhoto = '/assets/student_farah_1789483069291.jpg';
 const studentNamraPhoto = '/assets/student_namra_1789483091505.jpg';
 
-export const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVy51K14qu6IXipAZXP4NspFcAUHpLcYv8-zjhkYnBlUI17TzGi_KaJU9TRmNT8D5vvQ/exec';
+export const DEFAULT_SCRIPT_URL = getSchoolConfig().defaultScriptUrl;
 
 export const getEffectiveApiUrl = (): string => {
+  const cfg = getSchoolConfig();
   if (typeof window !== 'undefined') {
-    const custom = localStorage.getItem('evs_custom_apps_script_url');
+    const storageKey =
+      cfg.schoolCode === 'EVS' ? 'evs_custom_apps_script_url' : getScopedStorageKey('custom_apps_script_url', cfg);
+    const custom = localStorage.getItem(storageKey);
     if (custom && custom.trim().startsWith('https://script.google.com/macros/s/')) {
       return custom.trim();
     }
   }
-  return DEFAULT_SCRIPT_URL;
+  return cfg.defaultScriptUrl || DEFAULT_SCRIPT_URL;
 };
 
 export const getApiUrl = (): string => getEffectiveApiUrl();
@@ -850,7 +874,7 @@ export const StudentQRCodeCard: React.FC<StudentQRCodeCardProps> = ({
         <body>
           <div class="id-card">
             <div class="card-header">
-              <h2>E.V.S. PUBLIC SCHOOL</h2>
+              <h2>${getSchoolConfig().schoolName}</h2>
               <p>DIGITAL STUDENT IDENTIFICATION PASS</p>
             </div>
             <div class="card-body">
@@ -1416,6 +1440,9 @@ export const getSingleInitialSession = (): InitialSessionData => {
 };
 
 export default function App() {
+  const schoolCfg = useSchoolConfig();
+  const { license, loadingLicense, refreshLicense } = useSchoolLicense();
+  const [upgradeModalModule, setUpgradeModalModule] = useState<ModuleFeatureKey | null>(null);
   const initialSession = useMemo(() => getSingleInitialSession(), []);
 
   // School Language State: English as Default for English Medium School with 1-click Hindi Switcher
@@ -1430,6 +1457,12 @@ export default function App() {
   const t = useMemo(() => TRANSLATIONS[currentLang], [currentLang]);
 
   const [activeTab, setActiveTab] = useState<TabType>(initialSession.initialTab);
+
+  // Sync dynamic school branding from server and apply <title>/meta tags on launch
+  useEffect(() => {
+    applyDocumentBranding(getSchoolConfig());
+    syncSchoolConfigFromServer().catch(() => {});
+  }, []);
 
   // Persist activeTab so when user re-opens the app or browser, it opens exactly where they were
   useEffect(() => {
@@ -2248,6 +2281,7 @@ export default function App() {
 
   // Google Sheet Sync Modal State (Web App Script URL & Live Status)
   const [sheetSyncModalOpen, setSheetSyncModalOpen] = useState<boolean>(false);
+  const [schoolProfileModalOpen, setSchoolProfileModalOpen] = useState<boolean>(false);
 
   // Official Printable Fee Receipt Modal State
   const [activeReceiptModalData, setActiveReceiptModalData] = useState<{
@@ -3106,6 +3140,7 @@ export default function App() {
 
   // Fetch real Fee Master via private backend proxy
   const fetchFeeMaster = async () => {
+    if (isCleanTemplateMode(schoolCfg)) return;
     try {
       const config = await fetchFeeMasterDirectGViz(SPREADSHEET_ID);
       if (config) {
@@ -3700,7 +3735,7 @@ export default function App() {
       check_out_time: checkOutTime,
       status: rec.status || 'Present',
       method: rec.method || 'School QR Scan',
-      school_code: rec.school_code || 'EVS-CAMPUS-2026',
+      school_code: rec.school_code || `${schoolCfg.schoolCode}-CAMPUS-2026`,
       location: rec.location || 'School Campus Gate',
       remark: rec.remark || '',
       timestamp: Date.now(),
@@ -3793,8 +3828,13 @@ export default function App() {
     }) || null;
   }, [staffAttendanceList, teacherUser, managerUser]);
 
-  // Switch sections in Parent Portal cleanly with lazy loaders
+  // Switch sections in Parent Portal cleanly with lazy loaders + Pro module guard
   const handleSelectParentSection = (sec: ParentSectionId) => {
+    const reqMod = getRequiredModuleForParentSection(sec);
+    if (!isModuleEnabled(license, reqMod)) {
+      setUpgradeModalModule(reqMod);
+      return;
+    }
     if (sec === 'reportCard') {
       fetchReportCardAllData(false);
     } else if (sec === 'hallPass') {
@@ -3806,8 +3846,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Switch tabs in Teacher Portal cleanly using already-loaded memory (no redundant reloads on tab clicks)
+  // Switch tabs in Teacher Portal cleanly with Pro module guard
   const handleSelectTeacherTab = (tab: TeacherTabId, preserveTimetableMode = false) => {
+    const reqMod = getRequiredModuleForTeacherTab(tab);
+    if (!isModuleEnabled(license, reqMod)) {
+      setUpgradeModalModule(reqMod);
+      return;
+    }
     if (tab === 'timetable' && !preserveTimetableMode) {
       setTimetableInitialMode('my_schedule');
     }
@@ -3848,6 +3893,11 @@ export default function App() {
     tab: TeacherTabId,
     openPeriodSubmission?: boolean
   ) => {
+    const reqMod = getRequiredModuleForTeacherTab(tab);
+    if (!isModuleEnabled(license, reqMod)) {
+      setUpgradeModalModule(reqMod);
+      return;
+    }
     if (tab === 'timetable' && openPeriodSubmission) {
       setTimetableInitialMode('submit_periods');
       handleSelectTeacherTab(tab, true);
@@ -3856,6 +3906,40 @@ export default function App() {
       handleSelectTeacherTab(tab);
     }
   };
+
+  const openDriverPortalWithLicenseGuard = () => {
+    if (!isModuleEnabled(license, 'vanTracking')) {
+      setUpgradeModalModule('vanTracking');
+      return;
+    }
+    setActiveTab('driver');
+  };
+
+  // Auto-guard if an active tab/section becomes locked via live Master Control refresh
+  useEffect(() => {
+    if (activeTab === 'driver' && !isModuleEnabled(license, 'vanTracking')) {
+      setActiveTab('home');
+      setUpgradeModalModule('vanTracking');
+    }
+    if (activeTab === 'manager' && managerTab !== 'home') {
+      const req = getRequiredModuleForManagerTab(managerTab);
+      if (!isModuleEnabled(license, req)) {
+        setManagerTab('home');
+      }
+    }
+    if (activeTab === 'teacher' && teacherPortalTab !== 'home') {
+      const req = getRequiredModuleForTeacherTab(teacherPortalTab);
+      if (!isModuleEnabled(license, req)) {
+        setTeacherPortalTab('home');
+      }
+    }
+    if (activeTab === 'parent' && parentActiveSection !== 'overview') {
+      const req = getRequiredModuleForParentSection(parentActiveSection);
+      if (!isModuleEnabled(license, req)) {
+        setParentActiveSection('overview');
+      }
+    }
+  }, [license, activeTab, managerTab, teacherPortalTab, parentActiveSection]);
 
   // Fetch Users records from Google Sheets (Users sheet)
   const fetchUsers = async (): Promise<SchoolUser[]> => {
@@ -4392,10 +4476,10 @@ export default function App() {
     if (sendWhatsApp && newStudent.Parent_Mobile) {
       const cleanMobile = String(newStudent.Parent_Mobile).replace(/\D/g, '');
       const msg =
-        `*E.V.S. PUBLIC SCHOOL — Admission Confirmation*\n` +
+        `*${schoolCfg.schoolName} — Admission Confirmation*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `*Assalamualaikum, Respected Parent,*\n\n` +
-        `We are pleased to welcome your ward to E.V.S. Public School. Registration details are as follows:\n\n` +
+        `We are pleased to welcome your ward to ${schoolCfg.schoolDisplayName}. Registration details are as follows:\n\n` +
         `👤 *Student Name:* *${newStudent.Student_Name}*\n` +
         `🆔 *Student ID:* ${newStudent.Student_ID}\n` +
         `📝 *Admission No:* ${newStudent.Admission_Number || 'N/A'}\n` +
@@ -4406,7 +4490,7 @@ export default function App() {
         `_(अपने पंजीकृत मोबाइल नंबर से लॉगिन करके बच्चे की दैनिक उपस्थिति, गृहकार्य व शुल्क की जानकारी देख सकते हैं।)_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `_Warm Regards,_\n` +
-        `*Admissions Office — E.V.S. Public School*`;
+        `*Admissions Office — ${schoolCfg.schoolDisplayName}*`;
       const encoded = encodeURIComponent(msg);
       const waUrl = cleanMobile.length >= 10
         ? `https://wa.me/91${cleanMobile.slice(-10)}?text=${encoded}`
@@ -5690,7 +5774,7 @@ export default function App() {
     let message = '';
     if (!rec.Is_Present) {
       message =
-        `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
+        `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `*Assalamualaikum, Respected Parent,*\n\n` +
         `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
@@ -5702,7 +5786,7 @@ export default function App() {
         `_(बच्चे की नियमित उपस्थिति पढ़ाई के लिए अत्यंत आवश्यक है।)_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `_Warm Regards,_\n` +
-        `*Administration Office — E.V.S. Public School*`;
+        `*Administration Office — ${schoolCfg.schoolDisplayName}*`;
     } else {
       let pts = 0;
       if (rec.Is_Present) pts++;
@@ -5713,7 +5797,7 @@ export default function App() {
       const stars = '⭐'.repeat(pts) + '☆'.repeat(5 - pts);
 
       message =
-        `*E.V.S. PUBLIC SCHOOL — Daily Behavior & Hygiene Report*\n` +
+        `*${schoolCfg.schoolName} — Daily Behavior & Hygiene Report*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `*Assalamualaikum, Respected Parent,*\n\n` +
         `Please find today's conduct and hygiene update for your ward:\n\n` +
@@ -5732,7 +5816,7 @@ export default function App() {
         `_(बच्चे के उत्तम आचरण व स्वच्छता में आपके सहयोग के लिए धन्यवाद।)_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `_Warm Regards,_\n` +
-        `*Student Welfare Desk — E.V.S. Public School*`;
+        `*Student Welfare Desk — ${schoolCfg.schoolDisplayName}*`;
     }
 
     if (navigator.clipboard) {
@@ -7527,7 +7611,7 @@ export default function App() {
         : '';
 
       const text =
-        `*E.V.S. PUBLIC SCHOOL — Official Fee Receipt*\n` +
+        `*${schoolCfg.schoolName} — Official Fee Receipt*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `*Assalamualaikum, Respected Parent,*\n\n` +
         `Thank you for your school fee payment. Receipt details are below:\n\n` +
@@ -7544,7 +7628,7 @@ export default function App() {
         `_(शुल्क भुगतान के लिए धन्यवाद। कृपया यह रसीद भविष्य के संदर्भ हेतु सुरक्षित रखें।)_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
         `_Warm Regards,_\n` +
-        `*Accounts Department — E.V.S. Public School*`;
+        `*Accounts Department — ${schoolCfg.schoolDisplayName}*`;
 
       const cleanPhone = parentPhone.length === 10 ? `91${parentPhone}` : parentPhone;
       const url = cleanPhone
@@ -8127,6 +8211,16 @@ export default function App() {
     return 'bg-amber-100 text-amber-800 border-amber-200';
   };
 
+  if (!loadingLicense && license.isLocked) {
+    return (
+      <LicenseLockScreen
+        license={license}
+        schoolConfig={schoolCfg}
+        onRefresh={refreshLicense}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#eef2ff] via-[#f0f9ff] to-[#f8fafc] text-slate-800 font-sans">
       {/* Main Header — Solid Royal Navy-Indigo with Golden Accent & Full Browser Compatibility */}
@@ -8146,7 +8240,7 @@ export default function App() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-[#ffffff] flex items-center gap-1.5">
-                      E.V.S. Public School
+                      {schoolCfg.schoolDisplayName}
                     </h1>
                     <span className="text-[11px] font-bold text-[#0f172a] bg-[#fde047] px-2 py-0.5 rounded-full shadow-xs">
                       {t.englishMediumBadge}
@@ -8237,10 +8331,7 @@ export default function App() {
                   {/* Baki Fees (Remaining / Due Fees) */}
                   <button
                     type="button"
-                    onClick={() => {
-                      setParentActiveSection('fees');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
+                    onClick={() => handleSelectParentSection('fees')}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all duration-500 cursor-pointer shadow-xs active:scale-95 shrink-0 ${
                       studentFeeSummary.hasDues
                         ? 'bg-[#be123c] hover:bg-[#9f1239] text-[#ffffff] border-[#fda4af]'
@@ -8298,10 +8389,7 @@ export default function App() {
                   {parentFamilyFeeSummary && parentFamilyFeeSummary.members.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setParentActiveSection('fees');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
+                      onClick={() => handleSelectParentSection('fees')}
                       className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all duration-300 cursor-pointer shadow-xs active:scale-95 shrink-0 ${
                         parentFamilyFeeSummary.totalDue > 0
                           ? 'bg-[#d97706] hover:bg-[#b45309] text-[#ffffff] border-[#fde68a]'
@@ -8331,7 +8419,7 @@ export default function App() {
                       className="px-3 py-1.5 rounded-xl bg-[#fbbf24] bg-[linear-gradient(90deg,#fbbf24_0%,#f59e0b_100%)] hover:bg-[#f59e0b] text-[#0f172a] text-xs font-black transition-all shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
                       title={
                         currentLang === 'en'
-                          ? 'Install E.V.S. School App on your phone'
+                          ? `Install ${schoolCfg.schoolShortName} School App on your phone`
                           : 'अपने फ़ोन में स्कूल ऐप इंस्टॉल करें'
                       }
                     >
@@ -8479,7 +8567,7 @@ export default function App() {
                       type="button"
                       onClick={handleInstallAppClick}
                       className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95 shrink-0"
-                      title="Install E.V.S. School App"
+                      title={`Install ${schoolCfg.schoolShortName} School App`}
                     >
                       <i className="fa-solid fa-download text-xs"></i>
                       <span className="hidden sm:inline">Install School App</span>
@@ -8509,7 +8597,7 @@ export default function App() {
                       type="button"
                       onClick={handleInstallAppClick}
                       className="px-3.5 py-1.5 rounded-xl bg-[#fbbf24] bg-[linear-gradient(90deg,#fbbf24_0%,#f59e0b_100%)] hover:bg-[#f59e0b] text-[#0f172a] font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95"
-                      title="Install E.V.S. School App on Android, iPhone & Desktop"
+                      title={`Install ${schoolCfg.schoolShortName} School App on Android, iPhone & Desktop`}
                     >
                       <i className="fa-solid fa-download text-xs"></i>
                       <span>Install School App</span>
@@ -8554,10 +8642,29 @@ export default function App() {
       {/* PWA NEW UPDATE BANNER (Visible automatically whenever GitHub/Server build changes) */}
       <PWAUpdateBanner lang={currentLang} />
 
+      {/* TRIAL EXPIRY NOTICE BAR (Shown subtly during final 15 days of active Trial) */}
+      {!license.isLocked && license.plan === 'Trial' && license.daysRemaining !== null && license.daysRemaining <= 15 && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-950 no-print">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+            <span className="flex items-center gap-2 tabular-nums">
+              <i className="fa-solid fa-clock text-amber-700" aria-hidden="true"></i>
+              <span>
+                {license.daysRemaining === 0
+                  ? `ट्रायल अवधि आज (${license.expiryDate}) समाप्त हो रही है।`
+                  : `निःशुल्क ट्रायल अवधि समाप्त होने में ${license.daysRemaining} दिन शेष हैं (${license.expiryDate})।`}
+              </span>
+            </span>
+            <span className="text-[11px] font-bold text-amber-800 tabular-nums">
+              School ID: {license.schoolId}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* EMERGENCY SIREN ALERT TOP BANNER & POPUP MODAL */}
       <EmergencyAlertBanner
         notices={schoolNotices}
-        schoolName="E.V.S. PUBLIC SCHOOL"
+        schoolName={schoolCfg.schoolName}
         isParentView={activeTab === 'parent'}
         lang={currentLang}
       />
@@ -8651,7 +8758,7 @@ export default function App() {
                       </span>
                     </div>
                     <h3 className="text-base sm:text-lg font-extrabold text-white mt-1">
-                      Install E.V.S. School App (स्कूल ऐप अपने फ़ोन में लगाएं)
+                      Install {schoolCfg.schoolShortName} School App (स्कूल ऐप अपने फ़ोन में लगाएं)
                     </h3>
                     <p className="text-xs text-[#e0e7ff] font-medium">
                       Check daily attendance, homework, fee receipts &amp; live van tracking directly from your home screen.
@@ -8939,16 +9046,28 @@ export default function App() {
                     {homeSelectedRole === 'driver' && (
                       <div className="space-y-4 text-center sm:text-left sm:flex sm:items-center sm:justify-between">
                         <div>
-                          <h4 className="font-black text-slate-900 text-base">स्कूल वैन ड्राइवर पोर्टल (Driver Portal)</h4>
+                          <h4 className="font-black text-slate-900 text-base flex items-center justify-center sm:justify-start gap-2">
+                            <span>स्कूल वैन ड्राइवर पोर्टल (Driver Portal)</span>
+                            {!isModuleEnabled(license, 'vanTracking') && (
+                              <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                                <i className="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
+                                <span>Pro</span>
+                              </span>
+                            )}
+                          </h4>
                           <p className="text-xs text-slate-600 mt-0.5">लाइव बस/वैन रूट लोकेशन शेयरिंग व ट्रैकिंग हेतु ड्राइवर पोर्टल खोलें।</p>
                         </div>
                         <button
                           type="button"
-                          onClick={() => setActiveTab('driver')}
-                          className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
+                          onClick={openDriverPortalWithLicenseGuard}
+                          className={`px-6 py-3 font-bold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
+                            isModuleEnabled(license, 'vanTracking')
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20'
+                              : 'bg-amber-400 hover:bg-amber-300 text-[#0c2340] shadow-amber-500/20'
+                          }`}
                         >
-                          <i className="fa-solid fa-van-shuttle"></i>
-                          <span>ड्राइवर पोर्टल खोलें →</span>
+                          <i className={isModuleEnabled(license, 'vanTracking') ? 'fa-solid fa-van-shuttle' : 'fa-solid fa-lock'}></i>
+                          <span>{isModuleEnabled(license, 'vanTracking') ? 'ड्राइवर पोर्टल खोलें →' : 'Pro में अनलॉक करें'}</span>
                         </button>
                       </div>
                     )}
@@ -9142,7 +9261,7 @@ export default function App() {
             {/* Feature 5: School Digital Notice Board & Holidays on Home Tab */}
             <div className="pt-2">
               <SchoolNoticeBoard
-                schoolName="E.V.S. PUBLIC SCHOOL"
+                schoolName={schoolCfg.schoolName}
                 isManager={false}
                 notices={schoolNotices}
                 onNoticesUpdate={handleUpdateSchoolNotices}
@@ -9365,6 +9484,7 @@ export default function App() {
                         }}
                         isRefreshing={loadingHomework || loadingHwTracker || loadingBehavior || loadingFees}
                         onOpenAppQrModal={() => setParentAppQrModalOpen(true)}
+                        license={license}
                         counts={{
                           homeworkCount: parentHomework.length,
                           incompleteTrackerCount: trackerStats.incompleted,
@@ -9975,20 +10095,34 @@ export default function App() {
                       </button>
 
                       {/* CARD 3: FEES */}
+                      {(() => {
+                        const parentFeesLocked = !isModuleEnabled(license, 'fees');
+                        return (
                       <button
                         id="parent-tab-fees"
                         type="button"
                         onClick={() => handleSelectParentSection('fees')}
                         className={`p-4 rounded-2xl border text-left transition-all duration-500 cursor-pointer relative overflow-hidden flex flex-col justify-between group shadow-xs active:scale-[0.98] ${
-                          studentFeeSettlement.justSettled && !studentFeeSummary.hasDues
+                          parentFeesLocked
+                            ? 'bg-slate-50 hover:bg-amber-50/40 text-slate-700 border-slate-200 hover:border-amber-300'
+                            : studentFeeSettlement.justSettled && !studentFeeSummary.hasDues
                             ? 'bg-emerald-50/70 border-emerald-400 text-slate-900 animate-fee-card-settle'
                             : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105 bg-amber-100 text-amber-900">
-                            <i className="fa-solid fa-indian-rupee-sign"></i>
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105 ${
+                              parentFeesLocked ? 'bg-slate-200 text-slate-600' : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            <i className={parentFeesLocked ? 'fa-solid fa-lock' : 'fa-solid fa-indian-rupee-sign'}></i>
                           </div>
+                          {parentFeesLocked ? (
+                            <span className="text-[10px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                              🔒 Pro
+                            </span>
+                          ) : (
                           <span
                             key={studentFeeSettlement.justSettled ? `ov-settled-${studentFeeSettlement.settlementEpoch}` : 'ov-status'}
                             className={`text-[10px] sm:text-xs font-black px-2.5 py-0.5 rounded-full transition-colors duration-500 tabular-nums ${
@@ -10013,21 +10147,26 @@ export default function App() {
                               ? 'Paid In Full ✓'
                               : 'पूरी जमा ✓'}
                           </span>
+                          )}
                         </div>
 
                         <div className="mt-3">
                           <div className="text-xs sm:text-sm font-black flex items-center justify-between">
                             <span>{currentLang === 'en' ? '3. Fees & Receipts' : '3. स्कूल फीस व रसीदें'}</span>
-                            <i className="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-slate-500"></i>
+                            <i className={`fa-solid ${parentFeesLocked ? 'fa-lock text-amber-600' : 'fa-chevron-right text-slate-300 group-hover:text-slate-500'} text-xs`}></i>
                           </div>
                           <div
                             className={`text-[11px] mt-0.5 ${
-                              studentFeeSettlement.justSettled && !studentFeeSummary.hasDues
+                              !parentFeesLocked && studentFeeSettlement.justSettled && !studentFeeSummary.hasDues
                                 ? 'text-emerald-700 font-bold animate-fee-text-settle'
                                 : 'text-slate-500'
                             }`}
                           >
-                            {parentFamilyFeeSummary
+                            {parentFeesLocked
+                              ? currentLang === 'en'
+                                ? 'Available in School Pro Plan'
+                                : 'Pro पैकेज सक्रिय होने पर उपलब्ध'
+                              : parentFamilyFeeSummary
                               ? parentFamilyFeeSummary.totalDue <= 0
                                 ? currentLang === 'en'
                                   ? `Family (${parentFamilyFeeSummary.members.length} kids): All Paid ✓`
@@ -10049,6 +10188,8 @@ export default function App() {
                           </div>
                         </div>
                       </button>
+                        );
+                      })()}
 
                       {/* CARD 4: ATTENDANCE & CONDUCT */}
                       <button
@@ -11891,7 +12032,7 @@ export default function App() {
                         allStudents={parentChildren.length > 0 ? parentChildren : [selectedStudent]}
                         behaviorRecords={behaviorList}
                         initialMode="calendar"
-                        schoolName="E.V.S. PUBLIC SCHOOL"
+                        schoolName={schoolCfg.schoolName}
                         onSelectStudent={(st) => setSelectedStudent(st)}
                         isParentView={true}
                       />
@@ -11917,7 +12058,7 @@ export default function App() {
                 {parentActiveSection === 'notices' && (
                   <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-6 animate-fadeIn">
                     <SchoolNoticeBoard
-                      schoolName="E.V.S. PUBLIC SCHOOL"
+                      schoolName={schoolCfg.schoolName}
                       isManager={false}
                       notices={schoolNotices}
                       onNoticesUpdate={handleUpdateSchoolNotices}
@@ -12536,6 +12677,7 @@ export default function App() {
                     isRefreshing={isRefreshingTeacherPortal}
                     canAccessFeeRecovery={teacherRecoveryRole !== 'none'}
                     effectiveRecoveryRole={teacherRecoveryRole}
+                    license={license}
                     counts={{
                       pendingAssignmentsCount: teacherPendingAssignmentsCount,
                       staffPresent: Boolean(myTodayAttendanceRecord),
@@ -12663,16 +12805,32 @@ export default function App() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {/* CARD 1: MY STAFF ATTENDANCE */}
+                {(() => {
+                  const staffLocked = !isModuleEnabled(license, 'staffPayroll');
+                  return (
                 <button
                   id="teacher-home-card-attendance"
                   type="button"
                   onClick={() => handleSelectTeacherTab('staff_attendance')}
-                  className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-xs group active:scale-[0.98]"
+                  className={`p-4 sm:p-5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-xs group active:scale-[0.98] ${
+                    staffLocked
+                      ? 'border-slate-200 bg-slate-50 hover:border-amber-300'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-900 flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105">
-                      <i className="fa-solid fa-id-card-clip" aria-hidden="true"></i>
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105 ${
+                        staffLocked ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-900'
+                      }`}
+                    >
+                      <i className={staffLocked ? 'fa-solid fa-lock' : 'fa-solid fa-id-card-clip'} aria-hidden="true"></i>
                     </div>
+                    {staffLocked ? (
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200">
+                        🔒 Pro
+                      </span>
+                    ) : (
                     <span
                       className={`text-[11px] font-black px-2.5 py-0.5 rounded-full border tabular-nums ${
                         myTodayAttendanceRecord
@@ -12690,19 +12848,24 @@ export default function App() {
                         ? 'Check-In Pending'
                         : 'चेक-इन बाकी'}
                     </span>
+                    )}
                   </div>
                   <div>
                     <div className="text-sm font-black text-slate-900 flex items-center justify-between gap-2">
                       <span>{currentLang === 'en' ? '1. My Today Attendance' : '1. मेरी आज की हाजिरी'}</span>
-                      <i className="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-slate-600" aria-hidden="true"></i>
+                      <i className={`fa-solid ${staffLocked ? 'fa-lock text-amber-600' : 'fa-chevron-right text-slate-300 group-hover:text-slate-600'} text-xs`} aria-hidden="true"></i>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1">
-                      {currentLang === 'en'
+                      {staffLocked
+                        ? 'Pro Staff Attendance पैकेज में उपलब्ध'
+                        : currentLang === 'en'
                         ? 'School QR check-in, check-out & log'
                         : 'स्कूल QR चेक-इन, चेक-आउट व रिकॉर्ड'}
                     </p>
                   </div>
                 </button>
+                  );
+                })()}
 
                 {/* CARD 2: HOMEWORK & DIARY */}
                 <button
@@ -12763,21 +12926,34 @@ export default function App() {
                 </button>
 
                 {/* CARD 4: EXAM ROOM DUTY & SEATING PLAN */}
+                {(() => {
+                  const seatingLocked = !isModuleEnabled(license, 'examsReports');
+                  return (
                 <button
                   id="teacher-home-card-seating"
                   type="button"
                   onClick={() => handleSelectTeacherTab('seating_plan')}
                   className={`p-4 sm:p-5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-3.5 shadow-xs group active:scale-[0.98] ${
-                    teacherAssignedRooms.length > 0
+                    seatingLocked
+                      ? 'bg-slate-50 hover:border-amber-300 border-slate-200'
+                      : teacherAssignedRooms.length > 0
                       ? 'bg-emerald-50/60 hover:bg-emerald-50 border-emerald-300'
                       : 'bg-white hover:bg-slate-50 border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105">
-                      <i className="fa-solid fa-chair" aria-hidden="true"></i>
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center text-lg shrink-0 transition-transform group-hover:scale-105 ${
+                        seatingLocked ? 'bg-slate-200 text-slate-600' : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      <i className={seatingLocked ? 'fa-solid fa-lock' : 'fa-solid fa-chair'} aria-hidden="true"></i>
                     </div>
-                    {teacherAssignedRooms.length > 0 ? (
+                    {seatingLocked ? (
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                        🔒 Pro
+                      </span>
+                    ) : teacherAssignedRooms.length > 0 ? (
                       <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-600 text-white tabular-nums">
                         {teacherAssignedRooms.map((r) => `${r.roomNumber} (${r.totalStudents})`).join(', ')}
                       </span>
@@ -12790,9 +12966,13 @@ export default function App() {
                   <div>
                     <div className="text-sm font-black text-slate-900 flex items-center justify-between gap-2">
                       <span>{currentLang === 'en' ? '4. Exam Room & Seating' : '4. परीक्षा रूम व सीटिंग'}</span>
-                      <i className="fa-solid fa-chevron-right text-xs text-slate-300 group-hover:text-slate-600" aria-hidden="true"></i>
+                      <i className={`fa-solid ${seatingLocked ? 'fa-lock text-amber-600' : 'fa-chevron-right text-slate-300 group-hover:text-slate-600'} text-xs`} aria-hidden="true"></i>
                     </div>
-                    {teacherAssignedRooms.length > 0 ? (
+                    {seatingLocked ? (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Pro परीक्षा व सीटिंग पैकेज में उपलब्ध
+                      </p>
+                    ) : teacherAssignedRooms.length > 0 ? (
                       <div className="mt-1.5 space-y-1">
                         <p className="text-[11px] text-emerald-900 font-bold tabular-nums">
                           {formatExamDateDisplay(teacherAssignedRooms[0].examDate)} ·{' '}
@@ -12821,6 +13001,8 @@ export default function App() {
                     )}
                   </div>
                 </button>
+                  );
+                })()}
                 </div>
 
                 {/* Quick Link Strip to Behavior & Hygiene Logs */}
@@ -12859,11 +13041,19 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleSelectTeacherTab('fee_recovery')}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                        className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs ${
+                          isModuleEnabled(license, 'fees')
+                            ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                            : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
+                        }`}
                       >
-                        <i className="fa-solid fa-hand-holding-dollar text-amber-300"></i>
+                        <i className={`fa-solid ${isModuleEnabled(license, 'fees') ? 'fa-hand-holding-dollar text-amber-300' : 'fa-lock text-amber-700'}`}></i>
                         <span>
-                          {currentLang === 'en'
+                          {!isModuleEnabled(license, 'fees')
+                            ? currentLang === 'en'
+                              ? 'Fee Recovery (Pro)'
+                              : 'फीस वसूली (Pro 🔒)'
+                            : currentLang === 'en'
                             ? `Fee Recovery (${teacherRecoveryDueCount})`
                             : `फीस वसूली खोलें (${teacherRecoveryDueCount})`}
                         </span>
@@ -13484,7 +13674,7 @@ export default function App() {
                                     const studentName = matchedStudent?.Student_Name || rec.Student_ID;
                                     const statusText = isDone ? 'Completed ✅' : 'Incomplete ⚠️';
                                     const msg =
-                                      `*E.V.S. PUBLIC SCHOOL — Daily Homework Update*\n` +
+                                      `*${schoolCfg.schoolName} — Daily Homework Update*\n` +
                                       `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                       `*Assalamualaikum, Respected Parent,*\n\n` +
                                       `This is to inform you that your ward *${studentName}* (ID: ${rec.Student_ID}) has the following homework status for *${rec.Date}*:\n\n` +
@@ -13495,7 +13685,7 @@ export default function App() {
                                         : `Kindly guide your child to complete the pending homework at home today.\n_(कृपया आज घर पर बच्चे का अधूरा होमवर्क अवश्य पूरा करवाएं।)_`) +
                                       `\n━━━━━━━━━━━━━━━━━━━━━━\n` +
                                       `_Warm Regards,_\n` +
-                                      `*Academic Office — E.V.S. Public School*`;
+                                      `*Academic Office — ${schoolCfg.schoolDisplayName}*`;
                                     const cleanPhone = parentPhone.length === 10 ? `91${parentPhone}` : parentPhone;
                                     const url = cleanPhone
                                       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
@@ -13676,7 +13866,7 @@ export default function App() {
             {teacherPortalTab === 'notices' && (
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4 animate-fadeIn">
                 <SchoolNoticeBoard
-                  schoolName="E.V.S. PUBLIC SCHOOL"
+                  schoolName={schoolCfg.schoolName}
                   isTeacher={true}
                   notices={schoolNotices}
                   onNoticesUpdate={handleUpdateSchoolNotices}
@@ -14546,6 +14736,11 @@ export default function App() {
 
         {activeTab === 'manager' && managerUser && (() => {
           const handleSelectManagerTab = (tab: ManagerTabId, preserveAcademicsSubTab = false) => {
+            const reqMod = getRequiredModuleForManagerTab(tab);
+            if (!isModuleEnabled(license, reqMod)) {
+              setUpgradeModalModule(reqMod);
+              return;
+            }
             if (tab === 'academics' && !preserveAcademicsSubTab) {
               setAcademicsInitialSubTab('timetable');
             }
@@ -14652,6 +14847,8 @@ export default function App() {
               }}
               onOpenSheetSync={() => setSheetSyncModalOpen(true)}
               onOpenParentAppQr={() => setParentAppQrModalOpen(true)}
+              onOpenSchoolProfile={() => setSchoolProfileModalOpen(true)}
+              license={license}
               counts={{
                 students: filteredStudents.length,
                 homework: filteredHomework.length,
@@ -14723,6 +14920,22 @@ export default function App() {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onClick={() => setSchoolProfileModalOpen(true)}
+                  className="px-2.5 sm:px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-[#0c2340] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title={
+                    isOwnerToolsEnabled(schoolCfg)
+                      ? 'स्कूल का नाम, पता, GPS व नए स्कूल के लिए Clone सेटअप'
+                      : 'स्कूल का नाम, पता, फ़ोन व कैंपस GPS प्रोफ़ाइल सेटिंग्स'
+                  }
+                >
+                  <i className="fa-solid fa-school-flag text-xs" aria-hidden="true"></i>
+                  <span className="hidden md:inline">
+                    {isOwnerToolsEnabled(schoolCfg) ? 'स्कूल सेटिंग्स / Clone' : 'स्कूल प्रोफ़ाइल'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     handleSelectManagerTab('attendance');
                     setQuickQrAttendanceOpen(true);
@@ -14779,7 +14992,7 @@ export default function App() {
                     onOpenAddStudent={() => setAddStudentModalOpen(true)}
                     onSyncStudent={syncStudentToSheet}
                     onSyncAllPending={syncAllPendingStudentsToSheet}
-                    onOpenSyncSettings={() => setSheetSyncModalOpen(true)}
+                    onOpenSyncSettings={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
                     onDeleteStudent={handleDeleteStudent}
                     onRequestDeleteStudent={(st) => setStudentToDelete(st)}
                     onOpenAttendanceCalendar={(st) => {
@@ -14791,6 +15004,8 @@ export default function App() {
                     feePromises={feePromises}
                     onFeePromisesUpdated={setFeePromises}
                     managerName={managerUser?.Name || 'School Manager'}
+                    feesLocked={!isModuleEnabled(license, 'fees')}
+                    onLockedFeesClick={() => setUpgradeModalModule('fees')}
                   />
                 </Suspense>
 
@@ -14821,9 +15036,16 @@ export default function App() {
                           setAcademicsInitialSubTab('my_teaching');
                           handleSelectManagerTab('academics', true);
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                        className={`px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                          isModuleEnabled(license, 'proAcademics')
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
+                        }`}
                       >
-                        👨‍🏫 मेरी क्लासेस / विषय सेट करें (Manager Teaching) →
+                        {!isModuleEnabled(license, 'proAcademics') && (
+                          <i className="fa-solid fa-lock text-amber-700 text-xs" aria-hidden="true"></i>
+                        )}
+                        <span>👨‍🏫 मेरी क्लासेस / विषय सेट करें (Manager Teaching) →</span>
                       </button>
                     </div>
                   </div>
@@ -14841,18 +15063,28 @@ export default function App() {
                     ).map((shortcutId) => {
                       const item = MANAGER_MENU_ITEMS.find((m) => m.id === shortcutId);
                       if (!item) return null;
+                      const reqMod = getRequiredModuleForManagerTab(item.id);
+                      const isLockedShortcut = !isModuleEnabled(license, reqMod);
                       return (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => handleSelectManagerTab(item.id)}
-                          className="p-3.5 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50/80 hover:border-indigo-300 hover:shadow-sm text-left transition-all flex items-center justify-between gap-3 cursor-pointer"
+                          className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                            isLockedShortcut
+                              ? 'border-slate-200 bg-slate-50/70 hover:border-amber-300 text-slate-600'
+                              : 'border-slate-200/80 bg-white hover:bg-slate-50/80 hover:border-indigo-300 hover:shadow-sm'
+                          }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <span
-                              className={`w-10 h-10 rounded-xl ${item.accentBg} ${item.accentText} flex items-center justify-center text-base shrink-0`}
+                              className={`w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0 ${
+                                isLockedShortcut
+                                  ? 'bg-slate-200 text-slate-600'
+                                  : `${item.accentBg} ${item.accentText}`
+                              }`}
                             >
-                              <i className={item.iconClass} aria-hidden="true"></i>
+                              <i className={isLockedShortcut ? 'fa-solid fa-lock' : item.iconClass} aria-hidden="true"></i>
                             </span>
                             <div className="min-w-0">
                               <div className="font-semibold text-xs sm:text-sm text-slate-900 truncate">
@@ -14863,10 +15095,17 @@ export default function App() {
                               </div>
                             </div>
                           </div>
-                          <i
-                            className="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"
-                            aria-hidden="true"
-                          ></i>
+                          {isLockedShortcut ? (
+                            <span className="text-[11px] font-bold text-amber-800 whitespace-nowrap shrink-0 flex items-center gap-1">
+                              <i className="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
+                              <span>Pro</span>
+                            </span>
+                          ) : (
+                            <i
+                              className="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"
+                              aria-hidden="true"
+                            ></i>
+                          )}
                         </button>
                       );
                     })}
@@ -15849,7 +16088,7 @@ export default function App() {
                                     let msg = '';
                                     if (!rec.Is_Present) {
                                       msg =
-                                        `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
+                                        `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                         `*Assalamualaikum, Respected Parent,*\n\n` +
                                         `Please be informed that your ward *${studentName}* (ID: ${rec.Student_ID}) has been marked *Absent* on *${rec.Date}*.\n\n` +
@@ -15858,7 +16097,7 @@ export default function App() {
                                         `\n_(किसी आवश्यक कारणवश अनुपस्थिति होने पर कृपया विद्यालय कार्यालय को सूचित करें।)_\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                         `_Warm Regards,_\n` +
-                                        `*Administration Office — E.V.S. Public School*`;
+                                        `*Administration Office — ${schoolCfg.schoolDisplayName}*`;
                                     } else {
                                       let pts = 0;
                                       if (rec.Is_Present) pts++;
@@ -15868,7 +16107,7 @@ export default function App() {
                                       if (rec.Discipline) pts++;
 
                                       msg =
-                                        `*E.V.S. PUBLIC SCHOOL — Daily Behavior & Hygiene Report*\n` +
+                                        `*${schoolCfg.schoolName} — Daily Behavior & Hygiene Report*\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                         `*Assalamualaikum, Respected Parent,*\n\n` +
                                         `Please find today's conduct and hygiene report for your ward:\n\n` +
@@ -15887,7 +16126,7 @@ export default function App() {
                                         `_(बच्चे के उत्तम आचरण व स्वच्छता में आपके सहयोग के लिए धन्यवाद।)_\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                         `_Warm Regards,_\n` +
-                                        `*Principal & Administration — E.V.S. Public School*`;
+                                        `*Principal & Administration — ${schoolCfg.schoolDisplayName}*`;
                                     }
 
                                     const encoded = encodeURIComponent(msg);
@@ -16524,7 +16763,7 @@ export default function App() {
                 <ManagerVanTracker
                   students={students}
                   users={usersList}
-                  onOpenDriverPortal={() => setActiveTab('driver')}
+                  onOpenDriverPortal={openDriverPortalWithLicenseGuard}
                   getClassName={getClassName}
                 />
               </Suspense>
@@ -16659,7 +16898,7 @@ export default function App() {
                     allStudents={students}
                     behaviorRecords={behaviorList}
                     initialMode={attendanceCalendarMode}
-                    schoolName="E.V.S. PUBLIC SCHOOL"
+                    schoolName={schoolCfg.schoolName}
                     onSelectStudent={(st) => setSelectedStudent(st)}
                   />
                 </Suspense>
@@ -16670,7 +16909,7 @@ export default function App() {
             {managerTab === 'notices' && (
               <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-sm animate-fadeIn">
                 <SchoolNoticeBoard
-                  schoolName="E.V.S. PUBLIC SCHOOL"
+                  schoolName={schoolCfg.schoolName}
                   isManager={true}
                   notices={schoolNotices}
                   onNoticesUpdate={handleUpdateSchoolNotices}
@@ -16843,7 +17082,7 @@ export default function App() {
                   onSaveConfig={handleSaveAcademicsConfig}
                   onLocalConfigUpdated={setAcademicsConfig}
                   onRefreshFromSheet={handleRefreshAcademicsFromSheet}
-                  onOpenSheetSetup={() => setSheetSyncModalOpen(true)}
+                  onOpenSheetSetup={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
                   students={students}
                   users={usersList}
                   staffAttendanceList={staffAttendanceList}
@@ -16891,7 +17130,7 @@ export default function App() {
         {/* ========================================================================= */}
         {/* 5. DRIVER PORTAL                                                          */}
         {/* ========================================================================= */}
-        {activeTab === 'driver' && (
+        {activeTab === 'driver' && isModuleEnabled(license, 'vanTracking') && (
           <Suspense
             fallback={
               <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
@@ -16909,6 +17148,10 @@ export default function App() {
               onDriverLogout={handleDriverLogout}
               onBackToHome={() => setActiveTab('home')}
               onOpenManagerTracker={() => {
+                if (!isModuleEnabled(license, 'vanTracking')) {
+                  setUpgradeModalModule('vanTracking');
+                  return;
+                }
                 setActiveTab('manager');
                 setManagerTab('vanTracking');
               }}
@@ -17299,18 +17542,20 @@ export default function App() {
           studentToEdit={studentToEdit}
           classMap={classMap}
           getClassName={getClassName}
-          onOpenSyncSettings={() => setSheetSyncModalOpen(true)}
+          onOpenSyncSettings={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
         />
 
-        {/* Google Sheets & Apps Script Sync Diagnostics Modal */}
-        <GoogleSheetSyncModal
-          isOpen={sheetSyncModalOpen}
-          onClose={() => {
-            setSheetSyncModalOpen(false);
-            // Sync all data to pick up any new updates
-            fetchStudents();
-          }}
-        />
+        {/* Google Sheets & Apps Script Sync Diagnostics Modal (Owner Mode only) */}
+        {isOwnerToolsEnabled(schoolCfg) && (
+          <GoogleSheetSyncModal
+            isOpen={sheetSyncModalOpen}
+            onClose={() => {
+              setSheetSyncModalOpen(false);
+              // Sync all data to pick up any new updates
+              fetchStudents();
+            }}
+          />
+        )}
 
         {/* Classroom Bulk Attendance Register Modal */}
         {bulkAttendanceModalOpen && (
@@ -18011,7 +18256,7 @@ export default function App() {
           onClose={() => setActiveReceiptModalData(null)}
           student={activeReceiptModalData?.student}
           feeRecord={activeReceiptModalData?.fee}
-          schoolName="E.V.S. PUBLIC SCHOOL"
+          schoolName={schoolCfg.schoolName}
           managerName={managerUser?.Name || 'School Office'}
         />
 
@@ -18023,7 +18268,7 @@ export default function App() {
           allStudents={activeTab === 'parent' || parentLoggedIn ? (parentChildren.length > 0 ? parentChildren : (selectedStudent ? [selectedStudent] : [])) : students}
           behaviorRecords={behaviorList}
           initialMode={activeTab === 'parent' || parentLoggedIn ? 'calendar' : attendanceCalendarMode}
-          schoolName="E.V.S. PUBLIC SCHOOL"
+          schoolName={schoolCfg.schoolName}
           onSelectStudent={(st) => setSelectedStudent(st)}
           isParentView={activeTab === 'parent' || parentLoggedIn}
         />
@@ -18043,15 +18288,25 @@ export default function App() {
         <ParentAppQRModal
           isOpen={parentAppQrModalOpen}
           onClose={() => setParentAppQrModalOpen(false)}
-          schoolName="E.V.S. PUBLIC SCHOOL"
+          schoolName={schoolCfg.schoolName}
+          schoolAddress={schoolCfg.schoolAddress}
         />
 
         {/* School Official Staff Attendance QR Code Poster Modal */}
         <SchoolQRCodeModal
           isOpen={isSchoolQrModalOpen}
           onClose={() => setIsSchoolQrModalOpen(false)}
-          schoolName="E.V.S. PUBLIC SCHOOL"
+          schoolName={schoolCfg.schoolName}
         />
+
+        {/* School Profile & White-Label Clone Settings Modal (Manager Only) */}
+        {managerUser && (
+          <SchoolProfileSettingsModal
+            isOpen={schoolProfileModalOpen}
+            onClose={() => setSchoolProfileModalOpen(false)}
+            managerName={managerUser.Name}
+          />
+        )}
 
         {/* Staff QR Attendance Scanner Modal */}
         {(teacherUser || managerUser) && (
@@ -18067,11 +18322,20 @@ export default function App() {
         )}
       </Suspense>
 
+      {/* Pro Module Upgrade Modal */}
+      <ModuleUpgradeModal
+        moduleKey={upgradeModalModule}
+        license={license}
+        schoolDisplayName={schoolCfg.schoolDisplayName}
+        onClose={() => setUpgradeModalModule(null)}
+        onRefresh={refreshLicense}
+      />
+
       {/* Continuous Floating Social Media Bar - Only on Home screen to avoid blocking work screens */}
       {activeTab === 'home' && (
         <FloatingSocialBar
           isManager={false}
-          spreadsheetId={SPREADSHEET_ID}
+          spreadsheetId={isCleanTemplateMode(schoolCfg) ? undefined : SPREADSHEET_ID}
         />
       )}
 
@@ -18083,7 +18347,7 @@ export default function App() {
               <i className="fa-solid fa-school"></i>
             </div>
             <div>
-              <div className="font-bold text-white">E.V.S. Public School Web Portal</div>
+              <div className="font-bold text-white">{schoolCfg.schoolDisplayName} Web Portal</div>
               <div className="text-slate-400 text-[11px]">
                 Dedicated to academic discipline and moral development
               </div>
@@ -18096,7 +18360,7 @@ export default function App() {
                 type="button"
                 onClick={handleInstallAppClick}
                 className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                title="Install E.V.S. School App on Android or iPhone"
+                title={`Install ${schoolCfg.schoolShortName} School App on Android or iPhone`}
               >
                 <i className="fa-solid fa-download text-xs"></i>
                 <span>Install School App</span>

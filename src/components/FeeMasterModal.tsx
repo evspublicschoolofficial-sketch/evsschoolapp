@@ -8,7 +8,7 @@ import {
   syncFeeMasterToGoogleSheet,
   fetchFeeMasterDirectGViz,
 } from '../utils/feeMaster';
-import { GOOGLE_APPS_SCRIPT_CODE } from '../utils/busTrackingService';
+import { getAppsScriptUrl, GOOGLE_APPS_SCRIPT_CODE } from '../utils/busTrackingService';
 
 interface FeeMasterModalProps {
   isOpen: boolean;
@@ -20,7 +20,7 @@ interface FeeMasterModalProps {
 export const FeeMasterModal: React.FC<FeeMasterModalProps> = ({
   isOpen,
   onClose,
-  apiUrl = 'https://script.google.com/macros/s/AKfycbwVy51K14qu6IXipAZXP4NspFcAUHpLcYv8-zjhkYnBlUI17TzGi_KaJU9TRmNT8D5vvQ/exec',
+  apiUrl = getAppsScriptUrl(),
   onFeeMasterUpdated,
 }) => {
   const [configMap, setConfigMap] = useState<Record<string, ClassFeeConfig>>(() => getActiveFeeMasterConfig());

@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { HallPassConfig } from '../types';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   chunkIntoPages,
   getClassExamFee,
@@ -39,7 +40,7 @@ const EMERALD_BG: [number, number, number] = [220, 252, 231];
 const EMERALD_DARK: [number, number, number] = [6, 95, 70];
 
 const getInitials = (name?: string): string => {
-  const parts = String(name || 'EVS').trim().split(/\s+/).filter(Boolean);
+  const parts = String(name || getSchoolConfig().schoolCode || 'S').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'S';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
@@ -263,17 +264,18 @@ const drawFrontSlot = (
   doc.setFontSize(7.0);
   doc.text('HALL PASS', badgeX + badgeW / 2, badgeY + 3.2, { align: 'center' });
 
+  const schoolCfg = getSchoolConfig();
   // School Name (larger)
   doc.setTextColor(...WHITE);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.4);
-  doc.text(fitText(doc, 'E.V.S. PUBLIC SCHOOL', cw - badgeW - 6.0), cx + 2.2, cy + 5.6);
+  doc.text(fitText(doc, schoolCfg.schoolDisplayName, cw - badgeW - 6.0), cx + 2.2, cy + 5.6);
 
   // Address (larger)
   doc.setTextColor(...LIGHT_BLUE_TEXT);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
-  doc.text('Chilkana Sultanpur, Saharanpur (U.P.)', cx + 2.2, cy + 9.4);
+  doc.text(fitText(doc, schoolCfg.schoolAddress, cw - 4.4), cx + 2.2, cy + 9.4);
 
   // Thin divider inside header
   doc.setDrawColor(90, 115, 145);

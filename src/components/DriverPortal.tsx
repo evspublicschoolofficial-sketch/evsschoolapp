@@ -12,6 +12,8 @@ import {
   DEFAULT_SCHOOL_COORDS,
 } from '../utils/busTrackingService';
 import { ensureStaffSessionToken, setStoredStaffToken } from '../utils/feeRecoveryHelper';
+import { isCleanTemplateMode } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface DriverPortalProps {
   users?: SchoolUser[];
@@ -42,15 +44,19 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
   activeOtherSession,
   onLogoutOtherSession,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const cleanMode = isCleanTemplateMode(schoolCfg);
+
   // Find registered drivers from Users sheet
   const driversFromUsers = useMemo(() => {
     return users.filter(
       (u) =>
         String(u.Designation || '').trim().toLowerCase() === 'driver' ||
-        String(u.Name || '').trim().toLowerCase().includes('amjad') ||
-        String(u.Mobile_number || '').trim() === '9761081818'
+        (!cleanMode &&
+          (String(u.Name || '').trim().toLowerCase().includes('amjad') ||
+            String(u.Mobile_number || '').trim() === '9761081818'))
     );
-  }, [users]);
+  }, [users, cleanMode]);
 
   // Logged-in Driver state (stored in localStorage and synced with App)
   const [loggedDriver, setLoggedDriver] = useState<SchoolUser | null>(() => {
@@ -81,7 +87,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
       const p = new URLSearchParams(window.location.search).get('bus');
       if (p) return p.trim();
     } catch {}
-    return '121212';
+    return cleanMode ? '' : '121212';
   });
   const [loadingSheet, setLoadingSheet] = useState<boolean>(true);
   const [sheetSyncState, setSheetSyncState] = useState<'idle' | 'success' | 'needs_setup'>('idle');
@@ -119,7 +125,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
           }
         }
       }
-    } else {
+    } else if (!cleanMode) {
       setSheetBuses([
         {
           Bus_ID: '121212',
@@ -134,6 +140,8 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
           Last_Updated: new Date().toLocaleString('hi-IN'),
         },
       ]);
+    } else {
+      setSheetBuses([]);
     }
     setLoadingSheet(false);
   };
@@ -442,17 +450,17 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
 
     const currentStatus = options?.customStatus || (isTrackingRef.current ? 'running' : 'stopped');
     setSyncStatus('syncing');
-    const dName = loggedDriver?.Name || activeBusRecord?.Driver_Name || 'Amjad';
-    const dPhone = String(loggedDriver?.Mobile_number || '9761081818');
-    const bId = selectedBusId || activeBusRecord?.Bus_ID || '121212';
+    const dName = loggedDriver?.Name || activeBusRecord?.Driver_Name || (cleanMode ? 'Driver' : 'Amjad');
+    const dPhone = String(loggedDriver?.Mobile_number || (cleanMode ? '' : '9761081818'));
+    const bId = selectedBusId || activeBusRecord?.Bus_ID || (cleanMode ? 'BUS-01' : '121212');
     const locStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 
     const packet: VanTelemetry = {
       busId: bId,
       driverName: dName,
       driverPhone: dPhone,
-      driverUserId: loggedDriver?.User_ID || '2eb81935',
-      driverUsername: loggedDriver?.Username || 'rukhar24336@gmail.com',
+      driverUserId: loggedDriver?.User_ID || '',
+      driverUsername: loggedDriver?.Username || '',
       currentLocationStr: locStr,
       latitude: lat,
       longitude: lng,
@@ -805,11 +813,11 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     const msg = isNowActive ? '🚨 आपातकालीन सहायता आवश्यक है!' : '';
     setSosMessage(msg);
 
-    const bId = selectedBusId || 'ecad7ddc';
+    const bId = selectedBusId || (cleanMode ? 'BUS-01' : 'ecad7ddc');
     const packet: VanTelemetry = {
       busId: bId,
-      driverName: loggedDriver?.Name || 'Amjad',
-      driverPhone: String(loggedDriver?.Mobile_number || '9761081818'),
+      driverName: loggedDriver?.Name || (cleanMode ? 'Driver' : 'Amjad'),
+      driverPhone: String(loggedDriver?.Mobile_number || (cleanMode ? '' : '9761081818')),
       driverUserId: loggedDriver?.User_ID,
       currentLocationStr: `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
       latitude,
@@ -1009,7 +1017,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                       setLoginInput(e.target.value);
                       if (loginError) setLoginError(null);
                     }}
-                    placeholder="पंजीकृत मोबाइल नंबर (उदा. 9761081818)"
+                    placeholder="पंजीकृत मोबाइल नंबर या यूज़रनेम"
                     className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
                     required
                   />
@@ -1172,7 +1180,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
               <span>वैन लाइव लोकेशन ब्रॉडकास्ट</span>
             </h1>
             <p className="text-xs sm:text-sm text-emerald-100/90 max-w-xl">
-              ड्राइवर: <strong>{loggedDriver?.Name || 'Amjad'}</strong> (फोन: {loggedDriver?.Mobile_number || '9761081818'}) • गाड़ी: <strong className="font-mono text-amber-300">{selectedBusId}</strong>
+              ड्राइवर: <strong>{loggedDriver?.Name || 'Driver'}</strong>{loggedDriver?.Mobile_number ? ` (फोन: ${loggedDriver.Mobile_number})` : ''} • गाड़ी: <strong className="font-mono text-amber-300">{selectedBusId || 'Not Selected'}</strong>
             </p>
           </div>
 
@@ -1219,19 +1227,23 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-extrabold text-slate-900 text-base">
-                    {loggedDriver.Name || 'Amjad'}
+                    {loggedDriver.Name || 'Driver'}
                   </h3>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wide">
                     {loggedDriver.Designation || 'Driver'}
                   </span>
                 </div>
                 <div className="text-xs text-slate-500 flex items-center gap-3 mt-0.5">
+                  {loggedDriver.Mobile_number && (
+                    <>
+                      <span>
+                        📞 <strong>{loggedDriver.Mobile_number}</strong>
+                      </span>
+                      <span>•</span>
+                    </>
+                  )}
                   <span>
-                    📞 <strong>{loggedDriver.Mobile_number || '9761081818'}</strong>
-                  </span>
-                  <span>•</span>
-                  <span>
-                    गाड़ी ID: <strong className="font-mono text-slate-900">{selectedBusId}</strong>
+                    गाड़ी ID: <strong className="font-mono text-slate-900">{selectedBusId || 'Not Selected'}</strong>
                   </span>
                 </div>
               </div>

@@ -10,6 +10,7 @@ import {
   EVS_ANNOUNCEMENT_SEEN_EVENT,
   EVS_SEEN_ANNOUNCEMENTS_KEY,
 } from '../utils/sirenAudio';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface EmergencyAlertBannerProps {
   notices: SchoolNotice[];
@@ -20,9 +21,11 @@ interface EmergencyAlertBannerProps {
 
 export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
   notices,
-  schoolName = 'E.V.S. PUBLIC SCHOOL',
+  schoolName,
   lang = 'en',
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const resolvedSchoolName = schoolName || schoolCfg.schoolDisplayName;
   const [activeEmergency, setActiveEmergency] = useState<SchoolNotice | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [isSirenActive, setIsSirenActive] = useState<boolean>(false);
@@ -170,7 +173,7 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
 
   const handleShareWhatsApp = (notice: SchoolNotice) => {
     const text =
-      `*📢 ${schoolName} - आवश्यक स्कूल सूचना प्रसारण (IMPORTANT NOTICE) 📢*\n` +
+      `*📢 ${resolvedSchoolName} - आवश्यक स्कूल सूचना प्रसारण (IMPORTANT NOTICE) 📢*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
       `📌 *शीर्षक:* ${notice.title}\n` +
       `📅 *दिनांक:* ${notice.date}\n` +
@@ -270,7 +273,7 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
                     <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-blue-900">
                       IMPORTANT NOTICE
                     </span>
-                    <span className="text-xs text-amber-200 font-bold">{schoolName}</span>
+                    <span className="text-xs text-amber-200 font-bold">{resolvedSchoolName}</span>
                   </div>
                   <h3 className="text-base sm:text-xl font-black text-white mt-0.5">
                     {lang === 'hi' ? '📢 महत्वपूर्ण स्कूल उद्घोषणा' : '📢 Important School Announcement'}

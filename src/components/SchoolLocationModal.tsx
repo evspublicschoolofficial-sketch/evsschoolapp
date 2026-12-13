@@ -7,6 +7,7 @@ import {
   SchoolLocationConfig,
   LiveUserLocation,
 } from '../utils/schoolLocationService';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface SchoolLocationModalProps {
   isOpen: boolean;
@@ -21,6 +22,8 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
   isManager = false,
   onLocationUpdated,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const schoolDisplayName = schoolCfg.schoolDisplayName || schoolCfg.schoolName;
   const [currentConfig, setCurrentConfig] = useState<SchoolLocationConfig>(getActiveSchoolLocation());
   const [liveLocation, setLiveLocation] = useState<LiveUserLocation | null>(getPrewarmedLocation());
   const [isFetchingGps, setIsFetchingGps] = useState<boolean>(false);
@@ -90,7 +93,7 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
         lng: liveLocation.lng,
         radiusMeters: selectedRadius,
         geofenceEnabled,
-        name: 'E.V.S. Public School (Campus Verified)',
+        name: `${schoolDisplayName} (Campus Verified)`,
       }, isManager ? 'School Manager' : 'Staff GPS Calibration');
 
       setCurrentConfig(updated);
@@ -125,7 +128,7 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
         lng,
         radiusMeters: selectedRadius,
         geofenceEnabled,
-        name: 'E.V.S. Public School (Campus)',
+        name: `${schoolDisplayName} (Campus)`,
       }, isManager ? 'School Manager' : 'Manager PIN Approved');
 
       setCurrentConfig(updated);
@@ -252,12 +255,12 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
                   <span className="font-black text-slate-900 text-sm">
-                    {currentConfig.name || 'EVS PUBLIC SCHOOL, Chilkana Sultanpur'}
+                    {currentConfig.name || schoolDisplayName}
                   </span>
                 </div>
                 <div className="text-xs text-slate-600 flex items-start gap-1.5">
                   <i className="fa-solid fa-map-pin text-rose-500 mt-0.5"></i>
-                  <span>Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231</span>
+                  <span>{currentConfig.address || schoolCfg.schoolAddress}</span>
                 </div>
                 <div className="text-[11px] font-mono text-slate-500">
                   निर्देशांक: {currentConfig.lat.toFixed(6)}, {currentConfig.lng.toFixed(6)} • दायरा: {currentConfig.radiusMeters >= 1000 ? `${currentConfig.radiusMeters / 1000} km` : `${currentConfig.radiusMeters} m`}
@@ -265,7 +268,7 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
               </div>
 
               <a
-                href="https://maps.app.goo.gl/TCqvnXrQN2326Lpp6"
+                href={currentConfig.mapsUrl || schoolCfg.campusMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shrink-0 transition-transform active:scale-95"
@@ -278,25 +281,29 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
               </a>
             </div>
 
-            {/* Quick 1-click restore/apply EVS School coordinates button */}
+            {/* Quick 1-click restore/apply configured School coordinates button */}
             <div className="pt-2 border-t border-blue-200/60 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-slate-500">
-                क्या आप स्कूल लोकेशन को Chilkana Sultanpur आधिकारिक कैंपस पर रीसेट करना चाहते हैं?
+                क्या आप स्कूल लोकेशन को {schoolCfg.schoolLocality || 'डिफ़ॉल्ट कैंपस'} आधिकारिक कैंपस पर रीसेट करना चाहते हैं?
               </span>
               <button
                 type="button"
                 onClick={async () => {
-                  setCustomLat('30.078676');
-                  setCustomLng('77.469929');
+                  const targetLat = schoolCfg.campusLat;
+                  const targetLng = schoolCfg.campusLng;
+                  setCustomLat(String(targetLat));
+                  setCustomLng(String(targetLng));
                   setIsSaving(true);
                   try {
                     const updated = await updateSchoolLocation({
-                      lat: 30.078676,
-                      lng: 77.469929,
-                      radiusMeters: selectedRadius || 4000,
+                      lat: targetLat,
+                      lng: targetLng,
+                      radiusMeters: selectedRadius || schoolCfg.campusRadiusMeters || 4000,
                       geofenceEnabled: true,
-                      name: 'EVS PUBLIC SCHOOL, Chilkana Sultanpur',
-                    }, 'EVS School Coordinates Applied');
+                      name: schoolDisplayName,
+                      address: schoolCfg.schoolAddress,
+                      mapsUrl: schoolCfg.campusMapsUrl,
+                    }, `${schoolCfg.schoolCode} Default Coordinates Applied`);
                     setCurrentConfig(updated);
                     setSaveSuccess(true);
                     onLocationUpdated?.(updated);
@@ -311,7 +318,7 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-900 border border-amber-300 font-bold text-xs shadow-2xs flex items-center gap-1.5 cursor-pointer"
               >
                 <i className="fa-solid fa-building-flag text-amber-600"></i>
-                <span>Chilkana लोकेशन लागू करें</span>
+                <span>डिफ़ॉल्ट कैंपस लोकेशन लागू करें</span>
               </button>
             </div>
           </div>
@@ -476,7 +483,7 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
 
         {/* Footer */}
         <div className="p-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>E.V.S. Public School Campus GPS System</span>
+          <span>{schoolDisplayName} Campus GPS System</span>
           <button
             type="button"
             onClick={onClose}

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Student, FeeCollectionRecord, StudentBehaviorRecord, FeePromiseRecord } from '../types';
 import { StudentAvatar } from './StudentAvatar';
+import { getSchoolConfig, isCleanTemplateMode } from '../config/schoolConfig';
 import {
   computeStudentFeeMetrics,
   computeSchoolFeeTotals,
@@ -64,6 +65,8 @@ interface ManagerOverviewModalsProps {
   feePromises?: FeePromiseRecord[];
   onFeePromisesUpdated?: (next: FeePromiseRecord[]) => void;
   managerName?: string;
+  feesLocked?: boolean;
+  onLockedFeesClick?: () => void;
 }
 
 export type ManagerModalType = 'totalStudents' | 'feesOverview' | 'attendanceOverview' | 'absentToday' | 'faultyBehavior' | null;
@@ -108,6 +111,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   feePromises = [],
   onFeePromisesUpdated,
   managerName = 'School Manager',
+  feesLocked = false,
+  onLockedFeesClick,
 }) => {
   const [inlinePromiseStudentId, setInlinePromiseStudentId] = useState<string | null>(null);
   const [inlinePromiseDate, setInlinePromiseDate] = useState<string>(() => getLocalDateYMD());
@@ -991,10 +996,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const absentGroupSummaryText = useMemo(() => {
     const dateLabel =
       attendanceDateTab === 'today' ? todayDmy : latestRecordedDate || todayDmy;
+    const schoolCfg = getSchoolConfig();
     const heading =
       absentAlertDayType === 'exam'
-        ? `*E.V.S. PUBLIC SCHOOL — परीक्षा अनुपस्थित छात्र सूची (${dateLabel})*`
-        : `*E.V.S. PUBLIC SCHOOL — अनुपस्थित छात्र सूची (${dateLabel})*`;
+        ? `*${schoolCfg.schoolName} — परीक्षा अनुपस्थित छात्र सूची (${dateLabel})*`
+        : `*${schoolCfg.schoolName} — अनुपस्थित छात्र सूची (${dateLabel})*`;
     const examLine =
       absentAlertDayType === 'exam' && absentExamLabel.trim()
         ? `परीक्षा: ${absentExamLabel.trim()}\n`
@@ -1105,56 +1111,93 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         <button
           type="button"
           id="manager-card-fees-overview"
-          onClick={() => setActiveModal('feesOverview')}
-          className="group relative bg-gradient-to-br from-[#ffffff] to-[#ecfdf5] p-4.5 rounded-2xl shadow-sm hover:shadow-xl border border-[#a7f3d0] border-t-4 border-t-[#059669] transition-all text-left cursor-pointer flex flex-col justify-between hover:-translate-y-0.5"
+          onClick={() => {
+            if (feesLocked && onLockedFeesClick) {
+              onLockedFeesClick();
+              return;
+            }
+            setActiveModal('feesOverview');
+          }}
+          className={`group relative p-4.5 rounded-2xl shadow-sm border transition-all text-left cursor-pointer flex flex-col justify-between ${
+            feesLocked
+              ? 'bg-slate-50 border-slate-200 hover:border-amber-300 text-slate-700'
+              : 'bg-gradient-to-br from-[#ffffff] to-[#ecfdf5] hover:shadow-xl border-[#a7f3d0] border-t-4 border-t-[#059669] hover:-translate-y-0.5'
+          }`}
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#059669] to-[#10b981] text-white shadow-md shadow-emerald-500/25 flex items-center justify-center text-lg font-bold group-hover:scale-105 transition-transform">
-              <i className="fa-solid fa-file-invoice-dollar"></i>
+            <div
+              className={`w-11 h-11 rounded-xl flex items-center justify-center text-lg font-bold group-hover:scale-105 transition-transform ${
+                feesLocked
+                  ? 'bg-slate-200 text-slate-600'
+                  : 'bg-gradient-to-br from-[#059669] to-[#10b981] text-white shadow-md shadow-emerald-500/25'
+              }`}
+            >
+              <i className={feesLocked ? 'fa-solid fa-lock' : 'fa-solid fa-file-invoice-dollar'}></i>
             </div>
-            <span className="text-[11px] font-bold text-[#047857] bg-[#d1fae5] px-2.5 py-0.5 rounded-full">
-              ₹ Accounts Live
-            </span>
+            {feesLocked ? (
+              <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                <i className="fa-solid fa-lock text-[10px]"></i>
+                <span>Pro Module</span>
+              </span>
+            ) : (
+              <span className="text-[11px] font-bold text-[#047857] bg-[#d1fae5] px-2.5 py-0.5 rounded-full">
+                ₹ Accounts Live
+              </span>
+            )}
           </div>
 
           <div className="mt-3.5">
-            <span className="text-[11px] font-bold text-[#065f46] block">
+            <span className={`text-[11px] font-bold block ${feesLocked ? 'text-slate-600' : 'text-[#065f46]'}`}>
               Fees Overview · शुल्क सारांश
             </span>
-            <div className="flex items-baseline gap-2 mt-1 tabular-nums">
-              <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#047857]">
-                {loadingFees ? '...' : `₹${formatIndianCurrency(schoolFeeTotals.totalCollected)}`}
-              </span>
-              <span className="text-[11px] text-[#059669] font-semibold">Collected</span>
-            </div>
-            <div className="mt-1 text-xs text-slate-700 font-medium flex items-center gap-1.5 flex-wrap tabular-nums">
-              <span className="text-[#e11d48] font-bold">₹{formatIndianCurrency(totalPendingAmount)}</span>
-              <span>Pending</span>
-              <span className="text-[10px] font-bold text-slate-500">
-                ({monthTriggerSummary.sessionRangeLabel} तक · {monthTriggerSummary.pendingStudentsCount} छात्र)
-              </span>
-              {schoolFeeTotals.totalAdvance > 0 && (
-                <span className="text-[#4f46e5] font-bold text-[11px]">
-                  · ₹{formatIndianCurrency(schoolFeeTotals.totalAdvance)} Advance
-                </span>
-              )}
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
-              <span className="text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
-                📅 {monthTriggerSummary.currentMonthShort} ट्रिगर: {monthTriggerSummary.triggeredStudentsCount} छात्र (₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)})
-              </span>
-              <span className="text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
-                🚫 ₹0 जमा: {monthTriggerSummary.neverPaidCount} छात्र
-              </span>
-              <span className="text-[#b45309] bg-[#fef3c7] px-2 py-0.5 rounded-md">
-                माफी: {waivedSummary.totalWaivedStudents} (₹{formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})
-              </span>
-            </div>
+            {feesLocked ? (
+              <div className="mt-1.5 text-xs text-slate-600 font-semibold leading-relaxed">
+                फीस संग्रह, डिजिटल रसीदें व बकाया CRM अनलॉक करने के लिए Pro प्लान सक्रिय करें।
+              </div>
+            ) : (
+              <>
+                <div className="flex items-baseline gap-2 mt-1 tabular-nums">
+                  <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#047857]">
+                    {loadingFees ? '...' : `₹${formatIndianCurrency(schoolFeeTotals.totalCollected)}`}
+                  </span>
+                  <span className="text-[11px] text-[#059669] font-semibold">Collected</span>
+                </div>
+                <div className="mt-1 text-xs text-slate-700 font-medium flex items-center gap-1.5 flex-wrap tabular-nums">
+                  <span className="text-[#e11d48] font-bold">₹{formatIndianCurrency(totalPendingAmount)}</span>
+                  <span>Pending</span>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    ({monthTriggerSummary.sessionRangeLabel} तक · {monthTriggerSummary.pendingStudentsCount} छात्र)
+                  </span>
+                  {schoolFeeTotals.totalAdvance > 0 && (
+                    <span className="text-[#4f46e5] font-bold text-[11px]">
+                      · ₹{formatIndianCurrency(schoolFeeTotals.totalAdvance)} Advance
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                  <span className="text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
+                    📅 {monthTriggerSummary.currentMonthShort} ट्रिगर: {monthTriggerSummary.triggeredStudentsCount} छात्र (₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)})
+                  </span>
+                  <span className="text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                    🚫 ₹0 जमा: {monthTriggerSummary.neverPaidCount} छात्र
+                  </span>
+                  <span className="text-[#b45309] bg-[#fef3c7] px-2 py-0.5 rounded-md">
+                    माफी: {waivedSummary.totalWaivedStudents} (₹{formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
-          <div className="mt-3.5 pt-2.5 border-t border-[#d1fae5] flex items-center justify-between text-xs text-[#059669] font-bold group-hover:text-[#047857]">
-            <span>Collected vs Pending</span>
-            <i className="fa-solid fa-arrow-right text-[11px] group-hover:translate-x-0.5 transition-transform"></i>
+          <div
+            className={`mt-3.5 pt-2.5 border-t flex items-center justify-between text-xs font-bold ${
+              feesLocked
+                ? 'border-slate-200 text-amber-800'
+                : 'border-[#d1fae5] text-[#059669] group-hover:text-[#047857]'
+            }`}
+          >
+            <span>{feesLocked ? 'अनलॉक / अपग्रेड देखें' : 'Collected vs Pending'}</span>
+            <i className={`fa-solid ${feesLocked ? 'fa-lock' : 'fa-arrow-right group-hover:translate-x-0.5 transition-transform'} text-[11px]`}></i>
           </div>
         </button>
 
@@ -1508,15 +1551,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         <span>Google Sheet ('Students' टैब) लाइव स्टेटस</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <a
-                          href="https://docs.google.com/spreadsheets/d/1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU/edit"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 bg-white hover:bg-slate-100 text-blue-900 border border-blue-300 rounded-lg font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
-                          <span>Google Sheet खोलें</span>
-                        </a>
+                        {!isCleanTemplateMode() && (
+                          <a
+                            href="https://docs.google.com/spreadsheets/d/1AHQowKTK_xrPHTzH85nR3Hm3PsL6J5F7_KTZ7QytERU/edit"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 bg-white hover:bg-slate-100 text-blue-900 border border-blue-300 rounded-lg font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                            <span>Google Sheet खोलें</span>
+                          </a>
+                        )}
                         {onOpenSyncSettings && (
                           <button
                             type="button"
@@ -3631,7 +3676,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
               <span>
                 <i className="fa-solid fa-shield-check text-emerald-600 mr-1.5"></i>
-                E.V.S. Public School Manager Portal
+                {getSchoolConfig().schoolDisplayName} Manager Portal
               </span>
               <button
                 type="button"

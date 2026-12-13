@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import {
   ClassRankInfo,
   ComputedReportCardData,
@@ -23,6 +24,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
   allowParentGlobalView = true,
   classRankInfo,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const [reportVariant, setReportVariant] = useState<'classic' | 'performance'>('classic');
   const [includeWeeklyInGraph, setIncludeWeeklyInGraph] = useState<boolean>(true);
   const isTeacherPtmMode = mode === 'teacher_ptm_view_only';
@@ -67,8 +69,8 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
             navigator.clipboard
               .writeText(
                 isTeacherPtmMode
-                  ? 'E.V.S. Public School — Teacher PTM View-Only Protected'
-                  : 'E.V.S. Public School — View-Only Marksheet Protected'
+                  ? `${schoolCfg.schoolDisplayName} — Teacher PTM View-Only Protected`
+                  : `${schoolCfg.schoolDisplayName} — View-Only Marksheet Protected`
               )
               .catch(() => {});
           }
@@ -151,7 +153,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
   const cleanPhone = String(data.student.Parent_Mobile || '').replace(/[^0-9]/g, '');
   const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
   const waSummaryText = encodeURIComponent(
-    `*E.V.S. PUBLIC SCHOOL — Academic Progress Report (${data.session})*\n` +
+    `*${schoolCfg.schoolName} — Academic Progress Report (${data.session})*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `*Assalamualaikum, Respected Parent,*\n\n` +
       `Please find the academic progress summary for your ward:\n\n` +
@@ -164,13 +166,13 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
       `_(बच्चे की प्रगति के लिए आपके निरंतर सहयोग हेतु धन्यवाद।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `_Warm Regards,_\n` +
-      `*Academic Office — E.V.S. Public School*`
+      `*Academic Office — ${schoolCfg.schoolDisplayName}*`
   );
   const waShareHref = waPhone ? `https://wa.me/${waPhone}?text=${waSummaryText}` : `https://wa.me/?text=${waSummaryText}`;
 
   const watermarkText = isTeacherPtmMode
     ? `PTM VIEW ONLY • TEACHER: ${ptmViewerName || 'STAFF'} • ${data.student.Student_Name} (${data.student.Student_ID})`
-    : `VIEW ONLY • ${data.student.Student_Name} (${data.student.Student_ID}) • ${data.student.Parent_Mobile || 'EVS PUBLIC SCHOOL'}`;
+    : `VIEW ONLY • ${data.student.Student_Name} (${data.student.Student_ID}) • ${data.student.Parent_Mobile || schoolCfg.schoolName}`;
 
   const renderMarkCell = (obtained: number | null, max: number, isAbsent: boolean) => {
     if (obtained === null) {
@@ -300,7 +302,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
       {isParentProtected && (
         <div className="parent-print-block-notice">
           <div>
-            <p className="text-xl font-black mb-2">🔒 E.V.S. PUBLIC SCHOOL — प्रिंट व डाउनलोड प्रतिबंधित</p>
+            <p className="text-xl font-black mb-2">🔒 {schoolCfg.schoolName} — प्रिंट व डाउनलोड प्रतिबंधित</p>
             <p className="text-sm font-semibold">
               {isTeacherPtmMode
                 ? 'टीचर पोर्टल से मार्कशीट प्रिंट या PDF डाउनलोड करना प्रतिबंधित है। केवल मैनेजर पोर्टल से प्रिंट किया जा सकता है।'
@@ -367,7 +369,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
                     fontWeight="700"
                     fontFamily="sans-serif"
                   >
-                    E.V.S. PUBLIC SCHOOL • NO SCREENSHOT / NO PRINT
+                    {schoolCfg.schoolName} • NO SCREENSHOT / NO PRINT
                   </text>
                 </pattern>
               </defs>
@@ -406,10 +408,10 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
                 </div>
                 <div>
                   <h2 className="text-lg sm:text-xl font-black tracking-wider uppercase">
-                    E.V.S. PUBLIC SCHOOL
+                    {schoolCfg.schoolName}
                   </h2>
                   <p className="text-[11px] sm:text-xs text-blue-100 font-semibold tracking-wide">
-                    Chilkana Sultanpur, Saharanpur (U.P.) • An English Medium Co-Educational Institution
+                    {schoolCfg.schoolAddress} • An English Medium Co-Educational Institution
                   </p>
                   <span className="inline-block mt-1 px-2.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/40 text-[10px] font-extrabold tracking-widest uppercase text-amber-200">
                     Official Academic Progress Report Card
@@ -728,7 +730,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
               </div>
               <div>
                 <div className="h-7 font-black text-blue-900 text-[10px] tracking-wider flex items-end justify-center pb-0.5 uppercase">
-                  E.V.S. PUBLIC SCHOOL
+                  {schoolCfg.schoolName}
                 </div>
                 <div className="border-t border-slate-300 pt-1 font-bold">Principal&apos;s Signature &amp; Seal</div>
               </div>
@@ -745,10 +747,10 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
                 </div>
                 <div>
                   <div className="text-sm sm:text-base font-black text-blue-950 tracking-wide uppercase leading-tight">
-                    E.V.S. PUBLIC SCHOOL
+                    {schoolCfg.schoolName}
                   </div>
                   <div className="text-[10px] font-semibold text-slate-500">
-                    Chilkana Sultanpur, Saharanpur • Academic Session {data.session}
+                    {schoolCfg.schoolLocality || schoolCfg.schoolAddress} • Academic Session {data.session}
                   </div>
                 </div>
                 <div className="hidden sm:block h-7 w-px bg-slate-300 mx-1"></div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { getLocalDateYMD } from '../utils/localTime';
 import { Student, FeeCollectionRecord } from '../types';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface OfficialFeeReceiptModalProps {
   isOpen: boolean;
@@ -57,9 +58,12 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
   onClose,
   student,
   feeRecord,
-  schoolName = 'E.V.S. PUBLIC SCHOOL',
+  schoolName: schoolNameProp,
   managerName = 'School Office',
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const schoolName = schoolNameProp || schoolCfg.schoolName;
+  const watermarkShort = schoolCfg.schoolShortName || schoolCfg.schoolCode || 'SCHOOL';
   if (!isOpen || !student || !feeRecord) return null;
 
   const receiptNo = feeRecord.Receipt_Number || 'REC-' + Date.now().toString().slice(-6);
@@ -195,7 +199,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
           {/* Subtle Watermark Stamp */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-4 select-none">
             <div className="text-center transform -rotate-12 border-8 border-slate-900 rounded-3xl p-8">
-              <span className="text-6xl sm:text-7xl font-black tracking-widest block">E.V.S.</span>
+              <span className="text-6xl sm:text-7xl font-black tracking-widest block">{watermarkShort}</span>
               <span className="text-2xl font-bold tracking-wider uppercase block">PAID & VERIFIED</span>
             </div>
           </div>

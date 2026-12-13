@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Student } from '../types';
 import { AppLanguage } from '../utils/translations';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import {
   compressReviewPhoto,
   computeSurveyMetrics,
@@ -759,8 +760,8 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                 {isEn ? 'Permission for School Testimonials & Admission Poster' : 'प्रचार व मार्केटिंग सहमति (Marketing Consent)'}
               </strong>
               {isEn
-                ? 'I allow E.V.S. Public School to display my name, rating, and review on official school admission brochures, WhatsApp updates, and social media.'
-                : 'मैं E.V.S. Public School को मेरी समीक्षा और नाम को विद्यालय के आधिकारिक एडमिशन ब्रोशर, WhatsApp और सोशल मीडिया पर प्रकाशित करने की सहमति देता/देती हूँ।'}
+                ? `I allow ${useSchoolConfig().schoolDisplayName} to display my name, rating, and review on official school admission brochures, WhatsApp updates, and social media.`
+                : `मैं ${useSchoolConfig().schoolDisplayName} को मेरी समीक्षा और नाम को विद्यालय के आधिकारिक एडमिशन ब्रोशर, WhatsApp और सोशल मीडिया पर प्रकाशित करने की सहमति देता/देती हूँ।`}
             </span>
           </label>
 

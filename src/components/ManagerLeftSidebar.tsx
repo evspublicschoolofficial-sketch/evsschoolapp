@@ -1,4 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { isOwnerToolsEnabled } from '../config/schoolConfig';
+import {
+  getRequiredModuleForManagerTab,
+  isModuleEnabled,
+  type SchoolLicenseState,
+} from '../config/licenseConfig';
 
 export type ManagerTabId =
   | 'home'
@@ -224,6 +231,8 @@ interface ManagerLeftSidebarProps {
   onOpenQrSearch?: () => void;
   onOpenSheetSync: () => void;
   onOpenParentAppQr?: () => void;
+  onOpenSchoolProfile?: () => void;
+  license?: SchoolLicenseState;
   counts: {
     students: number;
     homework: number;
@@ -246,8 +255,12 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
   managerName,
   onOpenSheetSync,
   onOpenParentAppQr,
+  onOpenSchoolProfile,
+  license,
   counts,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const ownerTools = isOwnerToolsEnabled(schoolCfg);
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
@@ -350,7 +363,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                     प्रबंधन मेन्यू
                   </h2>
                   <p className="text-[11px] text-[#fde68a] font-medium truncate">
-                    {managerName || 'प्रबंधक'} · E.V.S. Public School
+                    {managerName || 'प्रबंधक'} · {schoolCfg.schoolDisplayName}
                   </p>
                 </div>
               </div>
@@ -457,6 +470,8 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                         {items.map((item) => {
                           const isActive = activeTab === item.id;
                           const badgeLabel = getBadgeLabel(item.id);
+                          const reqMod = getRequiredModuleForManagerTab(item.id);
+                          const isLockedMod = !isModuleEnabled(license, reqMod);
                           return (
                             <button
                               key={item.id}
@@ -466,6 +481,8 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                               className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                                 isActive
                                   ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                                  : isLockedMod
+                                  ? 'bg-slate-50/70 hover:bg-amber-50/50 border-transparent hover:border-amber-200 text-slate-600'
                                   : 'bg-white hover:bg-slate-50 border-transparent hover:border-slate-200/90 text-slate-900'
                               }`}
                             >
@@ -474,10 +491,12 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                                   className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0 ${
                                     isActive
                                       ? 'bg-white/20 text-white'
+                                      : isLockedMod
+                                      ? 'bg-slate-100 text-slate-500'
                                       : `${item.accentBg} ${item.accentText}`
                                   }`}
                                 >
-                                  <i className={item.iconClass} aria-hidden="true"></i>
+                                  <i className={isLockedMod ? 'fa-solid fa-lock' : item.iconClass} aria-hidden="true"></i>
                                 </span>
                                 <div className="min-w-0">
                                   <div className="font-semibold text-xs sm:text-[13px] truncate">
@@ -492,14 +511,21 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                                   </div>
                                 </div>
                               </div>
-                              {badgeLabel && (
-                                <span
-                                  className={`text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
-                                    isActive ? 'text-indigo-100' : 'text-slate-500'
-                                  }`}
-                                >
-                                  {badgeLabel}
+                              {isLockedMod ? (
+                                <span className="text-[11px] font-bold text-amber-700 whitespace-nowrap shrink-0 flex items-center gap-1">
+                                  <i className="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
+                                  <span>Pro</span>
                                 </span>
+                              ) : (
+                                badgeLabel && (
+                                  <span
+                                    className={`text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                                      isActive ? 'text-indigo-100' : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {badgeLabel}
+                                  </span>
+                                )
                               )}
                             </button>
                           );
@@ -511,8 +537,34 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
               )}
             </nav>
 
-            {/* Drawer Footer: Centralized Sheet & Script Setup + Parent App QR */}
+            {/* Drawer Footer: Centralized School Profile, Sheet & Script Setup + Parent App QR */}
             <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+              {license && (
+                <div className="px-1 flex items-center justify-between text-[11px] font-semibold text-slate-500 tabular-nums">
+                  <span>
+                    प्लान: <strong className="text-slate-800">{license.plan}</strong> · ID: {license.schoolId}
+                  </span>
+                  {license.expiryDate && <span>समाप्ति: {license.expiryDate}</span>}
+                </div>
+              )}
+              {onOpenSchoolProfile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSchoolProfile();
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0c2340] text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
+                  title={
+                    ownerTools
+                      ? 'स्कूल का नाम, पता, GPS व नए स्कूल के लिए Clone सेटअप खोलें'
+                      : 'स्कूल का नाम, पता, फ़ोन व कैंपस GPS सेटअप खोलें'
+                  }
+                >
+                  <i className="fa-solid fa-school-flag" aria-hidden="true"></i>
+                  <span>{ownerTools ? '🏫 स्कूल प्रोफ़ाइल व Clone Setup' : '🏫 स्कूल प्रोफ़ाइल (School Profile)'}</span>
+                </button>
+              )}
               {onOpenParentAppQr && (
                 <button
                   type="button"
@@ -528,22 +580,24 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                 </button>
               )}
               <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenSheetSync();
-                  }}
-                  className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  title="Google Sheet Sync व Apps Script सेटअप खोलें"
-                >
-                  <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
-                  <span>⚙️ Sheet &amp; Script Setup</span>
-                </button>
+                {ownerTools && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSheetSync();
+                    }}
+                    className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    title="Google Sheet Sync व Apps Script सेटअप खोलें"
+                  >
+                    <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
+                    <span>⚙️ Sheet &amp; Script Setup</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors"
+                  className={`${ownerTools ? '' : 'w-full'} min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors`}
                 >
                   बंद करें
                 </button>

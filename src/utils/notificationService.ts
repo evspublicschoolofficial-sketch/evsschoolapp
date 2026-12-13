@@ -1,6 +1,7 @@
 // Web Push & Device Notification Service
 // Allows notifications to appear on the phone status bar / lock screen like WhatsApp even when screen is sleeping
 import { playLoudChime } from './sirenAudio';
+import { getSchoolConfig, getScopedStorageKey } from '../config/schoolConfig';
 
 export interface DeviceNotificationPayload {
   title: string;
@@ -13,8 +14,14 @@ export interface DeviceNotificationPayload {
   data?: any;
 }
 
-const STORAGE_KEY_NOTIFIED_IDS = 'evs_notified_notice_ids';
-const STORAGE_KEY_PERMISSION_REQUESTED = 'evs_notification_prompt_shown';
+const getNotifiedIdsKey = () => {
+  const cfg = getSchoolConfig();
+  return cfg.schoolCode === 'EVS' ? 'evs_notified_notice_ids' : getScopedStorageKey('notified_notice_ids', cfg);
+};
+const getPermissionPromptKey = () => {
+  const cfg = getSchoolConfig();
+  return cfg.schoolCode === 'EVS' ? 'evs_notification_prompt_shown' : getScopedStorageKey('notification_prompt_shown', cfg);
+};
 
 // Check if device/browser supports Web Notifications & Service Worker
 export const isNotificationSupported = (): boolean => {
@@ -33,7 +40,7 @@ export const requestDeviceNotificationPermission = async (): Promise<Notificatio
   if (!isNotificationSupported()) return 'unsupported';
 
   try {
-    localStorage.setItem(STORAGE_KEY_PERMISSION_REQUESTED, 'true');
+    localStorage.setItem(getPermissionPromptKey(), 'true');
     const result = await Notification.requestPermission();
     return result;
   } catch (err) {
@@ -62,13 +69,14 @@ export const showDeviceNotification = async (payload: DeviceNotificationPayload)
 
   playNotificationChime();
 
-  const title = payload.title || '📢 E.V.S. PUBLIC SCHOOL';
+  const schoolCfg = getSchoolConfig();
+  const title = payload.title || `📢 ${schoolCfg.schoolName}`;
   const options: any = {
     body: payload.body || 'नया स्कूल अपडेट जारी हुआ है।',
     icon: payload.icon || '/pwa-192x192.png',
     badge: payload.badge || '/pwa-192x192.png',
     vibrate: [200, 100, 200, 100, 200],
-    tag: payload.tag || `evs-${Date.now()}`,
+    tag: payload.tag || `${schoolCfg.schoolCode.toLowerCase()}-${Date.now()}`,
     renotify: true,
     requireInteraction: payload.requireInteraction ?? true,
     data: payload.data || { url: payload.url || '/' },
@@ -96,8 +104,9 @@ export const showDeviceNotification = async (payload: DeviceNotificationPayload)
 // Send a test notification so parent or school admin can verify it right now on their device
 export const sendTestNotification = async (lang: string = 'hi'): Promise<boolean> => {
   const isEn = lang === 'en';
+  const schoolCfg = getSchoolConfig();
   return showDeviceNotification({
-    title: isEn ? '🔔 E.V.S. Public School Alert' : '🔔 E.V.S. पब्लिक स्कूल सूचना',
+    title: isEn ? `🔔 ${schoolCfg.schoolDisplayName} Alert` : `🔔 ${schoolCfg.schoolDisplayName} सूचना`,
     body: isEn
       ? 'Test Notification Successful! You will now receive school alerts at the top of your phone just like WhatsApp.'
       : 'परीक्षण सफल! अब आपको विद्यालय के नए नोटिस व्हाट्सएप की तरह फोन के ऊपर नोटिफिकेशन बार में मिलेंगे।',
@@ -115,13 +124,14 @@ export const checkAndNotifyNewNotices = (
   if (!Array.isArray(notices) || notices.length === 0) return;
 
   try {
-    const rawStored = localStorage.getItem(STORAGE_KEY_NOTIFIED_IDS);
+    const notifiedKey = getNotifiedIdsKey();
+    const rawStored = localStorage.getItem(notifiedKey);
     const notifiedIds = new Set<string>(rawStored ? JSON.parse(rawStored) : []);
 
     // First time running: mark existing notices as seen so we don't spam 20 past notices
     if (notifiedIds.size === 0) {
       notices.forEach((n) => notifiedIds.add(n.id));
-      localStorage.setItem(STORAGE_KEY_NOTIFIED_IDS, JSON.stringify(Array.from(notifiedIds)));
+      localStorage.setItem(notifiedKey, JSON.stringify(Array.from(notifiedIds)));
       return;
     }
 
@@ -144,7 +154,7 @@ export const checkAndNotifyNewNotices = (
 
       // Update stored set
       newNotices.forEach((n) => notifiedIds.add(n.id));
-      localStorage.setItem(STORAGE_KEY_NOTIFIED_IDS, JSON.stringify(Array.from(notifiedIds)));
+      localStorage.setItem(notifiedKey, JSON.stringify(Array.from(notifiedIds)));
     }
   } catch (e) {
     console.warn('Error in checkAndNotifyNewNotices:', e);

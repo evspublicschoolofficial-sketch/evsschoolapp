@@ -3,14 +3,26 @@ name: Build Driver Background GPS APK
 on:
   workflow_dispatch:
     inputs:
+      school_name:
+        description: 'School Display Name (e.g., Sunrise Public School)'
+        required: false
+        default: 'E.V.S. Public School'
+      app_name:
+        description: 'Driver App Name (e.g., Sunrise Driver GPS)'
+        required: false
+        default: 'EVS Driver GPS'
+      app_id:
+        description: 'Android Package ID (unique per school, e.g., com.sunriseschool.driver)'
+        required: false
+        default: 'com.evspublicschool.driver'
       server_url:
         description: 'Live School Server HTTPS URL'
         required: false
         default: 'https://ais-pre-v6op3uxec6e47xotkm6sw5-790120593606.asia-southeast1.run.app'
       default_bus_id:
-        description: 'Default Bus / Van ID'
+        description: 'Default Bus / Van ID (leave empty for custom schools if none)'
         required: false
-        default: '121212'
+        default: ''
   push:
     paths:
       - 'driver-apk/**'
@@ -44,24 +56,15 @@ jobs:
         working-directory: driver-apk
         run: npm install
 
-      - name: Inject Live Server URL & Default Bus ID
+      - name: Apply School Branding & Server Config
         working-directory: driver-apk
         env:
+          INPUT_SCHOOL_NAME: ${{ github.event.inputs.school_name }}
+          INPUT_APP_NAME: ${{ github.event.inputs.app_name }}
+          INPUT_APP_ID: ${{ github.event.inputs.app_id }}
           INPUT_SERVER_URL: ${{ github.event.inputs.server_url }}
           INPUT_BUS_ID: ${{ github.event.inputs.default_bus_id }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const cfgPath = "public/config.json";
-            const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-            if (process.env.INPUT_SERVER_URL && process.env.INPUT_SERVER_URL.trim()) {
-              cfg.serverUrl = process.env.INPUT_SERVER_URL.trim().replace(/\/+$/, "");
-            }
-            if (process.env.INPUT_BUS_ID && process.env.INPUT_BUS_ID.trim()) {
-              cfg.defaultBusId = process.env.INPUT_BUS_ID.trim();
-            }
-            fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
-          '
+        run: node scripts/apply-branding.mjs
 
       - name: Build Capacitor web bundle
         working-directory: driver-apk
@@ -81,11 +84,22 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
       - name: Prepare APK artifact
-        run: cp driver-apk/android/app/build/outputs/apk/debug/app-debug.apk EVS-Driver-Background-GPS.apk
+        env:
+          INPUT_APP_NAME: ${{ github.event.inputs.app_name }}
+        run: |
+          RAW_NAME="${INPUT_APP_NAME:-EVS-Driver-Background-GPS}"
+          if [ "$RAW_NAME" = "EVS Driver GPS" ]; then
+            APK_SLUG="EVS-Driver-Background-GPS"
+          else
+            APK_SLUG=$(echo "$RAW_NAME" | tr -cs 'A-Za-z0-9-' '-' | sed 's/^-//;s/-$//')
+            [ -z "$APK_SLUG" ] && APK_SLUG="School-Driver-Background-GPS"
+          fi
+          echo "APK_SLUG=$APK_SLUG" >> "$GITHUB_ENV"
+          cp driver-apk/android/app/build/outputs/apk/debug/app-debug.apk "${APK_SLUG}.apk"
 
       - name: Upload Driver Background GPS APK
         uses: actions/upload-artifact@v4
         with:
-          name: EVS-Driver-Background-GPS-APK
-          path: EVS-Driver-Background-GPS.apk
+          name: ${{ env.APK_SLUG }}-APK
+          path: ${{ env.APK_SLUG }}.apk
           retention-days: 30

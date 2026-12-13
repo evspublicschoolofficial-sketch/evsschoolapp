@@ -14,10 +14,14 @@ export const setStoredLanguage = (lang: AppLanguage) => {
   } catch {}
 };
 
+import { getSchoolConfig } from '../config/schoolConfig';
+
+const _tlSchool = getSchoolConfig();
+
 export const TRANSLATIONS = {
   en: {
     // Top Bar & Brand
-    schoolTitle: 'E.V.S. Public School',
+    schoolTitle: _tlSchool.schoolDisplayName,
     schoolTagline: 'Inspiring Knowledge • Building Character • Shaping Futures',
     officialBadge: 'Official',
     englishMediumBadge: 'English Medium',
@@ -32,7 +36,7 @@ export const TRANSLATIONS = {
     refreshData: 'Refresh Live Data',
 
     // Role Selection
-    whoAreYou: 'Welcome to E.V.S. Public School',
+    whoAreYou: `Welcome to ${_tlSchool.schoolDisplayName}`,
     selectRole: 'Select Your User Role',
     selectRoleDesc: 'Please choose your role below to access your designated school portal.',
     registeredStudents: 'Registered Students',
@@ -158,7 +162,7 @@ export const TRANSLATIONS = {
   },
   hi: {
     // Top Bar & Brand
-    schoolTitle: 'E.V.S. Public School',
+    schoolTitle: _tlSchool.schoolDisplayName,
     schoolTagline: 'Inspiring Knowledge • Building Character • Shaping Futures',
     officialBadge: 'आधिकारिक',
     englishMediumBadge: 'इंग्लिश मीडियम',
@@ -173,7 +177,7 @@ export const TRANSLATIONS = {
     refreshData: 'डेटा रिफ्रेश करें',
 
     // Role Selection
-    whoAreYou: 'ई.वी.एस. पब्लिक स्कूल में आपका स्वागत है',
+    whoAreYou: `${_tlSchool.schoolDisplayName} में आपका स्वागत है`,
     selectRole: 'अपनी भूमिका का चयन करें',
     selectRoleDesc: 'कृपया जारी रखने के लिए नीचे दिए गए विकल्पों में से अपनी भूमिका का चयन करें।',
     registeredStudents: 'पंजीकृत छात्र',

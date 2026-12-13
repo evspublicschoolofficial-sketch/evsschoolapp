@@ -10,6 +10,7 @@ import {
   findHolidayForDate,
 } from '../utils/schoolHolidaysHelper';
 import { buildAbsentAlertMessage, buildWhatsappUrl } from '../utils/whatsappReminders';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface AttendanceCalendarModalProps {
   isOpen?: boolean;
@@ -53,11 +54,13 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
   allStudents = [],
   behaviorRecords = [],
   initialMode = 'calendar',
-  schoolName = 'E.V.S. PUBLIC SCHOOL',
+  schoolName,
   onSelectStudent,
   embedded = false,
   isParentView = false,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const effectiveSchoolName = schoolName || schoolCfg.schoolDisplayName;
   const [activeMode, setActiveMode] = useState<'calendar' | 'absent_list'>(isParentView ? 'calendar' : initialMode);
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [calendarClassFilter, setCalendarClassFilter] = useState<string>('All');
@@ -1054,7 +1057,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
         {/* Footer */}
         <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
           <span>
-            {schoolName} • {isParentView ? 'छात्र उपस्थिति कैलेंडर' : 'आधिकारिक उपस्थिति व व्यवहार ट्रैकर'}
+            {effectiveSchoolName} • {isParentView ? 'छात्र उपस्थिति कैलेंडर' : 'आधिकारिक उपस्थिति व व्यवहार ट्रैकर'}
           </span>
           {onClose && (
             <button

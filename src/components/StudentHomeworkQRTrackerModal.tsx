@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { StudentRecordForScan } from './StudentQRScannerModal';
 import { Homework, HomeworkTrackerRecord } from '../App';
 import { playLoudChime, unlockAudioContext } from '../utils/sirenAudio';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface StudentHomeworkQRTrackerModalProps {
   isOpen: boolean;
@@ -41,6 +42,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
   onSelectStudent,
   classMap,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const [selectedDateFilter, setSelectedDateFilter] = useState<'yesterday' | 'today' | 'recent'>('yesterday');
   const [customRemark, setCustomRemark] = useState<Record<string, string>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -264,7 +266,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
     const isCompleted = status === 'Completed';
 
     const message =
-      `*ई.वी.एस. पब्लिक स्कूल (E.V.S. Public School)*\n` +
+      `*${schoolCfg.schoolDisplayName} (${schoolCfg.schoolName})*\n` +
       `*गृहकार्य जांच रिपोर्ट (Homework Tracking Update)*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `👤 *विद्यार्थी:* ${studentName} (ID: ${student.Student_ID || 'N/A'})\n` +

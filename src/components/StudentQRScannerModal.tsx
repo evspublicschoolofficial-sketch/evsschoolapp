@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import jsQR from 'jsqr';
 import { StudentAvatar } from './StudentAvatar';
 import { playLoudChime, unlockAudioContext } from '../utils/sirenAudio';
+import { extractStudentIdFromQr } from '../config/schoolConfig';
 
 export interface StudentRecordForScan {
   Student_ID?: string;
@@ -111,10 +112,10 @@ export const StudentQRScannerModal: React.FC<StudentQRScannerModalProps> = ({
     if (!text) return undefined;
     const clean = text.trim().toLowerCase();
 
-    // 1. Check for EVS-STUDENT:ID format
-    const evsMatch = text.match(/EVS-STUDENT:\s*([a-zA-Z0-9_-]+)/i);
-    if (evsMatch && evsMatch[1]) {
-      const id = evsMatch[1].trim().toLowerCase();
+    // 1. Check for <SCHOOLCODE>-STUDENT:ID format
+    const extractedId = extractStudentIdFromQr(text);
+    if (extractedId) {
+      const id = extractedId.toLowerCase();
       const found = students.find((s) => String(s.Student_ID || '').toLowerCase() === id);
       if (found) return found;
     }

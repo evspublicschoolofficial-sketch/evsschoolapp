@@ -8,6 +8,7 @@ import {
   ScannerAudioMode,
   unlockAudioContext,
 } from '../utils/sirenAudio';
+import { extractStudentIdFromQr } from '../config/schoolConfig';
 
 interface QuickQrAttendanceModalProps {
   isOpen: boolean;
@@ -177,10 +178,10 @@ export const QuickQrAttendanceModal: React.FC<QuickQrAttendanceModalProps> = ({
     const raw = text.trim();
     const clean = raw.toLowerCase();
 
-    // 1. EVS-STUDENT:ID format
-    const evsMatch = raw.match(/EVS-STUDENT:\s*([a-zA-Z0-9_-]+)/i);
-    if (evsMatch?.[1]) {
-      const id = evsMatch[1].trim().toLowerCase();
+    // 1. School Student QR format (<CODE>-STUDENT:ID / EVS-STUDENT:ID)
+    const extractedId = extractStudentIdFromQr(raw);
+    if (extractedId) {
+      const id = extractedId.toLowerCase();
       const found = students.find((s) => String(s.Student_ID || '').trim().toLowerCase() === id);
       if (found) return found;
     }

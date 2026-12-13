@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import { FeeCollectionRecord, Student } from '../types';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   ACADEMIC_MONTHS,
   calculateStudentSummary,
@@ -759,7 +760,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
         : 'All_Classes';
     const viewSlug = subView === 'head_wise' ? 'HeadWise' : 'Apr_Mar_Grid';
     link.href = url;
-    link.download = `EVS_Fee_Register_${slug}_${viewSlug}_${getLocalDateYMD()}.csv`;
+    link.download = `${getSchoolConfig().schoolCode}_Fee_Register_${slug}_${viewSlug}_${getLocalDateYMD()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -811,7 +812,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
       doc.setTextColor(253, 224, 71);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
-      doc.text('E.V.S. PUBLIC SCHOOL — CLASS FEE REGISTER & LEDGER SHEET', marginX + 4, 13.5);
+      doc.text(`${sanitizeAsciiForPdf(getSchoolConfig().schoolName)} — CLASS FEE REGISTER & LEDGER SHEET`, marginX + 4, 13.5);
 
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'normal');
@@ -1107,7 +1108,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
         ? selectedClassInfo.label.replace(/[^a-z0-9]+/gi, '_')
         : 'All_Classes_1PerPage';
     const viewSlug = subView === 'head_wise' ? 'HeadWise' : '12Month_Grid';
-    doc.save(`EVS_Fee_Register_${slug}_${viewSlug}_${printDate}.pdf`);
+    doc.save(`${getSchoolConfig().schoolCode}_Fee_Register_${slug}_${viewSlug}_${printDate}.pdf`);
     showToast(`A4 Print PDF डाउनलोड हो गई (${scope === 'selected' ? selectedClassInfo?.label : 'सभी कक्षाएं — हर क्लास नए पेज पर'})!`);
   };
 

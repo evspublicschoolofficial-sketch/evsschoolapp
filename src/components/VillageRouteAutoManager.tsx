@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Student } from '../types';
+import { getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 export interface VillageRouteConfig {
   villageName: string;
@@ -25,12 +27,18 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
   students = [],
   getClassName = (c) => c || 'N/A',
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const cleanMode = isCleanTemplateMode(schoolCfg);
+  const villageStorageKey = schoolCfg.schoolCode === 'EVS' ? 'evs_village_auto_config' : getScopedStorageKey('village_auto_config', schoolCfg);
+  const studentAutoStorageKey = schoolCfg.schoolCode === 'EVS' ? 'evs_auto_students_map' : getScopedStorageKey('auto_students_map', schoolCfg);
+
   // 1. Village Route configurations (Village Name -> Monthly Rate)
   const [villageConfigs, setVillageConfigs] = useState<Record<string, VillageRouteConfig>>(() => {
     try {
-      const saved = localStorage.getItem('evs_village_auto_config');
+      const saved = localStorage.getItem(villageStorageKey);
       if (saved) return JSON.parse(saved);
     } catch {}
+    if (cleanMode) return {};
     return {
       'nayabans': { villageName: 'Nayabans', monthlyAutoFee: 400, driverName: 'Amjad' },
       'chaura khurd': { villageName: 'Chaura Khurd', monthlyAutoFee: 450, driverName: 'Amjad' },
@@ -39,28 +47,27 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
     };
   });
 
-  // 2. Student Auto Opt-In Map (StudentID -> { isAutoCommuter: boolean, village: string, customRate?: number })
+  // 2. Student Auto Opt-In Map
   const [studentAutoMap, setStudentAutoMap] = useState<Record<string, boolean>>(() => {
     try {
-      const saved = localStorage.getItem('evs_auto_students_map');
+      const saved = localStorage.getItem(studentAutoStorageKey);
       if (saved) return JSON.parse(saved);
     } catch {}
-    // Seed default: if student has a village that is not local/school village, or empty
     return {};
   });
 
   // Save to localStorage whenever state changes
   useEffect(() => {
     try {
-      localStorage.setItem('evs_village_auto_config', JSON.stringify(villageConfigs));
+      localStorage.setItem(villageStorageKey, JSON.stringify(villageConfigs));
     } catch {}
-  }, [villageConfigs]);
+  }, [villageConfigs, villageStorageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('evs_auto_students_map', JSON.stringify(studentAutoMap));
+      localStorage.setItem(studentAutoStorageKey, JSON.stringify(studentAutoMap));
     } catch {}
-  }, [studentAutoMap]);
+  }, [studentAutoMap, studentAutoStorageKey]);
 
   // View state
   const [activeTab, setActiveTab] = useState<'routes' | 'students'>('routes');
@@ -121,7 +128,7 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
       [key]: {
         villageName: name,
         monthlyAutoFee: rate,
-        driverName: 'Amjad',
+        driverName: 'School Van',
       },
     }));
     setNewVillageName('');
@@ -581,14 +588,14 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
                             {s.Parent_Mobile ? (
                               <a
                                 href={`https://wa.me/91${String(s.Parent_Mobile).replace(/\D/g, '')}?text=${encodeURIComponent(
-                                  `*E.V.S. PUBLIC SCHOOL — School Transport Notice*\n` +
+                                  `*${schoolCfg.schoolName} — School Transport Notice*\n` +
                                     `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                     `*Assalamualaikum, Respected Parent,*\n\n` +
                                     `This is a polite update regarding the school transport / van details for your ward *${s.Student_Name}*${s.Student_ID ? ` (ID: ${s.Student_ID})` : ''} (Route / Village: ${v}).\n\n` +
                                     `_(कृपया वैन/ऑटो शुल्क संबंधी जानकारी के लिए विद्यालय कार्यालय से संपर्क करें।)_\n` +
                                     `━━━━━━━━━━━━━━━━━━━━━━\n` +
                                     `_Warm Regards,_\n` +
-                                    `*Transport Office — E.V.S. Public School*`
+                                    `*Transport Office — ${schoolCfg.schoolDisplayName}*`
                                 )}`}
                                 target="_blank"
                                 rel="noreferrer"

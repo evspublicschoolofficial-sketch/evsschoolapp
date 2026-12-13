@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getSchoolConfig } from '../config/schoolConfig';
 import {
   AcademicsConfigSnapshot,
   ExamMarkRecord,
@@ -1172,7 +1173,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `EVS_Report_Cards_${selectedClass || 'All'}_${CURRENT_ACADEMIC_SESSION}.csv`;
+    a.download = `${getSchoolConfig().schoolCode}_Report_Cards_${selectedClass || 'All'}_${CURRENT_ACADEMIC_SESSION}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -2577,7 +2578,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                         const pTotal = row.pendingMarks.length + row.pendingMetas.length;
                         const cleanPhone = String(row.mobile || '').replace(/\D/g, '').slice(-10);
                         const waText = encodeURIComponent(
-                          `नमस्ते ${row.name} जी, कृपया E.V.S. Public School ऐप के Teacher Portal से ${statusTermFilter === 'ALL' ? 'परीक्षा' : statusTermFilter} के अंक जल्द ही भरकर भेज दें।`
+                          `नमस्ते ${row.name} जी, कृपया ${getSchoolConfig().schoolDisplayName} ऐप के Teacher Portal से ${statusTermFilter === 'ALL' ? 'परीक्षा' : statusTermFilter} के अंक जल्द ही भरकर भेज दें।`
                         );
                         return (
                           <tr key={row.key} className="hover:bg-slate-50">

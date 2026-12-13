@@ -38,6 +38,8 @@ import {
 import { InteractiveRouteMap } from './InteractiveRouteMap';
 import { StoppageTimelineSidebar } from './StoppageTimelineSidebar';
 import { StopCreationModal } from './StopCreationModal';
+import { isCleanTemplateMode } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 const loadStoppagesForRoute = (routeId: string): RouteStoppage[] => {
   if (routeId === 'all') {
@@ -79,10 +81,13 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
   users = [],
   onOpenDriverPortal,
 }) => {
+  const schoolCfg = useSchoolConfig();
+  const cleanMode = isCleanTemplateMode(schoolCfg);
+
   // Real Bus_Tracking sheet records
   const [sheetBuses, setSheetBuses] = useState<BusTrackingRecord[]>([]);
   const [loadingSheet, setLoadingSheet] = useState<boolean>(true);
-  const [selectedBusId, setSelectedBusId] = useState<string>('121212');
+  const [selectedBusId, setSelectedBusId] = useState<string>(() => (cleanMode ? '' : '121212'));
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [lastSyncTime, setLastSyncTime] = useState<string>(new Date().toLocaleTimeString('hi-IN'));
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
@@ -248,7 +253,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       await updateSchoolLocation({
         lat,
         lng,
-        name: 'EVS PUBLIC SCHOOL (Chilkana Sultanpur)',
+        name: schoolCfg.schoolDisplayName || schoolCfg.schoolName,
       });
       setSchoolPinSuccess(true);
       setTimeout(() => setSchoolPinSuccess(false), 3500);
@@ -265,7 +270,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
   };
 
   const handleResetSchoolToDefault = () => {
-    handleUpdateSchoolLocation(DEFAULT_SCHOOL_COORDS.lat, DEFAULT_SCHOOL_COORDS.lng);
+    handleUpdateSchoolLocation(schoolCfg.campusLat, schoolCfg.campusLng);
     setIsSchoolPinMode(false);
   };
 
@@ -276,13 +281,13 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       schoolOrigin: {
         lat: schoolCoords.lat,
         lng: schoolCoords.lng,
-        name: 'ई.वी.एस. पब्लिक स्कूल (E.V.S. Campus)',
-        address: DEFAULT_SCHOOL_COORDS.address,
+        name: `${schoolCfg.schoolDisplayName} (${schoolCfg.schoolShortName} Campus)`,
+        address: schoolCfg.schoolAddress || DEFAULT_SCHOOL_COORDS.address,
       },
       shift: activeShift,
       stoppages,
     };
-  }, [activeRouteId, activeShift, stoppages, schoolCoords]);
+  }, [activeRouteId, activeShift, stoppages, schoolCoords, schoolCfg]);
 
   // Pin-drop interactive creation & edit states
   const [isPinDropActive, setIsPinDropActive] = useState<boolean>(false);
@@ -408,7 +413,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
         }
         return next;
       });
-    } else {
+    } else if (!cleanMode) {
       setSheetBuses([
         {
           Bus_ID: '121212',
@@ -423,6 +428,8 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
           Last_Updated: new Date().toLocaleString('hi-IN'),
         },
       ]);
+    } else {
+      setSheetBuses([]);
     }
     setLastSyncTime(new Date().toLocaleTimeString('hi-IN'));
     setLoadingSheet(false);
@@ -613,32 +620,34 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
     const dLower = String(driverName || '').trim().toLowerCase();
     const userMatch = users.find(
       (u) =>
-        String(u.Name || '').toLowerCase().includes(dLower) ||
-        (dLower.includes('amjad') && String(u.Name || '').toLowerCase().includes('amjad'))
+        (dLower && String(u.Name || '').toLowerCase().includes(dLower)) ||
+        (!cleanMode && dLower.includes('amjad') && String(u.Name || '').toLowerCase().includes('amjad'))
     );
     if (userMatch?.Mobile_number) {
       return String(userMatch.Mobile_number).trim();
     }
-    return '9761081818'; // Registered Amjad phone in Users sheet
+    return !cleanMode && dLower.includes('amjad') ? '9761081818' : '';
   };
 
   // Active bus record from sheet
   const activeBus = useMemo(() => {
     return (
       sheetBuses.find((b) => String(b.Bus_ID).trim() === String(selectedBusId).trim()) ||
-      sheetBuses.find(
-        (b) =>
-          String(b.Driver_Name || '').toLowerCase().includes('amjad') ||
-          String(b.Bus_ID).includes('121212')
-      ) ||
+      (!cleanMode
+        ? sheetBuses.find(
+            (b) =>
+              String(b.Driver_Name || '').toLowerCase().includes('amjad') ||
+              String(b.Bus_ID).includes('121212')
+          )
+        : undefined) ||
       sheetBuses[0]
     );
-  }, [sheetBuses, selectedBusId]);
+  }, [sheetBuses, selectedBusId, cleanMode]);
 
   // Active live telemetry from driver or sheet (always prioritizing real live updated GPS coordinates)
   const activeTelemetry: VanTelemetry = useMemo(() => {
-    const busId = String(activeBus?.Bus_ID || selectedBusId || '121212').trim();
-    const driverName = activeBus?.Driver_Name || 'Amjad';
+    const busId = String(activeBus?.Bus_ID || selectedBusId || (cleanMode ? 'BUS-01' : '121212')).trim();
+    const driverName = activeBus?.Driver_Name || (cleanMode ? 'Driver' : 'Amjad');
     const driverPhone = getDriverPhone(driverName);
 
     // 1. Parse coordinates from real Google Sheet record
@@ -664,9 +673,9 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       !live.isLiveFromSheet &&
       Date.now() - new Date(live.lastUpdated).getTime() < 90000;
 
-    let targetLat = 30.071192;
-    let targetLng = 77.473767;
-    let targetLocStr = '30.071192, 77.473767';
+    let targetLat = schoolCoords.lat || schoolCfg.campusLat;
+    let targetLng = schoolCoords.lng || schoolCfg.campusLng;
+    let targetLocStr = `${targetLat.toFixed(6)}, ${targetLng.toFixed(6)}`;
     let targetLastUpdated = new Date().toLocaleString('hi-IN');
     let isFromSheet = false;
     let explicitSpeed = typeof live?.speed === 'number' && live.speed > 0 ? live.speed : 0;
@@ -884,12 +893,12 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
     const phoneDigits = String(activeTelemetry.driverPhone || '').replace(/\D/g, '').slice(-10);
     const params = new URLSearchParams({
       portal: 'driver',
-      bus: String(selectedBusId || '121212'),
+      bus: String(selectedBusId || activeTelemetry.busId || ''),
       autoTrack: '1',
     });
     if (phoneDigits) params.set('driverPhone', phoneDigits);
     return `${window.location.origin}/?${params.toString()}`;
-  }, [activeTelemetry.driverPhone, selectedBusId]);
+  }, [activeTelemetry.busId, activeTelemetry.driverPhone, selectedBusId]);
 
   const handleCopyDriverMagicLink = () => {
     if (!driverMagicLinkUrl) return;
@@ -1444,7 +1453,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
               type="button"
               onClick={handleResetSchoolToDefault}
               className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition-all border border-slate-700 cursor-pointer"
-              title="सत्यापित स्कूल लोकेशन (30.07152, 77.47396) पर रीसेट करें"
+              title={`सत्यापित स्कूल लोकेशन (${schoolCfg.campusLat.toFixed(5)}, ${schoolCfg.campusLng.toFixed(5)}) पर रीसेट करें`}
             >
               डिफ़ॉल्ट
             </button>
@@ -1913,7 +1922,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
               <span>Google Sheet 'Bus_Tracking' रिकॉर्ड्स</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              आपकी स्प्रेडशीट (ID: 1AHQowKTK_...) के Bus_Tracking टैब से सीधे प्राप्त डेटा
+              आपकी लिंक की गई Google Sheet के Bus_Tracking टैब से सीधे प्राप्त लाइव डेटा
             </p>
           </div>
 
