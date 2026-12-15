@@ -4,6 +4,7 @@ import {
   type ModuleFeatureKey,
   type SchoolLicenseState,
 } from '../config/licenseConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ModuleUpgradeModalProps {
   moduleKey: ModuleFeatureKey | null;
@@ -27,6 +28,7 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
   onClose,
   onRefresh,
 }) => {
+  const { isEn, bi } = useLanguage();
   const [checking, setChecking] = useState(false);
   const [feedback, setFeedback] = useState<string>('');
 
@@ -34,11 +36,18 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
   const meta = MODULE_PACKAGE_INFO[moduleKey];
   if (!meta) return null;
 
+  const title = isEn ? meta.titleEn : meta.titleHi;
+  const subtitle = isEn ? meta.subtitleEn : meta.subtitleHi;
+  const includedItems = isEn ? meta.includedItemsEn : meta.includedItemsHi;
+
   const schoolName = license.schoolName || schoolDisplayName || 'School';
   const waTarget = license.supportWhatsapp || license.supportPhone;
   const waHref = buildWhatsappUrl(
     waTarget,
-    `नमस्ते ${license.supportName || 'Admin'}, हमें अपने विद्यालय (${schoolName}, School ID: ${license.schoolId}) के लिए "${meta.titleEn}" (${meta.titleHi}) अनलॉक / Pro अपग्रेड कराना है।`
+    bi(
+      `Hello ${license.supportName || 'Admin'}, we would like to unlock / upgrade to Pro for "${meta.titleEn}" at our school (${schoolName}, School ID: ${license.schoolId}).`,
+      `नमस्ते ${license.supportName || 'Admin'}, हमें अपने विद्यालय (${schoolName}, School ID: ${license.schoolId}) के लिए "${meta.titleEn}" (${meta.titleHi}) अनलॉक / Pro अपग्रेड कराना है।`
+    )
   );
 
   const handleCheckStatus = async () => {
@@ -49,7 +58,12 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
       if (!updated.isLocked && updated.modules[moduleKey] !== false) {
         onClose();
       } else {
-        setFeedback('अभी यह मॉड्यूल मास्टर कंट्रोल शीट में अनलॉक नहीं हुआ है। एडमिन के चालू करते ही रीफ़्रेश दबाएं।');
+        setFeedback(
+          bi(
+            'This module is not yet unlocked in the Master Control sheet. Press Refresh once the admin activates it.',
+            'अभी यह मॉड्यूल मास्टर कंट्रोल शीट में अनलॉक नहीं हुआ है। एडमिन के चालू करते ही रीफ़्रेश दबाएं।'
+          )
+        );
       }
     } finally {
       setChecking(false);
@@ -60,7 +74,7 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={meta.titleHi}
+      aria-label={title}
       onClick={onClose}
       className="no-print fixed inset-0 z-[130] bg-slate-950/70 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fadeIn"
     >
@@ -77,15 +91,15 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
             <div className="min-w-0">
               <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
                 <i className="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
-                <span>Pro Module · प्लान अपग्रेड आवश्यक</span>
+                <span>{bi('Pro Module · Plan Upgrade Required', 'Pro Module · प्लान अपग्रेड आवश्यक')}</span>
               </div>
-              <h3 className="text-base font-extrabold text-white truncate">{meta.titleHi}</h3>
+              <h3 className="text-base font-extrabold text-white truncate">{title}</h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label={bi('Close', 'बंद करें')}
             className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
           >
             <i className="fa-solid fa-xmark" aria-hidden="true"></i>
@@ -94,12 +108,14 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
 
         {/* Body */}
         <div className="p-5 space-y-4 text-xs text-slate-700">
-          <p className="text-sm font-semibold text-slate-800 leading-relaxed">{meta.subtitleHi}</p>
+          <p className="text-sm font-semibold text-slate-800 leading-relaxed">{subtitle}</p>
 
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-slate-900">इस पैकेज में मिलने वाली सुविधाएं:</div>
+            <div className="text-xs font-extrabold text-slate-900">
+              {bi('Features Included in This Package:', 'इस पैकेज में मिलने वाली सुविधाएं:')}
+            </div>
             <ul className="space-y-2">
-              {meta.includedItemsHi.map((item, idx) => (
+              {includedItems.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2 text-xs text-slate-700 leading-snug">
                   <i className="fa-solid fa-circle-check text-emerald-600 mt-0.5 shrink-0" aria-hidden="true"></i>
                   <span>{item}</span>
@@ -110,10 +126,10 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 font-medium">
             <span>
-              स्कूल: <strong className="text-slate-800">{schoolName}</strong>
+              {bi('School:', 'स्कूल:')} <strong className="text-slate-800">{schoolName}</strong>
             </span>
             <span className="tabular-nums">
-              ID: <strong className="text-slate-800">{license.schoolId}</strong> · प्लान:{' '}
+              ID: <strong className="text-slate-800">{license.schoolId}</strong> · {bi('Plan:', 'प्लान:')}{' '}
               <strong className="text-slate-800">{license.plan}</strong>
             </span>
           </div>
@@ -133,7 +149,7 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
                 className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
               >
                 <i className="fa-brands fa-whatsapp text-sm" aria-hidden="true"></i>
-                <span>अनलॉक करने हेतु संपर्क करें</span>
+                <span>{bi('Contact Admin to Unlock', 'अनलॉक करने हेतु संपर्क करें')}</span>
               </a>
             )}
             <button
@@ -143,14 +159,18 @@ export const ModuleUpgradeModal: React.FC<ModuleUpgradeModalProps> = ({
               className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0c2340] hover:bg-[#13315c] text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60"
             >
               <i className={`fa-solid fa-rotate-right text-xs ${checking ? 'fa-spin' : ''}`} aria-hidden="true"></i>
-              <span>{checking ? 'जांच जारी...' : 'स्टेटस रीफ़्रेश करें'}</span>
+              <span>
+                {checking
+                  ? bi('Checking...', 'जांच जारी...')
+                  : bi('Refresh Status', 'स्टेटस रीफ़्रेश करें')}
+              </span>
             </button>
             <button
               type="button"
               onClick={onClose}
               className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
             >
-              बंद करें
+              {bi('Close', 'बंद करें')}
             </button>
           </div>
         </div>

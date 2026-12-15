@@ -72,6 +72,20 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
       .filter(Boolean) as Array<{ subject: string; teacherName: string }>;
   }, [sectionCfg, config.subjects, users]);
 
+  const weekdayLabel = (d: typeof WEEKDAYS[number]) => {
+    if (currentLang !== 'en') return WEEKDAY_LABELS_HI[d];
+    const map: Record<string, string> = {
+      Mon: 'Monday',
+      Tue: 'Tuesday',
+      Wed: 'Wednesday',
+      Thu: 'Thursday',
+      Fri: 'Friday',
+      Sat: 'Saturday',
+      Sun: 'Sunday',
+    };
+    return map[d] || d;
+  };
+
   return (
     <div className="space-y-4 animate-fadeIn">
       {/* Header */}
@@ -83,22 +97,28 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
               : `कक्षा टाइमटेबल: ${getClassName(classKey)} - सेक्शन ${sectionName}`}
           </h3>
           <p className="text-xs text-slate-600 mt-0.5">
-            सत्र: <strong>{config.activeSessionId}</strong>
+            {currentLang === 'en' ? 'Session:' : 'सत्र:'} <strong>{config.activeSessionId}</strong>
             {sectionCfg?.classTeacherName ? (
-              <> · क्लास टीचर: <strong>{sectionCfg.classTeacherName}</strong></>
+              <>
+                {' '}
+                · {currentLang === 'en' ? 'Class Teacher:' : 'क्लास टीचर:'}{' '}
+                <strong>{sectionCfg.classTeacherName}</strong>
+              </>
             ) : null}
             {sectionCfg?.roomNumber ? <> · {sectionCfg.roomNumber}</> : null}
           </p>
         </div>
         <span className="px-3 py-1 rounded-full bg-[#0c2340] text-amber-300 text-xs font-black w-fit">
-          आज: {WEEKDAY_LABELS_HI[todayDay]}
+          {currentLang === 'en' ? `Today: ${weekdayLabel(todayDay)}` : `आज: ${WEEKDAY_LABELS_HI[todayDay]}`}
         </span>
       </div>
 
       {/* Today's Classes Cards */}
       <div className="space-y-2">
         <div className="text-xs font-black text-slate-800">
-          आज के पीरियड ({WEEKDAY_LABELS_HI[todayDay]}):
+          {currentLang === 'en'
+            ? `Today's Periods (${weekdayLabel(todayDay)}):`
+            : `आज के पीरियड (${WEEKDAY_LABELS_HI[todayDay]}):`}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {periodSet.slots.map((slot) => {
@@ -123,7 +143,9 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
                 {sub ? (
                   <div className="mt-1">
                     <div className="font-black text-amber-900">{sub.subjectName}</div>
-                    <div className="text-[11px] text-indigo-700">बदली: {sub.substituteTeacherName}</div>
+                    <div className="text-[11px] text-indigo-700">
+                      {currentLang === 'en' ? 'Substitute:' : 'बदली:'} {sub.substituteTeacherName}
+                    </div>
                   </div>
                 ) : entry ? (
                   <div className="mt-1">
@@ -131,7 +153,9 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
                     <div className="text-[11px] text-indigo-700">{entry.teacherName}</div>
                   </div>
                 ) : (
-                  <div className="mt-1 text-slate-400">अभी सेट नहीं है</div>
+                  <div className="mt-1 text-slate-400">
+                    {currentLang === 'en' ? 'Not assigned yet' : 'अभी सेट नहीं है'}
+                  </div>
                 )}
               </div>
             );
@@ -144,10 +168,12 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
         <table className="w-full min-w-[700px] border-collapse text-xs">
           <thead>
             <tr className="bg-[#0c2340] text-white">
-              <th className="p-2.5 text-left border-r border-white/15">पीरियड / समय</th>
+              <th className="p-2.5 text-left border-r border-white/15">
+                {currentLang === 'en' ? 'Period / Time' : 'पीरियड / समय'}
+              </th>
               {WEEKDAYS.map((day) => (
                 <th key={day} className="p-2.5 text-center border-r border-white/15 last:border-r-0">
-                  {WEEKDAY_LABELS_HI[day]}
+                  {weekdayLabel(day)}
                 </th>
               ))}
             </tr>
@@ -194,7 +220,9 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
       {/* Subject Teachers Card */}
       {subjectTeachersList.length > 0 && (
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <div className="text-xs font-black text-slate-900">विषय एवं अध्यापक सूची (Subject Teachers):</div>
+          <div className="text-xs font-black text-slate-900">
+            {currentLang === 'en' ? 'Subject & Teacher Directory:' : 'विषय एवं अध्यापक सूची (Subject Teachers):'}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {subjectTeachersList.map((item, idx) => (
               <div key={idx} className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">

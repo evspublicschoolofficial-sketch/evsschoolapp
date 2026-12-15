@@ -17,6 +17,7 @@ export type ParentSectionId =
   | 'profile'
   | 'reportCard'
   | 'hallPass'
+  | 'gatePass'
   | 'timetable'
   | 'reviews';
 
@@ -24,6 +25,7 @@ export interface ParentMenuItemMeta {
   id: Exclude<ParentSectionId, 'overview'>;
   titleEn: string;
   titleHi: string;
+  subtitleEn: string;
   subtitleHi: string;
   iconClass: string;
   accentBg: string;
@@ -36,6 +38,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'homework',
     titleEn: "1. Today's Homework",
     titleHi: '1. आज का होमवर्क',
+    subtitleEn: 'View daily homework & teacher photos',
     subtitleHi: 'गृहकार्य व शिक्षक फ़ोटो देखें',
     iconClass: 'fa-solid fa-book-open',
     accentBg: 'bg-blue-50',
@@ -46,6 +49,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'tracker',
     titleEn: '2. Homework Status',
     titleHi: '2. काम पूरा या अधूरा',
+    subtitleEn: 'Daily homework checking report',
     subtitleHi: 'दैनिक होमवर्क चेकिंग रिपोर्ट',
     iconClass: 'fa-solid fa-list-check',
     accentBg: 'bg-emerald-50',
@@ -56,6 +60,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'fees',
     titleEn: '3. School Fees & Receipts',
     titleHi: '3. स्कूल फीस व रसीदें',
+    subtitleEn: 'Pending dues, payment & receipts',
     subtitleHi: 'बकाया, भुगतान व रसीद डाउनलोड',
     iconClass: 'fa-solid fa-indian-rupee-sign',
     accentBg: 'bg-amber-50',
@@ -66,6 +71,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'calendar',
     titleEn: '4. Attendance Calendar',
     titleHi: '4. मासिक हाजिरी कैलेंडर',
+    subtitleEn: 'Date-wise attendance & holidays',
     subtitleHi: 'तारीखवार उपस्थिति व छुट्टियाँ',
     iconClass: 'fa-solid fa-calendar-check',
     accentBg: 'bg-emerald-50',
@@ -76,6 +82,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'behavior',
     titleEn: '5. Behavior & Discipline',
     titleHi: '5. आचरण व अनुशासन',
+    subtitleEn: 'Uniform, grooming & teacher remarks',
     subtitleHi: 'यूनिफॉर्म, नाखून व कक्षा टिप्पणी',
     iconClass: 'fa-solid fa-star',
     accentBg: 'bg-purple-50',
@@ -86,6 +93,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'notices',
     titleEn: '6. School Notices',
     titleHi: '6. सूचना पट्ट व अवकाश',
+    subtitleEn: 'School circulars & holiday announcements',
     subtitleHi: 'विद्यालय परिपत्र व महत्वपूर्ण सूचनाएं',
     iconClass: 'fa-solid fa-bullhorn',
     accentBg: 'bg-orange-50',
@@ -96,6 +104,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'profile',
     titleEn: '7. Student Profile & QR',
     titleHi: '7. छात्र प्रोफ़ाइल व QR पास',
+    subtitleEn: 'Roll number, photo & digital ID card',
     subtitleHi: 'रोल नंबर, फोटो व डिजिटल आईडी कार्ड',
     iconClass: 'fa-solid fa-id-card',
     accentBg: 'bg-blue-50',
@@ -106,6 +115,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'reportCard',
     titleEn: '8. Digital Report Card',
     titleHi: '8. डिजिटल रिपोर्ट कार्ड',
+    subtitleEn: 'Exam marks & downloadable marksheet',
     subtitleHi: 'परीक्षा अंक व मार्कशीट देखें',
     iconClass: 'fa-solid fa-graduation-cap',
     accentBg: 'bg-indigo-50',
@@ -116,6 +126,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'hallPass',
     titleEn: '9. Exam Hall Pass',
     titleHi: '9. परीक्षा हॉल पास',
+    subtitleEn: 'Admit card & exam timetable',
     subtitleHi: 'एडमिट कार्ड व परीक्षा टाइमटेबल',
     iconClass: 'fa-solid fa-ticket',
     accentBg: 'bg-amber-50',
@@ -123,9 +134,21 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     keywords: 'hall pass admit card exam datesheet हॉल पास परीक्षा',
   },
   {
+    id: 'gatePass',
+    titleEn: '10. Early Gate Pass & OTP',
+    titleHi: '10. अर्ली गेट पास व OTP',
+    subtitleEn: 'Request early pickup & live gate OTP/QR',
+    subtitleHi: 'जल्दी छुट्टी अनुरोध व लाइव गेट OTP/QR',
+    iconClass: 'fa-solid fa-shield-halved',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'gate pass otp early pickup qr सुरक्षा गेट पास छुट्टी',
+  },
+  {
     id: 'timetable',
     titleEn: '10. Class Timetable',
     titleHi: '10. कक्षा टाइमटेबल व शिक्षक',
+    subtitleEn: "Today's classes, periods & subject teachers",
     subtitleHi: 'आज की कक्षाएं, पीरियड व विषय-अध्यापक',
     iconClass: 'fa-solid fa-calendar-week',
     accentBg: 'bg-indigo-50',
@@ -136,6 +159,7 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     id: 'reviews',
     titleEn: '11. School Review',
     titleHi: '11. स्कूल रिव्यू दें',
+    subtitleEn: 'Share your feedback about our school',
     subtitleHi: 'विद्यालय के बारे में अपना अनुभव लिखें',
     iconClass: 'fa-solid fa-comment-dots',
     accentBg: 'bg-emerald-50',
@@ -160,6 +184,7 @@ interface ParentLeftSidebarProps {
     incompleteTrackerCount: number;
     feeLabel: string;
     noticesCount: number;
+    gatePassBadge?: string;
   };
 }
 
@@ -195,11 +220,19 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
       case 'homework':
         return `${counts.homeworkCount}`;
       case 'tracker':
-        return counts.incompleteTrackerCount > 0 ? `${counts.incompleteTrackerCount} बाकी` : 'पूरा ✓';
+        return counts.incompleteTrackerCount > 0
+          ? currentLang === 'en'
+            ? `${counts.incompleteTrackerCount} Pending`
+            : `${counts.incompleteTrackerCount} बाकी`
+          : currentLang === 'en'
+          ? 'Done ✓'
+          : 'पूरा ✓';
       case 'fees':
         return counts.feeLabel;
       case 'notices':
         return `${counts.noticesCount}`;
+      case 'gatePass':
+        return counts.gatePassBadge || 'OTP';
       default:
         return '';
     }
@@ -212,6 +245,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
       (item) =>
         item.titleHi.toLowerCase().includes(q) ||
         item.titleEn.toLowerCase().includes(q) ||
+        item.subtitleEn.toLowerCase().includes(q) ||
         item.subtitleHi.toLowerCase().includes(q) ||
         item.keywords.toLowerCase().includes(q)
     );
@@ -327,15 +361,19 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                 activeSection === 'overview' ? 'text-amber-300' : 'text-amber-900'
               }`}
             >
-              4 कार्ड
+              {currentLang === 'en' ? '4 Cards' : '4 कार्ड'}
             </span>
           </button>
 
           <div className="pt-2 border-t border-slate-100 space-y-1">
             {filteredItems.length === 0 ? (
               <div className="py-8 px-4 text-center text-xs text-slate-500">
-                <p className="font-bold text-slate-700">कोई विकल्प नहीं मिला</p>
-                <p className="mt-1">कृपया दूसरा शब्द लिखें।</p>
+                <p className="font-bold text-slate-700">
+                  {currentLang === 'en' ? 'No section found' : 'कोई विकल्प नहीं मिला'}
+                </p>
+                <p className="mt-1">
+                  {currentLang === 'en' ? 'Please try a different keyword.' : 'कृपया दूसरा शब्द लिखें।'}
+                </p>
               </div>
             ) : (
               filteredItems.map((item) => {
@@ -378,7 +416,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                             isActive ? 'text-blue-100' : 'text-slate-500'
                           }`}
                         >
-                          {item.subtitleHi}
+                          {currentLang === 'en' ? item.subtitleEn : item.subtitleHi}
                         </div>
                       </div>
                     </div>
@@ -438,7 +476,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
               onClick={onClose}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
             >
-              बंद करें
+              {currentLang === 'en' ? 'Close' : 'बंद करें'}
             </button>
           </div>
         </div>

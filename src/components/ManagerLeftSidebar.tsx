@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { isOwnerToolsEnabled } from '../config/schoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   getRequiredModuleForManagerTab,
   isModuleEnabled,
@@ -25,13 +26,16 @@ export type ManagerTabId =
   | 'attendance'
   | 'vanTracking'
   | 'notices'
+  | 'gatePass'
   | 'parentReviews';
 
 export interface ManagerMenuItemMeta {
   id: Exclude<ManagerTabId, 'home'>;
   category: 'academics' | 'finance' | 'staff' | 'operations';
   title: string;
+  titleEn: string;
   subtitle: string;
+  subtitleEn: string;
   iconClass: string;
   accentBg: string;
   accentText: string;
@@ -41,19 +45,22 @@ export interface ManagerMenuItemMeta {
 export const MANAGER_MENU_CATEGORIES: Array<{
   key: ManagerMenuItemMeta['category'];
   label: string;
+  labelEn: string;
 }> = [
-  { key: 'academics', label: '1. छात्र एवं शिक्षण' },
-  { key: 'finance', label: '2. शुल्क व वित्तीय प्रबंधन' },
-  { key: 'staff', label: '3. स्टाफ व उपस्थिति' },
-  { key: 'operations', label: '4. परिवहन, सूचना व प्रचार' },
+  { key: 'academics', label: '1. छात्र एवं शिक्षण', labelEn: '1. Students & Academics' },
+  { key: 'finance', label: '2. शुल्क व वित्तीय प्रबंधन', labelEn: '2. Fees & Finance' },
+  { key: 'staff', label: '3. स्टाफ व उपस्थिति', labelEn: '3. Staff & Attendance' },
+  { key: 'operations', label: '4. परिवहन, सूचना व प्रचार', labelEn: '4. Transport, Notices & Growth' },
 ];
 
 export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'students',
     category: 'academics',
-    title: 'All Students Records',
+    title: 'सभी छात्र रिकॉर्ड्स',
+    titleEn: 'All Students Records',
     subtitle: 'छात्र प्रोफाइल, क्लास व डायरेक्टरी',
+    subtitleEn: 'Student profiles, classes & directory',
     iconClass: 'fa-solid fa-users',
     accentBg: 'bg-blue-50',
     accentText: 'text-blue-900',
@@ -62,8 +69,10 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'homework',
     category: 'academics',
-    title: 'Homework Submissions',
+    title: 'होमवर्क सबमिशन',
+    titleEn: 'Homework Submissions',
     subtitle: 'गृहकार्य, डायरी व चेकिंग फोटो',
+    subtitleEn: 'Daily homework, diary & photo logs',
     iconClass: 'fa-solid fa-book-open',
     accentBg: 'bg-indigo-50',
     accentText: 'text-indigo-800',
@@ -72,8 +81,10 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'behavior',
     category: 'academics',
-    title: 'छात्र आचरण व अनुशासन (Behavior)',
+    title: 'छात्र आचरण व अनुशासन',
+    titleEn: 'Student Behavior & Conduct',
     subtitle: 'वर्दी, नाखून, स्वच्छता व विशेष रिमार्क',
+    subtitleEn: 'Uniform, hygiene, discipline & remarks',
     iconClass: 'fa-solid fa-star',
     accentBg: 'bg-purple-50',
     accentText: 'text-purple-800',
@@ -83,7 +94,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'attendance',
     category: 'academics',
     title: 'छात्र हाजिरी व अनुपस्थित अलर्ट',
+    titleEn: 'Student Attendance & Alerts',
     subtitle: 'क्लास रजिस्टर (P/A), QR स्कैन, कैलेंडर व WhatsApp',
+    subtitleEn: 'Class register, QR scan & absent WhatsApp',
     iconClass: 'fa-solid fa-calendar-check',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -93,7 +106,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'teacherPerformance',
     category: 'academics',
     title: 'शिक्षक लीडरबोर्ड',
+    titleEn: 'Teacher Leaderboard',
     subtitle: 'सिलेबस प्लानर व Teacher of the Year',
+    subtitleEn: 'Syllabus planner & 100-pt teacher score',
     iconClass: 'fa-solid fa-trophy',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-700',
@@ -103,7 +118,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'student_progress',
     category: 'academics',
     title: 'विद्यार्थी प्रगति (FLN व 90-Day)',
+    titleEn: 'Student Progress (FLN 90-Day)',
     subtitle: 'पढ़ना-लिखना-गणित स्तर, 15-दिन समीक्षा व Spot Check',
+    subtitleEn: 'Reading-writing-maths levels & 15-day checks',
     iconClass: 'fa-solid fa-chart-line',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -113,7 +130,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'reportCards',
     category: 'academics',
     title: 'मार्कशीट व रिपोर्ट कार्ड',
+    titleEn: 'Report Cards & Marksheets',
     subtitle: 'तिमाही + छमाही + सालाना अंक व PDF',
+    subtitleEn: 'Term-wise marksheets, ranks & PDF export',
     iconClass: 'fa-solid fa-graduation-cap',
     accentBg: 'bg-indigo-50',
     accentText: 'text-indigo-900',
@@ -123,7 +142,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'hallPass',
     category: 'academics',
     title: 'परीक्षा हॉल पास व सीटिंग प्लान',
+    titleEn: 'Exam Hall Pass & Seating Plan',
     subtitle: '9 पास/पेज · Datesheet · 6-रूम सीटिंग प्लान',
+    subtitleEn: '9 passes/page · Datesheet · 6-room seating',
     iconClass: 'fa-solid fa-ticket',
     accentBg: 'bg-blue-50',
     accentText: 'text-blue-900',
@@ -133,7 +154,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'academics',
     category: 'academics',
     title: 'Academics व टाइमटेबल',
+    titleEn: 'Academics & Master Timetable',
     subtitle: 'सत्र, सेक्शन, पीरियड, टाइमटेबल व प्रमोशन',
+    subtitleEn: 'Sessions, sections, timetable & promotions',
     iconClass: 'fa-solid fa-calendar-week',
     accentBg: 'bg-indigo-50',
     accentText: 'text-indigo-800',
@@ -143,7 +166,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'teacherAssignments',
     category: 'academics',
     title: 'टीचर असाइनमेंट (कार्य सौंपें)',
+    titleEn: 'Teacher Assignments & Tasks',
     subtitle: 'शिक्षकों को कार्य भेजें व लाइव प्रगति देखें',
+    subtitleEn: 'Assign tasks to teachers & track progress',
     iconClass: 'fa-solid fa-thumbtack',
     accentBg: 'bg-rose-50',
     accentText: 'text-rose-700',
@@ -152,8 +177,10 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'fees',
     category: 'finance',
-    title: 'Fee Collection & Accounts',
+    title: 'फीस संग्रह व अकाउंट्स',
+    titleEn: 'Fee Collection & Accounts',
     subtitle: 'शुल्क संग्रह, बकाया व रसीदें',
+    subtitleEn: 'Fee collection, pending dues & receipts',
     iconClass: 'fa-solid fa-file-invoice-dollar',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -163,7 +190,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'autoTransport',
     category: 'finance',
     title: 'ऑटो व रूट फीस',
+    titleEn: 'Transport & Route Fees',
     subtitle: 'वाहन किराया, रूट व स्टॉपेज प्रबंधन',
+    subtitleEn: 'Van fares, routes & stop management',
     iconClass: 'fa-solid fa-route',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-800',
@@ -172,8 +201,10 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'users',
     category: 'staff',
-    title: 'Staff & Users Sheet',
+    title: 'स्टाफ व यूजर खाते',
+    titleEn: 'Staff & Users Directory',
     subtitle: 'शिक्षक व कर्मचारी यूजर आईडी',
+    subtitleEn: 'Teachers, principals & staff login IDs',
     iconClass: 'fa-solid fa-id-card-clip',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-900',
@@ -182,8 +213,10 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'staffAttendance',
     category: 'staff',
-    title: 'स्टाफ उपस्थिति',
+    title: 'स्टाफ उपस्थिति व पेरोल',
+    titleEn: 'Staff Attendance & Payroll',
     subtitle: 'शिक्षक व स्टाफ दैनिक हाजिरी रजिस्टर',
+    subtitleEn: 'Geofence QR check-in & monthly payroll',
     iconClass: 'fa-solid fa-clipboard-user',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -193,7 +226,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'vanTracking',
     category: 'operations',
     title: 'वैन लाइव ट्रैकिंग',
+    titleEn: 'Live Van GPS Tracking',
     subtitle: 'GPS लाइव लोकेशन व स्टॉपेज दूरी',
+    subtitleEn: 'Real-time van GPS location & stop ETA',
     iconClass: 'fa-solid fa-van-shuttle',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-800',
@@ -203,17 +238,33 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     id: 'notices',
     category: 'operations',
     title: 'सूचना पट्ट व अवकाश',
+    titleEn: 'Notice Board & Holidays',
     subtitle: 'विद्यालय परिपत्र व आधिकारिक घोषणाएं',
+    subtitleEn: 'School circulars, holidays & announcements',
     iconClass: 'fa-solid fa-bullhorn',
     accentBg: 'bg-orange-50',
     accentText: 'text-orange-800',
     keywords: 'notices holiday announcement siren सूचना अवकाश',
   },
   {
+    id: 'gatePass',
+    category: 'operations',
+    title: 'गेट पास व हाइब्रिड OTP',
+    titleEn: 'Gate Pass & Hybrid OTP',
+    subtitle: 'जल्दी छुट्टी, गार्ड पोर्टल, फ्री व SMS OTP सेटअप',
+    subtitleEn: 'Early pickup, guard portal, free & SMS OTP settings',
+    iconClass: 'fa-solid fa-shield-halved',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'gate pass otp guard security exit early pickup qr सुरक्षा गेट पास गार्ड',
+  },
+  {
     id: 'parentReviews',
     category: 'operations',
     title: 'पैरेंट रिव्यू व मार्केटिंग पोस्टर',
+    titleEn: 'Parent Reviews & Posters',
     subtitle: 'अभिभावक समीक्षा संग्रह व 1-क्लिक एडमिशन पोस्टर',
+    subtitleEn: 'Parent feedback & 1-click admission posters',
     iconClass: 'fa-solid fa-star',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-800',
@@ -244,6 +295,7 @@ interface ManagerLeftSidebarProps {
     reportCardsPending: number;
     academicsPendingProposals?: number;
     teacherAssignmentsSubmitted?: number;
+    gatePassPending?: number;
   };
 }
 
@@ -261,6 +313,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
 }) => {
   const schoolCfg = useSchoolConfig();
   const ownerTools = isOwnerToolsEnabled(schoolCfg);
+  const { isEn, bi } = useLanguage();
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
@@ -290,15 +343,15 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
       case 'users':
         return `${counts.users}`;
       case 'staffAttendance':
-        return 'लाइव';
+        return isEn ? 'Live' : 'लाइव';
       case 'vanTracking':
         return 'GPS';
       case 'attendance':
-        return 'QR + अलर्ट';
+        return isEn ? 'QR + Alert' : 'QR + अलर्ट';
       case 'notices':
         return `${counts.notices}`;
       case 'autoTransport':
-        return 'रूट्स';
+        return isEn ? 'Routes' : 'रूट्स';
       case 'teacherPerformance':
         return '100 Pts';
       case 'student_progress':
@@ -317,6 +370,8 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
           : 'Assign';
       case 'parentReviews':
         return `${counts.parentReviews}`;
+      case 'gatePass':
+        return (counts.gatePassPending || 0) > 0 ? `${counts.gatePassPending} Pending` : 'OTP/QR';
       default:
         return '';
     }
@@ -328,7 +383,9 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
     return MANAGER_MENU_ITEMS.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
+        item.titleEn.toLowerCase().includes(q) ||
         item.subtitle.toLowerCase().includes(q) ||
+        item.subtitleEn.toLowerCase().includes(q) ||
         item.keywords.toLowerCase().includes(q)
     );
   }, [searchTerm]);
@@ -360,17 +417,17 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                 </span>
                 <div className="min-w-0">
                   <h2 className="font-extrabold text-sm text-white truncate">
-                    प्रबंधन मेन्यू
+                    {bi('Admin Menu', 'प्रबंधन मेन्यू')}
                   </h2>
                   <p className="text-[11px] text-[#fde68a] font-medium truncate">
-                    {managerName || 'प्रबंधक'} · {schoolCfg.schoolDisplayName}
+                    {managerName || bi('Admin', 'प्रबंधक')} · {schoolCfg.schoolDisplayName}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="मेन्यू बंद करें"
+                aria-label={bi('Close menu', 'मेन्यू बंद करें')}
                 className="w-10 h-10 rounded-xl bg-[#4f46e5] hover:bg-[#6366f1] text-white border border-[#818cf8] flex items-center justify-center font-bold cursor-pointer transition-colors shrink-0"
               >
                 <i className="fa-solid fa-xmark text-base" aria-hidden="true"></i>
@@ -388,14 +445,14 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="फंक्शन खोजें (जैसे: Fees, Hall Pass)..."
+                  placeholder={bi('Search module (e.g. Fees, Attendance)...', 'फंक्शन खोजें (जैसे: Fees, Hall Pass)...')}
                   className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none transition-all"
                 />
                 {searchTerm && (
                   <button
                     type="button"
                     onClick={() => setSearchTerm('')}
-                    aria-label="खोज साफ़ करें"
+                    aria-label={bi('Clear search', 'खोज साफ़ करें')}
                     className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
                   >
                     <i className="fa-solid fa-xmark text-xs" aria-hidden="true"></i>
@@ -430,14 +487,14 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                     </span>
                     <div className="min-w-0">
                       <div className="font-bold text-xs sm:text-[13px] truncate">
-                        होम पेज (Manager Home)
+                        {bi('Home Page (Dashboard)', 'होम पेज (Manager Home)')}
                       </div>
                       <div
                         className={`text-[11px] truncate ${
                           activeTab === 'home' ? 'text-indigo-100' : 'text-slate-600'
                         }`}
                       >
-                        5 मुख्य सारांश कार्ड व डैशबोर्ड
+                        {bi('5 quick overview cards & stats', '5 मुख्य सारांश कार्ड व डैशबोर्ड')}
                       </div>
                     </div>
                   </div>
@@ -446,7 +503,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                       activeTab === 'home' ? 'text-indigo-100' : 'text-indigo-700'
                     }`}
                   >
-                    5 कार्ड
+                    {bi('5 Cards', '5 कार्ड')}
                   </span>
                 </button>
               </div>
@@ -454,8 +511,8 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
               {/* Categorized Vertical Function List */}
               {filteredItems.length === 0 ? (
                 <div className="py-8 px-4 text-center text-xs text-slate-500">
-                  <p className="font-bold text-slate-700">कोई फंक्शन नहीं मिला</p>
-                  <p className="mt-1">कृपया दूसरा शब्द लिखें या खोज साफ़ करें।</p>
+                  <p className="font-bold text-slate-700">{bi('No features found', 'कोई फंक्शन नहीं मिला')}</p>
+                  <p className="mt-1">{bi('Please try another search term.', 'कृपया दूसरा शब्द लिखें या खोज साफ़ करें।')}</p>
                 </div>
               ) : (
                 MANAGER_MENU_CATEGORIES.map((category) => {
@@ -464,7 +521,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   return (
                     <div key={category.key} className="space-y-1.5 pt-2 border-t border-slate-100">
                       <div className="px-2 text-[11px] font-bold text-slate-500">
-                        {category.label}
+                        {isEn ? category.labelEn : category.label}
                       </div>
                       <div className="space-y-1">
                         {items.map((item) => {
@@ -500,14 +557,14 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                                 </span>
                                 <div className="min-w-0">
                                   <div className="font-semibold text-xs sm:text-[13px] truncate">
-                                    {item.title}
+                                    {isEn ? item.titleEn : item.title}
                                   </div>
                                   <div
                                     className={`text-[11px] truncate ${
                                       isActive ? 'text-indigo-100' : 'text-slate-500'
                                     }`}
                                   >
-                                    {item.subtitle}
+                                    {isEn ? item.subtitleEn : item.subtitle}
                                   </div>
                                 </div>
                               </div>
@@ -542,9 +599,9 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
               {license && (
                 <div className="px-1 flex items-center justify-between text-[11px] font-semibold text-slate-500 tabular-nums">
                   <span>
-                    प्लान: <strong className="text-slate-800">{license.plan}</strong> · ID: {license.schoolId}
+                    {bi('Plan:', 'प्लान:')} <strong className="text-slate-800">{license.plan}</strong> · ID: {license.schoolId}
                   </span>
-                  {license.expiryDate && <span>समाप्ति: {license.expiryDate}</span>}
+                  {license.expiryDate && <span>{bi('Expires:', 'समाप्ति:')} {license.expiryDate}</span>}
                 </div>
               )}
               {onOpenSchoolProfile && (
@@ -557,12 +614,16 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0c2340] text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
                   title={
                     ownerTools
-                      ? 'स्कूल का नाम, पता, GPS व नए स्कूल के लिए Clone सेटअप खोलें'
-                      : 'स्कूल का नाम, पता, फ़ोन व कैंपस GPS सेटअप खोलें'
+                      ? bi('Edit school name, address, GPS & clone setup', 'स्कूल का नाम, पता, GPS व नए स्कूल के लिए Clone सेटअप खोलें')
+                      : bi('Edit school name, address, phone & GPS', 'स्कूल का नाम, पता, फ़ोन व कैंपस GPS सेटअप खोलें')
                   }
                 >
                   <i className="fa-solid fa-school-flag" aria-hidden="true"></i>
-                  <span>{ownerTools ? '🏫 स्कूल प्रोफ़ाइल व Clone Setup' : '🏫 स्कूल प्रोफ़ाइल (School Profile)'}</span>
+                  <span>
+                    {ownerTools
+                      ? bi('School Profile & Clone Setup', 'स्कूल प्रोफ़ाइल व Clone Setup')
+                      : bi('School Profile Settings', 'स्कूल प्रोफ़ाइल सेटिंग्स')}
+                  </span>
                 </button>
               )}
               {onOpenParentAppQr && (
@@ -573,10 +634,10 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                     onOpenParentAppQr();
                   }}
                   className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
-                  title="नोटिस बोर्ड व PTM के लिए Parent App QR Poster खोलें"
+                  title={bi('Open Parent App QR & Notice Poster', 'नोटिस बोर्ड व PTM के लिए Parent App QR Poster खोलें')}
                 >
                   <i className="fa-solid fa-qrcode text-amber-400" aria-hidden="true"></i>
-                  <span>📱 Parent App QR &amp; Notice Poster</span>
+                  <span>{bi('Parent App QR & Poster', 'Parent App QR व नोटिस पोस्टर')}</span>
                 </button>
               )}
               <div className="flex items-center justify-between gap-2">
@@ -588,10 +649,10 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                       onOpenSheetSync();
                     }}
                     className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    title="Google Sheet Sync व Apps Script सेटअप खोलें"
+                    title={bi('Open Google Sheet Sync & Script setup', 'Google Sheet Sync व Apps Script सेटअप खोलें')}
                   >
                     <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
-                    <span>⚙️ Sheet &amp; Script Setup</span>
+                    <span>{bi('Sheet & Script Setup', 'Sheet & Script सेटअप')}</span>
                   </button>
                 )}
                 <button
@@ -599,7 +660,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   onClick={onClose}
                   className={`${ownerTools ? '' : 'w-full'} min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer transition-colors`}
                 >
-                  बंद करें
+                  {bi('Close', 'बंद करें')}
                 </button>
               </div>
             </div>

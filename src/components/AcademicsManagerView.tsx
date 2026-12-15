@@ -19,18 +19,26 @@ import {
   WEEKDAYS,
   WEEKDAY_LABELS_HI,
   STANDARD_CLASS_ORDER,
+  AcademicsSheetSyncStatus,
   ProposalConflictDetail,
   applyTeacherProposalsToTimetableAndSections,
+  autoFillTimetableForSession,
+  computeClassSubjectCoverage,
   computeTeacherWorkloadMap,
+  copySchoolDayTimetable,
   createPromotionLogId,
+  detectClassSubjectsFromExistingData,
   detectProposalConflicts,
   ensureCustomSubjectInList,
+  fetchAcademicsSheetSyncStatus,
   findFreeAndBusyTeachersAtSlot,
   findTeacherConflictsAtSlot,
+  flushAcademicsToSheetNow,
   formatTime12Hr,
   getCombinedPeerTargets,
   getNextClassSuggestion,
   getPeriodSetForClass,
+  getSubjectTargetWeeklyPeriods,
   getTeacherAssignmentSubmission,
   getTeachersOnly,
   getTodayDateString,
@@ -65,8 +73,13 @@ interface AcademicsManagerViewProps {
   config: AcademicsConfigSnapshot;
   onSaveConfig: (
     next: AcademicsConfigSnapshot,
-    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
-  ) => Promise<{ sheetSynced?: boolean; sheetError?: string } | void> | void;
+    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
+  ) => Promise<{
+    sheetSynced?: boolean;
+    sheetQueued?: boolean;
+    sheetError?: string;
+    sheetSyncState?: AcademicsSheetSyncStatus;
+  } | void> | void;
   onLocalConfigUpdated?: (nextConfig: AcademicsConfigSnapshot) => void;
   onRefreshFromSheet?: () => Promise<boolean | void> | void;
   onOpenSheetSetup?: () => void;
@@ -99,7 +112,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   initialSubTab,
   onPromoteStudentsApplied,
 }) => {
-  const [subTab, setSubTab] = useState<AcademicsSubTab>(initialSubTab || 'timetable');
+  const [subTab, setSubTab] = useState<AcademicsSubTab>(initialSubTab || 'master');
   useEffect(() => {
     if (initialSubTab) {
       setSubTab(initialSubTab);
@@ -107,7 +120,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   }, [initialSubTab]);
   const [saving, setSaving] = useState(false);
   const [isSheetSyncing, setIsSheetSyncing] = useState(false);
-  const [lastSheetSyncState, setLastSheetSyncState] = useState<'idle' | 'synced' | 'local_only'>('idle');
+  const [lastSheetSyncState, setLastSheetSyncState] = useState<'idle' | 'queued' | 'synced' | 'local_only'>('idle');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
@@ -198,31 +211,65 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  const pollBackgroundSyncCompletion = () => {
+    setTimeout(async () => {
+      const st = await fetchAcademicsSheetSyncStatus();
+      if (!st) return;
+      if (st.status === 'synced') {
+        setLastSheetSyncState('synced');
+      } else if (st.status === 'error') {
+        setLastSheetSyncState('local_only');
+      } else if (st.status === 'queued' || st.status === 'syncing') {
+        pollBackgroundSyncCompletion();
+      }
+    }, 2000);
+  };
+
   const commitConfig = async (
     next: AcademicsConfigSnapshot,
     msg?: string,
-    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
+    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
   ) => {
+    // Immediate optimistic local UI update (0ms wait)
+    if (onLocalConfigUpdated) {
+      onLocalConfigUpdated(next);
+    }
+    if (msg) {
+      showToast(msg);
+    }
     setSaving(true);
     try {
       const res = await onSaveConfig(next, options);
       if (res && typeof res === 'object') {
-        if (res.sheetSynced) {
+        if (res.sheetQueued) {
+          setLastSheetSyncState('queued');
+          pollBackgroundSyncCompletion();
+        } else if (res.sheetSynced) {
           setLastSheetSyncState('synced');
-          if (msg) showToast(`${msg} · ☁️ Sheet सिंक ✓`);
+          if (msg && options?.immediateSync) showToast(`${msg} · ☁️ Sheet सिंक ✓`);
         } else {
           setLastSheetSyncState('local_only');
-          if (msg) {
-            showToast(
-              `${msg} · ⚠️ सर्वर में सेव हुआ — Google Sheet सिंक के लिए Apps Script नया वर्शन Deploy करें`
-            );
-          }
         }
-      } else if (msg) {
-        showToast(msg);
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleFlushSheetNow = async () => {
+    if (isSheetSyncing) return;
+    setIsSheetSyncing(true);
+    try {
+      const res = await flushAcademicsToSheetNow();
+      if (res.sheetSynced) {
+        setLastSheetSyncState('synced');
+        showToast('☁️ सभी बदलाव Google Sheet में सेव हो गए!');
+      } else {
+        setLastSheetSyncState('local_only');
+        showToast(`⚠️ ${res.sheetError || 'Sheet सिंक नहीं हो सका — Apps Script जाँचें'}`);
+      }
+    } finally {
+      setIsSheetSyncing(false);
     }
   };
 
@@ -294,6 +341,14 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       managerName || 'Manager'
     );
     await commitConfig(nextCfg, label);
+    // Automatically push verified timetable & sections to Google Sheet in background
+    flushAcademicsToSheetNow()
+      .then((res) => {
+        if (res.sheetSynced) {
+          setLastSheetSyncState('synced');
+        }
+      })
+      .catch(() => {});
   };
 
   const handleSaveEditedProposal = async (andApprove: boolean) => {
@@ -425,6 +480,15 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [masterPeriodSetId, setMasterPeriodSetId] = useState<string>(config.periodSets[0]?.id || 'pset_morning');
   const [showConflictResolver, setShowConflictResolver] = useState<boolean>(false);
   const [showMissingStaffWa, setShowMissingStaffWa] = useState<boolean>(false);
+  const [showMissingSubjectsPanel, setShowMissingSubjectsPanel] = useState<boolean>(false);
+  const [showWholeSchoolCopyBar, setShowWholeSchoolCopyBar] = useState<boolean>(false);
+  const [wholeSchoolCopyDays, setWholeSchoolCopyDays] = useState<WeekdayKey[]>(['Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+  const [wholeSchoolCopyMode, setWholeSchoolCopyMode] = useState<'fill_empty' | 'replace'>('fill_empty');
+  const [showSubjectMatrixModal, setShowSubjectMatrixModal] = useState<boolean>(false);
+  const [showMasterMoreTools, setShowMasterMoreTools] = useState<boolean>(false);
+  const [matrixCopySourceId, setMatrixCopySourceId] = useState<string>('');
+  const [matrixCopyTargets, setMatrixCopyTargets] = useState<string[]>([]);
+  const [matrixQuickSubName, setMatrixQuickSubName] = useState<string>('');
 
   const masterPeriodSet = useMemo(
     () => config.periodSets.find((p) => p.id === masterPeriodSetId) || config.periodSets[0],
@@ -435,6 +499,76 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     () => scanTimetableConflicts(config, teachers),
     [config, teachers]
   );
+
+  const allClassCoverage = useMemo(() => {
+    return allClassSectionTargets.map((target) => ({
+      ...target,
+      coverage: computeClassSubjectCoverage({
+        config,
+        classKey: target.classKey,
+        sectionName: target.sectionName,
+        teachers,
+      }),
+    }));
+  }, [allClassSectionTargets, config, teachers]);
+
+  const totalMissingPeriodsSchool = useMemo(
+    () => allClassCoverage.reduce((sum, item) => sum + item.coverage.missingPeriodsCount, 0),
+    [allClassCoverage]
+  );
+
+  const handleAutoDetectSubjectsFromData = async () => {
+    const res = detectClassSubjectsFromExistingData({
+      config,
+      allClassSectionTargets,
+    });
+    if (res.addedLinks === 0 && res.nextSubjects.length === config.subjects.length) {
+      showToast('ℹ️ पहले से मौजूद टाइमटेबल/प्रस्ताव के सभी विषय पहले ही जुड़े हुए हैं');
+      return;
+    }
+    await commitConfig(
+      { ...config, subjects: res.nextSubjects, sections: res.nextSections },
+      `✅ ${res.updatedClasses} कक्षाओं में ${res.addedLinks} विषय अपने-आप जुड़ गए!`
+    );
+  };
+
+  const handleWholeSchoolDayCopy = async () => {
+    const res = copySchoolDayTimetable({
+      config,
+      sourceDay: masterDay,
+      targetDays: wholeSchoolCopyDays,
+      mode: wholeSchoolCopyMode,
+    });
+    if (res.copiedCount === 0) {
+      showToast(`⚠️ ${WEEKDAY_LABELS_HI[masterDay]} में कोई पीरियड नहीं मिला या चुने गए स्लॉट पहले से भरे हैं`);
+      return;
+    }
+    await commitConfig(
+      { ...config, timetable: res.nextTimetable },
+      `✅ पूरे स्कूल के ${res.copiedCount} पीरियड ${WEEKDAY_LABELS_HI[masterDay]} से कॉपी हो गए!`
+    );
+    setShowWholeSchoolCopyBar(false);
+  };
+
+  const handleAutoFillRemainingPeriods = async () => {
+    const res = autoFillTimetableForSession({
+      config,
+      teachers,
+      allClassSectionTargets,
+    });
+    if (res.placedCount === 0) {
+      showToast(
+        res.unplacedCount > 0
+          ? `⚠️ खाली स्लॉट/बिना टकराव टीचर नहीं मिले (${res.unplacedNotes[0] || ''})`
+          : '✅ सभी कक्षाओं के निर्धारित विषय-पीरियड पहले से पूरे हैं!'
+      );
+      return;
+    }
+    await commitConfig(
+      { ...config, timetable: res.nextTimetable },
+      `✨ ${res.placedCount} बचे हुए पीरियड बिना किसी टकराव अपने-आप सेट हो गए!${res.unplacedCount > 0 ? ` (${res.unplacedCount} शेष)` : ''}`
+    );
+  };
 
   const handleQuickSwapConflictTeacher = async (
     entry: TimetableEntry,
@@ -529,6 +663,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     classKey: string;
     sectionName: string;
     day: WeekdayKey;
+    applyDays: WeekdayKey[];
     slot: PeriodSlot;
     subjectId: string;
     customSubjectName: string;
@@ -564,7 +699,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     day: WeekdayKey,
     slot: PeriodSlot,
     classKeyOverride?: string,
-    sectionOverride?: string
+    sectionOverride?: string,
+    presetSubjectId?: string
   ) => {
     const targetClassKey = classKeyOverride || ttClassKey;
     const targetSection = sectionOverride || effectiveTtSection;
@@ -574,9 +710,10 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         s.classKey.toLowerCase() === targetClassKey.toLowerCase() &&
         s.sectionName.toLowerCase() === targetSection.toLowerCase()
     );
-    const defaultSubjectId = existing?.subjectId || secCfg?.subjectIds?.[0] || config.subjects[0]?.id || '';
+    const defaultSubjectId = presetSubjectId || existing?.subjectId || secCfg?.subjectIds?.[0] || config.subjects[0]?.id || '';
     const isKnownSub = config.subjects.some((s) => s.id === defaultSubjectId);
     const mappedTeacher =
+      (presetSubjectId && secCfg?.subjectTeachers?.[presetSubjectId]) ||
       existing?.teacherId ||
       (defaultSubjectId && secCfg?.subjectTeachers?.[defaultSubjectId]) ||
       secCfg?.classTeacherId ||
@@ -595,6 +732,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       classKey: targetClassKey,
       sectionName: targetSection,
       day,
+      applyDays: [day],
       slot,
       subjectId: isKnownSub ? defaultSubjectId : '__custom__',
       customSubjectName: isKnownSub ? '' : existing?.subjectName || '',
@@ -612,17 +750,23 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     const resolvedSubName =
       editingCell.subjectId === '__custom__' ? editingCell.customSubjectName : subjObj?.name;
     const selectedSet = new Set(editingCell.combinedTargets.map((k) => k.toLowerCase()));
-    return findTeacherConflictsAtSlot(config.timetable, {
-      sessionId: config.activeSessionId,
-      day: editingCell.day,
-      periodId: editingCell.slot.id,
-      teacherId: editingCell.teacherId,
-      ignoreClassKey: editingCell.classKey,
-      ignoreSectionName: editingCell.sectionName,
-      subjectId: editingCell.subjectId,
-      subjectName: resolvedSubName,
-      combinedWith: editingCell.combinedTargets,
-    }).filter((c) => !selectedSet.has(`${c.classKey}::${c.sectionName}`.toLowerCase()));
+    const targetDays = editingCell.applyDays.length > 0 ? editingCell.applyDays : [editingCell.day];
+    const out: Array<TimetableEntry & { conflictDay: WeekdayKey }> = [];
+    for (const d of targetDays) {
+      const dayConflicts = findTeacherConflictsAtSlot(config.timetable, {
+        sessionId: config.activeSessionId,
+        day: d,
+        periodId: editingCell.slot.id,
+        teacherId: editingCell.teacherId,
+        ignoreClassKey: editingCell.classKey,
+        ignoreSectionName: editingCell.sectionName,
+        subjectId: editingCell.subjectId,
+        subjectName: resolvedSubName,
+        combinedWith: editingCell.combinedTargets,
+      }).filter((c) => !selectedSet.has(`${c.classKey}::${c.sectionName}`.toLowerCase()));
+      dayConflicts.forEach((c) => out.push({ ...c, conflictDay: d }));
+    }
+    return out;
   }, [editingCell, config.timetable, config.subjects, config.activeSessionId]);
 
   const handleSaveTimetableCell = async () => {
@@ -639,6 +783,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       workingSubjects = ensured.subjects;
     }
     const teacher = teachers.find((t) => t.User_ID === editingCell.teacherId);
+    const targetDays = editingCell.applyDays.length > 0 ? editingCell.applyDays : [editingCell.day];
+    const targetDaySet = new Set(targetDays);
 
     const currentTarget = `${editingCell.classKey}::${editingCell.sectionName}`;
     const selectedTargets = Array.from(
@@ -655,7 +801,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     const preserved = config.timetable.filter((e) => {
       if (
         e.sessionId === config.activeSessionId &&
-        e.day === editingCell.day &&
+        targetDaySet.has(e.day) &&
         e.periodId === editingCell.slot.id
       ) {
         const k = `${e.classKey}::${e.sectionName}`.toLowerCase();
@@ -664,24 +810,27 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       return true;
     });
 
-    const newEntries: TimetableEntry[] = selectedTargets.map((targetKey) => {
-      const [ck, secName = 'A'] = targetKey.split('::');
-      const peers = selectedTargets.filter((k) => k.toLowerCase() !== targetKey.toLowerCase());
-      return {
-        id: `${config.activeSessionId}::${ck}::${secName}::${editingCell.day}::${editingCell.slot.id}`,
-        sessionId: config.activeSessionId,
-        classKey: ck,
-        sectionName: secName,
-        day: editingCell.day,
-        periodId: editingCell.slot.id,
-        subjectId: subj.id,
-        subjectName: subj.name,
-        teacherId: teacher?.User_ID || '',
-        teacherName: teacher?.Name || 'Unassigned',
-        roomNumber: editingCell.roomNumber.trim(),
-        combinedWith: peers.length > 0 ? peers : undefined,
-      };
-    });
+    const newEntries: TimetableEntry[] = [];
+    for (const d of targetDays) {
+      for (const targetKey of selectedTargets) {
+        const [ck, secName = 'A'] = targetKey.split('::');
+        const peers = selectedTargets.filter((k) => k.toLowerCase() !== targetKey.toLowerCase());
+        newEntries.push({
+          id: `${config.activeSessionId}::${ck}::${secName}::${d}::${editingCell.slot.id}`,
+          sessionId: config.activeSessionId,
+          classKey: ck,
+          sectionName: secName,
+          day: d,
+          periodId: editingCell.slot.id,
+          subjectId: subj.id,
+          subjectName: subj.name,
+          teacherId: teacher?.User_ID || '',
+          teacherName: teacher?.Name || 'Unassigned',
+          roomNumber: editingCell.roomNumber.trim(),
+          combinedWith: peers.length > 0 ? peers : undefined,
+        });
+      }
+    }
 
     let nextSections = config.sections;
     if (editingCell.syncSubjectTeacher && teacher?.User_ID) {
@@ -695,9 +844,9 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         );
         if (idx >= 0) {
           const cur = nextSections[idx];
-          const nextSubIds = cur.subjectIds.includes(subj.id)
-            ? cur.subjectIds
-            : [...cur.subjectIds, subj.id];
+          const nextSubIds = (cur.subjectIds || []).includes(subj.id)
+            ? cur.subjectIds || []
+            : [...(cur.subjectIds || []), subj.id];
           nextSections[idx] = {
             ...cur,
             subjectIds: nextSubIds,
@@ -719,25 +868,40 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     }
 
     const combinedCount = selectedTargets.length;
+    const dayLabel =
+      targetDays.length === WEEKDAYS.length
+        ? 'पूरा सप्ताह (सोम–शनि)'
+        : targetDays.length === 1
+        ? WEEKDAY_LABELS_HI[targetDays[0]]
+        : `${targetDays.length} दिन`;
+
+    setEditingCell(null);
     await commitConfig(
       { ...config, subjects: workingSubjects, timetable: [...preserved, ...newEntries], sections: nextSections },
       combinedCount > 1
-        ? `✅ ${WEEKDAY_LABELS_HI[editingCell.day]} (${editingCell.slot.label}) — ${combinedCount} Combined कक्षाओं के लिए सेव हो गया!`
-        : `✅ ${WEEKDAY_LABELS_HI[editingCell.day]} (${editingCell.slot.label}) सेव हो गया`
+        ? `✅ ${dayLabel} (${editingCell.slot.label}) — ${combinedCount} Combined कक्षाओं के लिए तुरंत सेव!`
+        : `✅ ${dayLabel} (${editingCell.slot.label}) तुरंत सेव!`
     );
-    setEditingCell(null);
   };
 
   const handleDeleteTimetableCell = async () => {
     if (!editingCell) return;
     const currentTarget = `${editingCell.classKey}::${editingCell.sectionName}`.toLowerCase();
-    const entryId = `${config.activeSessionId}::${editingCell.classKey}::${editingCell.sectionName}::${editingCell.day}::${editingCell.slot.id}`;
+    const targetDays = editingCell.applyDays.length > 0 ? editingCell.applyDays : [editingCell.day];
+    const deleteIds = new Set(
+      targetDays.map(
+        (d) =>
+          `${config.activeSessionId}::${editingCell.classKey}::${editingCell.sectionName}::${d}::${editingCell.slot.id}`.toLowerCase()
+      )
+    );
+    const targetDaySet = new Set(targetDays);
+
     const filtered = config.timetable
-      .filter((e) => e.id !== entryId)
+      .filter((e) => !deleteIds.has(e.id.toLowerCase()))
       .map((e) => {
         if (
           e.sessionId === config.activeSessionId &&
-          e.day === editingCell.day &&
+          targetDaySet.has(e.day) &&
           e.periodId === editingCell.slot.id &&
           Array.isArray(e.combinedWith)
         ) {
@@ -746,8 +910,13 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         }
         return e;
       });
-    await commitConfig({ ...config, timetable: filtered }, '🗑️ पीरियड हटाया गया');
     setEditingCell(null);
+    await commitConfig(
+      { ...config, timetable: filtered },
+      targetDays.length > 1
+        ? `🗑️ ${targetDays.length} दिनों से (${editingCell.slot.label}) तुरंत हटाया गया`
+        : '🗑️ पीरियड तुरंत हटाया गया'
+    );
   };
 
   const handleCopyDayTimetable = async () => {
@@ -1187,13 +1356,26 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               <i className="fa-solid fa-cloud-arrow-up text-emerald-600"></i>
               <span>Google Sheet 2-Way Sync</span>
             </span>
+            {lastSheetSyncState === 'queued' && (
+              <span className="inline-flex items-center gap-2 text-indigo-800 font-black">
+                <span>⏳ Sheet बैकग्राउंड में सेव हो रहा है...</span>
+                <button
+                  type="button"
+                  onClick={handleFlushSheetNow}
+                  disabled={isSheetSyncing}
+                  className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                >
+                  अभी सेव करें
+                </button>
+              </span>
+            )}
             {lastSheetSyncState === 'synced' && (
-              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 font-black">
+              <span className="text-emerald-800 font-black">
                 ✓ Sheet सिंक सक्रिय
               </span>
             )}
             {lastSheetSyncState === 'local_only' && (
-              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 font-black">
+              <span className="text-amber-800 font-black">
                 ⚠️ Sheet सिंक के लिए Left Menu → Sheet &amp; Script Setup जांचें
               </span>
             )}
@@ -1204,7 +1386,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               type="button"
               onClick={handleManualSheetRefresh}
               disabled={isSheetSyncing}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
             >
               <i
                 className={`fa-solid ${isSheetSyncing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
@@ -1216,59 +1398,99 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         </div>
       </div>
 
-      {/* Sub-Navigation Pills */}
-      <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
-        {(
-          [
-            { id: 'master', label: '🏫 मास्टर टाइमटेबल (पूरा स्कूल)', icon: 'fa-border-all', badge: 0 },
-            { id: 'timetable', label: 'कक्षा-वार टाइमटेबल (Class-wise)', icon: 'fa-table-cells', badge: 0 },
-            {
-              id: 'my_teaching',
-              label: '👨‍🏫 मेरी क्लासेस / टीचिंग (Manager)',
-              icon: 'fa-chalkboard-user',
-              badge: activeManagerPendingAssignmentsCount,
-            },
-            {
-              id: 'proposals',
-              label: 'टीचर प्रस्ताव व वेरिफाई (Teacher Inbox)',
-              icon: 'fa-inbox',
-              badge: pendingProposalsCount,
-            },
-            { id: 'sections', label: 'सेक्शन व विषय (Sections & Subjects)', icon: 'fa-chalkboard', badge: 0 },
-            { id: 'periods', label: 'पीरियड टाइमिंग (Period Sets)', icon: 'fa-clock', badge: 0 },
-            { id: 'workload', label: 'टीचर लोड व बदली (Free Teacher)', icon: 'fa-user-clock', badge: 0 },
-            { id: 'sessions', label: 'सत्र व प्रमोशन (Session & Rollover)', icon: 'fa-graduation-cap', badge: 0 },
-          ] as Array<{ id: AcademicsSubTab; label: string; icon: string; badge: number }>
-        ).map((tab) => {
-          const active = subTab === tab.id;
-          return (
+      {/* Simplified 4-Tab Navigation + Optional Manager Teaching Link */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-2xl border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              {
+                id: 'master',
+                match: subTab === 'master' || subTab === 'timetable',
+                label: '🏫 मास्टर टाइमटेबल',
+                badge: 0,
+              },
+              {
+                id: 'proposals',
+                match: subTab === 'proposals',
+                label: '📥 टीचर वेरिफाई इनबॉक्स',
+                badge: pendingProposalsCount,
+              },
+              {
+                id: 'sections',
+                match: subTab === 'sections',
+                label: '📚 सेक्शन व विषय',
+                badge: 0,
+              },
+              {
+                id: 'workload',
+                match: subTab === 'workload' || subTab === 'periods' || subTab === 'sessions',
+                label: '⚙️ बदली, टाइमिंग व सत्र',
+                badge: 0,
+              },
+            ] as Array<{ id: AcademicsSubTab; match: boolean; label: string; badge: number }>
+          ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setSubTab(tab.id)}
-              className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-[13px] font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                active
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-[13px] font-bold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                tab.match
+                  ? 'bg-[#0c2340] text-amber-300'
                   : tab.badge > 0
                   ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300'
-                  : tab.id === 'master'
-                  ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200'
-                  : tab.id === 'my_teaching'
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200'
               }`}
             >
-              <i className={`fa-solid ${tab.icon}`} aria-hidden="true"></i>
               <span>{tab.label}</span>
               {tab.badge > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black tabular-nums">
                   {tab.badge}
                 </span>
               )}
             </button>
-          );
-        })}
+          ))}
+        </div>
+
+        {activeTeachingManager && (
+          <button
+            type="button"
+            onClick={() => setSubTab(subTab === 'my_teaching' ? 'master' : 'my_teaching')}
+            className={`px-3 py-2 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 border transition-colors ${
+              subTab === 'my_teaching'
+                ? 'bg-emerald-700 text-white border-emerald-700'
+                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+            }`}
+          >
+            👨‍🏫 मेरी टीचिंग{activeManagerPendingAssignmentsCount > 0 ? ` (${activeManagerPendingAssignmentsCount})` : ''}
+          </button>
+        )}
       </div>
+
+      {/* Sub-navigation strip when inside Operations & Settings (Substitution / Bell Sets / Sessions) */}
+      {(subTab === 'workload' || subTab === 'periods' || subTab === 'sessions') && (
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 p-1.5 rounded-xl border border-slate-200">
+          {(
+            [
+              { id: 'workload', label: '🔄 बदली व खाली टीचर (Substitution)' },
+              { id: 'periods', label: '🕒 पीरियड टाइमिंग (Bell Sets)' },
+              { id: 'sessions', label: '🎓 सत्र व प्रमोशन (Session Rollover)' },
+            ] as Array<{ id: AcademicsSubTab; label: string }>
+          ).map((op) => (
+            <button
+              key={op.id}
+              type="button"
+              onClick={() => setSubTab(op.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                subTab === op.id
+                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {op.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ================================================================= */}
       {/* SUB-TAB 1M: MASTER SCHOOL TIMETABLE (ALL CLASSES + ALL PERIODS)   */}
@@ -1324,55 +1546,346 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
         return (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-            {/* Master Header + Summary */}
+            {pendingProposalsCount > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 no-print">
+                <div className="text-xs text-amber-950 font-semibold">
+                  📥 {pendingProposalsCount} टीचर / क्लास-टीचर प्रस्ताव Verify के लिए तैयार हैं — 1-क्लिक में टाइमटेबल व Google Sheet में सेव करें।
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('proposals')}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#0c2340] text-amber-300 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Verify Inbox खोलें ({pendingProposalsCount}) →
+                </button>
+              </div>
+            )}
+
+            {/* Master Header + Summary + Clean 3-Action Toolbar */}
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-              <div>
-                <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
-                  <span>🏫 पूरे स्कूल का मास्टर टाइमटेबल (Master School Timetable)</span>
-                </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  सभी कक्षाएं ({allClassSectionTargets.length}) और सभी पीरियड ({teachingSlots.length}) एक ही स्क्रीन पर — किसी भी बॉक्स पर क्लिक करके सीधे एडिट भी कर सकते हैं।
-                </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                    🏫 पूरे स्कूल का मास्टर टाइमटेबल
+                  </h3>
+                  <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {filledCount} / {totalPossibleSlots} सेट · {allClassSectionTargets.length} कक्षाएं
+                    {combinedSlotCount > 0 ? ` · ${combinedSlotCount} Combined` : ''}
+                  </div>
+                </div>
+                <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 no-print">
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('master')}
+                    className="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-xs text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    पूरा स्कूल (1 दिन)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('timetable')}
+                    className="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    कक्षा-वार (Mon–Sat)
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-black tabular-nums">
-                  ✅ {filledCount} / {totalPossibleSlots} पीरियड सेट
-                </span>
-                {combinedSlotCount > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-black tabular-nums">
-                    🔗 {combinedSlotCount} Combined
-                  </span>
-                )}
-                {conflictSlotCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2 relative">
+                <button
+                  type="button"
+                  onClick={() => setShowSubjectMatrixModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-200 text-xs font-bold cursor-pointer no-print whitespace-nowrap shrink-0"
+                >
+                  📚 विषय सेटअप
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMissingSubjectsPanel((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer no-print transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                    totalMissingPeriodsSchool > 0
+                      ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200'
+                  }`}
+                >
+                  🔍 छूटे विषय ({totalMissingPeriodsSchool})
+                </button>
+                {allWeekConflicts.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowConflictResolver((v) => !v)}
-                    className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 text-[11px] font-black cursor-pointer tabular-nums"
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer no-print whitespace-nowrap shrink-0 tabular-nums"
                   >
-                    ⚠️ {conflictSlotCount} आज टकराव
+                    🔧 टकराव ({allWeekConflicts.length})
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowConflictResolver((v) => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer no-print transition-colors ${
-                    allWeekConflicts.length > 0
-                      ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
-                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
-                  }`}
-                >
-                  🔧 {allWeekConflicts.length > 0 ? `1-क्लिक टकराव समाधान (${allWeekConflicts.length})` : 'टकराव जांचें (0)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer no-print"
-                >
-                  <i className="fa-solid fa-print mr-1.5"></i>प्रिंट चार्ट
-                </button>
+                <div className="relative no-print">
+                  <button
+                    type="button"
+                    onClick={() => setShowMasterMoreTools((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    🛠️ टूल्स ▾
+                  </button>
+                  {showMasterMoreTools && (
+                    <div className="absolute right-0 mt-1.5 w-56 bg-white rounded-xl border border-slate-200 shadow-lg z-30 p-1.5 space-y-1 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowWholeSchoolCopyBar((v) => !v);
+                          setShowMasterMoreTools(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer"
+                      >
+                        📅 दिन कॉपी (Mon → Week)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMasterMoreTools(false);
+                          handleAutoFillRemainingPeriods();
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-emerald-50 font-semibold text-emerald-800 cursor-pointer"
+                      >
+                        ✨ बचे पीरियड Auto-Fill
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowConflictResolver((v) => !v);
+                          setShowMasterMoreTools(false);
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer tabular-nums"
+                      >
+                        🔧 टकराव जांचें ({allWeekConflicts.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMasterMoreTools(false);
+                          window.print();
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer"
+                      >
+                        🖨️ प्रिंट चार्ट
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
+
+            {/* MISSING SUBJECTS PER CLASS TRACKER */}
+            {showMissingSubjectsPanel && (
+              <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50/60 space-y-3 no-print">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                      🔍 कक्षा-वाइज छूटे हुए विषय और साप्ताहिक पीरियड (Missing Subject Tracker · Mon–Sat)
+                    </h4>
+                    <p className="text-[11px] text-slate-700 mt-0.5">
+                      यह चार्ट आपके Class × Subject सेटअप के आधार पर दिखाता है कि किस कक्षा में कौन-सा विषय अभी कितना बाकी है। किसी छूटे विषय पर क्लिक करके सीधे आज का खाली पीरियड भरें।
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoDetectSubjectsFromData}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-300 text-indigo-900 text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      ⚡ पुराने डेटा से Auto-Detect
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSubjectMatrixModal(true)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#0c2340] text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
+                    >
+                      📚 विषय चार्ट बदलें
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMissingSubjectsPanel(false)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                    >
+                      बंद करें ✕
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-amber-200 bg-white">
+                  <table className="w-full min-w-[720px] text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-900 text-white">
+                        <th className="p-2.5 text-left font-black w-32">कक्षा / सेक्शन</th>
+                        <th className="p-2.5 text-center font-black w-28">कुल विषय</th>
+                        <th className="p-2.5 text-center font-black w-32">सेट / लक्ष्य (Mon–Sat)</th>
+                        <th className="p-2.5 text-left font-black">छूटे हुए विषय (Missing — क्लिक करके सीधे सेट करें)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {allClassCoverage.map(({ id, label, classKey, sectionName, coverage }) => {
+                        const missingItems = coverage.items.filter((it) => it.remaining > 0);
+                        return (
+                          <tr key={id} className="hover:bg-slate-50/70">
+                            <td className="p-2.5 font-black text-slate-900 whitespace-nowrap">
+                              {label}
+                            </td>
+                            <td className="p-2.5 text-center font-bold text-slate-700 tabular-nums">
+                              {coverage.totalSubjectsCount} विषय
+                            </td>
+                            <td className="p-2.5 text-center font-black tabular-nums">
+                              <span
+                                className={
+                                  coverage.missingPeriodsCount === 0 && coverage.totalSubjectsCount > 0
+                                    ? 'text-emerald-700'
+                                    : 'text-amber-800'
+                                }
+                              >
+                                {coverage.totalScheduledPeriods} / {coverage.totalTargetPeriods}
+                              </span>
+                            </td>
+                            <td className="p-2.5">
+                              {coverage.totalSubjectsCount === 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowSubjectMatrixModal(true)}
+                                  className="text-xs font-bold text-indigo-700 underline cursor-pointer"
+                                >
+                                  + इस कक्षा के विषय चुनें
+                                </button>
+                              ) : missingItems.length === 0 ? (
+                                <span className="text-xs font-black text-emerald-700">
+                                  ✅ सभी विषय पूरे हैं ({coverage.emptySlotsCount} अतिरिक्त स्लॉट खाली)
+                                </span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {missingItems.map((it) => {
+                                    const firstEmptySlot = teachingSlots.find(
+                                      (sl) => !getTimetableCell(masterDay, sl.id, classKey, sectionName)
+                                    );
+                                    return (
+                                      <button
+                                        key={it.subject.id}
+                                        type="button"
+                                        onClick={() => {
+                                          if (firstEmptySlot) {
+                                            openTimetableCellEditor(
+                                              masterDay,
+                                              firstEmptySlot,
+                                              classKey,
+                                              sectionName,
+                                              it.subject.id
+                                            );
+                                          } else {
+                                            showToast(
+                                              `ℹ️ ${WEEKDAY_LABELS_HI[masterDay]} में ${label} के सभी पीरियड भरे हैं — दूसरा दिन चुनें`
+                                            );
+                                          }
+                                        }}
+                                        title={
+                                          firstEmptySlot
+                                            ? `${WEEKDAY_LABELS_HI[masterDay]} · ${firstEmptySlot.label} में ${it.subject.name} सेट करें`
+                                            : `${WEEKDAY_LABELS_HI[masterDay]} भरा है`
+                                        }
+                                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-[11px] font-bold cursor-pointer tabular-nums"
+                                      >
+                                        {it.subject.name} ({it.scheduledCount}/{it.targetPerWeek})
+                                        {it.assignedTeacherName ? ` · ${it.assignedTeacherName.split(' ')[0]}` : ''}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* WHOLE-SCHOOL DAY COPY BAR */}
+            {showWholeSchoolCopyBar && (
+              <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 space-y-3 no-print">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black text-slate-900">
+                      📅 पूरे स्कूल का टाइमटेबल कॉपी करें ({WEEKDAY_LABELS_HI[masterDay]} → अन्य दिन)
+                    </h4>
+                    <p className="text-[11px] text-slate-600">
+                      सभी कक्षाओं का {WEEKDAY_LABELS_HI[masterDay]} का टाइमटेबल चुने हुए दिनों में 1 क्लिक में कॉपी करें।
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowWholeSchoolCopyBar(false)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    बंद करें ✕
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-slate-700">कहाँ कॉपी करें:</span>
+                  {WEEKDAYS.filter((d) => d !== masterDay).map((d) => {
+                    const checked = wholeSchoolCopyDays.includes(d);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() =>
+                          setWholeSchoolCopyDays((prev) =>
+                            checked ? prev.filter((x) => x !== d) : [...prev, d]
+                          )
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                          checked
+                            ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        {checked ? '✓ ' : ''}{WEEKDAY_LABELS_HI[d]}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-800">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="wholeSchoolCopyMode"
+                        checked={wholeSchoolCopyMode === 'fill_empty'}
+                        onChange={() => setWholeSchoolCopyMode('fill_empty')}
+                        className="accent-indigo-600"
+                      />
+                      <span>केवल खाली स्लॉट भरें (सुरक्षित)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="wholeSchoolCopyMode"
+                        checked={wholeSchoolCopyMode === 'replace'}
+                        onChange={() => setWholeSchoolCopyMode('replace')}
+                        className="accent-rose-600"
+                      />
+                      <span>चुने दिनों को पूरा बदलें (Overwrite)</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleWholeSchoolDayCopy}
+                    disabled={wholeSchoolCopyDays.filter((d) => d !== masterDay).length === 0}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer shadow-xs whitespace-nowrap"
+                  >
+                    📋 सभी कक्षाओं में कॉपी करें
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 1-CLICK SMART CONFLICT RESOLVER PANEL */}
             {showConflictResolver && (
@@ -1997,7 +2510,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
             getClassName={getClassName}
             currentLang="hi"
             isTeachingManager={true}
-            initialViewMode="submit_periods"
+            initialViewMode="master_setup"
             onConfigUpdated={(nextCfg) => {
               if (onLocalConfigUpdated) {
                 onLocalConfigUpdated(nextCfg);
@@ -2065,13 +2578,22 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   <i className="fa-solid fa-clock text-blue-700"></i>
                   {activePeriodSet.name}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('master')}
-                  className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs"
-                >
-                  🏫 पूरा स्कूल एक साथ देखें (Master View) →
-                </button>
+                <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('master')}
+                    className="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    पूरा स्कूल (1 दिन)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('timetable')}
+                    className="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-xs text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    कक्षा-वार (Mon–Sat)
+                  </button>
+                </div>
                 {allWeekConflicts.length > 0 && (
                   <button
                     type="button"
@@ -2278,15 +2800,39 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           return true;
         });
 
-        const groupedByTeacher = new Map<string, { teacherId: string; teacherName: string; items: TeacherPeriodProposal[] }>();
+        const groupedByTeacher = new Map<
+          string,
+          {
+            key: string;
+            teacherId: string;
+            teacherName: string;
+            isClassBundle: boolean;
+            classLabel?: string;
+            subjectCount?: number;
+            items: TeacherPeriodProposal[];
+          }
+        >();
         filteredProposals.forEach((p) => {
-          const k = (p.teacherId || p.teacherName).toLowerCase();
+          const isCt = p.proposalScope === 'class_teacher' && p.classKeys.length > 0;
+          const k = isCt
+            ? `ct::${p.classKeys[0].toLowerCase()}::${(p.sectionName || 'A').toLowerCase()}`
+            : `self::${(p.teacherId || p.teacherName).toLowerCase()}`;
           if (!groupedByTeacher.has(k)) {
+            const clsLabel = isCt ? `${getClassName(p.classKeys[0])}-${p.sectionName || 'A'}` : undefined;
             groupedByTeacher.set(k, {
-              teacherId: p.teacherId,
-              teacherName: p.teacherName || 'Teacher',
+              key: k,
+              teacherId: p.submittedById || p.teacherId,
+              teacherName: isCt
+                ? `📋 Class Teacher: ${p.submittedByName || p.teacherName || 'Teacher'} (${clsLabel})`
+                : p.teacherName || 'Teacher',
+              isClassBundle: isCt,
+              classLabel: clsLabel,
+              subjectCount: Array.isArray(p.classSubjectIds) ? p.classSubjectIds.length : 0,
               items: [],
             });
+          } else if (isCt && Array.isArray(p.classSubjectIds) && p.classSubjectIds.length > 0) {
+            const grp = groupedByTeacher.get(k)!;
+            grp.subjectCount = p.classSubjectIds.length;
           }
           groupedByTeacher.get(k)!.items.push(p);
         });
@@ -2503,7 +3049,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   इस श्रेणी में कोई टीचर पीरियड प्रस्ताव नहीं है
                 </div>
                 <p className="text-xs text-slate-500">
-                  जब शिक्षक Teacher Portal → "मेरा टाइमटेबल व कक्षाएं" → "📝 अपना पीरियड भेजें" से अपना शेड्यूल सबमिट करेंगे, तो वह तुरंत यहाँ दिखेगा।
+                  जब शिक्षक Teacher Portal → "मास्टर टाइमटेबल" या "मेरी क्लास व विषय (Class Teacher)" से पीरियड भेजेंगे, तो वे तुरंत यहाँ Verify के लिए दिखेंगे।
                 </p>
               </div>
             ) : (
@@ -2516,19 +3062,20 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
                   return (
                     <div
-                      key={group.teacherId || group.teacherName}
+                      key={group.key}
                       className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
                     >
-                      {/* Teacher Group Header */}
+                      {/* Teacher / Class Teacher Bundle Header */}
                       <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="w-8 h-8 rounded-xl bg-[#0c2340] text-amber-300 flex items-center justify-center font-black text-xs">
-                            {group.teacherName.slice(0, 2).toUpperCase()}
+                            {group.isClassBundle ? 'CT' : group.teacherName.slice(0, 2).toUpperCase()}
                           </span>
                           <div>
                             <div className="text-sm font-black text-slate-900">{group.teacherName}</div>
-                            <div className="text-[11px] text-slate-500 font-semibold">
-                              {group.items.length} प्रविष्टियां · {groupPendingTotal} लंबित
+                            <div className="text-[11px] text-slate-500 font-semibold tabular-nums">
+                              {group.items.length} पीरियड · {groupPendingTotal} लंबित
+                              {group.subjectCount && group.subjectCount > 0 ? ` · ${group.subjectCount} विषय सेटअप शामिल` : ''}
                             </div>
                           </div>
                         </div>
@@ -2571,6 +3118,11 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                                       <span className="text-xs sm:text-sm font-black text-slate-900">
                                         {prop.classKeys.map((ck) => `${getClassName(ck)}-${prop.sectionName}`).join(' + ')}
                                       </span>
+                                      {group.isClassBundle && prop.teacherName && (
+                                        <span className="text-xs font-bold text-slate-700">
+                                          · {prop.teacherName}
+                                        </span>
+                                      )}
                                       {prop.classKeys.length > 1 && (
                                         <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black">
                                           🔗 Combined Class
@@ -2922,25 +3474,41 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                   कक्षा सेक्शन व विषय-शिक्षक मैपिंग
                 </h3>
                 <p className="text-xs text-slate-500">
-                  सेक्शन (A/B/C), क्लास टीचर और हर विषय का टीचर सेट करें
+                  सेक्शन (A/B/C), क्लास टीचर, विषय-टीचर और साप्ताहिक पीरियड संख्या सेट करें
                 </p>
               </div>
-              <select
-                value={secFilterClass}
-                onChange={(e) => {
-                  const ck = e.target.value;
-                  setSecFilterClass(ck);
-                  const first = config.sections.find((s) => s.classKey.toLowerCase() === ck.toLowerCase());
-                  if (first) setSelectedSectionId(first.id);
-                }}
-                className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-900 cursor-pointer"
-              >
-                {allClassKeys.map((ck) => (
-                  <option key={ck} value={ck}>
-                    Class {getClassName(ck)}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoDetectSubjectsFromData}
+                  className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  ⚡ टाइमटेबल से Auto-Detect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSubjectMatrixModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
+                >
+                  📊 एक साथ सभी क्लास चार्ट
+                </button>
+                <select
+                  value={secFilterClass}
+                  onChange={(e) => {
+                    const ck = e.target.value;
+                    setSecFilterClass(ck);
+                    const first = config.sections.find((s) => s.classKey.toLowerCase() === ck.toLowerCase());
+                    if (first) setSelectedSectionId(first.id);
+                  }}
+                  className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-900 cursor-pointer"
+                >
+                  {allClassKeys.map((ck) => (
+                    <option key={ck} value={ck}>
+                      Class {getClassName(ck)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Add New Section Bar */}
@@ -3083,30 +3651,57 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                           </label>
 
                           {isEnabled && (
-                            <select
-                              value={assignedTeacherId}
-                              onChange={(e) => {
-                                const nextMap = {
-                                  ...(activeSectionObj.subjectTeachers || {}),
-                                  [subj.id]: e.target.value,
-                                };
-                                handleUpdateSectionConfig(
-                                  {
-                                    ...activeSectionObj,
-                                    subjectTeachers: nextMap,
-                                  },
-                                  `✅ ${subj.name} का शिक्षक सेव हुआ`
-                                );
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800"
-                            >
-                              <option value="">-- टीचर असाइन करें --</option>
-                              {teachers.map((t) => (
-                                <option key={t.User_ID} value={t.User_ID}>
-                                  {t.Name}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={getSubjectTargetWeeklyPeriods(activeSectionObj, subj)}
+                                onChange={(e) => {
+                                  const num = Number(e.target.value);
+                                  const nextWeekly = {
+                                    ...(activeSectionObj.subjectWeeklyPeriods || {}),
+                                    [subj.id]: Number.isFinite(num) ? num : 6,
+                                  };
+                                  handleUpdateSectionConfig(
+                                    {
+                                      ...activeSectionObj,
+                                      subjectWeeklyPeriods: nextWeekly,
+                                    },
+                                    `✅ ${subj.name}: ${num} पीरियड/सप्ताह सेव हुआ`
+                                  );
+                                }}
+                                title="हफ़्ते में कितने पीरियड (Mon-Sat)"
+                                className="px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-950 tabular-nums"
+                              >
+                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                                  <option key={n} value={n}>
+                                    {n} पीरियड/सप्ताह
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                value={assignedTeacherId}
+                                onChange={(e) => {
+                                  const nextMap = {
+                                    ...(activeSectionObj.subjectTeachers || {}),
+                                    [subj.id]: e.target.value,
+                                  };
+                                  handleUpdateSectionConfig(
+                                    {
+                                      ...activeSectionObj,
+                                      subjectTeachers: nextMap,
+                                    },
+                                    `✅ ${subj.name} का शिक्षक सेव हुआ`
+                                  );
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800"
+                              >
+                                <option value="">-- टीचर असाइन करें --</option>
+                                {teachers.map((t) => (
+                                  <option key={t.User_ID} value={t.User_ID}>
+                                    {t.Name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           )}
                         </div>
                       );
@@ -4035,216 +4630,655 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* CELL EDITOR MODAL FOR TIMETABLE                                   */}
+      {/* CELL EDITOR MODAL FOR TIMETABLE (MULTI-DAY + SMART MATCH PICKER)  */}
       {/* ================================================================= */}
-      {editingCell && (
+      {editingCell && (() => {
+        const cellCoverage = computeClassSubjectCoverage({
+          config,
+          classKey: editingCell.classKey,
+          sectionName: editingCell.sectionName,
+          teachers,
+        });
+        const missingItemsForCell = cellCoverage.items.filter((it) => it.remaining > 0);
+        const freeBusyOnDay = findFreeAndBusyTeachersAtSlot(
+          config.timetable,
+          config.substitutions,
+          config.activeSessionId,
+          editingCell.day,
+          editingCell.slot.id,
+          getTodayDateString(),
+          teachers
+        );
+        const freeTeacherIds = new Set(
+          freeBusyOnDay.freeTeachers.map((t) => String(t.User_ID || '').trim().toLowerCase())
+        );
+
+        const applyDays = editingCell.applyDays;
+        const setDaysPreset = (days: WeekdayKey[]) =>
+          setEditingCell({ ...editingCell, applyDays: days });
+        const toggleSingleDay = (d: WeekdayKey) => {
+          const exists = applyDays.includes(d);
+          if (exists && applyDays.length === 1) return;
+          setDaysPreset(exists ? applyDays.filter((x) => x !== d) : [...applyDays, d]);
+        };
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setEditingCell(null);
+            }}
+            className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          >
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg my-auto overflow-hidden">
+              <div className="bg-[#0c2340] text-white px-4 py-3 flex items-center justify-between">
+                <div>
+                  <h4 className="font-black text-sm text-amber-300">
+                    {getClassName(editingCell.classKey)} - Section {editingCell.sectionName}
+                  </h4>
+                  <p className="text-[11px] text-blue-100">
+                    {editingCell.slot.label} ({formatTime12Hr(editingCell.slot.startTime)} – {formatTime12Hr(editingCell.slot.endTime)})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingCell(null)}
+                  className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3 max-h-[82vh] overflow-y-auto">
+                {/* 1. MULTI-DAY SELECTOR (WHOLE WEEK / 3 DAYS / CUSTOM DAYS) */}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-slate-900">
+                      📅 किन दिनों पर लागू करें / हटाएं ({applyDays.length} दिन चयनित):
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDaysPreset([editingCell.day])}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
+                          applyDays.length === 1 && applyDays[0] === editingCell.day
+                            ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        सिर्फ़ {WEEKDAY_LABELS_HI[editingCell.day]}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDaysPreset([...WEEKDAYS])}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
+                          applyDays.length === WEEKDAYS.length
+                            ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        पूरा सप्ताह (6 दिन)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDaysPreset(['Monday', 'Tuesday', 'Wednesday'])}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
+                          applyDays.length === 3 && applyDays.includes('Monday') && applyDays.includes('Wednesday')
+                            ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        सोम–बुध (3 दिन)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDaysPreset(['Thursday', 'Friday', 'Saturday'])}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
+                          applyDays.length === 3 && applyDays.includes('Thursday') && applyDays.includes('Saturday')
+                            ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        गुरु–शनि (3 दिन)
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1">
+                    {WEEKDAYS.map((d) => {
+                      const active = applyDays.includes(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => toggleSingleDay(d)}
+                          className={`py-1.5 rounded-lg text-[11px] font-black border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {WEEKDAY_LABELS_HI[d].slice(0, 4)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. SMART MISSING SUBJECTS + FREE TEACHER PICKER */}
+                {missingItemsForCell.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+                    <div className="text-[11px] font-black text-amber-950">
+                      ✨ इस कक्षा के छूटे विषय (1-क्लिक चुनें · टीचर स्थिति सहित):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                      {missingItemsForCell.map((it) => {
+                        const isFree = it.assignedTeacherId
+                          ? freeTeacherIds.has(it.assignedTeacherId.trim().toLowerCase())
+                          : false;
+                        return (
+                          <button
+                            key={it.subject.id}
+                            type="button"
+                            onClick={() => {
+                              setEditingCell({
+                                ...editingCell,
+                                subjectId: it.subject.id,
+                                customSubjectName: '',
+                                teacherId: it.assignedTeacherId || editingCell.teacherId,
+                              });
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                              editingCell.subjectId === it.subject.id
+                                ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                                : isFree
+                                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border-emerald-300'
+                                : 'bg-white hover:bg-amber-100 text-slate-800 border-amber-300'
+                            }`}
+                          >
+                            {it.subject.name} ({it.scheduledCount}/{it.targetPerWeek})
+                            {it.assignedTeacherName
+                              ? ` · ${it.assignedTeacherName.split(' ')[0]} ${isFree ? '✓ Free' : '⚠️ Busy'}`
+                              : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">विषय (Subject)</label>
+                  <div className="space-y-1.5">
+                    <select
+                      value={editingCell.subjectId}
+                      onChange={(e) => {
+                        const sid = e.target.value;
+                        if (sid === '__custom__') {
+                          setEditingCell({ ...editingCell, subjectId: '__custom__' });
+                          return;
+                        }
+                        const secCfg = config.sections.find(
+                          (s) =>
+                            s.classKey.toLowerCase() === editingCell.classKey.toLowerCase() &&
+                            s.sectionName.toLowerCase() === editingCell.sectionName.toLowerCase()
+                        );
+                        const autoTeacher = secCfg?.subjectTeachers?.[sid] || editingCell.teacherId;
+                        setEditingCell({
+                          ...editingCell,
+                          subjectId: sid,
+                          customSubjectName: '',
+                          teacherId: autoTeacher,
+                        });
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                    >
+                      {config.subjects.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code})
+                        </option>
+                      ))}
+                      <option value="__custom__">
+                        ✍️ अन्य / खुद विषय लिखें (जैसे: English Grammar...)
+                      </option>
+                    </select>
+                    {editingCell.subjectId === '__custom__' && (
+                      <input
+                        type="text"
+                        value={editingCell.customSubjectName}
+                        onChange={(e) =>
+                          setEditingCell({ ...editingCell, customSubjectName: e.target.value })
+                        }
+                        placeholder="विषय का नाम लिखें (जैसे: English Grammar, EVS, SST)"
+                        className="w-full px-3 py-2 rounded-xl border-2 border-indigo-400 bg-white text-xs font-bold text-slate-900 focus:outline-none"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    शिक्षक (Teacher · Free शिक्षक सबसे ऊपर)
+                  </label>
+                  <select
+                    value={editingCell.teacherId}
+                    onChange={(e) => setEditingCell({ ...editingCell, teacherId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                  >
+                    <option value="">-- शिक्षक चुनें --</option>
+                    {teachers
+                      .slice()
+                      .sort((a, b) => {
+                        const aFree = freeTeacherIds.has(String(a.User_ID || '').trim().toLowerCase()) ? 0 : 1;
+                        const bFree = freeTeacherIds.has(String(b.User_ID || '').trim().toLowerCase()) ? 0 : 1;
+                        return aFree - bFree;
+                      })
+                      .map((t) => {
+                        const isFree = freeTeacherIds.has(String(t.User_ID || '').trim().toLowerCase());
+                        return (
+                          <option key={t.User_ID} value={t.User_ID}>
+                            {t.Name} {isFree ? '✓ (Free)' : `⚠️ (${WEEKDAY_LABELS_HI[editingCell.day]} व्यस्त)`}
+                          </option>
+                        );
+                      })}
+                  </select>
+                </div>
+
+                {editingCellConflicts.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-800">
+                    <div className="font-black flex items-center gap-1.5">
+                      <i className="fa-solid fa-triangle-exclamation"></i>
+                      <span>शिक्षक टकराव चेतावनी (Double-Booking Conflict)!</span>
+                    </div>
+                    <div className="mt-1 space-y-0.5">
+                      {editingCellConflicts.slice(0, 4).map((c, ci) => (
+                        <div key={`${c.id}-${ci}`}>
+                          {WEEKDAY_LABELS_HI[c.conflictDay]}: {getClassName(c.classKey)}-{c.sectionName} ({c.subjectName})
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">कमरा नं. (Room No.)</label>
+                  <input
+                    type="text"
+                    value={editingCell.roomNumber}
+                    onChange={(e) => setEditingCell({ ...editingCell, roomNumber: e.target.value })}
+                    placeholder="जैसे: Room 4"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+                  />
+                </div>
+
+                {/* Combined Multi-Class Assignment Box */}
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                      <span>🔗 Combined Classes (एक साथ पढ़ने वाली कक्षाएं)</span>
+                    </label>
+                    {editingCell.combinedTargets.length > 0 && (
+                      <span className="text-[11px] font-black text-emerald-800">
+                        +{editingCell.combinedTargets.length} जोड़ी गईं
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-emerald-900 leading-snug">
+                    यदि यही शिक्षक इसी पीरियड में 2 या अधिक कक्षाओं (जैसे M1 + M2 या 7th + 8th) को एक साथ पढ़ाते हैं, तो उन्हें यहाँ टिक करें:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
+                    {allClassSectionTargets
+                      .filter(
+                        (t) =>
+                          t.id.toLowerCase() !== `${editingCell.classKey}::${editingCell.sectionName}`.toLowerCase()
+                      )
+                      .map((target) => {
+                        const isChecked = editingCell.combinedTargets.some(
+                          (k) => k.toLowerCase() === target.id.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={target.id}
+                            type="button"
+                            onClick={() => {
+                              const next = isChecked
+                                ? editingCell.combinedTargets.filter(
+                                    (k) => k.toLowerCase() !== target.id.toLowerCase()
+                                  )
+                                : [...editingCell.combinedTargets, target.id];
+                              setEditingCell({ ...editingCell, combinedTargets: next });
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                              isChecked
+                                ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-100/60'
+                            }`}
+                          >
+                            {isChecked ? '✓ ' : '+ '}
+                            {target.label}
+                          </button>
+                        );
+                      })}
+                  </div>
+                  <label className="flex items-center gap-2 pt-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editingCell.syncSubjectTeacher}
+                      onChange={(e) =>
+                        setEditingCell({ ...editingCell, syncSubjectTeacher: e.target.checked })
+                      }
+                      className="rounded accent-emerald-700"
+                    />
+                    <span>सभी चुनी कक्षाओं के Subject-Teacher व Marks Entry एक्सेस में भी सेव करें</span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={handleDeleteTimetableCell}
+                    className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black cursor-pointer"
+                  >
+                    {applyDays.length > 1 ? `🗑️ ${applyDays.length} दिनों से हटाएं` : '🗑️ हटाएं'}
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingCell(null)}
+                      className="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      रद्द करें
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveTimetableCell}
+                      className="px-4 py-2.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer"
+                    >
+                      {applyDays.length > 1 ? `✅ ${applyDays.length} दिनों में सेव करें` : '✅ सेव करें'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ================================================================= */}
+      {/* WHOLE-SCHOOL CLASS × SUBJECT SETUP MATRIX MODAL                   */}
+      {/* ================================================================= */}
+      {showSubjectMatrixModal && (
         <div
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setEditingCell(null);
+            if (e.target === e.currentTarget) setShowSubjectMatrixModal(false);
           }}
-          className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[135] bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="bg-[#0c2340] text-white px-4 py-3 flex items-center justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="bg-[#0c2340] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="font-black text-sm text-amber-300">
-                  {getClassName(editingCell.classKey)} - Section {editingCell.sectionName}
+                <h4 className="font-black text-sm sm:text-base text-amber-300">
+                  📚 किस कक्षा में कौन-से और कितने विषय (Whole-School Class × Subject Setup)
                 </h4>
                 <p className="text-[11px] text-blue-100">
-                  {WEEKDAY_LABELS_HI[editingCell.day]} · {editingCell.slot.label} (
-                  {formatTime12Hr(editingCell.slot.startTime)} – {formatTime12Hr(editingCell.slot.endTime)})
+                  हर कक्षा के सामने विषय चुनें और उसके साप्ताहिक पीरियड (जैसे 6 रोज़, 2-3 दिन या ✕ नहीं) एक ही स्क्रीन पर सेट करें।
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setEditingCell(null)}
-                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                onClick={() => setShowSubjectMatrixModal(false)}
+                className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
               >
                 <i className="fa-solid fa-xmark"></i>
               </button>
             </div>
 
-            <div className="p-4 space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">विषय (Subject)</label>
-                <div className="space-y-1.5">
-                  <select
-                    value={editingCell.subjectId}
-                    onChange={(e) => {
-                      const sid = e.target.value;
-                      if (sid === '__custom__') {
-                        setEditingCell({ ...editingCell, subjectId: '__custom__' });
+            {/* Matrix Action Bar: Auto-Detect + Quick Add Subject + Copy Class Subjects */}
+            <div className="p-3 bg-slate-50 border-b border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoDetectSubjectsFromData}
+                  className="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                >
+                  ⚡ पहले से बने टाइमटेबल / प्रस्ताव से Auto-Detect करें
+                </button>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={matrixQuickSubName}
+                    onChange={(e) => setMatrixQuickSubName(e.target.value)}
+                    placeholder="नया विषय जोड़ें (जैसे: Urdu, Moral)..."
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold w-56"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!matrixQuickSubName.trim()) return;
+                      const ensured = ensureCustomSubjectInList(config.subjects, matrixQuickSubName);
+                      if (!ensured.added) {
+                        showToast(`ℹ️ "${ensured.subject.name}" पहले से लिस्ट में है`);
+                        setMatrixQuickSubName('');
                         return;
                       }
-                      const secCfg = config.sections.find(
-                        (s) =>
-                          s.classKey.toLowerCase() === editingCell.classKey.toLowerCase() &&
-                          s.sectionName.toLowerCase() === editingCell.sectionName.toLowerCase()
+                      setMatrixQuickSubName('');
+                      await commitConfig(
+                        { ...config, subjects: ensured.subjects },
+                        `✅ नया विषय "${ensured.subject.name}" जुड़ गया!`
                       );
-                      const autoTeacher = secCfg?.subjectTeachers?.[sid] || editingCell.teacherId;
-                      setEditingCell({
-                        ...editingCell,
-                        subjectId: sid,
-                        customSubjectName: '',
-                        teacherId: autoTeacher,
-                      });
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                    className="px-3 py-1.5 rounded-lg bg-[#0c2340] text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap"
                   >
-                    {config.subjects.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.code})
-                      </option>
-                    ))}
-                    <option value="__custom__">
-                      ✍️ अन्य / खुद विषय लिखें (जैसे: English Grammar...)
-                    </option>
-                  </select>
-                  {editingCell.subjectId === '__custom__' && (
-                    <input
-                      type="text"
-                      value={editingCell.customSubjectName}
-                      onChange={(e) =>
-                        setEditingCell({ ...editingCell, customSubjectName: e.target.value })
-                      }
-                      placeholder="विषय का नाम लिखें (जैसे: English Grammar, EVS, SST)"
-                      className="w-full px-3 py-2 rounded-xl border-2 border-indigo-400 bg-white text-xs font-bold text-slate-900 focus:outline-none"
-                    />
-                  )}
+                    + नया विषय
+                  </button>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">शिक्षक (Teacher)</label>
+              {/* Copy Class Subjects to Other Classes */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 text-xs">
+                <span className="font-black text-slate-700">📋 एक कक्षा के विषय दूसरी में कॉपी करें:</span>
                 <select
-                  value={editingCell.teacherId}
-                  onChange={(e) => setEditingCell({ ...editingCell, teacherId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                  value={matrixCopySourceId || allClassSectionTargets[0]?.id || ''}
+                  onChange={(e) => setMatrixCopySourceId(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-900"
                 >
-                  <option value="">-- शिक्षक चुनें --</option>
-                  {teachers.map((t) => (
-                    <option key={t.User_ID} value={t.User_ID}>
-                      {t.Name}
+                  {allClassSectionTargets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} से
                     </option>
                   ))}
                 </select>
-              </div>
-
-              {editingCellConflicts.length > 0 && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-800">
-                  <div className="font-black flex items-center gap-1.5">
-                    <i className="fa-solid fa-triangle-exclamation"></i>
-                    <span>शिक्षक टकराव चेतावनी (Double-Booking Conflict)!</span>
-                  </div>
-                  <div className="mt-1">
-                    यह शिक्षक इसी समय पहले से पढ़ा रहे हैं:{' '}
-                    {editingCellConflicts
-                      .map((c) => `${getClassName(c.classKey)}-${c.sectionName} (${c.subjectName})`)
-                      .join(', ')}
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">कमरा नं. (Room No.)</label>
-                <input
-                  type="text"
-                  value={editingCell.roomNumber}
-                  onChange={(e) => setEditingCell({ ...editingCell, roomNumber: e.target.value })}
-                  placeholder="जैसे: Room 4"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
-                />
-              </div>
-
-              {/* Combined Multi-Class Assignment Box */}
-              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
-                    <span>🔗 Combined Classes (एक साथ पढ़ने वाली कक्षाएं)</span>
-                  </label>
-                  {editingCell.combinedTargets.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-black">
-                      +{editingCell.combinedTargets.length} जोड़ी गईं
-                    </span>
-                  )}
-                </div>
-                <p className="text-[10px] text-emerald-900 leading-snug">
-                  यदि यही शिक्षक इसी पीरियड में 2 या अधिक कक्षाओं (जैसे M1 + M2 या 7th + 8th) को एक साथ पढ़ाते हैं, तो उन्हें यहाँ टिक करें:
-                </p>
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-0.5">
+                <span className="text-slate-500 font-bold">→ चुनें कहाँ कॉपी करें:</span>
+                <div className="flex flex-wrap gap-1 max-w-xl">
                   {allClassSectionTargets
-                    .filter(
-                      (t) =>
-                        t.id.toLowerCase() !== `${editingCell.classKey}::${editingCell.sectionName}`.toLowerCase()
-                    )
-                    .map((target) => {
-                      const isChecked = editingCell.combinedTargets.some(
-                        (k) => k.toLowerCase() === target.id.toLowerCase()
-                      );
+                    .filter((t) => t.id !== (matrixCopySourceId || allClassSectionTargets[0]?.id))
+                    .map((t) => {
+                      const sel = matrixCopyTargets.includes(t.id);
                       return (
                         <button
-                          key={target.id}
+                          key={t.id}
                           type="button"
-                          onClick={() => {
-                            const next = isChecked
-                              ? editingCell.combinedTargets.filter(
-                                  (k) => k.toLowerCase() !== target.id.toLowerCase()
-                                )
-                              : [...editingCell.combinedTargets, target.id];
-                            setEditingCell({ ...editingCell, combinedTargets: next });
-                          }}
-                          className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
-                            isChecked
-                              ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
-                              : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-100/60'
+                          onClick={() =>
+                            setMatrixCopyTargets((prev) =>
+                              sel ? prev.filter((x) => x !== t.id) : [...prev, t.id]
+                            )
+                          }
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${
+                            sel
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-700 border-slate-300'
                           }`}
                         >
-                          {isChecked ? '✓ ' : '+ '}
-                          {target.label}
+                          {sel ? '✓ ' : ''}{t.label}
                         </button>
                       );
                     })}
                 </div>
-                <label className="flex items-center gap-2 pt-1 text-[11px] font-bold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editingCell.syncSubjectTeacher}
-                    onChange={(e) =>
-                      setEditingCell({ ...editingCell, syncSubjectTeacher: e.target.checked })
-                    }
-                    className="rounded accent-emerald-700"
-                  />
-                  <span>सभी चुनी कक्षाओं के Subject-Teacher व Marks Entry एक्सेस में भी सेव करें</span>
-                </label>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={handleDeleteTimetableCell}
-                  className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                  disabled={matrixCopyTargets.length === 0}
+                  onClick={async () => {
+                    const srcId = matrixCopySourceId || allClassSectionTargets[0]?.id;
+                    const srcSec = config.sections.find((s) => s.id.toLowerCase() === String(srcId || '').toLowerCase());
+                    if (!srcSec) return;
+                    const nextSections = [...config.sections];
+                    for (const tid of matrixCopyTargets) {
+                      const targetMeta = allClassSectionTargets.find((x) => x.id === tid);
+                      if (!targetMeta) continue;
+                      const idx = nextSections.findIndex((s) => s.id.toLowerCase() === tid.toLowerCase());
+                      if (idx >= 0) {
+                        nextSections[idx] = {
+                          ...nextSections[idx],
+                          subjectIds: [...(srcSec.subjectIds || [])],
+                          subjectWeeklyPeriods: { ...(srcSec.subjectWeeklyPeriods || {}) },
+                        };
+                      } else {
+                        nextSections.push({
+                          id: tid,
+                          classKey: targetMeta.classKey,
+                          sectionName: targetMeta.sectionName,
+                          subjectIds: [...(srcSec.subjectIds || [])],
+                          subjectWeeklyPeriods: { ...(srcSec.subjectWeeklyPeriods || {}) },
+                          subjectTeachers: {},
+                        });
+                      }
+                    }
+                    const cnt = matrixCopyTargets.length;
+                    setMatrixCopyTargets([]);
+                    await commitConfig(
+                      { ...config, sections: nextSections },
+                      `✅ ${cnt} कक्षाओं में विषय व पीरियड संख्या कॉपी हो गई!`
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-black cursor-pointer whitespace-nowrap"
                 >
-                  हटाएं
+                  कॉपी लागू करें ({matrixCopyTargets.length})
                 </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingCell(null)}
-                    className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    रद्द करें
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveTimetableCell}
-                    className="px-4 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer"
-                  >
-                    सेव करें
-                  </button>
-                </div>
               </div>
+            </div>
+
+            {/* Matrix Table */}
+            <div className="flex-1 overflow-auto p-3">
+              <table className="w-full min-w-[900px] border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-900 text-white sticky top-0 z-20">
+                    <th className="p-2.5 text-left font-black sticky left-0 z-30 bg-slate-900 min-w-[140px] border-r border-white/15">
+                      कक्षा (कुल विषय · पीरियड)
+                    </th>
+                    {config.subjects.map((subj) => (
+                      <th key={subj.id} className="p-2 text-center font-bold border-r border-white/15 min-w-[92px]">
+                        <div className="truncate max-w-[90px] mx-auto" title={subj.name}>
+                          {subj.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-amber-300">{subj.code}</div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {allClassSectionTargets.map((target, rIdx) => {
+                    const secCfg = config.sections.find(
+                      (s) =>
+                        s.classKey.toLowerCase() === target.classKey.toLowerCase() &&
+                        s.sectionName.toLowerCase() === target.sectionName.toLowerCase()
+                    );
+                    const subIds = secCfg?.subjectIds || [];
+                    const totalPeriodsForClass = subIds.reduce((sum, sid) => {
+                      const sObj = config.subjects.find((x) => x.id === sid);
+                      return sObj ? sum + getSubjectTargetWeeklyPeriods(secCfg, sObj) : sum;
+                    }, 0);
+
+                    const updateCellSubject = async (subj: AcademicSubject, nextCount: number) => {
+                      const nextSections = [...config.sections];
+                      const idx = nextSections.findIndex(
+                        (s) =>
+                          s.classKey.toLowerCase() === target.classKey.toLowerCase() &&
+                          s.sectionName.toLowerCase() === target.sectionName.toLowerCase()
+                      );
+                      const baseSec: ClassSectionConfig =
+                        idx >= 0
+                          ? { ...nextSections[idx] }
+                          : {
+                              id: `${target.classKey}::${target.sectionName}`,
+                              classKey: target.classKey,
+                              sectionName: target.sectionName,
+                              subjectIds: [],
+                              subjectTeachers: {},
+                              subjectWeeklyPeriods: {},
+                            };
+                      const prevIds = baseSec.subjectIds || [];
+                      const nextWeekly = { ...(baseSec.subjectWeeklyPeriods || {}) };
+                      let nextIds = [...prevIds];
+                      if (nextCount <= 0) {
+                        nextIds = prevIds.filter((id) => id !== subj.id);
+                        delete nextWeekly[subj.id];
+                      } else {
+                        if (!nextIds.includes(subj.id)) nextIds.push(subj.id);
+                        nextWeekly[subj.id] = nextCount;
+                      }
+                      const updatedSec: ClassSectionConfig = {
+                        ...baseSec,
+                        subjectIds: nextIds,
+                        subjectWeeklyPeriods: nextWeekly,
+                      };
+                      if (idx >= 0) nextSections[idx] = updatedSec;
+                      else nextSections.push(updatedSec);
+                      await commitConfig({ ...config, sections: nextSections });
+                    };
+
+                    return (
+                      <tr key={target.id} className={rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
+                        <td className="p-2 sticky left-0 z-10 bg-slate-100 border-r border-slate-300 font-black text-slate-900 whitespace-nowrap">
+                          <div>{target.label}</div>
+                          <div className="text-[10px] font-bold text-indigo-800 tabular-nums">
+                            {subIds.length} विषय · {totalPeriodsForClass} पीरियड/सप्ताह
+                          </div>
+                        </td>
+                        {config.subjects.map((subj) => {
+                          const enabled = subIds.includes(subj.id);
+                          const wkCount = enabled ? getSubjectTargetWeeklyPeriods(secCfg, subj) : 0;
+                          return (
+                            <td key={subj.id} className="p-1.5 text-center border-r border-slate-200">
+                              <select
+                                value={enabled ? wkCount : 0}
+                                onChange={(e) => updateCellSubject(subj, Number(e.target.value))}
+                                className={`w-full px-1.5 py-1.5 rounded-lg border text-[11px] font-black cursor-pointer tabular-nums ${
+                                  enabled
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                                    : 'bg-white border-slate-200 text-slate-400'
+                                }`}
+                              >
+                                <option value={0}>— नहीं</option>
+                                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                                  <option key={n} value={n}>
+                                    ✓ {n}/सप्ताह
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600 font-semibold">
+                बदलाव करते ही अपने-आप तुरंत सेव होता है — ऊपर दिए गए “छूटे विषय” और “Auto-Fill” इन्हीं संख्याओं से चलते हैं।
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowSubjectMatrixModal(false)}
+                className="px-4 py-2 rounded-xl bg-[#0c2340] text-amber-300 font-black cursor-pointer"
+              >
+                पूरा हुआ · बंद करें ✓
+              </button>
             </div>
           </div>
         </div>

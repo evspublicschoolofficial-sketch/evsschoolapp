@@ -11,6 +11,7 @@ import {
 } from '../utils/schoolHolidaysHelper';
 import { buildAbsentAlertMessage, buildWhatsappUrl } from '../utils/whatsappReminders';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface AttendanceCalendarModalProps {
   isOpen?: boolean;
@@ -60,6 +61,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
   isParentView = false,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { isEn, bi } = useLanguage();
   const effectiveSchoolName = schoolName || schoolCfg.schoolDisplayName;
   const [activeMode, setActiveMode] = useState<'calendar' | 'absent_list'>(isParentView ? 'calendar' : initialMode);
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
@@ -366,20 +368,35 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
   const currentYear = currentDate.getFullYear();
   const currentMonth = currentDate.getMonth(); // 0-indexed
 
-  const monthNamesHindi = [
-    'जनवरी (January)',
-    'फ़रवरी (February)',
-    'मार्च (March)',
-    'अप्रैल (April)',
-    'मई (May)',
-    'जून (June)',
-    'जुलाई (July)',
-    'अगस्त (August)',
-    'सितंबर (September)',
-    'अक्टूबर (October)',
-    'नवंबर (November)',
-    'दिसंबर (December)',
-  ];
+  const monthNamesList = isEn
+    ? [
+        'January',
+        'February',
+        'March',
+        'April',
+        'May',
+        'June',
+        'July',
+        'August',
+        'September',
+        'October',
+        'November',
+        'December',
+      ]
+    : [
+        'जनवरी',
+        'फ़रवरी',
+        'मार्च',
+        'अप्रैल',
+        'मई',
+        'जून',
+        'जुलाई',
+        'अगस्त',
+        'सितंबर',
+        'अक्टूबर',
+        'नवंबर',
+        'दिसंबर',
+      ];
 
   // Filter students based on calendarClassFilter
   const filteredStudents = useMemo(() => {
@@ -566,13 +583,13 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
           <div>
             <h3 className="font-black text-base sm:text-lg text-amber-300">
               {isParentView
-                ? 'छात्र उपस्थिति कैलेंडर (Student Attendance Calendar)'
-                : 'उपस्थिति प्रबंधन (Attendance Calendar & Absent Alert)'}
+                ? bi('Student Attendance Calendar', 'छात्र उपस्थिति कैलेंडर (Student Attendance Calendar)')
+                : bi('Attendance Management & Absent Alert', 'उपस्थिति प्रबंधन (Attendance Calendar & Absent Alert)')}
             </h3>
             <p className="text-xs text-blue-200">
               {isParentView
-                ? 'मासिक हाजिरी रिपोर्ट एवं उपस्थिति स्थिति'
-                : 'मासिक हाजिरी कैलेंडर व अनुपस्थित बच्चों के लिए 1-क्लिक WhatsApp अलर्ट'}
+                ? bi('Monthly attendance report & status', 'मासिक हाजिरी रिपोर्ट एवं उपस्थिति स्थिति')
+                : bi('Monthly attendance calendar & 1-click WhatsApp alerts for absent students', 'मासिक हाजिरी कैलेंडर व अनुपस्थित बच्चों के लिए 1-क्लिक WhatsApp अलर्ट')}
             </p>
           </div>
         </div>
@@ -584,11 +601,11 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
               type="button"
               onClick={() => setIsHolidayModalOpen(true)}
               className="px-3 py-1.5 rounded-xl font-black text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 flex items-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-95"
-              title="रविवार के अलावा त्योहार, शीतकालीन व सरकारी छुट्टियां जोड़ें"
+              title={bi('Add festivals, winter, and government holidays', 'रविवार के अलावा त्योहार, शीतकालीन व सरकारी छुट्टियां जोड़ें')}
             >
               <span className="text-sm">🌴</span>
-              <span className="hidden sm:inline">छुट्टियां जोड़ें / देखें</span>
-              <span className="sm:hidden">छुट्टियां</span>
+              <span className="hidden sm:inline">{bi('Add / View Holidays', 'छुट्टियां जोड़ें / देखें')}</span>
+              <span className="sm:hidden">{bi('Holidays', 'छुट्टियां')}</span>
             </button>
           )}
 
@@ -605,7 +622,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                 }`}
               >
                 <i className="fa-solid fa-calendar-days mr-1.5"></i>
-                <span>मासिक कैलेंडर</span>
+                <span>{bi('Monthly Calendar', 'मासिक कैलेंडर')}</span>
               </button>
               <button
                 type="button"
@@ -617,7 +634,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                 }`}
               >
                 <i className="fa-solid fa-user-xmark mr-1.5"></i>
-                <span>अनुपस्थित अलर्ट</span>
+                <span>{bi('Absent Alert', 'अनुपस्थित अलर्ट')}</span>
               </button>
             </div>
           )}
@@ -644,13 +661,17 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
                     <i className="fa-solid fa-user-graduate text-blue-900"></i>
-                    <span>{isParentView ? 'बच्चा चुनें (Select Child):' : 'छात्र चुनें (Select Student):'}</span>
+                    <span>
+                      {isParentView
+                        ? bi('Select Child:', 'बच्चा चुनें (Select Child):')
+                        : bi('Select Student:', 'छात्र चुनें (Select Student):')}
+                    </span>
                   </div>
                   
                   <div className="flex flex-wrap items-center gap-2">
                     {!isParentView && uniqueClasses.length > 1 && (
                       <div className="flex items-center gap-1">
-                        <span className="text-[10px] font-bold text-slate-500">कक्षा:</span>
+                        <span className="text-[10px] font-bold text-slate-500">{bi('Class:', 'कक्षा:')}</span>
                         <select
                           value={calendarClassFilter}
                           onChange={(e) => {
@@ -666,7 +687,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                           }}
                           className="px-2.5 py-1 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:outline-hidden cursor-pointer"
                         >
-                          <option value="All">सभी कक्षाएं (All)</option>
+                          <option value="All">{bi('All Classes', 'सभी कक्षाएं (All)')}</option>
                           {uniqueClasses.map((c) => (
                             <option key={c} value={c}>Class {c}</option>
                           ))}
@@ -707,7 +728,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                       ‹
                     </button>
                     <h4 className="text-base sm:text-lg font-black text-slate-900 min-w-44 text-center">
-                      {monthNamesHindi[currentMonth]} {currentYear}
+                      {monthNamesList[currentMonth]} {currentYear}
                     </h4>
                     <button
                       type="button"
@@ -721,17 +742,17 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                       onClick={handleToday}
                       className="ml-2 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer shadow-2xs"
                     >
-                      आज (Today)
+                      {bi('Today', 'आज (Today)')}
                     </button>
                     {!isParentView && (
                       <button
                         type="button"
                         onClick={() => setIsHolidayModalOpen(true)}
                         className="ml-2 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 text-xs font-black shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
-                        title="रविवार के अलावा स्कूल छुट्टियाँ व त्योहार अवकाश जोड़ें"
+                        title={bi('Add school holidays & festivals', 'रविवार के अलावा स्कूल छुट्टियाँ व त्योहार अवकाश जोड़ें')}
                       >
                         <i className="fa-solid fa-calendar-plus text-slate-950"></i>
-                        <span>🌴 अवकाश जोड़ें / कैलेंडर</span>
+                        <span>{bi('🌴 Add Holiday', '🌴 अवकाश जोड़ें / कैलेंडर')}</span>
                       </button>
                     )}
                   </div>
@@ -751,23 +772,23 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                 {/* 5 Stat Badges */}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4">
                   <div className="bg-white border border-slate-200 rounded-xl p-3 text-center shadow-2xs">
-                    <div className="text-[11px] font-bold text-slate-500 uppercase">कुल कार्यदिवस</div>
-                    <div className="text-xl font-black text-slate-900 mt-0.5">{workingDays} दिन</div>
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">{bi('Working Days', 'कुल कार्यदिवस')}</div>
+                    <div className="text-xl font-black text-slate-900 mt-0.5">{workingDays} {bi('days', 'दिन')}</div>
                   </div>
                   <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center shadow-2xs">
-                    <div className="text-[11px] font-bold text-emerald-800 uppercase">उपस्थित (Present)</div>
-                    <div className="text-xl font-black text-emerald-900 mt-0.5">{presentDaysCount} दिन</div>
+                    <div className="text-[11px] font-bold text-emerald-800 uppercase">{bi('Present', 'उपस्थित (Present)')}</div>
+                    <div className="text-xl font-black text-emerald-900 mt-0.5">{presentDaysCount} {bi('days', 'दिन')}</div>
                   </div>
                   <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-center shadow-2xs">
-                    <div className="text-[11px] font-bold text-rose-800 uppercase">अनुपस्थित (Absent)</div>
-                    <div className="text-xl font-black text-rose-900 mt-0.5">{absentDaysCount} दिन</div>
+                    <div className="text-[11px] font-bold text-rose-800 uppercase">{bi('Absent', 'अनुपस्थित (Absent)')}</div>
+                    <div className="text-xl font-black text-rose-900 mt-0.5">{absentDaysCount} {bi('days', 'दिन')}</div>
                   </div>
                   <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-center shadow-2xs">
-                    <div className="text-[11px] font-bold text-amber-800 uppercase">🌴 स्कूल अवकाश</div>
-                    <div className="text-xl font-black text-amber-900 mt-0.5">{holidaysCount} दिन</div>
+                    <div className="text-[11px] font-bold text-amber-800 uppercase">{bi('🌴 School Holidays', '🌴 स्कूल अवकाश')}</div>
+                    <div className="text-xl font-black text-amber-900 mt-0.5">{holidaysCount} {bi('days', 'दिन')}</div>
                   </div>
                   <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-center shadow-2xs col-span-2 sm:col-span-1">
-                    <div className="text-[11px] font-bold text-blue-900 uppercase">हाजिरी प्रतिशत</div>
+                    <div className="text-[11px] font-bold text-blue-900 uppercase">{bi('Attendance %', 'हाजिरी प्रतिशत')}</div>
                     <div className="text-xl font-black text-blue-950 mt-0.5">{attendancePercentage}%</div>
                   </div>
                 </div>
@@ -776,13 +797,13 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
               {/* 7-Days Calendar Grid */}
               <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
                 <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2 text-center text-xs font-black text-slate-500">
-                  <div className="py-1">सोम (Mon)</div>
-                  <div className="py-1">मंगल (Tue)</div>
-                  <div className="py-1">बुध (Wed)</div>
-                  <div className="py-1">गुरु (Thu)</div>
-                  <div className="py-1">शुक्र (Fri)</div>
-                  <div className="py-1">शनि (Sat)</div>
-                  <div className="py-1 text-rose-600">रवि (Sun)</div>
+                  <div className="py-1">{bi('Mon', 'सोम (Mon)')}</div>
+                  <div className="py-1">{bi('Tue', 'मंगल (Tue)')}</div>
+                  <div className="py-1">{bi('Wed', 'बुध (Wed)')}</div>
+                  <div className="py-1">{bi('Thu', 'गुरु (Thu)')}</div>
+                  <div className="py-1">{bi('Fri', 'शुक्र (Fri)')}</div>
+                  <div className="py-1">{bi('Sat', 'शनि (Sat)')}</div>
+                  <div className="py-1 text-rose-600">{bi('Sun', 'रवि (Sun)')}</div>
                 </div>
 
                 <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
@@ -853,17 +874,17 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
 
                         <div className="text-[10px] font-extrabold truncate">
                           {status === 'present' && (
-                            <span className="text-emerald-800">उपस्थित</span>
+                            <span className="text-emerald-800">{bi('Present', 'उपस्थित')}</span>
                           )}
                           {status === 'absent' && (
-                            <span className="text-rose-700">छुट्टी / नहीं आए</span>
+                            <span className="text-rose-700">{bi('Absent / Leave', 'छुट्टी / नहीं आए')}</span>
                           )}
                           {status === 'sunday' && (
-                            <span className="text-slate-400">रविवार</span>
+                            <span className="text-slate-400">{bi('Sunday', 'रविवार')}</span>
                           )}
                           {status === 'holiday' && (
                             <span className="text-amber-900 font-black truncate block text-[9px]" title={item.holiday?.title}>
-                              🌴 {item.holiday?.title || 'अवकाश'}
+                              🌴 {item.holiday?.title || bi('Holiday', 'अवकाश')}
                             </span>
                           )}
                           {status === 'unmarked' && (
@@ -881,7 +902,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                 <div className="p-4 bg-amber-50/80 border border-amber-300 rounded-2xl animate-fadeIn text-xs text-slate-900 space-y-2">
                   <div className="flex items-center justify-between font-bold border-b border-amber-200 pb-2">
                     <span className="text-sm font-black text-[#0c2340]">
-                      📅 दिनांक: {selectedDayDetail.dateStr} का विवरण
+                      {bi(`📅 Details for Date: ${selectedDayDetail.dateStr}`, `📅 दिनांक: ${selectedDayDetail.dateStr} का विवरण`)}
                     </span>
                     <span
                       className={`px-2.5 py-0.5 rounded-full font-black text-xs ${
@@ -897,14 +918,14 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                       }`}
                     >
                       {selectedDayDetail.isSunday
-                        ? 'रविवार (Sunday Off)'
+                        ? bi('Sunday Off', 'रविवार (Sunday Off)')
                         : selectedDayDetail.holiday
                         ? `🌴 ${selectedDayDetail.holiday.title}`
                         : selectedDayDetail.record?.Is_Present
-                        ? 'उपस्थित (Present)'
+                        ? bi('Present', 'उपस्थित (Present)')
                         : selectedDayDetail.record
-                        ? 'अनुपस्थित (Absent)'
-                        : 'हाजिरी दर्ज नहीं है'}
+                        ? bi('Absent', 'अनुपस्थित (Absent)')
+                        : bi('Not Marked', 'हाजिरी दर्ज नहीं है')}
                     </span>
                   </div>
 
@@ -913,11 +934,15 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                       <div className="flex items-center gap-2">
                         <span className="text-base">🌴</span>
                         <strong className="text-xs font-black">
-                          स्कूल अवकाश: {selectedDayDetail.holiday.title}
+                          {bi('School Holiday:', 'स्कूल अवकाश:')} {selectedDayDetail.holiday.title}
                         </strong>
                       </div>
                       <p className="text-[11px] text-amber-800 leading-relaxed">
-                        {selectedDayDetail.holiday.description || 'इस दिन स्कूल में सार्वजनिक/त्योहार अवकाश घोषित रहा। छात्रों की अनुपस्थिति नहीं गिनी गई।'}
+                        {selectedDayDetail.holiday.description ||
+                          bi(
+                            'The school observed a public/festival holiday on this day. Students were not marked absent.',
+                            'इस दिन स्कूल में सार्वजनिक/त्योहार अवकाश घोषित रहा। छात्रों की अनुपस्थिति नहीं गिनी गई।'
+                          )}
                       </p>
                     </div>
                   )}
@@ -925,33 +950,33 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                   {selectedDayDetail.record ? (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                       <div className="p-2 bg-white rounded-xl border border-amber-200">
-                        <span className="text-slate-500 block text-[10px]">वर्दी (Uniform):</span>
+                        <span className="text-slate-500 block text-[10px]">{bi('Uniform:', 'वर्दी (Uniform):')}</span>
                         <strong className={selectedDayDetail.record.Uniform_clean ? 'text-emerald-700' : 'text-rose-700'}>
-                          {selectedDayDetail.record.Uniform_clean ? '✓ साफ़ (Clean)' : '✕ अस्वच्छ'}
+                          {selectedDayDetail.record.Uniform_clean ? bi('✓ Clean', '✓ साफ़ (Clean)') : bi('✕ Untidy', '✕ अस्वच्छ')}
                         </strong>
                       </div>
                       <div className="p-2 bg-white rounded-xl border border-amber-200">
-                        <span className="text-slate-500 block text-[10px]">नाखून (Nails):</span>
+                        <span className="text-slate-500 block text-[10px]">{bi('Nails:', 'नाखून (Nails):')}</span>
                         <strong className={selectedDayDetail.record.Nails_Clean ? 'text-emerald-700' : 'text-rose-700'}>
-                          {selectedDayDetail.record.Nails_Clean ? '✓ कटे हुए (Trimmed)' : '✕ गंदे'}
+                          {selectedDayDetail.record.Nails_Clean ? bi('✓ Trimmed', '✓ कटे हुए (Trimmed)') : bi('✕ Unclean', '✕ गंदे')}
                         </strong>
                       </div>
                       <div className="p-2 bg-white rounded-xl border border-amber-200">
-                        <span className="text-slate-500 block text-[10px]">अनुशासन (Discipline):</span>
+                        <span className="text-slate-500 block text-[10px]">{bi('Discipline:', 'अनुशासन (Discipline):')}</span>
                         <strong className={selectedDayDetail.record.Discipline ? 'text-emerald-700' : 'text-rose-700'}>
-                          {selectedDayDetail.record.Discipline ? '✓ उत्तम (Good)' : '✕ ध्यान देने योग्य'}
+                          {selectedDayDetail.record.Discipline ? bi('✓ Good', '✓ उत्तम (Good)') : bi('✕ Needs Care', '✕ ध्यान देने योग्य')}
                         </strong>
                       </div>
                       <div className="p-2 bg-white rounded-xl border border-amber-200">
-                        <span className="text-slate-500 block text-[10px]">शिक्षक टिप्पणी (Remark):</span>
+                        <span className="text-slate-500 block text-[10px]">{bi('Remark:', 'शिक्षक टिप्पणी (Remark):')}</span>
                         <strong className="text-slate-800 truncate block">
-                          {selectedDayDetail.record.Remark || 'नियमित (Regular)'}
+                          {selectedDayDetail.record.Remark || bi('Regular', 'नियमित (Regular)')}
                         </strong>
                       </div>
                     </div>
                   ) : (
                     <p className="text-slate-600 text-xs italic">
-                      इस दिन कोई व्यवहार या अनुपस्थिति टिप्पणी दर्ज नहीं की गई है।
+                      {bi('No behavior or absence remark recorded on this date.', 'इस दिन कोई व्यवहार या अनुपस्थिति टिप्पणी दर्ज नहीं की गई है।')}
                     </p>
                   )}
                 </div>
@@ -964,16 +989,19 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                 <div>
                   <h4 className="font-black text-sm sm:text-base text-rose-950 flex items-center gap-2">
                     <i className="fa-solid fa-triangle-exclamation text-rose-600"></i>
-                    <span>अनुपस्थित छात्र सूची व अभिभावक WhatsApp अलर्ट</span>
+                    <span>{bi('Absent Students List & Parent WhatsApp Alert', 'अनुपस्थित छात्र सूची व अभिभावक WhatsApp अलर्ट')}</span>
                   </h4>
                   <p className="text-xs text-rose-800 mt-0.5">
-                    आज या किसी भी तारीख को अनुपस्थित छात्रों के माता-पिता को 1-क्लिक में आधिकारिक WhatsApp मेसेज भेजें।
+                    {bi(
+                      'Send an official 1-click WhatsApp alert to parents of absent students for any date.',
+                      'आज या किसी भी तारीख को अनुपस्थित छात्रों के माता-पिता को 1-क्लिक में आधिकारिक WhatsApp मेसेज भेजें।'
+                    )}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">तारीख (Date):</label>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{bi('Date:', 'तारीख (Date):')}</label>
                     <input
                       type="date"
                       value={absentDateStr}
@@ -983,13 +1011,13 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">कक्षा फ़िल्टर (Class):</label>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{bi('Class Filter:', 'कक्षा फ़िल्टर (Class):')}</label>
                     <select
                       value={absentClassFilter}
                       onChange={(e) => setAbsentClassFilter(e.target.value)}
                       className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:outline-hidden cursor-pointer"
                     >
-                      <option value="All">सभी कक्षाएं (All)</option>
+                      <option value="All">{bi('All Classes', 'सभी कक्षाएं (All)')}</option>
                       {uniqueClasses.map((c) => (
                         <option key={c} value={c}>Class {c}</option>
                       ))}
@@ -1005,17 +1033,20 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                     <i className="fa-solid fa-circle-check"></i>
                   </div>
                   <h5 className="font-extrabold text-sm text-slate-800">
-                    इस तारीख ({absentDateStr}) पर कोई छात्र अनुपस्थित नहीं मिला!
+                    {bi(`No absent students found on ${absentDateStr}!`, `इस तारीख (${absentDateStr}) पर कोई छात्र अनुपस्थित नहीं मिला!`)}
                   </h5>
                   <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                    सभी छात्र उपस्थित हैं अथवा इस तिथि के लिए अभी Google Sheet में हाजिरी दर्ज नहीं की गई है।
+                    {bi(
+                      'All students are present, or attendance for this date has not been uploaded to Google Sheet yet.',
+                      'सभी छात्र उपस्थित हैं अथवा इस तिथि के लिए अभी Google Sheet में हाजिरी दर्ज नहीं की गई है।'
+                    )}
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-700 px-1">
-                    <span>कुल अनुपस्थित छात्र: <strong className="text-rose-600">{absentStudentsToday.length}</strong></span>
-                    <span>1-क्लिक अलर्ट बटन दबाएं</span>
+                    <span>{bi('Total Absent Students:', 'कुल अनुपस्थित छात्र:')} <strong className="text-rose-600">{absentStudentsToday.length}</strong></span>
+                    <span>{bi('Click 1-Click Alert button', '1-क्लिक अलर्ट बटन दबाएं')}</span>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1029,10 +1060,10 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                             {student.Student_Name}
                           </h5>
                           <p className="text-xs text-slate-600">
-                            कक्षा: <strong className="text-blue-900">{student.Class}</strong> • रोल नं: <strong>{student.Roll_Number || '1'}</strong>
+                            {bi('Class:', 'कक्षा:')} <strong className="text-blue-900">{student.Class}</strong> • {bi('Roll No:', 'रोल नं:')} <strong>{student.Roll_Number || '1'}</strong>
                           </p>
                           <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                            ID: {student.Student_ID} • मो: {student.Parent_Mobile || 'N/A'}
+                            ID: {student.Student_ID} • {bi('Mob:', 'मो:')} {student.Parent_Mobile || 'N/A'}
                           </p>
                         </div>
 
@@ -1040,10 +1071,10 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
                           type="button"
                           onClick={() => handleSendAbsentWhatsApp(student)}
                           className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 transition-transform active:scale-95"
-                          title="अभिभावक को WhatsApp अनुपस्थिति अलर्ट भेजें"
+                          title={bi('Send WhatsApp absent alert to parent', 'अभिभावक को WhatsApp अनुपस्थिति अलर्ट भेजें')}
                         >
                           <i className="fa-brands fa-whatsapp text-sm"></i>
-                          <span>अलर्ट भेजें</span>
+                          <span>{bi('Send Alert', 'अलर्ट भेजें')}</span>
                         </button>
                       </div>
                     ))}
@@ -1057,7 +1088,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
         {/* Footer */}
         <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
           <span>
-            {effectiveSchoolName} • {isParentView ? 'छात्र उपस्थिति कैलेंडर' : 'आधिकारिक उपस्थिति व व्यवहार ट्रैकर'}
+            {effectiveSchoolName} • {isParentView ? bi('Student Attendance Calendar', 'छात्र उपस्थिति कैलेंडर') : bi('Official Attendance & Behavior Tracker', 'आधिकारिक उपस्थिति व व्यवहार ट्रैकर')}
           </span>
           {onClose && (
             <button
@@ -1065,7 +1096,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
               onClick={onClose}
               className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl font-bold cursor-pointer transition-colors"
             >
-              बंद करें (Close)
+              {bi('Close', 'बंद करें (Close)')}
             </button>
           )}
         </div>

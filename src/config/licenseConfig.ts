@@ -66,8 +66,10 @@ export interface ModulePackageMeta {
   titleHi: string;
   titleEn: string;
   subtitleHi: string;
+  subtitleEn: string;
   iconClass: string;
   includedItemsHi: string[];
+  includedItemsEn: string[];
 }
 
 export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = {
@@ -76,6 +78,7 @@ export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = 
     titleHi: 'फीस व अकाउंट्स पैकेज',
     titleEn: 'Fees & Accounts Package',
     subtitleHi: 'शुल्क संग्रह, डिजिटल रसीदें, बकाया रजिस्टर व वसूली CRM',
+    subtitleEn: 'Fee collection, digital receipts, dues register & recovery CRM',
     iconClass: 'fa-solid fa-file-invoice-dollar',
     includedItemsHi: [
       'फीस कलेक्शन व तुरंत प्रिंट / WhatsApp रसीद',
@@ -83,17 +86,29 @@ export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = 
       'UPI पेमेंट स्क्रीनशॉट वेरिफिकेशन व बकाया अलर्ट',
       'ऑटो/वैन रूट फीस व Teacher Fee Recovery CRM',
     ],
+    includedItemsEn: [
+      'Instant fee collection with print & WhatsApp receipts',
+      'Class-wise 12-month Fee Register (CSV & A4 PDF)',
+      'UPI screenshot verification & dues alert reminders',
+      'Auto/Van route fees & Teacher Fee Recovery CRM',
+    ],
   },
   vanTracking: {
     key: 'vanTracking',
     titleHi: 'लाइव वैन GPS ट्रैकिंग पैकेज',
     titleEn: 'Live Van GPS & Transport',
     subtitleHi: 'मैनेजर व पेरेंट्स के लिए लाइव वैन लोकेशन और स्टॉपेज ETA',
+    subtitleEn: 'Live van location & stop ETA alerts for manager and parents',
     iconClass: 'fa-solid fa-van-shuttle',
     includedItemsHi: [
       'हर 6.5 सेकंड में लाइव GPS लोकेशन और मैप रूट',
       'स्टॉपेज ETA और ड्राइवर SOS आपातकालीन अलर्ट',
       'Dedicated Driver Background GPS APK सपोर्ट',
+    ],
+    includedItemsEn: [
+      'Live GPS location & map route updates every 6.5 seconds',
+      'Stoppage ETA alerts & driver SOS emergency button',
+      'Dedicated Driver Background GPS APK support',
     ],
   },
   examsReports: {
@@ -101,11 +116,17 @@ export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = 
     titleHi: 'परीक्षा, रिपोर्ट कार्ड व हॉल पास पैकेज',
     titleEn: 'Exams, Report Cards & Hall Pass',
     subtitleHi: 'तिमाही/छमाही/सालाना मार्कशीट PDF और सीटिंग प्लान',
+    subtitleEn: 'Quarterly/Half-Yearly/Annual marksheet PDF & exam seating plan',
     iconClass: 'fa-solid fa-graduation-cap',
     includedItemsHi: [
       'डिजिटल मार्कशीट व ऑटो क्लास रैंक कैलकुलेशन',
       '9-पास/पेज परीक्षा हॉल पास व Datesheet PDF',
       '6-रूम परीक्षा सीटिंग प्लान व रूम ड्यूटी चार्ट',
+    ],
+    includedItemsEn: [
+      'Digital marksheets & automatic class rank calculation',
+      '9-pass/page exam hall pass & printable datesheet PDF',
+      '6-room exam seating plan & invigilator duty chart',
     ],
   },
   staffPayroll: {
@@ -113,11 +134,17 @@ export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = 
     titleHi: 'स्टाफ हाजिरी व सैलरी पेरोल पैकेज',
     titleEn: 'Staff Geofence Attendance & Payroll',
     subtitleHi: 'कैंपस GPS लॉक के साथ स्टाफ उपस्थिति और मासिक वेतन रिपोर्ट',
+    subtitleEn: 'Campus GPS-locked staff attendance & monthly payroll report',
     iconClass: 'fa-solid fa-clipboard-user',
     includedItemsHi: [
       'कैंपस QR + GPS लोकेशन जियोफेंस चेक-इन / चेक-आउट',
       'शिफ्ट टाइमिंग, लेट-मार्क और ओवरटाइम नियम',
       'मासिक स्टाफ पेरोल, कटौती व सैलरी स्लिप एक्सपोर्ट',
+    ],
+    includedItemsEn: [
+      'Campus QR + GPS geofenced check-in / check-out',
+      'Shift timings, late-mark & overtime rules',
+      'Monthly staff payroll, deductions & salary slip export',
     ],
   },
   proAcademics: {
@@ -125,12 +152,19 @@ export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = 
     titleHi: 'Pro एकेडमिक्स व ग्रोथ पैकेज',
     titleEn: 'Pro Academics, FLN & Marketing',
     subtitleHi: 'मास्टर टाइमटेबल, शिक्षक लीडरबोर्ड, FLN और एडमिशन पोस्टर',
+    subtitleEn: 'Master timetable, teacher leaderboard, FLN & admission posters',
     iconClass: 'fa-solid fa-trophy',
     includedItemsHi: [
       'मास्टर टाइमटेबल, सेक्शन, प्रमोशन व टीचर सब्स्टीट्यूशन',
       'शिक्षक असाइनमेंट ट्रैकर व 100-पॉइंट शिक्षक लीडरबोर्ड',
       'वीकली टेस्ट, सिलेबस प्लानर व FLN 90-Day कौशल प्रगति',
       'अभिभावक रिव्यू संग्रह व 1-क्लिक एडमिशन मार्केटिंग पोस्टर',
+    ],
+    includedItemsEn: [
+      'Master timetable, sections, promotion & teacher substitution',
+      'Teacher assignment tracker & 100-point leaderboard',
+      'Weekly tests, syllabus planner & FLN 90-day skill tracker',
+      'Parent reviews & 1-click admission marketing posters',
     ],
   },
 };

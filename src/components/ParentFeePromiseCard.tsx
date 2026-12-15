@@ -13,6 +13,7 @@ import {
   requestDeviceNotificationPermission,
   showDeviceNotification,
 } from '../utils/notificationService';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ParentFeePromiseCardProps {
   student: Student;
@@ -46,6 +47,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
   onPromisesUpdated,
   onPayPromisedAmount,
 }) => {
+  const { bi } = useLanguage();
   const todayYmd = getLocalDateYMD();
   const maxDateYmd = useMemo(() => addDaysYmd(todayYmd, 45), [todayYmd]);
 
@@ -89,7 +91,6 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
     }
   }, [student.Student_ID, pendingDue]);
 
-  // Don't clutter screen if student has zero dues and no active promise
   if (pendingDue <= 0 && !activePromise) {
     return null;
   }
@@ -106,8 +107,11 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
         name: student.Father_Name || student.Student_Name,
       });
       await showDeviceNotification({
-        title: '🔔 फीस वादा रिमाइंडर चालू हो गया!',
-        body: `तय तारीख को फोन पर अपने आप रिमाइंडर आ जाएगा (${student.Student_Name})।`,
+        title: bi('🔔 Fee Promise Reminder Enabled!', '🔔 फीस वादा रिमाइंडर चालू हो गया!'),
+        body: bi(
+          `Automatic reminder will arrive on your phone on the promised date (${student.Student_Name}).`,
+          `तय तारीख को फोन पर अपने आप रिमाइंडर आ जाएगा (${student.Student_Name})।`
+        ),
         tag: `promise-notif-enabled-${student.Student_ID}`,
         url: '/',
       });
@@ -119,11 +123,17 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
     setFeedback(null);
     const amtNum = Math.max(0, Number(promisedAmount) || 0);
     if (!amtNum || amtNum < 1) {
-      setFeedback({ type: 'error', text: 'कृपया ₹1 या उससे अधिक की वादा राशि दर्ज करें।' });
+      setFeedback({
+        type: 'error',
+        text: bi('Please enter a promised amount of ₹1 or more.', 'कृपया ₹1 या उससे अधिक की वादा राशि दर्ज करें।'),
+      });
       return;
     }
     if (!promisedDate || promisedDate < todayYmd) {
-      setFeedback({ type: 'error', text: 'कृपया आज या आने वाली कोई वैध तारीख चुनें।' });
+      setFeedback({
+        type: 'error',
+        text: bi('Please select today or a valid upcoming date.', 'कृपया आज या आने वाली कोई वैध तारीख चुनें।'),
+      });
       return;
     }
 
@@ -145,7 +155,6 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
       onPromisesUpdated(res.promises);
       setIsEditing(false);
 
-      // Register Web Push automatically if notification permission is already granted
       if (Notification.permission === 'granted') {
         ensureWebPushSubscribed({
           role: 'parent',
@@ -154,8 +163,11 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
           name: student.Father_Name || student.Student_Name,
         }).catch(() => {});
         showDeviceNotification({
-          title: '🤝 फीस जमा वादा सुरक्षित हुआ!',
-          body: `${student.Student_Name}: ${formatPromiseDateDisplay(promisedDate)} को ₹${amtNum.toLocaleString('en-IN')} जमा करने का रिमाइंडर सेट हो गया है।`,
+          title: bi('🤝 Fee Payment Promise Saved!', '🤝 फीस जमा वादा सुरक्षित हुआ!'),
+          body: bi(
+            `${student.Student_Name}: Reminder set for ₹${amtNum.toLocaleString('en-IN')} on ${formatPromiseDateDisplay(promisedDate)}.`,
+            `${student.Student_Name}: ${formatPromiseDateDisplay(promisedDate)} को ₹${amtNum.toLocaleString('en-IN')} जमा करने का रिमाइंडर सेट हो गया है।`
+          ),
           tag: `promise-saved-${student.Student_ID}`,
           url: '/',
         }).catch(() => {});
@@ -164,19 +176,41 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
       setFeedback({
         type: 'success',
         text: res.sheetSynced
-          ? `✅ वादा सेव हो गया व Google Sheet ('Fee_Promises') में दर्ज हो गया! ${formatPromiseDateDisplay(promisedDate)} को स्वतः रिमाइंडर मिलेगा।`
-          : `✅ आपका वादा (${formatPromiseDateDisplay(promisedDate)} को ₹${amtNum.toLocaleString('en-IN')}) सेव हो गया! उस दिन अपने-आप रिमाइंडर दिखेगा।`,
+          ? bi(
+              `✅ Promise saved & synced to Google Sheet ('Fee_Promises')! Automatic reminder will appear on ${formatPromiseDateDisplay(promisedDate)}.`,
+              `✅ वादा सेव हो गया व Google Sheet ('Fee_Promises') में दर्ज हो गया! ${formatPromiseDateDisplay(promisedDate)} को स्वतः रिमाइंडर मिलेगा।`
+            )
+          : bi(
+              `✅ Your promise (₹${amtNum.toLocaleString('en-IN')} on ${formatPromiseDateDisplay(promisedDate)}) is saved! You will get a reminder on that day.`,
+              `✅ आपका वादा (${formatPromiseDateDisplay(promisedDate)} को ₹${amtNum.toLocaleString('en-IN')}) सेव हो गया! उस दिन अपने-आप रिमाइंडर दिखेगा।`
+            ),
       });
     } catch {
-      setFeedback({ type: 'error', text: 'वादा सेव करने में समस्या आई, कृपया पुनः प्रयास करें।' });
+      setFeedback({
+        type: 'error',
+        text: bi('Could not save promise. Please try again.', 'वादा सेव करने में समस्या आई, कृपया पुनः प्रयास करें।'),
+      });
     } finally {
       setSaving(false);
     }
   };
 
   const quickAmounts = [
-    pendingDue > 0 ? { label: `पूरा बकाया: ₹${pendingDue.toLocaleString('en-IN')}`, val: pendingDue } : null,
-    pendingDue >= 200 ? { label: `आधा (50%): ₹${Math.ceil(pendingDue / 2).toLocaleString('en-IN')}`, val: Math.ceil(pendingDue / 2) } : null,
+    pendingDue > 0
+      ? {
+          label: bi(`Full Due: ₹${pendingDue.toLocaleString('en-IN')}`, `पूरा बकाया: ₹${pendingDue.toLocaleString('en-IN')}`),
+          val: pendingDue,
+        }
+      : null,
+    pendingDue >= 200
+      ? {
+          label: bi(
+            `Half (50%): ₹${Math.ceil(pendingDue / 2).toLocaleString('en-IN')}`,
+            `आधा (50%): ₹${Math.ceil(pendingDue / 2).toLocaleString('en-IN')}`
+          ),
+          val: Math.ceil(pendingDue / 2),
+        }
+      : null,
     { label: '₹500', val: 500 },
     { label: '₹1,000', val: 1000 },
   ].filter(Boolean) as Array<{ label: string; val: number }>;
@@ -202,25 +236,28 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
           </div>
           <div>
             <h5 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2 flex-wrap">
-              <span>बकाया फीस जमा करने का वादा (Fee Promise Date)</span>
+              <span>{bi('Fee Payment Promise Date', 'बकाया फीस जमा करने का वादा (Fee Promise Date)')}</span>
               {effectiveState === 'due_today' && (
                 <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
-                  🔔 आज वादे की तारीख है!
+                  {bi('🔔 Promised Date is Today!', '🔔 आज वादे की तारीख है!')}
                 </span>
               )}
               {effectiveState === 'overdue' && (
                 <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
-                  ⚠️ तारीख निकल गई
+                  {bi('⚠️ Date Passed', '⚠️ तारीख निकल गई')}
                 </span>
               )}
               {effectiveState === 'upcoming' && (
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
-                  ✓ वादा दर्ज
+                  {bi('✓ Promise Saved', '✓ वादा दर्ज')}
                 </span>
               )}
             </h5>
             <p className="text-[11px] text-slate-600">
-              अपनी सुविधा की तारीख चुनें — तय तारीख को फोन पर स्वतः रिमाइंडर मिलेगा और स्कूल रजिस्टर (Google Sheet) में एंट्री दर्ज होगी
+              {bi(
+                'Pick your convenient payment date — get an automatic phone reminder and update the school register',
+                'अपनी सुविधा की तारीख चुनें — तय तारीख को फोन पर स्वतः रिमाइंडर मिलेगा और स्कूल रजिस्टर (Google Sheet) में एंट्री दर्ज होगी'
+              )}
             </p>
           </div>
         </div>
@@ -232,7 +269,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
             className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
           >
             <i className="fa-solid fa-bell"></i>
-            <span>🔔 ऑटो फोन रिमाइंडर चालू करें</span>
+            <span>{bi('🔔 Enable Phone Reminder', '🔔 ऑटो फोन रिमाइंडर चालू करें')}</span>
           </button>
         )}
       </div>
@@ -260,25 +297,34 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
               <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
-                वर्तमान सक्रिय वादा ({student.Student_Name})
+                {bi(`Active Promise (${student.Student_Name})`, `वर्तमान सक्रिय वादा (${student.Student_Name})`)}
               </div>
               <div className="flex flex-wrap items-baseline gap-2.5">
                 <span className="text-lg sm:text-xl font-black text-[#0c2340] tabular-nums">
                   📅 {formatPromiseDateDisplay(activePromise.promisedDate)}
                 </span>
                 <span className="text-sm font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg tabular-nums">
-                  वादा राशि: ₹{activePromise.promisedAmount.toLocaleString('en-IN')}
+                  {bi('Promised:', 'वादा राशि:')} ₹{activePromise.promisedAmount.toLocaleString('en-IN')}
                 </span>
               </div>
               {activePromise.notes && (
-                <p className="text-xs text-slate-600 italic">📝 नोट: {activePromise.notes}</p>
+                <p className="text-xs text-slate-600 italic">📝 {bi('Note:', 'नोट:')} {activePromise.notes}</p>
               )}
               <p className="text-[11px] text-slate-500">
                 {effectiveState === 'due_today'
-                  ? '⏰ आज आपके वादे की तारीख है! कृपया नीचे बटन दबाकर अपनी सुविधा अनुसार UPI से जमा करें।'
+                  ? bi(
+                      '⏰ Today is your promised payment date! Please tap below to pay conveniently via UPI.',
+                      '⏰ आज आपके वादे की तारीख है! कृपया नीचे बटन दबाकर अपनी सुविधा अनुसार UPI से जमा करें।'
+                    )
                   : effectiveState === 'overdue'
-                  ? '⚠️ वादे की तारीख बीत चुकी है — कृपया आज जमा करें या नई तारीख अपडेट करें।'
-                  : `🔔 ${formatPromiseDateDisplay(activePromise.promisedDate)} को ऐप और फोन नोटिफिकेशन द्वारा अपने आप याद दिलाया जाएगा।`}
+                  ? bi(
+                      '⚠️ Your promised date has passed — please pay today or update a new date.',
+                      '⚠️ वादे की तारीख बीत चुकी है — कृपया आज जमा करें या नई तारीख अपडेट करें।'
+                    )
+                  : bi(
+                      `🔔 You will automatically be reminded via app & phone notification on ${formatPromiseDateDisplay(activePromise.promisedDate)}.`,
+                      `🔔 ${formatPromiseDateDisplay(activePromise.promisedDate)} को ऐप और फोन नोटिफिकेशन द्वारा अपने आप याद दिलाया जाएगा।`
+                    )}
               </p>
             </div>
 
@@ -289,7 +335,12 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <i className="fa-solid fa-qrcode"></i>
-                <span>अभी ₹{activePromise.promisedAmount.toLocaleString('en-IN')} UPI से भरें</span>
+                <span>
+                  {bi(
+                    `Pay ₹${activePromise.promisedAmount.toLocaleString('en-IN')} via UPI Now`,
+                    `अभी ₹${activePromise.promisedAmount.toLocaleString('en-IN')} UPI से भरें`
+                  )}
+                </span>
               </button>
               <button
                 type="button"
@@ -297,7 +348,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
                 className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <i className="fa-solid fa-calendar-pen"></i>
-                <span>तारीख बदलें</span>
+                <span>{bi('Change Date', 'तारीख बदलें')}</span>
               </button>
             </div>
           </div>
@@ -309,7 +360,9 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
         <form onSubmit={handleSavePromise} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5 shadow-2xs text-xs">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="font-black text-slate-800 text-xs sm:text-sm">
-              {isEditing ? '📅 वादा तारीख व राशि अपडेट करें' : '🤝 नई फीस वादा तारीख चुनें'}
+              {isEditing
+                ? bi('📅 Update Promise Date & Amount', '📅 वादा तारीख व राशि अपडेट करें')
+                : bi('🤝 Choose a Fee Promise Date', '🤝 नई फीस वादा तारीख चुनें')}
             </span>
             {isEditing && (
               <button
@@ -317,24 +370,26 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
                 onClick={() => setIsEditing(false)}
                 className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
               >
-                ✕ रद्द करें
+                {bi('✕ Cancel', '✕ रद्द करें')}
               </button>
             )}
           </div>
 
           {/* Quick Date Presets */}
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold text-slate-500 block">त्वरित तारीख चुनें:</span>
+            <span className="text-[11px] font-bold text-slate-500 block">
+              {bi('Quick Pick Date:', 'त्वरित तारीख चुनें:')}
+            </span>
             <div className="flex flex-wrap gap-1.5">
               {[
-                { label: 'कल', date: addDaysYmd(todayYmd, 1) },
-                { label: '3 दिन बाद', date: addDaysYmd(todayYmd, 3) },
-                { label: '7 दिन बाद', date: addDaysYmd(todayYmd, 7) },
-                { label: 'अगली 1 तारीख', date: getNextMonthDayYmd(1) },
-                { label: 'अगली 10 तारीख', date: getNextMonthDayYmd(10) },
+                { label: bi('Tomorrow', 'कल'), date: addDaysYmd(todayYmd, 1) },
+                { label: bi('In 3 Days', '3 दिन बाद'), date: addDaysYmd(todayYmd, 3) },
+                { label: bi('In 7 Days', '7 दिन बाद'), date: addDaysYmd(todayYmd, 7) },
+                { label: bi('Next 1st', 'अगली 1 तारीख'), date: getNextMonthDayYmd(1) },
+                { label: bi('Next 10th', 'अगली 10 तारीख'), date: getNextMonthDayYmd(10) },
               ].map((preset) => (
                 <button
-                  key={preset.label}
+                  key={preset.date}
                   type="button"
                   onClick={() => setPromisedDate(preset.date)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
@@ -352,7 +407,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                जमा करने की तारीख (Promised Date) *
+                {bi('Promised Date *', 'जमा करने की तारीख (Promised Date) *')}
               </label>
               <input
                 type="date"
@@ -367,7 +422,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                वादा राशि (Amount ₹) *
+                {bi('Promised Amount (₹) *', 'वादा राशि (Amount ₹) *')}
               </label>
               <input
                 type="number"
@@ -381,13 +436,13 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                छोटा नोट (वैकल्पिक)
+                {bi('Short Note (Optional)', 'छोटा नोट (वैकल्पिक)')}
               </label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="जैसे: सैलरी के बाद जमा करूँगा"
+                placeholder={bi('e.g., Will pay after salary', 'जैसे: सैलरी के बाद जमा करूँगा')}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
               />
             </div>
@@ -395,7 +450,9 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
 
           {/* Quick Amount Chips */}
           <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
-            <span className="text-[11px] font-bold text-slate-500 mr-1">राशि चुनें:</span>
+            <span className="text-[11px] font-bold text-slate-500 mr-1">
+              {bi('Choose Amount:', 'राशि चुनें:')}
+            </span>
             {quickAmounts.map((qa) => (
               <button
                 key={qa.label}
@@ -414,7 +471,10 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
             <p className="text-[11px] text-slate-500">
-              💡 कुल बकाया ₹{pendingDue.toLocaleString('en-IN')} में से आप जितना दे सकें उतनी राशि का वादा कर सकते हैं।
+              {bi(
+                `💡 Out of ₹${pendingDue.toLocaleString('en-IN')} total due, you can promise whatever amount works best for you.`,
+                `💡 कुल बकाया ₹${pendingDue.toLocaleString('en-IN')} में से आप जितना दे सकें उतनी राशि का वादा कर सकते हैं।`
+              )}
             </p>
             <button
               type="submit"
@@ -422,7 +482,11 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
               className="px-4 py-2.5 rounded-xl bg-[#0c2340] hover:bg-slate-800 disabled:opacity-60 text-amber-300 font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm shrink-0"
             >
               <i className={`fa-solid ${saving ? 'fa-spinner fa-spin' : 'fa-calendar-check'}`}></i>
-              <span>{saving ? 'सेव हो रहा है...' : '🤝 वादा दर्ज करें व रिमाइंडर सेट करें'}</span>
+              <span>
+                {saving
+                  ? bi('Saving...', 'सेव हो रहा है...')
+                  : bi('🤝 Save Promise & Set Reminder', '🤝 वादा दर्ज करें व रिमाइंडर सेट करें')}
+              </span>
             </button>
           </div>
         </form>

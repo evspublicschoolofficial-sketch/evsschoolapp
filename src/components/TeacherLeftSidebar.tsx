@@ -23,6 +23,7 @@ export type TeacherTabId =
   | 'report_card'
   | 'seating_plan'
   | 'timetable'
+  | 'gate_pass'
   | 'fee_recovery';
 
 export interface TeacherMenuItemMeta {
@@ -30,6 +31,7 @@ export interface TeacherMenuItemMeta {
   category: 'daily' | 'exams' | 'school';
   titleEn: string;
   titleHi: string;
+  subtitleEn: string;
   subtitleHi: string;
   iconClass: string;
   accentBg: string;
@@ -53,6 +55,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'Manager Assignments',
     titleHi: 'मेरे असाइनमेंट (Manager Tasks)',
+    subtitleEn: 'View tasks assigned by admin & submit status',
     subtitleHi: 'मैनेजर द्वारा सौंपे गए कार्य देखें व पूरा कर भेजें',
     iconClass: 'fa-solid fa-thumbtack',
     accentBg: 'bg-rose-50',
@@ -64,6 +67,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'My Staff Attendance',
     titleHi: 'मेरी स्टाफ हाजिरी',
+    subtitleEn: 'Campus QR check-in, check-out & logs',
     subtitleHi: 'स्कूल QR चेक-इन, चेक-आउट व रिकॉर्ड',
     iconClass: 'fa-solid fa-id-card-clip',
     accentBg: 'bg-emerald-50',
@@ -75,6 +79,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'Upload Homework',
     titleHi: 'नया होमवर्क डालें',
+    subtitleEn: 'Publish class & subject-wise homework',
     subtitleHi: 'कक्षा व विषय के अनुसार गृहकार्य भेजें',
     iconClass: 'fa-solid fa-cloud-arrow-up',
     accentBg: 'bg-blue-50',
@@ -86,6 +91,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'Homework Checker',
     titleHi: 'होमवर्क चेकर (1-Click)',
+    subtitleEn: 'Mark daily student homework complete/incomplete',
     subtitleHi: 'बच्चों का गृहकार्य पूरा/अधूरा मार्क करें',
     iconClass: 'fa-solid fa-list-check',
     accentBg: 'bg-emerald-50',
@@ -97,6 +103,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'Recent Homework',
     titleHi: 'हाल के होमवर्क',
+    subtitleEn: 'View list of uploaded homework',
     subtitleHi: 'भेजे गए गृहकार्य की सूची देखें',
     iconClass: 'fa-solid fa-clock-rotate-left',
     accentBg: 'bg-indigo-50',
@@ -108,6 +115,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'Student Attendance',
     titleHi: 'छात्र दैनिक हाजिरी (Attendance)',
+    subtitleEn: 'Class attendance register (P/A) & quick QR scan',
     subtitleHi: 'क्लास हाजिरी रजिस्टर (P/A) व तुरंत QR स्कैन',
     iconClass: 'fa-solid fa-calendar-check',
     accentBg: 'bg-emerald-50',
@@ -119,6 +127,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'Behavior & Conduct Logs',
     titleHi: 'छात्र आचरण व अनुशासन (Behavior)',
+    subtitleEn: 'Uniform, hygiene, discipline & daily remarks',
     subtitleHi: 'ड्रेस, नाखून, स्वच्छता व विशेष रिमार्क',
     iconClass: 'fa-solid fa-star',
     accentBg: 'bg-purple-50',
@@ -130,6 +139,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'daily',
     titleEn: 'My Timetable & Workload',
     titleHi: 'मेरा टाइमटेबल व पीरियड भेजें',
+    subtitleEn: 'View class periods & submit subject load',
     subtitleHi: 'अपना पीरियड-विषय मैनेजर को भेजें व टाइमटेबल देखें',
     iconClass: 'fa-solid fa-calendar-week',
     accentBg: 'bg-indigo-50',
@@ -141,6 +151,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'exams',
     titleEn: 'Exam Room & Seating Plan',
     titleHi: 'मेरा एग्जाम रूम व सीटिंग प्लान',
+    subtitleEn: 'Room duty, seating chart & student allocation',
     subtitleHi: 'रूम ड्यूटी, सीटिंग चार्ट व रूम में भेजें',
     iconClass: 'fa-solid fa-chair',
     accentBg: 'bg-blue-50',
@@ -152,6 +163,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'exams',
     titleEn: 'Exam Marks & Report Card',
     titleHi: 'परीक्षा अंक व रिपोर्ट कार्ड',
+    subtitleEn: 'Enter quarterly, half-yearly & annual marks',
     subtitleHi: 'तिमाही, छमाही व सालाना अंक दर्ज करें',
     iconClass: 'fa-solid fa-graduation-cap',
     accentBg: 'bg-indigo-50',
@@ -163,6 +175,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'exams',
     titleEn: 'Weekly Subject Test',
     titleHi: 'वीकली विषय टेस्ट',
+    subtitleEn: 'Weekly test schedule & scores (25 Pts)',
     subtitleHi: 'साप्ताहिक टेस्ट शेड्यूल व अंक (25 Pts)',
     iconClass: 'fa-solid fa-file-pen',
     accentBg: 'bg-emerald-50',
@@ -174,6 +187,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'exams',
     titleEn: 'Student Progress (FLN 90-Day)',
     titleHi: 'विद्यार्थी प्रगति (FLN व 90-Day)',
+    subtitleEn: '4-skill levels, 15-day review & action plan',
     subtitleHi: '4-कौशल स्तर, 15-दिन समीक्षा व Action Plan',
     iconClass: 'fa-solid fa-chart-line',
     accentBg: 'bg-emerald-50',
@@ -185,6 +199,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'exams',
     titleEn: 'Weekly Syllabus Tracker',
     titleHi: 'वीकली सिलेबस ट्रैकर',
+    subtitleEn: 'Chapter progress & teaching plan (30 Pts)',
     subtitleHi: 'अध्याय प्रगति व शिक्षण योजना (30 Pts)',
     iconClass: 'fa-solid fa-book-open-reader',
     accentBg: 'bg-amber-50',
@@ -196,6 +211,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'exams',
     titleEn: 'Teacher Leaderboard',
     titleHi: 'शिक्षक लीडरबोर्ड',
+    subtitleEn: 'My score, rank & 100-pt performance',
     subtitleHi: 'मेरा स्कोर, रैंक व 100 Pts प्रदर्शन',
     iconClass: 'fa-solid fa-trophy',
     accentBg: 'bg-amber-50',
@@ -207,6 +223,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     category: 'school',
     titleEn: 'School Notices',
     titleHi: 'स्कूल सूचना पट्ट व अवकाश',
+    subtitleEn: 'School circulars & holiday updates',
     subtitleHi: 'विद्यालय परिपत्र व महत्वपूर्ण घोषणाएं',
     iconClass: 'fa-solid fa-bullhorn',
     accentBg: 'bg-orange-50',
@@ -214,10 +231,23 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     keywords: 'notices holiday announcement सूचना अवकाश',
   },
   {
+    id: 'gate_pass',
+    category: 'school',
+    titleEn: 'Gate Pass & Exit OTP',
+    titleHi: 'गेट पास व OTP सत्यापन',
+    subtitleEn: 'Approve early pickup, send OTP & verify gate exit',
+    subtitleHi: 'जल्दी छुट्टी स्वीकृति, OTP व गेट वेरिफिकेशन',
+    iconClass: 'fa-solid fa-shield-halved',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'gate pass otp verify early exit qr सुरक्षा गेट पास',
+  },
+  {
     id: 'fee_recovery',
     category: 'school',
     titleEn: 'Fee Recovery CRM',
     titleHi: 'फीस वसूली (Fee Recovery)',
+    subtitleEn: 'Dues calls, WhatsApp & parent follow-ups',
     subtitleHi: 'बकाया कॉल, WhatsApp व फॉलो-अप',
     iconClass: 'fa-solid fa-hand-holding-dollar',
     accentBg: 'bg-emerald-50',
@@ -248,6 +278,7 @@ interface TeacherLeftSidebarProps {
     assignedRoomsLabel: string;
     noticesCount: number;
     recoveryDueCount?: number;
+    gatePassPending?: number;
   };
 }
 
@@ -318,6 +349,8 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
       case 'fee_recovery':
         if (effectiveRecoveryRole === 'fee_incharge') return 'Incharge';
         return counts.recoveryDueCount !== undefined ? `${counts.recoveryDueCount} Due` : 'Class';
+      case 'gate_pass':
+        return (counts.gatePassPending || 0) > 0 ? `${counts.gatePassPending} Pending` : 'OTP/QR';
       default:
         return '';
     }
@@ -333,6 +366,7 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
       (item) =>
         item.titleHi.toLowerCase().includes(q) ||
         item.titleEn.toLowerCase().includes(q) ||
+        item.subtitleEn.toLowerCase().includes(q) ||
         item.subtitleHi.toLowerCase().includes(q) ||
         item.keywords.toLowerCase().includes(q)
     );
@@ -449,15 +483,19 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
                   activeTab === 'home' ? 'text-amber-300' : 'text-amber-900'
                 }`}
               >
-                4 कार्ड
+                {currentLang === 'en' ? '4 Cards' : '4 कार्ड'}
               </span>
             </button>
           </div>
 
           {filteredItems.length === 0 ? (
             <div className="py-8 px-4 text-center text-xs text-slate-500">
-              <p className="font-bold text-slate-700">कोई फंक्शन नहीं मिला</p>
-              <p className="mt-1">कृपया दूसरा शब्द लिखें।</p>
+              <p className="font-bold text-slate-700">
+                {currentLang === 'en' ? 'No feature found' : 'कोई फंक्शन नहीं मिला'}
+              </p>
+              <p className="mt-1">
+                {currentLang === 'en' ? 'Please try another keyword.' : 'कृपया दूसरा शब्द लिखें।'}
+              </p>
             </div>
           ) : (
             TEACHER_MENU_CATEGORIES.map((category) => {
@@ -509,7 +547,7 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
                                   isActive ? 'text-blue-100' : 'text-slate-500'
                                 }`}
                               >
-                                {item.subtitleHi}
+                                {currentLang === 'en' ? item.subtitleEn : item.subtitleHi}
                               </div>
                             </div>
                           </div>

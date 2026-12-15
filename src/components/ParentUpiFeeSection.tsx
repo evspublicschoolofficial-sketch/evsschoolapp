@@ -12,6 +12,7 @@ import {
   compressReceiptImageFile,
 } from '../utils/upiFeeHelper';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export interface FamilySiblingOption {
   student: Student;
@@ -64,6 +65,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
   externalPrefillEpoch,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { isEn, bi } = useLanguage();
   const hasMultipleChildren = siblings.length > 1;
   const effectiveFamilyDue = useMemo(
     () =>
@@ -219,7 +221,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
       const compressed = await compressReceiptImageFile(file);
       setScreenshotData(compressed);
     } catch {
-      setFeedback({ type: 'error', text: 'स्क्रीनशॉट पढ़ने में त्रुटि हुई, कृपया सही फोटो चुनें।' });
+      setFeedback({ type: 'error', text: bi('Error reading screenshot. Please choose a valid image.', 'स्क्रीनशॉट पढ़ने में त्रुटि हुई, कृपया सही फोटो चुनें।') });
     }
   };
 
@@ -229,11 +231,11 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
 
     const amt = Number(amount);
     if (!amt || amt <= 0) {
-      setFeedback({ type: 'error', text: 'कृपया ₹1 या उससे अधिक की वैध भुगतान राशि दर्ज करें।' });
+      setFeedback({ type: 'error', text: bi('Please enter a valid payment amount of ₹1 or more.', 'कृपया ₹1 या उससे अधिक की वैध भुगतान राशि दर्ज करें।') });
       return;
     }
     if (!utrNumber.trim() || utrNumber.trim().length < 6) {
-      setFeedback({ type: 'error', text: 'कृपया कम से कम 6+ अंकों का सही UTR / Transaction ID दर्ज करें।' });
+      setFeedback({ type: 'error', text: bi('Please enter a valid 6+ digit UTR / Transaction ID.', 'कृपया कम से कम 6+ अंकों का सही UTR / Transaction ID दर्ज करें।') });
       return;
     }
 
@@ -241,12 +243,12 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
     try {
       const familyTag =
         payScope === 'all_family' && hasMultipleChildren
-          ? `[संयुक्त परिवार फीस (${siblings.length} बच्चे): ${siblings
-              .map((s) => `${s.student.Student_Name} (${getClassName(s.student.Class)}) बकाया ₹${s.pendingDue}`)
+          ? `[Combined Family Fee (${siblings.length} Children): ${siblings
+              .map((s) => `${s.student.Student_Name} (${getClassName(s.student.Class)}) Due ₹${s.pendingDue}`)
               .join(' | ')}]`
           : '';
       const combinedNotes = familyTag
-        ? notes.trim() && !notes.includes('[संयुक्त परिवार')
+        ? notes.trim() && !notes.includes('[संयुक्त परिवार') && !notes.includes('[Combined Family')
           ? `${familyTag} ${notes.trim()}`
           : notes.trim() || familyTag
         : notes.trim();
@@ -255,7 +257,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
         studentId: student.Student_ID,
         studentName:
           payScope === 'all_family' && hasMultipleChildren
-            ? `${student.Student_Name} + परिवार (${siblings.length} बच्चे)`
+            ? `${student.Student_Name} + ${bi(`Family (${siblings.length} Children)`, `परिवार (${siblings.length} बच्चे)`)}`
             : student.Student_Name,
         className: getClassName(student.Class),
         parentMobile: String(student.Parent_Mobile || ''),
@@ -271,7 +273,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
       });
 
       if (!res.success) {
-        setFeedback({ type: 'error', text: res.error || 'सबमिशन विफल रहा।' });
+        setFeedback({ type: 'error', text: res.error || bi('Submission failed.', 'सबमिशन विफल रहा।') });
         return;
       }
 
@@ -280,7 +282,10 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
       setScreenshotData('');
       setFeedback({
         type: 'success',
-        text: 'आपका UPI भुगतान विवरण सफलतापूर्वक कार्यालय भेज दिया गया है! मैनेजर द्वारा सत्यापित होते ही पक्की रसीद यहाँ दिखेगी।',
+        text: bi(
+          'Your UPI payment details have been sent to the school office! Your official receipt will appear here once verified by the Manager.',
+          'आपका UPI भुगतान विवरण सफलतापूर्वक कार्यालय भेज दिया गया है! मैनेजर द्वारा सत्यापित होते ही पक्की रसीद यहाँ दिखेगी।'
+        ),
       });
       await loadAll();
     } finally {
@@ -300,15 +305,18 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
           </div>
           <div>
             <h5 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2 flex-wrap">
-              <span>ऑनलाइन UPI / QR द्वारा फीस जमा करें</span>
+              <span>{bi('Pay School Fee Online via UPI / QR', 'ऑनलाइन UPI / QR द्वारा फीस जमा करें')}</span>
               {pendingCount > 0 && (
                 <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">
-                  {pendingCount} सत्यापन लंबित
+                  {pendingCount} {bi('Pending Verification', 'सत्यापन लंबित')}
                 </span>
               )}
             </h5>
             <p className="text-[11px] text-slate-500">
-              PhonePe, Google Pay, Paytm या किसी भी UPI ऐप से सीधे स्कूल खाते में फीस भेजें व UTR नंबर जमा करें
+              {bi(
+                'Send fee directly to the school account via PhonePe, Google Pay, Paytm, or any UPI app and submit the UTR number',
+                'PhonePe, Google Pay, Paytm या किसी भी UPI ऐप से सीधे स्कूल खाते में फीस भेजें व UTR नंबर जमा करें'
+              )}
             </p>
           </div>
         </div>
@@ -319,7 +327,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
           className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
         >
           <i className={`fa-solid fa-rotate ${loadingPayments ? 'fa-spin text-indigo-700' : ''}`}></i>
-          <span>स्टेटस जांचें</span>
+          <span>{bi('Check Status', 'स्टेटस जांचें')}</span>
         </button>
       </div>
 
@@ -329,10 +337,17 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
           <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="text-xs font-extrabold text-[#0c2340] flex items-center gap-1.5">
               <i className="fa-solid fa-children text-indigo-600"></i>
-              <span>आप एक बच्चे या सभी {siblings.length} बच्चों की 1 साथ फीस भर सकते हैं:</span>
+              <span>
+                {bi(
+                  `Pay for one child or all ${siblings.length} children together:`,
+                  `आप एक बच्चे या सभी ${siblings.length} बच्चों की 1 साथ फीस भर सकते हैं:`
+                )}
+              </span>
             </span>
             <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-              {payScope === 'all_family' ? 'मोड: पूरा परिवार एक साथ' : `मोड: ${student.Student_Name}`}
+              {payScope === 'all_family'
+                ? bi('Mode: All Family Combined', 'मोड: पूरा परिवार एक साथ')
+                : `${bi('Mode:', 'मोड:')} ${student.Student_Name}`}
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -343,9 +358,13 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                 const famAmt = effectiveFamilyDue > 0 ? effectiveFamilyDue : totalFamilyMonthly > 0 ? totalFamilyMonthly : 500;
                 setAmount(String(famAmt));
                 setNotes(
-                  `परिवार के ${siblings.length} बच्चों की संयुक्त फीस: ${siblings
-                    .map((s) => `${s.student.Student_Name} (₹${s.pendingDue})`)
-                    .join(', ')}`
+                  isEn
+                    ? `Combined family fee for ${siblings.length} children: ${siblings
+                        .map((s) => `${s.student.Student_Name} (₹${s.pendingDue})`)
+                        .join(', ')}`
+                    : `परिवार के ${siblings.length} बच्चों की संयुक्त फीस: ${siblings
+                        .map((s) => `${s.student.Student_Name} (₹${s.pendingDue})`)
+                        .join(', ')}`
                 );
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-colors cursor-pointer flex items-center gap-1.5 tabular-nums ${
@@ -356,7 +375,10 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
             >
               <i className="fa-solid fa-users"></i>
               <span>
-                सभी {siblings.length} बच्चे एक साथ (कुल बकाया: ₹{effectiveFamilyDue.toLocaleString('en-IN')})
+                {bi(
+                  `All ${siblings.length} Children (Total Due: ₹${effectiveFamilyDue.toLocaleString('en-IN')})`,
+                  `सभी ${siblings.length} बच्चे एक साथ (कुल बकाया: ₹${effectiveFamilyDue.toLocaleString('en-IN')})`
+                )}
               </span>
             </button>
 
@@ -368,7 +390,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                   type="button"
                   onClick={() => {
                     setPayScope('single');
-                    if (notes.startsWith('परिवार के ')) setNotes('');
+                    if (notes.startsWith('परिवार के ') || notes.startsWith('Combined family fee')) setNotes('');
                     onSelectChild?.(sib.student);
                   }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 tabular-nums ${
@@ -388,7 +410,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {sib.pendingDue > 0 ? `₹${sib.pendingDue.toLocaleString('en-IN')}` : 'जमा ✓'}
+                    {sib.pendingDue > 0 ? `₹${sib.pendingDue.toLocaleString('en-IN')}` : bi('Paid ✓', 'जमा ✓')}
                   </span>
                 </button>
               );
@@ -426,7 +448,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                   />
                 ) : (
                   <div className="w-44 h-44 flex items-center justify-center text-slate-400 text-xs">
-                    QR लोड हो रहा है...
+                    {bi('Loading QR code...', 'QR लोड हो रहा है...')}
                   </div>
                 )}
               </div>
@@ -435,10 +457,10 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               <div className="w-full space-y-2 bg-slate-50/90 border border-slate-200 rounded-xl p-2.5 text-left">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-slate-700">
-                    💳 जितनी राशि चाहें उतनी जमा करें (Flexible Pay):
+                    {bi('💳 Pay Any Amount (Flexible Pay):', '💳 जितनी राशि चाहें उतनी जमा करें (Flexible Pay):')}
                   </span>
                   <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                    आंशिक भुगतान चालू
+                    {bi('Partial Pay Active', 'आंशिक भुगतान चालू')}
                   </span>
                 </div>
 
@@ -450,7 +472,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                     min="1"
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    placeholder="अपनी मर्जी की राशि लिखें"
+                    placeholder={bi('Enter custom amount', 'अपनी मर्जी की राशि लिखें')}
                     className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-black text-sm text-[#0c2340] outline-none focus:border-blue-900 tabular-nums"
                   />
                 </div>
@@ -468,7 +490,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                               : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                           }`}
                         >
-                          पूरा परिवार: ₹{effectiveFamilyDue.toLocaleString('en-IN')}
+                          {bi('Full Family:', 'पूरा परिवार:')} ₹{effectiveFamilyDue.toLocaleString('en-IN')}
                         </button>
                       )}
                       {effectiveFamilyDue >= 200 && (
@@ -494,7 +516,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                               : 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'
                           }`}
                         >
-                          1 माह (सभी): ₹{totalFamilyMonthly.toLocaleString('en-IN')}
+                          {bi('1 Month (All):', '1 माह (सभी):')} ₹{totalFamilyMonthly.toLocaleString('en-IN')}
                         </button>
                       )}
                     </>
@@ -510,7 +532,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                               : 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200'
                           }`}
                         >
-                          🤝 वादा राशि: ₹{promisedAmount.toLocaleString('en-IN')}
+                          🤝 {bi('Promised:', 'वादा राशि:')} ₹{promisedAmount.toLocaleString('en-IN')}
                         </button>
                       )}
                       {pendingDue > 0 && (
@@ -523,7 +545,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                               : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                           }`}
                         >
-                          पूरा बकाया: ₹{pendingDue.toLocaleString('en-IN')}
+                          {bi('Full Due:', 'पूरा बकाया:')} ₹{pendingDue.toLocaleString('en-IN')}
                         </button>
                       )}
                       {pendingDue >= 200 && (
@@ -536,7 +558,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                               : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
                           }`}
                         >
-                          आधा (50%): ₹{Math.ceil(pendingDue / 2).toLocaleString('en-IN')}
+                          {bi('Half (50%):', 'आधा (50%):')} ₹{Math.ceil(pendingDue / 2).toLocaleString('en-IN')}
                         </button>
                       )}
                       {monthlyTuition > 0 && (
@@ -549,7 +571,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                               : 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'
                           }`}
                         >
-                          1 माह: ₹{monthlyTuition.toLocaleString('en-IN')}
+                          {bi('1 Month:', '1 माह:')} ₹{monthlyTuition.toLocaleString('en-IN')}
                         </button>
                       )}
                     </>
@@ -575,7 +597,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               {hasConfiguredUpi && (
                 <div className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
                   <div className="truncate text-left">
-                    <span className="text-[10px] text-slate-400 block">स्कूल UPI ID:</span>
+                    <span className="text-[10px] text-slate-400 block">{bi('School UPI ID:', 'स्कूल UPI ID:')}</span>
                     <span className="font-mono font-bold text-slate-900">{upiSettings.upiId}</span>
                   </div>
                   <button
@@ -596,7 +618,10 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                 >
                   <i className="fa-solid fa-mobile-screen-button"></i>
                   <span>
-                    UPI ऐप खोलें व ₹{numericAmount.toLocaleString('en-IN')} भुगतान करें
+                    {bi(
+                      `Open UPI App & Pay ₹${numericAmount.toLocaleString('en-IN')}`,
+                      `UPI ऐप खोलें व ₹${numericAmount.toLocaleString('en-IN')} भुगतान करें`
+                    )}
                   </span>
                 </a>
               )}
@@ -611,10 +636,13 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                 <i className="fa-solid fa-building-columns"></i>
               </div>
               <h6 className="font-extrabold text-sm text-slate-800">
-                स्कूल UPI ID सेटअप प्रतीक्षित है
+                {bi('School UPI ID Setup Pending', 'स्कूल UPI ID सेटअप प्रतीक्षित है')}
               </h6>
               <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                विद्यालय कार्यालय द्वारा जैसे ही स्कूल का आधिकारिक UPI ID / QR जोड़ा जाएगा, यहाँ डायनामिक पेमेंट QR कोड स्वतः उपलब्ध हो जाएगा। यदि आपने बैंक/UPI से शुल्क भेजा है तो दाहिनी ओर UTR विवरण दर्ज कर सकते हैं।
+                {bi(
+                  'As soon as the school office adds the official UPI ID / QR, the dynamic payment QR code will automatically appear here. If you have already sent fee via bank/UPI, you can submit your UTR details on the right.',
+                  'विद्यालय कार्यालय द्वारा जैसे ही स्कूल का आधिकारिक UPI ID / QR जोड़ा जाएगा, यहाँ डायनामिक पेमेंट QR कोड स्वतः उपलब्ध हो जाएगा। यदि आपने बैंक/UPI से शुल्क भेजा है तो दाहिनी ओर UTR विवरण दर्ज कर सकते हैं।'
+                )}
               </p>
             </div>
           )}
@@ -624,10 +652,13 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs">
           <h6 className="font-black text-slate-900 text-sm mb-1 flex items-center gap-2">
             <i className="fa-solid fa-receipt text-indigo-600"></i>
-            <span>भुगतान के बाद UTR व रसीद प्रमाण जमा करें</span>
+            <span>{bi('Submit UTR & Receipt Proof After Payment', 'भुगतान के बाद UTR व रसीद प्रमाण जमा करें')}</span>
           </h6>
           <p className="text-[11px] text-slate-500 mb-4">
-            सफल UPI ट्रांजैक्शन के बाद प्राप्त 12 अंकों का UTR / Ref No दर्ज करें — प्रबंधक सत्यापन के बाद पक्की रसीद स्वतः खाते में जुड़ जाएगी।
+            {bi(
+              'Enter the 12-digit UTR / Ref No received after your UPI transaction — once verified by the Manager, an official receipt will be issued automatically.',
+              'सफल UPI ट्रांजैक्शन के बाद प्राप्त 12 अंकों का UTR / Ref No दर्ज करें — प्रबंधक सत्यापन के बाद पक्की रसीद स्वतः खाते में जुड़ जाएगी।'
+            )}
           </p>
 
           {feedback && (
@@ -651,7 +682,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  भुगतान राशि (जितनी चाहें उतनी ₹) *
+                  {bi('Payment Amount (Any Amount ₹) *', 'भुगतान राशि (जितनी चाहें उतनी ₹) *')}
                 </label>
                 <input
                   type="number"
@@ -664,14 +695,17 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                 {activeScopeDue > 0 && numericAmount > 0 && (
                   <p className="text-[10px] font-bold mt-1 text-slate-600 tabular-nums">
                     {numericAmount < activeScopeDue
-                      ? `💡 ₹${numericAmount.toLocaleString('en-IN')} जमा करने के बाद शेष बकाया ₹${(activeScopeDue - numericAmount).toLocaleString('en-IN')} बचेगा`
-                      : '✅ इससे आपका पूरा बकाया चुकता हो जाएगा!'}
+                      ? bi(
+                          `💡 After paying ₹${numericAmount.toLocaleString('en-IN')}, remaining due will be ₹${(activeScopeDue - numericAmount).toLocaleString('en-IN')}`,
+                          `💡 ₹${numericAmount.toLocaleString('en-IN')} जमा करने के बाद शेष बकाया ₹${(activeScopeDue - numericAmount).toLocaleString('en-IN')} बचेगा`
+                        )
+                      : bi('✅ This will clear your full pending due!', '✅ इससे आपका पूरा बकाया चुकता हो जाएगा!')}
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">शुल्क मद (Fee Type)</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Fee Type', 'शुल्क मद (Fee Type)')}</label>
                 <select
                   value={feeType}
                   onChange={(e) => setFeeType(e.target.value)}
@@ -686,7 +720,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">माह / अवधि (Month)</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Month / Period', 'माह / अवधि (Month)')}</label>
                 <select
                   value={month}
                   onChange={(e) => setMonth(e.target.value)}
@@ -704,20 +738,20 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  UTR / Transaction ID (12 अंक) *
+                  {bi('UTR / Transaction ID (12 Digits) *', 'UTR / Transaction ID (12 अंक) *')}
                 </label>
                 <input
                   type="text"
                   required
                   value={utrNumber}
                   onChange={(e) => setUtrNumber(e.target.value)}
-                  placeholder="उदा. 431928475612"
+                  placeholder={bi('e.g. 431928475612', 'उदा. 431928475612')}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold outline-none focus:border-blue-900"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">UPI ऐप (Payment App)</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('UPI Payment App', 'UPI ऐप (Payment App)')}</label>
                 <select
                   value={paymentApp}
                   onChange={(e) => setPaymentApp(e.target.value)}
@@ -734,7 +768,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">भुगतान दिनांक (Date)</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Payment Date', 'भुगतान दिनांक (Date)')}</label>
                 <input
                   type="date"
                   value={paymentDate}
@@ -744,12 +778,12 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">भेजने वाले का नाम (Payer Name)</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Payer Name', 'भेजने वाले का नाम (Payer Name)')}</label>
                 <input
                   type="text"
                   value={payerName}
                   onChange={(e) => setPayerName(e.target.value)}
-                  placeholder="अभिभावक का नाम"
+                  placeholder={bi('Parent / Guardian Name', 'अभिभावक का नाम')}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                 />
               </div>
@@ -758,7 +792,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  भुगतान स्क्रीनशॉट (Optional Screenshot)
+                  {bi('Payment Screenshot (Optional)', 'भुगतान स्क्रीनशॉट (Optional Screenshot)')}
                 </label>
                 <input
                   type="file"
@@ -779,19 +813,19 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                       onClick={() => setScreenshotData('')}
                       className="text-[11px] text-rose-600 font-bold hover:underline cursor-pointer"
                     >
-                      हटाएं
+                      {bi('Remove', 'हटाएं')}
                     </button>
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">टिप्पणी (Notes)</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Notes', 'टिप्पणी (Notes)')}</label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="उदा. सितंबर व अक्टूबर फीस"
+                  placeholder={bi('e.g. Sept & Oct Tuition Fee', 'उदा. सितंबर व अक्टूबर फीस')}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                 />
               </div>
@@ -804,7 +838,11 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                 className="px-5 py-2.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-black text-xs flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
               >
                 <i className={`fa-solid ${submitting ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
-                <span>{submitting ? 'भेजा जा रहा है...' : 'भुगतान सत्यापन के लिए भेजें'}</span>
+                <span>
+                  {submitting
+                    ? bi('Submitting...', 'भेजा जा रहा है...')
+                    : bi('Submit Payment for Verification', 'भुगतान सत्यापन के लिए भेजें')}
+                </span>
               </button>
             </div>
           </form>
@@ -817,7 +855,9 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
           <div className="flex items-center justify-between">
             <h6 className="font-extrabold text-xs sm:text-sm text-slate-900 flex items-center gap-2">
               <i className="fa-solid fa-clock-rotate-left text-indigo-600"></i>
-              <span>मेरे ऑनलाइन UPI भुगतान आवेदन ({payments.length})</span>
+              <span>
+                {bi(`My Online UPI Payment Submissions (${payments.length})`, `मेरे ऑनलाइन UPI भुगतान आवेदन (${payments.length})`)}
+              </span>
             </h6>
           </div>
 
@@ -847,13 +887,17 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                     {pay.receiptNumber && (
                       <>
                         <span>·</span>
-                        <span className="font-mono font-bold text-emerald-700">रसीद #{pay.receiptNumber}</span>
+                        <span className="font-mono font-bold text-emerald-700">
+                          {bi(`Receipt #${pay.receiptNumber}`, `रसीद #${pay.receiptNumber}`)}
+                        </span>
                       </>
                     )}
                     {pay.managerNote && (
                       <>
                         <span>·</span>
-                        <span className="text-rose-700 font-semibold">कार्यालय नोट: {pay.managerNote}</span>
+                        <span className="text-rose-700 font-semibold">
+                          {bi(`Office Note: ${pay.managerNote}`, `कार्यालय नोट: ${pay.managerNote}`)}
+                        </span>
                       </>
                     )}
                   </div>
@@ -866,23 +910,23 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
                       onClick={() => setPreviewImg(pay.screenshotData || null)}
                       className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
                     >
-                      <i className="fa-regular fa-image mr-1"></i>फोटो
+                      <i className="fa-regular fa-image mr-1"></i>{bi('Photo', 'फोटो')}
                     </button>
                   )}
 
                   {pay.status === 'Pending' && (
                     <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
-                      ⏳ सत्यापन लंबित
+                      {bi('⏳ Pending Verification', '⏳ सत्यापन लंबित')}
                     </span>
                   )}
                   {pay.status === 'Approved' && (
                     <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold">
-                      ✅ स्वीकृत व रसीद जारी
+                      {bi('✅ Approved & Receipt Issued', '✅ स्वीकृत व रसीद जारी')}
                     </span>
                   )}
                   {pay.status === 'Rejected' && (
                     <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-900 border border-rose-300 text-[11px] font-bold">
-                      ❌ अस्वीकृत
+                      {bi('❌ Rejected', '❌ अस्वीकृत')}
                     </span>
                   )}
                 </div>
@@ -903,7 +947,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 bg-[#0c2340] text-white flex items-center justify-between shrink-0">
-              <span className="font-bold text-xs">भुगतान स्क्रीनशॉट (Payment Proof)</span>
+              <span className="font-bold text-xs">{bi('Payment Proof Screenshot', 'भुगतान स्क्रीनशॉट (Payment Proof)')}</span>
               <button
                 type="button"
                 onClick={() => setPreviewImg(null)}

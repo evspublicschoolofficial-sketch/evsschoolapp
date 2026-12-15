@@ -275,6 +275,7 @@ export async function dualSyncWriteToSheet(params: {
       credentials: 'include',
       headers: {
         ...(params.method !== 'DELETE' ? { 'Content-Type': 'application/json' } : {}),
+        'X-Requested-With': 'XMLHttpRequest',
         'x-apps-script-url': activeUrl,
         ...(params.extraHeaders || {}),
       },
@@ -288,7 +289,7 @@ export async function dualSyncWriteToSheet(params: {
         serverData = await res.json().catch(() => null);
         if (serverData) {
           serverOk = true;
-          if (serverData.sheetSynced === true) {
+          if (serverData.sheetSynced === true || serverData.sheetQueued === true) {
             return {
               serverOk: true,
               sheetSynced: true,

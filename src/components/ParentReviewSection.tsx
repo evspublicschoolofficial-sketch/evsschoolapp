@@ -38,7 +38,8 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
   currentLang = 'hi',
 }) => {
   const isEn = currentLang === 'en';
-  const defaultParentName = student.Father_Name ? `श्री ${student.Father_Name}` : '';
+  const schoolCfg = useSchoolConfig();
+  const defaultParentName = student.Father_Name ? (isEn ? student.Father_Name : `श्री ${student.Father_Name}`) : '';
 
   const [surveyState, setSurveyState] = useState<Record<string, QuestionDraftState>>(() => {
     const initial: Record<string, QuestionDraftState> = {};
@@ -314,7 +315,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
             {[
               student.Student_Name,
               getClassName(student.Class),
-              student.Father_Name ? `अभिभावक: श्री ${student.Father_Name}` : '',
+              student.Father_Name ? (isEn ? `Parent: ${student.Father_Name}` : `अभिभावक: श्री ${student.Father_Name}`) : '',
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -342,7 +343,11 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
           </div>
           <p className="text-xs text-emerald-800">
             {successBanner.sheetSynced
-              ? 'Google Sheet (Parent_Reviews) में आपका स्कोर व विवरण सुरक्षित हो गया।'
+              ? isEn
+                ? 'Your rating and review are safely stored in Google Sheet (Parent_Reviews).'
+                : 'Google Sheet (Parent_Reviews) में आपका स्कोर व विवरण सुरक्षित हो गया।'
+              : isEn
+              ? 'Saved to device and server. It will appear on the School Wall after Manager approval.'
               : 'डिवाइस व सर्वर पर सुरक्षित हो गया है। प्रबंधन स्वीकृति के बाद यह स्कूल वॉल पर दिखेगा।'}
           </p>
         </div>
@@ -370,13 +375,13 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                 <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
                   {answeredCount > 0 ? (
                     <>
-                      <span>{answeredCount}/{totalSurveyCount} पूर्ण</span>
+                      <span>{answeredCount}/{totalSurveyCount} {isEn ? 'Completed' : 'पूर्ण'}</span>
                       <span aria-hidden="true"> · </span>
-                      <span className="font-semibold text-emerald-700">{metrics.yesCount} हाँ</span>
+                      <span className="font-semibold text-emerald-700">{metrics.yesCount} {isEn ? 'Yes' : 'हाँ'}</span>
                       <span aria-hidden="true"> · </span>
                       <span className="font-semibold text-amber-700">{metrics.avgStars} ★</span>
                       <span aria-hidden="true"> · </span>
-                      <span className="font-bold text-[#0c2340]">{metrics.satisfactionPct}% संतुष्ट</span>
+                      <span className="font-bold text-[#0c2340]">{metrics.satisfactionPct}% {isEn ? 'Satisfied' : 'संतुष्ट'}</span>
                     </>
                   ) : (
                     <span>
@@ -530,7 +535,12 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                   ))}
                 </div>
                 <span className="text-sm font-extrabold text-[#0c2340] tabular-nums">
-                  {effectiveOverallRating}.0 / 5.0 · {answeredCount > 0 ? `${metrics.satisfactionPct}% संतुष्ट` : 'ऑटो स्कोर'}
+                  {effectiveOverallRating}.0 / 5.0 ·{' '}
+                  {answeredCount > 0
+                    ? `${metrics.satisfactionPct}% ${isEn ? 'Satisfied' : 'संतुष्ट'}`
+                    : isEn
+                    ? 'Auto Score'
+                    : 'ऑटो स्कोर'}
                 </span>
               </div>
             </div>
@@ -599,7 +609,11 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs text-slate-300 tabular-nums">
                 {answeredCount > 0
-                  ? `${answeredCount}/${totalSurveyCount} सवाल चयनित · ${metrics.yesCount} हाँ · ${metrics.avgStars}★ औसत`
+                  ? isEn
+                    ? `${answeredCount}/${totalSurveyCount} questions answered · ${metrics.yesCount} Yes · ${metrics.avgStars}★ avg`
+                    : `${answeredCount}/${totalSurveyCount} सवाल चयनित · ${metrics.yesCount} हाँ · ${metrics.avgStars}★ औसत`
+                  : isEn
+                  ? 'Please answer Step 1 questions above first'
                   : 'पहले चरण 1 के सवाल चुनें'}
               </span>
 
@@ -653,7 +667,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                   onClick={() => setReviewText('')}
                   className="text-xs font-bold text-slate-500 hover:text-rose-700 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  साफ़ करें
+                  {isEn ? 'Clear' : 'साफ़ करें'}
                 </button>
               )}
             </div>
@@ -670,7 +684,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
             />
             <div className="flex items-center justify-between text-xs text-slate-500 mt-1 tabular-nums">
               <span>{isEn ? 'Minimum 15 characters' : 'न्यूनतम 15 अक्षर आवश्यक'}</span>
-              <span>{reviewText.trim().length} अक्षर</span>
+              <span>{reviewText.trim().length} {isEn ? 'chars' : 'अक्षर'}</span>
             </div>
           </div>
         </div>
@@ -690,7 +704,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                 type="text"
                 value={parentName}
                 onChange={(e) => setParentName(e.target.value)}
-                placeholder="उदा. श्री मोहम्मद आसिफ / श्रीमती शायरा बानो"
+                placeholder={isEn ? 'e.g. Mr. Asif / Mrs. Shayra Bano' : 'उदा. श्री मोहम्मद आसिफ / श्रीमती शायरा बानो'}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-[#0c2340] focus:outline-none"
               />
             </div>
@@ -716,10 +730,10 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                   <i className={`fa-solid ${compressingPhoto ? 'fa-circle-notch fa-spin' : 'fa-camera'} text-blue-900`}></i>
                   <span>
                     {compressingPhoto
-                      ? 'प्रोसेसिंग...'
+                      ? isEn ? 'Processing...' : 'प्रोसेसिंग...'
                       : photoUrl
-                      ? 'फ़ोटो बदलें'
-                      : 'फ़ोटो अपलोड करें'}
+                      ? isEn ? 'Change Photo' : 'फ़ोटो बदलें'
+                      : isEn ? 'Upload Photo' : 'फ़ोटो अपलोड करें'}
                   </span>
                 </button>
 
@@ -736,12 +750,12 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                       onClick={() => setPhotoUrl('')}
                       className="text-xs font-bold text-rose-700 hover:text-rose-900 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      हटाएं
+                      {isEn ? 'Remove' : 'हटाएं'}
                     </button>
                   </div>
                 ) : studentPhoto ? (
                   <span className="text-xs text-slate-500">
-                    वैकल्पिक (न अपलोड करने पर नाम के अक्षर दिखेंगे)
+                    {isEn ? 'Optional (initials will appear if skipped)' : 'वैकल्पिक (न अपलोड करने पर नाम के अक्षर दिखेंगे)'}
                   </span>
                 ) : null}
               </div>
@@ -760,14 +774,14 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                 {isEn ? 'Permission for School Testimonials & Admission Poster' : 'प्रचार व मार्केटिंग सहमति (Marketing Consent)'}
               </strong>
               {isEn
-                ? `I allow ${useSchoolConfig().schoolDisplayName} to display my name, rating, and review on official school admission brochures, WhatsApp updates, and social media.`
-                : `मैं ${useSchoolConfig().schoolDisplayName} को मेरी समीक्षा और नाम को विद्यालय के आधिकारिक एडमिशन ब्रोशर, WhatsApp और सोशल मीडिया पर प्रकाशित करने की सहमति देता/देती हूँ।`}
+                ? `I allow ${schoolCfg.schoolDisplayName} to display my name, rating, and review on official school admission brochures, WhatsApp updates, and social media.`
+                : `मैं ${schoolCfg.schoolDisplayName} को मेरी समीक्षा और नाम को विद्यालय के आधिकारिक एडमिशन ब्रोशर, WhatsApp और सोशल मीडिया पर प्रकाशित करने की सहमति देता/देती हूँ।`}
             </span>
           </label>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <span className="text-xs text-slate-500">
-              आपका मोबाइल नंबर सार्वजनिक पोस्टर पर नहीं दिखाया जाता।
+              {isEn ? 'Your mobile number is never displayed publicly.' : 'आपका मोबाइल नंबर सार्वजनिक पोस्टर पर नहीं दिखाया जाता।'}
             </span>
             <button
               type="submit"
@@ -813,7 +827,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                       <>
                         <span className="text-slate-300" aria-hidden="true">·</span>
                         <span className="text-emerald-700 font-bold tabular-nums">
-                          {rev.yesCount ?? 0}/{rev.totalQuestions} हाँ ({rev.satisfactionPct ?? 100}% संतुष्ट)
+                          {rev.yesCount ?? 0}/{rev.totalQuestions} {isEn ? 'Yes' : 'हाँ'} ({rev.satisfactionPct ?? 100}% {isEn ? 'Satisfied' : 'संतुष्ट'})
                         </span>
                       </>
                     ) : null}
@@ -828,10 +842,10 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                     }`}
                   >
                     {rev.status === 'approved'
-                      ? '✓ स्वीकृत व प्रकाशित'
+                      ? isEn ? '✓ Approved & Published' : '✓ स्वीकृत व प्रकाशित'
                       : rev.status === 'hidden'
-                      ? 'निजी समीक्षा'
-                      : '⏳ प्रबंधन समीक्षाधीन'}
+                      ? isEn ? 'Private Review' : 'निजी समीक्षा'
+                      : isEn ? '⏳ Pending Approval' : '⏳ प्रबंधन समीक्षाधीन'}
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
@@ -854,7 +868,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
               {isEn ? 'Verified Parent Testimonials' : 'सम्मानित अभिभावकों के विश्वास संदेश'}
             </h5>
             <span className="text-xs font-bold text-slate-500 tabular-nums">
-              {approvedPublicReviews.length} प्रकाशित
+              {approvedPublicReviews.length} {isEn ? 'Published' : 'प्रकाशित'}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -870,7 +884,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                     </span>
                     <span className="font-semibold text-blue-800">
                       {rev.totalQuestions
-                        ? `${rev.yesCount ?? 0}/${rev.totalQuestions} हाँ · ${rev.category}`
+                        ? `${rev.yesCount ?? 0}/${rev.totalQuestions} ${isEn ? 'Yes' : 'हाँ'} · ${rev.category}`
                         : rev.category}
                     </span>
                   </div>
@@ -893,7 +907,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                   )}
                   <div className="min-w-0">
                     <div className="text-xs font-extrabold text-slate-900 truncate">
-                      {rev.parentName || (rev.fatherName ? `श्री ${rev.fatherName}` : 'अभिभावक')}
+                      {rev.parentName || (rev.fatherName ? (isEn ? rev.fatherName : `श्री ${rev.fatherName}`) : isEn ? 'Parent' : 'अभिभावक')}
                     </div>
                     <div className="text-xs text-slate-500 truncate">
                       {[rev.studentName, rev.className].filter(Boolean).join(' · ')}

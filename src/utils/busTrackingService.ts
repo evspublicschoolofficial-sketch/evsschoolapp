@@ -531,7 +531,7 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "Class_Sections", ["Class Sections", "ClassSections"], ["Section_Key", "Class_Key", "Section_Name", "Room_Number", "Class_Teacher_ID", "Class_Teacher_Name", "Subject_IDs_JSON", "Subject_Teachers_JSON"], added);
   ensureTabSafe_(ss, "Class_Timetable", ["Class Timetable", "ClassTimetable", "Timetable"], ["Slot_ID", "Session_ID", "Class_Key", "Section_Name", "Day", "Period_ID", "Subject_ID", "Subject_Name", "Teacher_ID", "Teacher_Name", "Room_Number"], added);
   ensureTabSafe_(ss, "Teacher_Substitutions", ["Teacher Substitutions", "Substitutions"], ["Sub_ID", "Session_ID", "Date", "Day", "Period_ID", "Period_Label", "Class_Key", "Section_Name", "Subject_Name", "Original_Teacher_ID", "Original_Teacher_Name", "Substitute_Teacher_ID", "Substitute_Teacher_Name", "Reason", "Created_At"], added);
-  ensureTabSafe_(ss, "Teacher_Period_Proposals", ["Teacher Period Proposals", "Period_Proposals", "TeacherProposals"], ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"], added);
+  ensureTabSafe_(ss, "Teacher_Period_Proposals", ["Teacher Period Proposals", "Period_Proposals", "TeacherProposals"], ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At", "Meta_JSON"], added);
   ensureTabSafe_(ss, "Teacher_Assignments", ["Teacher Assignments", "Manager_Teacher_Tasks", "TeacherTasks"], ["Assignment_ID", "Session_ID", "Title", "Description", "Category", "Priority", "Due_Date", "Due_Label", "Target_Teacher_IDs_JSON", "Created_By", "Created_At", "Is_Closed", "Submissions_JSON"], added);
   ensureTabSafe_(ss, "Fee_Promises", ["Fee Promises", "FeePromises", "Fee_Commitments"], ["Promise_ID", "Student_ID", "Student_Name", "Class", "Father_Name", "Parent_Mobile", "Total_Due_At_Promise", "Promised_Amount", "Promised_Date", "Notes", "Status", "Created_By", "Created_At", "Updated_At", "Fulfilled_At", "Last_Reminded_Date"], added);
   ensureTabSafe_(ss, "Student_Skill_Tags", ["Student Skill Tags", "Skill_Tags", "Student_Skills"], ["Tag_ID", "Student_ID", "Student_Name", "Class", "Tag_Type", "Subject", "Topic_Or_Skill", "Note", "Tagged_By", "Tagged_By_ID", "Created_At", "Updated_At"], added);
@@ -544,12 +544,17 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "FLN_Practice_Logs", ["FLN Practice Logs", "FLNPracticeLogs"], ["Log_ID", "Session_ID", "Date", "Class", "Subject", "Reading_Done", "Writing_Done", "Maths_Done", "Speaking_Done", "Note", "Logged_By", "Logged_By_ID", "Updated_At"], added);
   ensureTabSafe_(ss, "FLN_Weekly_Behavior", ["FLN Weekly Behavior", "FLNWeeklyBehavior"], ["Behavior_Week_ID", "Session_ID", "Week_Key", "Week_Label", "Student_ID", "Student_Name", "Class", "Rule_Punctual", "Rule_Cleanliness", "Rule_Respect", "Rule_Responsibility", "Rule_Safety", "Note", "Logged_By", "Logged_By_ID", "Updated_At"], added);
   ensureTabSafe_(ss, "FLN_Spot_Checks", ["FLN Spot Checks", "FLNSpotChecks"], ["Spot_ID", "Session_ID", "Date", "Class", "Teacher_Name", "Observed_RWM", "Bookless_Summary", "Weak_Skill_Noted", "Next_Step_Note", "Checked_By", "Checked_By_ID", "Updated_At", "Duration_Minutes"], added);
+  ensureTabSafe_(ss, "Gate_Passes", ["Gate Passes", "GatePasses", "Student_Gate_Passes"], ["Pass_ID", "Student_ID", "Student_Name", "Class", "Parent_Mobile", "Father_Name", "Pickup_Person_Name", "Pickup_Relation", "Pickup_Mobile", "Reason", "Request_Source", "Status", "OTP_Mode", "OTP_Delivery_Channel", "OTP_Code", "QR_Token", "Requested_At", "Requested_By_Name", "Requested_By_Role", "Approved_At", "Approved_By_Name", "Approved_By_Role", "OTP_Expires_At", "Exited_At", "Verified_By_Name", "Verified_By_Role", "Rejected_Reason", "Updated_At"], added);
   return added;
 }
 
 function setupAllRequiredSheetsSilently() {
   var ss = getSpreadsheet();
   if (!ss) return;
+  ensureTabSafe_(ss, "Users", ["Staff"], [
+    "User_ID", "Mobile_number", "Username", "Password", "Name",
+    "Designation", "Assigned_Class", "Last_AI_Run", "Assigned_Subjects", "Department", "Teacher_Photo"
+  ]);
   var feeSheet = findExistingSheet_(ss, ["Fee_Master", "FeeMaster", "Fee Master"]);
   if (!feeSheet) handleGetFeeMaster(ss);
   var notSheet = findExistingSheet_(ss, ["School_Notices", "Notices", "Notice"]);
@@ -574,6 +579,12 @@ function setupAllRequiredSheets() {
   }
 
   var created = [];
+
+  // 0. Users (Login & Staff accounts - headers only; existing Users/Staff tab is never modified)
+  ensureTabSafe_(ss, "Users", ["Staff"], [
+    "User_ID", "Mobile_number", "Username", "Password", "Name",
+    "Designation", "Assigned_Class", "Last_AI_Run", "Assigned_Subjects", "Department", "Teacher_Photo"
+  ], created);
 
   // 1. Fee_Master
   if (!findExistingSheet_(ss, ["Fee_Master", "FeeMaster", "Fee Master"])) {
@@ -922,9 +933,12 @@ function doGet(e) {
   if (action === "getFlnProgressData") {
     return handleGetFlnProgressData(ss);
   }
+  if (action === "getGatePasses") {
+    return handleGetGatePasses(ss);
+  }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "verifyUserLogin" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit" || action === "saveFlnAssessmentsBatch" || action === "saveFlnPracticeLog" || action === "saveFlnWeeklyBehaviorBatch" || action === "saveFlnSpotCheck") {
+  if (action === "verifyUserLogin" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit" || action === "saveFlnAssessmentsBatch" || action === "saveFlnPracticeLog" || action === "saveFlnWeeklyBehaviorBatch" || action === "saveFlnSpotCheck" || action === "saveGatePass") {
     return doPost(e);
   }
 
@@ -1862,6 +1876,11 @@ function doPost(e) {
     }
     if (action === "saveFlnSpotCheck") {
       return handleSaveFlnSpotCheck(ss, data);
+    }
+
+    // 24. HYBRID GATE PASS & OTP SYSTEM
+    if (action === "saveGatePass") {
+      return handleSaveGatePass(ss, data);
     }
 
     return ContentService.createTextOutput(JSON.stringify({
@@ -5458,7 +5477,8 @@ function handleGetAcademicsConfig(ss) {
         classTeacherId: String(r[4] || ""),
         classTeacherName: String(r[5] || ""),
         subjectIds: parseJsonSafe(r[6], []),
-        subjectTeachers: parseJsonSafe(r[7], {})
+        subjectTeachers: parseJsonSafe(r[7], {}),
+        subjectWeeklyPeriods: parseJsonSafe(r[8], {})
       });
     }
   }
@@ -5517,7 +5537,8 @@ function handleGetAcademicsConfig(ss) {
     for (var m = 1; m < propRows.length; m++) {
       var pr = propRows[m];
       if (!pr[0] && !pr[2]) continue;
-      teacherProposals.push({
+      var pMeta = pr.length >= 19 ? parseJsonSafe(pr[18], {}) : {};
+      var pObj = {
         id: String(pr[0] || ""),
         sessionId: String(pr[1] || "2026-27"),
         teacherId: String(pr[2] || ""),
@@ -5536,7 +5557,16 @@ function handleGetAcademicsConfig(ss) {
         submittedAt: formatToLocalIST_(pr[15], ""),
         verifiedBy: String(pr[16] || ""),
         verifiedAt: formatToLocalIST_(pr[17], "")
-      });
+      };
+      if (pMeta && typeof pMeta === "object") {
+        if (pMeta.proposalScope) pObj.proposalScope = pMeta.proposalScope;
+        if (pMeta.submittedById) pObj.submittedById = pMeta.submittedById;
+        if (pMeta.submittedByName) pObj.submittedByName = pMeta.submittedByName;
+        if (pMeta.classSubjectIds) pObj.classSubjectIds = pMeta.classSubjectIds;
+        if (pMeta.classSubjectTeachers) pObj.classSubjectTeachers = pMeta.classSubjectTeachers;
+        if (pMeta.classSubjectWeeklyPeriods) pObj.classSubjectWeeklyPeriods = pMeta.classSubjectWeeklyPeriods;
+      }
+      teacherProposals.push(pObj);
     }
   }
 
@@ -5618,7 +5648,7 @@ function handleSaveAcademicsConfig(ss, data) {
 
   // 2. Replace Class_Sections rows
   var secSheet = findExistingSheet_(ss, ["Class_Sections", "Class Sections", "ClassSections"]);
-  var secHeader = ["Section_Key", "Class_Key", "Section_Name", "Room_Number", "Class_Teacher_ID", "Class_Teacher_Name", "Subject_IDs_JSON", "Subject_Teachers_JSON"];
+  var secHeader = ["Section_Key", "Class_Key", "Section_Name", "Room_Number", "Class_Teacher_ID", "Class_Teacher_Name", "Subject_IDs_JSON", "Subject_Teachers_JSON", "Weekly_Periods_JSON"];
   secSheet.clearContents();
   secSheet.appendRow(secHeader);
   var sections = Array.isArray(cfg.sections) ? cfg.sections : [];
@@ -5632,7 +5662,8 @@ function handleSaveAcademicsConfig(ss, data) {
         String(s.classTeacherId || ""),
         String(s.classTeacherName || ""),
         JSON.stringify(Array.isArray(s.subjectIds) ? s.subjectIds : []),
-        JSON.stringify((s.subjectTeachers && typeof s.subjectTeachers === "object") ? s.subjectTeachers : {})
+        JSON.stringify((s.subjectTeachers && typeof s.subjectTeachers === "object") ? s.subjectTeachers : {}),
+        JSON.stringify((s.subjectWeeklyPeriods && typeof s.subjectWeeklyPeriods === "object") ? s.subjectWeeklyPeriods : {})
       ];
     });
     secSheet.getRange(2, 1, secRows.length, secHeader.length).setValues(secRows);
@@ -5706,7 +5737,7 @@ function handleSaveAcademicsConfig(ss, data) {
   // 4B. Merge & Update Teacher_Period_Proposals rows (never wipe concurrent teacher submissions)
   var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
   if (propSheet) {
-    var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"];
+    var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At", "Meta_JSON"];
     var existingPropMap = {};
     var existingPropOrder = [];
     if (propSheet.getLastRow() >= 2) {
@@ -5715,6 +5746,7 @@ function handleSaveAcademicsConfig(ss, data) {
         var pr = prevPropVals[ep];
         var epId = String(pr[0] || "").trim();
         if (!epId || delPropMap[epId]) continue;
+        var oldMeta = pr.length >= 19 ? parseJsonSafe(pr[18], {}) : {};
         existingPropOrder.push(epId);
         existingPropMap[epId] = {
           id: epId,
@@ -5734,7 +5766,13 @@ function handleSaveAcademicsConfig(ss, data) {
           managerNote: String(pr[14] || ""),
           submittedAt: formatToLocalIST_(pr[15], ""),
           verifiedBy: String(pr[16] || ""),
-          verifiedAt: formatToLocalIST_(pr[17], "")
+          verifiedAt: formatToLocalIST_(pr[17], ""),
+          proposalScope: oldMeta && oldMeta.proposalScope ? oldMeta.proposalScope : undefined,
+          submittedById: oldMeta && oldMeta.submittedById ? oldMeta.submittedById : undefined,
+          submittedByName: oldMeta && oldMeta.submittedByName ? oldMeta.submittedByName : undefined,
+          classSubjectIds: oldMeta && oldMeta.classSubjectIds ? oldMeta.classSubjectIds : undefined,
+          classSubjectTeachers: oldMeta && oldMeta.classSubjectTeachers ? oldMeta.classSubjectTeachers : undefined,
+          classSubjectWeeklyPeriods: oldMeta && oldMeta.classSubjectWeeklyPeriods ? oldMeta.classSubjectWeeklyPeriods : undefined
         };
       }
     }
@@ -5774,6 +5812,13 @@ function handleSaveAcademicsConfig(ss, data) {
     if (mergedPropOrder.length > 0) {
       var propRowsOut = mergedPropOrder.map(function(idKey) {
         var p = mergedPropMap[idKey];
+        var metaObj = {};
+        if (p.proposalScope) metaObj.proposalScope = p.proposalScope;
+        if (p.submittedById) metaObj.submittedById = p.submittedById;
+        if (p.submittedByName) metaObj.submittedByName = p.submittedByName;
+        if (p.classSubjectIds) metaObj.classSubjectIds = p.classSubjectIds;
+        if (p.classSubjectTeachers) metaObj.classSubjectTeachers = p.classSubjectTeachers;
+        if (p.classSubjectWeeklyPeriods) metaObj.classSubjectWeeklyPeriods = p.classSubjectWeeklyPeriods;
         return [
           String(p.id || ""),
           String(p.sessionId || "2026-27"),
@@ -5792,7 +5837,8 @@ function handleSaveAcademicsConfig(ss, data) {
           String(p.managerNote || ""),
           formatToLocalIST_(p.submittedAt, nowIst),
           String(p.verifiedBy || ""),
-          p.verifiedAt ? formatToLocalIST_(p.verifiedAt, "") : ""
+          p.verifiedAt ? formatToLocalIST_(p.verifiedAt, "") : "",
+          JSON.stringify(metaObj)
         ];
       });
       propSheet.getRange(2, 1, propRowsOut.length, propHeader.length).setValues(propRowsOut);
@@ -5968,7 +6014,7 @@ function handleSaveTeacherPeriodProposals(ss, data) {
   try {
   ensureFeatureBackupTabs(ss);
   var propSheet = findExistingSheet_(ss, ["Teacher_Period_Proposals", "Teacher Period Proposals", "Period_Proposals", "TeacherProposals"]);
-  var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At"];
+  var propHeader = ["Proposal_ID", "Session_ID", "Teacher_ID", "Teacher_Name", "Period_ID", "Period_Label", "Class_Keys_JSON", "Section_Name", "Subject_ID", "Subject_Name", "Days_JSON", "Room_Number", "Note", "Status", "Manager_Note", "Submitted_At", "Verified_By", "Verified_At", "Meta_JSON"];
   if (!propSheet) {
     propSheet = ss.insertSheet("Teacher_Period_Proposals");
     propSheet.appendRow(propHeader);
@@ -5977,6 +6023,9 @@ function handleSaveTeacherPeriodProposals(ss, data) {
   var sessionId = String(data.sessionId || "2026-27").trim();
   var teacherId = String(data.teacherId || "").trim();
   var teacherName = String(data.teacherName || "").trim();
+  var proposalScope = String(data.proposalScope || "self").trim() === "class_teacher" ? "class_teacher" : "self";
+  var targetClassKey = String(data.targetClassKey || "").trim().toLowerCase();
+  var targetSectionName = String(data.targetSectionName || "A").trim().toLowerCase() || "a";
   var incoming = data.proposals;
   if (typeof incoming === "string") {
     try { incoming = JSON.parse(incoming); } catch (e) { incoming = []; }
@@ -5993,18 +6042,41 @@ function handleSaveTeacherPeriodProposals(ss, data) {
     var rSess = String(row[1] || "").trim();
     var rTid = String(row[2] || "").trim().toLowerCase();
     var rName = String(row[3] || "").trim().toLowerCase();
-    if (rSess === sessionId && (rTid === tidLower || (!rTid && tNameLower && rName === tNameLower))) continue;
-    keptRows.push(row.slice(0, propHeader.length));
+    var rMeta = row.length >= 19 ? parseJsonSafe(row[18], {}) : {};
+    var rScope = (rMeta && rMeta.proposalScope === "class_teacher") ? "class_teacher" : "self";
+    if (rSess === sessionId) {
+      if (proposalScope === "class_teacher") {
+        if (rScope === "class_teacher") {
+          var rClasses = parseJsonSafe(row[6], []).map(function(c) { return String(c || "").trim().toLowerCase(); });
+          var rSec = String(row[7] || "A").trim().toLowerCase() || "a";
+          var rSubBy = (rMeta && rMeta.submittedById) ? String(rMeta.submittedById).trim().toLowerCase() : "";
+          var matchTarget = targetClassKey && rClasses.indexOf(targetClassKey) >= 0 && rSec === targetSectionName;
+          if (matchTarget && (!rSubBy || rSubBy === tidLower)) continue;
+        }
+      } else {
+        if (rScope !== "class_teacher" && (rTid === tidLower || (!rTid && tNameLower && rName === tNameLower))) continue;
+      }
+    }
+    var paddedRow = row.slice(0, propHeader.length);
+    while (paddedRow.length < propHeader.length) paddedRow.push("");
+    keptRows.push(paddedRow);
   }
 
   for (var j = 0; j < incoming.length; j++) {
     var p = incoming[j];
     if (!p) continue;
+    var rowMeta = {};
+    rowMeta.proposalScope = (p.proposalScope === "class_teacher" || proposalScope === "class_teacher") ? "class_teacher" : "self";
+    rowMeta.submittedById = String(p.submittedById || teacherId || "");
+    rowMeta.submittedByName = String(p.submittedByName || teacherName || "");
+    if (p.classSubjectIds) rowMeta.classSubjectIds = p.classSubjectIds;
+    if (p.classSubjectTeachers) rowMeta.classSubjectTeachers = p.classSubjectTeachers;
+    if (p.classSubjectWeeklyPeriods) rowMeta.classSubjectWeeklyPeriods = p.classSubjectWeeklyPeriods;
     keptRows.push([
       String(p.id || ("prop_" + j)),
       sessionId,
-      teacherId,
-      teacherName || String(p.teacherName || ""),
+      String(p.teacherId || teacherId),
+      String(p.teacherName || teacherName || ""),
       String(p.periodId || ""),
       String(p.periodLabel || ""),
       JSON.stringify(Array.isArray(p.classKeys) ? p.classKeys : []),
@@ -6018,7 +6090,8 @@ function handleSaveTeacherPeriodProposals(ss, data) {
       String(p.managerNote || ""),
       String(p.submittedAt || nowIst),
       String(p.verifiedBy || ""),
-      String(p.verifiedAt || "")
+      String(p.verifiedAt || ""),
+      JSON.stringify(rowMeta)
     ]);
   }
 
@@ -6976,6 +7049,97 @@ function handleSaveFlnSpotCheck(ss, data) {
   }
   sheet.appendRow(rowData);
   return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleGetGatePasses(ss) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Gate_Passes", "Gate Passes", "GatePasses", "Student_Gate_Passes"]);
+  var rows = sheet ? sheet.getDataRange().getValues() : [];
+  var list = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r[0] && !r[1]) continue;
+    list.push({
+      id: String(r[0] || "").trim(),
+      studentId: String(r[1] || "").trim(),
+      studentName: String(r[2] || "").trim(),
+      className: String(r[3] || "").trim(),
+      parentMobile: String(r[4] || "").trim(),
+      fatherName: String(r[5] || "").trim(),
+      pickupPersonName: String(r[6] || "").trim(),
+      pickupRelation: String(r[7] || "").trim(),
+      pickupMobile: String(r[8] || "").trim(),
+      reason: String(r[9] || "").trim(),
+      requestSource: String(r[10] || "parent").trim(),
+      status: String(r[11] || "pending").trim(),
+      otpModeUsed: String(r[12] || "free_hybrid").trim(),
+      otpDeliveryChannel: String(r[13] || "in_app").trim(),
+      otpCode: String(r[14] || "").trim(),
+      qrToken: String(r[15] || "").trim(),
+      requestedAt: String(r[16] || "").trim(),
+      requestedByName: String(r[17] || "").trim(),
+      requestedByRole: String(r[18] || "").trim(),
+      approvedAt: String(r[19] || "").trim(),
+      approvedByName: String(r[20] || "").trim(),
+      approvedByRole: String(r[21] || "").trim(),
+      otpExpiresAt: String(r[22] || "").trim(),
+      exitedAt: String(r[23] || "").trim(),
+      verifiedByName: String(r[24] || "").trim(),
+      verifiedByRole: String(r[25] || "").trim(),
+      rejectedReason: String(r[26] || "").trim(),
+      updatedAt: String(r[27] || "").trim()
+    });
+  }
+  return ContentService.createTextOutput(JSON.stringify({ status: "success", passes: list })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveGatePass(ss, data) {
+  ensureFeatureBackupTabs(ss);
+  var sheet = findExistingSheet_(ss, ["Gate_Passes", "Gate Passes", "GatePasses", "Student_Gate_Passes"]);
+  var rec = parseSafeJson_(data.gatePass || data.record, data);
+  if (!rec || !rec.id) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Missing gate pass ID" })).setMimeType(ContentService.MimeType.JSON);
+  }
+  var nowIst = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+  var rowData = [
+    String(rec.id),
+    String(rec.studentId || ""),
+    String(rec.studentName || ""),
+    String(rec.className || ""),
+    String(rec.parentMobile || ""),
+    String(rec.fatherName || ""),
+    String(rec.pickupPersonName || ""),
+    String(rec.pickupRelation || ""),
+    String(rec.pickupMobile || ""),
+    String(rec.reason || ""),
+    String(rec.requestSource || "parent"),
+    String(rec.status || "pending"),
+    String(rec.otpModeUsed || "free_hybrid"),
+    String(rec.otpDeliveryChannel || "in_app"),
+    String(rec.otpCode || ""),
+    String(rec.qrToken || ""),
+    String(rec.requestedAt || nowIst),
+    String(rec.requestedByName || ""),
+    String(rec.requestedByRole || ""),
+    String(rec.approvedAt || ""),
+    String(rec.approvedByName || ""),
+    String(rec.approvedByRole || ""),
+    String(rec.otpExpiresAt || ""),
+    String(rec.exitedAt || ""),
+    String(rec.verifiedByName || ""),
+    String(rec.verifiedByRole || ""),
+    String(rec.rejectedReason || ""),
+    String(rec.updatedAt || nowIst)
+  ];
+  var vals = sheet.getDataRange().getValues();
+  for (var i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || "").trim() === String(rec.id)) {
+      sheet.getRange(i + 1, 1, 1, rowData.length).setValues([rowData]);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", id: String(rec.id) })).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+  sheet.appendRow(rowData);
+  return ContentService.createTextOutput(JSON.stringify({ status: "success", id: String(rec.id) })).setMimeType(ContentService.MimeType.JSON);
 }
 `;
 

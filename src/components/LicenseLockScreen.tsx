@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { type SchoolLicenseState } from '../config/licenseConfig';
 import { type SchoolProfileConfig } from '../config/schoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface LicenseLockScreenProps {
   license: SchoolLicenseState;
@@ -20,6 +21,7 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
   schoolConfig,
   onRefresh,
 }) => {
+  const { bi } = useLanguage();
   const [refreshing, setRefreshing] = useState(false);
 
   const displaySchool = license.schoolName || schoolConfig.schoolDisplayName || schoolConfig.schoolName;
@@ -27,21 +29,33 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
   const isSuspended = license.lockReason === 'suspended';
 
   const heading = isExpired
-    ? 'ट्रायल / सब्सक्रिप्शन अवधि समाप्त'
+    ? bi('Trial / Subscription Period Expired', 'ट्रायल / सब्सक्रिप्शन अवधि समाप्त')
     : isSuspended
-    ? 'स्कूल एक्सेस अस्थायी रूप से रोका गया'
-    : 'स्कूल पोर्टल निष्क्रिय (Inactive)';
+    ? bi('School Access Temporarily Paused', 'स्कूल एक्सेस अस्थायी रूप से रोका गया')
+    : bi('School Portal Inactive', 'स्कूल पोर्टल निष्क्रिय (Inactive)');
 
   const defaultBody = isExpired
-    ? 'इस विद्यालय का निःशुल्क ट्रायल या वार्षिक लाइसेंस पूरा हो चुका है। पोर्टल को तुरंत पुनः सक्रिय करने के लिए अपने ऐप एडमिन से संपर्क करें।'
+    ? bi(
+        'The free trial or annual license for this school has ended. Please contact your app administrator to reactivate the portal immediately.',
+        'इस विद्यालय का निःशुल्क ट्रायल या वार्षिक लाइसेंस पूरा हो चुका है। पोर्टल को तुरंत पुनः सक्रिय करने के लिए अपने ऐप एडमिन से संपर्क करें।'
+      )
     : isSuspended
-    ? 'प्रशासनिक समीक्षा के कारण इस विद्यालय का पोर्टल अस्थायी रूप से रोका गया है। सहायता के लिए एडमिन से संपर्क करें।'
-    : 'मास्टर कंट्रोल पैनल से इस विद्यालय का स्टेटस अभी Inactive सेट है। सक्रिय होते ही सभी लॉगिन पहले की तरह खुल जाएंगे।';
+    ? bi(
+        'This school portal has been temporarily paused for administrative review. Please contact support for assistance.',
+        'प्रशासनिक समीक्षा के कारण इस विद्यालय का पोर्टल अस्थायी रूप से रोका गया है। सहायता के लिए एडमिन से संपर्क करें।'
+      )
+    : bi(
+        'This school status is currently set to Inactive in the Master Control panel. All logins will reopen automatically once activated.',
+        'मास्टर कंट्रोल पैनल से इस विद्यालय का स्टेटस अभी Inactive सेट है। सक्रिय होते ही सभी लॉगिन पहले की तरह खुल जाएंगे।'
+      );
 
   const waTarget = license.supportWhatsapp || license.supportPhone;
   const waHref = buildWhatsappUrl(
     waTarget,
-    `नमस्ते ${license.supportName || 'Admin'}, हमारे विद्यालय (${displaySchool}, School ID: ${license.schoolId}) का ऐप पोर्टल अनलॉक / रिन्यू कराना है।`
+    bi(
+      `Hello ${license.supportName || 'Admin'}, please unlock / renew the portal for our school (${displaySchool}, School ID: ${license.schoolId}).`,
+      `नमस्ते ${license.supportName || 'Admin'}, हमारे विद्यालय (${displaySchool}, School ID: ${license.schoolId}) का ऐप पोर्टल अनलॉक / रिन्यू कराना है।`
+    )
   );
   const telDigits = String(license.supportPhone || '').replace(/\D/g, '');
 
@@ -81,17 +95,17 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
           {/* Clean Unboxed Metadata Strip */}
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
             <div>
-              <div className="text-slate-500 font-medium">School ID</div>
+              <div className="text-slate-500 font-medium">{bi('School ID', 'स्कूल ID')}</div>
               <div className="font-extrabold text-slate-900 tabular-nums mt-0.5">{license.schoolId}</div>
             </div>
             <div>
-              <div className="text-slate-500 font-medium">प्लान · स्टेटस</div>
+              <div className="text-slate-500 font-medium">{bi('Plan · Status', 'प्लान · स्टेटस')}</div>
               <div className="font-extrabold text-slate-900 mt-0.5">
                 {license.plan} · {license.status}
               </div>
             </div>
             <div>
-              <div className="text-slate-500 font-medium">अंतिम तिथि</div>
+              <div className="text-slate-500 font-medium">{bi('Expiry Date', 'अंतिम तिथि')}</div>
               <div className="font-extrabold text-slate-900 tabular-nums mt-0.5">
                 {license.expiryDate || '—'}
               </div>
@@ -102,9 +116,14 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
           <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 flex items-start gap-3">
             <i className="fa-solid fa-shield-check text-emerald-700 text-base mt-0.5 shrink-0" aria-hidden="true"></i>
             <div className="text-xs text-emerald-950 leading-relaxed">
-              <strong className="block font-extrabold">आपका पूरा स्कूल डेटा 100% सुरक्षित है</strong>
+              <strong className="block font-extrabold">
+                {bi('Your School Data is 100% Safe', 'आपका पूरा स्कूल डेटा 100% सुरक्षित है')}
+              </strong>
               <span>
-                छात्रों, फीस रसीदों, होमवर्क और हाजिरी का सारा रिकॉर्ड आपके विद्यालय की अपनी Google Sheet में पूरी तरह सुरक्षित है। एक्सेस चालू होते ही सब कुछ तुरंत उपलब्ध हो जाएगा।
+                {bi(
+                  'All student records, fee receipts, homework, and attendance remain safely stored in your school’s own Google Sheet. Everything becomes available immediately upon reactivation.',
+                  'छात्रों, फीस रसीदों, होमवर्क और हाजिरी का सारा रिकॉर्ड आपके विद्यालय की अपनी Google Sheet में पूरी तरह सुरक्षित है। एक्सेस चालू होते ही सब कुछ तुरंत उपलब्ध हो जाएगा।'
+                )}
               </span>
             </div>
           </div>
@@ -119,7 +138,7 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
                 className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
               >
                 <i className="fa-brands fa-whatsapp text-base" aria-hidden="true"></i>
-                <span>एडमिन से WhatsApp पर बात करें</span>
+                <span>{bi('Chat with Admin on WhatsApp', 'एडमिन से WhatsApp पर बात करें')}</span>
               </a>
             )}
             {telDigits && (
@@ -128,7 +147,7 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
                 className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
               >
                 <i className="fa-solid fa-phone text-xs" aria-hidden="true"></i>
-                <span>कॉल करें</span>
+                <span>{bi('Call', 'कॉल करें')}</span>
               </a>
             )}
             <button
@@ -140,7 +159,11 @@ export const LicenseLockScreen: React.FC<LicenseLockScreenProps> = ({
               } min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0c2340] hover:bg-[#13315c] text-amber-300 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60`}
             >
               <i className={`fa-solid fa-rotate-right text-xs ${refreshing ? 'fa-spin' : ''}`} aria-hidden="true"></i>
-              <span>{refreshing ? 'जांचा जा रहा है...' : 'स्टेटस रीफ़्रेश करें'}</span>
+              <span>
+                {refreshing
+                  ? bi('Checking...', 'जांचा जा रहा है...')
+                  : bi('Refresh Status', 'स्टेटस रीफ़्रेश करें')}
+              </span>
             </button>
           </div>
         </div>

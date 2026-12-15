@@ -149,6 +149,10 @@ function ensureFeatureBackupTabs(ss) {
 function setupAllRequiredSheetsSilently() {
   var ss = getSpreadsheet();
   if (!ss) return;
+  ensureTabSafe_(ss, "Users", ["Staff"], [
+    "User_ID", "Mobile_number", "Username", "Password", "Name",
+    "Designation", "Assigned_Class", "Last_AI_Run", "Assigned_Subjects", "Department", "Teacher_Photo"
+  ]);
   var feeSheet = findExistingSheet_(ss, ["Fee_Master", "FeeMaster", "Fee Master"]);
   if (!feeSheet) handleGetFeeMaster(ss);
   var notSheet = findExistingSheet_(ss, ["School_Notices", "Notices", "Notice"]);
@@ -174,6 +178,12 @@ function setupAllRequiredSheets() {
   }
 
   var created = [];
+
+  // 0. Users (Login & Staff accounts - headers only; existing Users/Staff tab is never modified)
+  ensureTabSafe_(ss, "Users", ["Staff"], [
+    "User_ID", "Mobile_number", "Username", "Password", "Name",
+    "Designation", "Assigned_Class", "Last_AI_Run", "Assigned_Subjects", "Department", "Teacher_Photo"
+  ], created);
 
   // 1. Fee_Master
   if (!findExistingSheet_(ss, ["Fee_Master", "FeeMaster", "Fee Master"])) {

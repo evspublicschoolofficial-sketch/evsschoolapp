@@ -1,20 +1,32 @@
+import { getSchoolConfig } from '../config/schoolConfig';
+
 export type AppLanguage = 'en' | 'hi';
+
+const LANG_STORAGE_KEY = 'evs_school_lang';
+
+export const hasStoredLanguageChoice = (): boolean => {
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    return saved === 'hi' || saved === 'en';
+  } catch {
+    return false;
+  }
+};
 
 export const getStoredLanguage = (): AppLanguage => {
   try {
-    const saved = localStorage.getItem('evs_school_lang');
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
     if (saved === 'hi' || saved === 'en') return saved;
   } catch {}
-  return 'en'; // Default to English for English Medium School
+  const cfgDefault = getSchoolConfig().defaultLanguage;
+  return cfgDefault === 'hi' ? 'hi' : 'en';
 };
 
 export const setStoredLanguage = (lang: AppLanguage) => {
   try {
-    localStorage.setItem('evs_school_lang', lang);
+    localStorage.setItem(LANG_STORAGE_KEY, lang);
   } catch {}
 };
-
-import { getSchoolConfig } from '../config/schoolConfig';
 
 const _tlSchool = getSchoolConfig();
 
@@ -47,8 +59,9 @@ export const TRANSLATIONS = {
     chooseRoleLabel: 'Choose Your Portal Role:',
     parentRole: '👨‍👩‍👦 1. Parent / Guardian (Default)',
     teacherRole: '👩‍🏫 2. Faculty / Teacher',
-    managerRole: '👔 3. School Manager / Admin',
+    managerRole: '👔 3. School Manager / Principal',
     driverRole: '🚐 4. School Van Driver',
+    guardRole: '🛡️ 5. School Gatekeeper / Guard',
 
     // Parent Login & Portal
     parentLoginDesc: 'Parents can directly log in using their 10-digit registered mobile number to view homework, attendance, fees, and teacher remarks.',
@@ -188,8 +201,9 @@ export const TRANSLATIONS = {
     chooseRoleLabel: 'अपनी भूमिका का चयन करें:',
     parentRole: '👨‍👩‍👦 1. अभिभावक (Parent) — [डिफ़ॉल्ट]',
     teacherRole: '👩‍🏫 2. शिक्षक (Teacher)',
-    managerRole: '👔 3. स्कूल प्रबंधक (Manager / Admin)',
+    managerRole: '👔 3. प्रबंधक / प्रधानाचार्य (Manager / Principal)',
     driverRole: '🚐 4. वैन चालक (Van Driver)',
+    guardRole: '🛡️ 5. स्कूल गार्ड / गेटकीपर (Guard)',
 
     // Parent Login & Portal
     parentLoginDesc: 'अभिभावक केवल अपना रजिस्टर्ड 10-अंकीय फोन नंबर डालकर सीधे अपने बच्चे के पोर्टल में लॉगिन कर सकते हैं।',
@@ -262,12 +276,12 @@ export const TRANSLATIONS = {
     cardFeeCollections: 'कुल फीस संकलन',
     cardPendingDues: 'बकाया फीस (Dues)',
     cardTodayAttendance: 'आज की छात्र उपस्थिति',
-    managerTabStudents: 'All Students Records',
-    managerTabHomework: 'Homework Submissions',
-    managerTabBehavior: 'Behavior Logs',
-    managerTabFees: 'Fee Collection & Accounts',
-    managerTabUsers: 'Faculty & Staff Accounts',
-    managerTabVan: 'Live Van GPS Tracker',
+    managerTabStudents: 'सभी छात्र रिकॉर्ड्स',
+    managerTabHomework: 'होमवर्क सबमिशन',
+    managerTabBehavior: 'आचरण व उपस्थिति लॉग्स',
+    managerTabFees: 'फीस व अकाउंट्स',
+    managerTabUsers: 'स्टाफ व शिक्षक खाते',
+    managerTabVan: 'लाइव वैन GPS ट्रैकर',
     addStudentBtn: 'नया छात्र जोड़ें',
     collectFeeBtn: 'फीस जमा करें',
 

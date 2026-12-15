@@ -349,6 +349,7 @@ export interface ClassSectionConfig {
   classTeacherName?: string;
   subjectIds?: string[]; // assigned subject IDs for this class-section
   subjectTeachers?: Record<string, string>; // subjectId -> teacher User_ID
+  subjectWeeklyPeriods?: Record<string, number>; // subjectId -> target periods per week (Mon-Sat)
 }
 
 export interface PeriodSlot {
@@ -445,6 +446,12 @@ export interface TeacherPeriodProposal {
   submittedAt: string;
   verifiedBy?: string;
   verifiedAt?: string;
+  proposalScope?: 'self' | 'class_teacher';
+  submittedById?: string;
+  submittedByName?: string;
+  classSubjectIds?: string[];
+  classSubjectTeachers?: Record<string, string>;
+  classSubjectWeeklyPeriods?: Record<string, number>;
 }
 
 export type TeacherAssignmentCategory =

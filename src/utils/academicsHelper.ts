@@ -21,6 +21,7 @@ import { saveToPhoneMemory } from './phoneMemoryCache';
 import { realtimeSync } from './realtimeSync';
 import { getAppsScriptUrl } from './busTrackingService';
 import { directGetFromSheet, directPostToSheet, dualSyncWriteToSheet } from './sheetDirectSync';
+import { getStaffAuthHeaders } from './feeRecoveryHelper';
 
 export const ACADEMICS_CONFIG_STORAGE_KEY = 'evs_academics_config_v1';
 export const ACADEMICS_UPDATED_EVENT = 'evs-academics-updated';
@@ -341,6 +342,12 @@ export const normalizeTeacherProposals = (raw: any): TeacherPeriodProposal[] => 
     const statusRaw = String(item.status || 'pending').toLowerCase();
     const status: TeacherPeriodProposal['status'] =
       statusRaw === 'approved' ? 'approved' : statusRaw === 'rejected' ? 'rejected' : 'pending';
+    const proposalScope: 'self' | 'class_teacher' | undefined =
+      item.proposalScope === 'class_teacher'
+        ? 'class_teacher'
+        : item.proposalScope === 'self'
+        ? 'self'
+        : undefined;
     out.push({
       id,
       sessionId: String(item.sessionId || '2026-27').trim(),
@@ -360,6 +367,18 @@ export const normalizeTeacherProposals = (raw: any): TeacherPeriodProposal[] => 
       submittedAt: String(item.submittedAt || '').trim(),
       verifiedBy: item.verifiedBy ? String(item.verifiedBy).trim() : '',
       verifiedAt: item.verifiedAt ? String(item.verifiedAt).trim() : '',
+      ...(proposalScope ? { proposalScope } : {}),
+      ...(item.submittedById ? { submittedById: String(item.submittedById).trim() } : {}),
+      ...(item.submittedByName ? { submittedByName: String(item.submittedByName).trim() } : {}),
+      ...(Array.isArray(item.classSubjectIds)
+        ? { classSubjectIds: item.classSubjectIds.map((x: any) => String(x || '').trim()).filter(Boolean) }
+        : {}),
+      ...(item.classSubjectTeachers && typeof item.classSubjectTeachers === 'object'
+        ? { classSubjectTeachers: { ...item.classSubjectTeachers } }
+        : {}),
+      ...(item.classSubjectWeeklyPeriods && typeof item.classSubjectWeeklyPeriods === 'object'
+        ? { classSubjectWeeklyPeriods: { ...item.classSubjectWeeklyPeriods } }
+        : {}),
     });
   }
   return out;
@@ -550,14 +569,64 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
   return { sheetSynced: false, config: serverCfg || local };
 };
 
+export interface AcademicsSheetSyncStatus {
+  status: 'idle' | 'queued' | 'syncing' | 'synced' | 'error';
+  pendingCount: number;
+  lastSyncedAt?: string;
+  error?: string;
+}
+
+export const fetchAcademicsSheetSyncStatus = async (): Promise<AcademicsSheetSyncStatus | null> => {
+  try {
+    const res = await fetch('/api/academics-config/sync-status', {
+      credentials: 'include',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.sheetSyncState) return json.sheetSyncState;
+    }
+  } catch {}
+  return null;
+};
+
+export const flushAcademicsToSheetNow = async (): Promise<{
+  sheetSynced: boolean;
+  sheetError?: string;
+  sheetSyncState?: AcademicsSheetSyncStatus;
+}> => {
+  try {
+    const res = await fetch('/api/academics-config/flush', {
+      method: 'POST',
+      credentials: 'include',
+      headers: getStaffAuthHeaders(true),
+      body: JSON.stringify({ appsScriptUrl: (getAppsScriptUrl() || '').trim() }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return {
+        sheetSynced: Boolean(json?.sheetSynced),
+        sheetError: json?.sheetError,
+        sheetSyncState: json?.sheetSyncState,
+      };
+    }
+  } catch (e: any) {
+    return { sheetSynced: false, sheetError: e?.message || 'Flush failed' };
+  }
+  return { sheetSynced: false, sheetError: 'Server flush unavailable' };
+};
+
 export const saveAcademicsConfigToServer = async (
   nextConfig: AcademicsConfigSnapshot,
   updatedBy = 'Manager',
-  options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
+  options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
 ): Promise<{
   success: boolean;
   sheetSynced: boolean;
+  sheetQueued?: boolean;
   sheetError?: string;
+  sheetSyncState?: AcademicsSheetSyncStatus;
   config: AcademicsConfigSnapshot;
 }> => {
   const activeUrl = (getAppsScriptUrl() || '').trim();
@@ -574,6 +643,7 @@ export const saveAcademicsConfigToServer = async (
       config: payloadConfig,
       deletedAssignmentIds: options?.deletedAssignmentIds,
       deletedProposalIds: options?.deletedProposalIds,
+      immediateSync: options?.immediateSync === true,
     },
     directPayload: {
       action: 'saveAcademicsConfig',
@@ -582,6 +652,7 @@ export const saveAcademicsConfigToServer = async (
       deletedProposalIds: options?.deletedProposalIds,
     },
     overrideUrl: activeUrl,
+    extraHeaders: getStaffAuthHeaders(false),
   });
 
   const resolvedCfg = syncRes.data?.config
@@ -595,7 +666,9 @@ export const saveAcademicsConfigToServer = async (
   return {
     success: true,
     sheetSynced: syncRes.sheetSynced,
+    sheetQueued: Boolean(syncRes.data?.sheetQueued),
     sheetError: syncRes.sheetError,
+    sheetSyncState: syncRes.data?.sheetSyncState,
     config: resolvedCfg,
   };
 };
@@ -979,6 +1052,9 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
   teacherId: string;
   teacherName: string;
   proposals: TeacherPeriodProposal[];
+  proposalScope?: 'self' | 'class_teacher';
+  targetClassKey?: string;
+  targetSectionName?: string;
 }): Promise<{
   success: boolean;
   sheetSynced: boolean;
@@ -987,6 +1063,9 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
 }> => {
   const activeUrl = (getAppsScriptUrl() || '').trim();
   const normalizedList = normalizeTeacherProposals(params.proposals);
+  const scope: 'self' | 'class_teacher' = params.proposalScope === 'class_teacher' ? 'class_teacher' : 'self';
+  const targetClsLower = String(params.targetClassKey || '').trim().toLowerCase();
+  const targetSecLower = String(params.targetSectionName || 'A').trim().toLowerCase() || 'a';
 
   const syncRes = await dualSyncWriteToSheet({
     apiPath: '/api/teacher-period-proposals',
@@ -994,6 +1073,9 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
       sessionId: params.sessionId,
       teacherId: params.teacherId,
       teacherName: params.teacherName,
+      proposalScope: scope,
+      targetClassKey: params.targetClassKey || '',
+      targetSectionName: params.targetSectionName || 'A',
       proposals: normalizedList,
     },
     directPayload: {
@@ -1001,9 +1083,13 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
       sessionId: params.sessionId,
       teacherId: params.teacherId,
       teacherName: params.teacherName,
+      proposalScope: scope,
+      targetClassKey: params.targetClassKey || '',
+      targetSectionName: params.targetSectionName || 'A',
       proposals: normalizedList,
     },
     overrideUrl: activeUrl,
+    extraHeaders: getStaffAuthHeaders(false),
   });
 
   const localCurrent = loadLocalAcademicsConfig();
@@ -1011,6 +1097,17 @@ export const submitTeacherPeriodProposalsToServer = async (params: {
   const tNameLower = String(params.teacherName || '').trim().toLowerCase();
   const otherProposals = (localCurrent.teacherProposals || []).filter((p) => {
     if (p.sessionId !== params.sessionId) return true;
+    const pScope = p.proposalScope === 'class_teacher' ? 'class_teacher' : 'self';
+    if (scope === 'class_teacher') {
+      if (pScope !== 'class_teacher') return true;
+      const pSubId = String(p.submittedById || '').trim().toLowerCase();
+      const pClasses = (p.classKeys || []).map((c) => c.trim().toLowerCase());
+      const pSec = String(p.sectionName || 'A').trim().toLowerCase() || 'a';
+      const matchesTarget = targetClsLower && pClasses.includes(targetClsLower) && pSec === targetSecLower;
+      if (matchesTarget && (!pSubId || pSubId === tidLower)) return false;
+      return true;
+    }
+    if (pScope === 'class_teacher') return true;
     const pTid = String(p.teacherId || '').trim().toLowerCase();
     const pName = String(p.teacherName || '').trim().toLowerCase();
     if (tidLower && pTid === tidLower) return false;
@@ -1239,11 +1336,15 @@ export const applyTeacherProposalsToTimetableAndSections = (
     mergedMap.set(k, gen);
   }
 
-  // Sync Class_Sections subjectIds & subjectTeachers
+  // Sync Class_Sections subjectIds, subjectTeachers & optional classWeeklyTargets
   const nextSections = [...config.sections];
   for (const prop of approvedList) {
-    if (!prop.subjectId || !prop.teacherId) continue;
     const secName = String(prop.sectionName || 'A').trim() || 'A';
+    const hasBundleMeta =
+      Array.isArray(prop.classSubjectIds) ||
+      (prop.classSubjectTeachers && Object.keys(prop.classSubjectTeachers).length > 0) ||
+      (prop.classSubjectWeeklyPeriods && Object.keys(prop.classSubjectWeeklyPeriods).length > 0);
+    if ((!prop.subjectId || !prop.teacherId) && !hasBundleMeta) continue;
     for (const ck of prop.classKeys) {
       const idx = nextSections.findIndex(
         (s) =>
@@ -1253,25 +1354,47 @@ export const applyTeacherProposalsToTimetableAndSections = (
       if (idx >= 0) {
         const cur = nextSections[idx];
         const prevSubIds = Array.isArray(cur.subjectIds) ? cur.subjectIds : [];
-        const nextSubIds = prevSubIds.includes(prop.subjectId)
-          ? prevSubIds
-          : [...prevSubIds, prop.subjectId];
+        let nextSubIds = Array.isArray(prop.classSubjectIds) && prop.classSubjectIds.length > 0
+          ? Array.from(new Set(prop.classSubjectIds))
+          : [...prevSubIds];
+        if (prop.subjectId && !nextSubIds.includes(prop.subjectId)) {
+          nextSubIds = [...nextSubIds, prop.subjectId];
+        }
+        const nextTeacherMap: Record<string, string> = {
+          ...(cur.subjectTeachers || {}),
+          ...(prop.classSubjectTeachers || {}),
+          ...(prop.subjectId && prop.teacherId ? { [prop.subjectId]: prop.teacherId } : {}),
+        };
+        const nextWeeklyMap: Record<string, number> = {
+          ...(cur.subjectWeeklyPeriods || {}),
+          ...(prop.classSubjectWeeklyPeriods || {}),
+        };
         nextSections[idx] = {
           ...cur,
           subjectIds: nextSubIds,
-          subjectTeachers: {
-            ...(cur.subjectTeachers || {}),
-            [prop.subjectId]: prop.teacherId,
-          },
+          subjectTeachers: nextTeacherMap,
+          ...(Object.keys(nextWeeklyMap).length > 0 ? { subjectWeeklyPeriods: nextWeeklyMap } : {}),
         };
       } else {
+        const nextSubIds = Array.isArray(prop.classSubjectIds) && prop.classSubjectIds.length > 0
+          ? Array.from(new Set([...prop.classSubjectIds, ...(prop.subjectId ? [prop.subjectId] : [])]))
+          : prop.subjectId
+          ? [prop.subjectId]
+          : [];
+        const nextTeacherMap: Record<string, string> = {
+          ...(prop.classSubjectTeachers || {}),
+          ...(prop.subjectId && prop.teacherId ? { [prop.subjectId]: prop.teacherId } : {}),
+        };
         nextSections.push({
           id: `${ck}::${secName}`,
           classKey: ck,
           sectionName: secName,
           roomNumber: prop.roomNumber || '',
-          subjectIds: [prop.subjectId],
-          subjectTeachers: { [prop.subjectId]: prop.teacherId },
+          subjectIds: nextSubIds,
+          subjectTeachers: nextTeacherMap,
+          ...(prop.classSubjectWeeklyPeriods && Object.keys(prop.classSubjectWeeklyPeriods).length > 0
+            ? { subjectWeeklyPeriods: { ...prop.classSubjectWeeklyPeriods } }
+            : {}),
         });
       }
     }
@@ -1610,6 +1733,472 @@ export const scanTimetableConflicts = (
 
   return groups;
 };
+
+// =========================================================================
+// CLASS-WISE SUBJECT COVERAGE, AUTO-DETECT, WHOLE-SCHOOL COPY & AUTO-FILL
+// =========================================================================
+
+export const getDefaultWeeklyPeriodsForSubject = (subject: AcademicSubject): number => {
+  const label = `${subject.name || ''} ${subject.code || ''}`.toLowerCase();
+  if (/(computer|cmp|sanskrit|san\b)/i.test(label)) return 3;
+  if (subject.isElective || /(gk|moral|art|draw|pt|pe|conv|music|craft|lib)/i.test(label)) return 2;
+  return 6;
+};
+
+export const getSubjectTargetWeeklyPeriods = (
+  section: ClassSectionConfig | undefined,
+  subject: AcademicSubject
+): number => {
+  const raw = section?.subjectWeeklyPeriods?.[subject.id];
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+    return Math.min(18, Math.round(raw));
+  }
+  return getDefaultWeeklyPeriodsForSubject(subject);
+};
+
+export interface ClassSubjectCoverageItem {
+  subject: AcademicSubject;
+  targetPerWeek: number;
+  scheduledCount: number;
+  remaining: number;
+  assignedTeacherId: string;
+  assignedTeacherName: string;
+}
+
+export interface ClassSubjectCoverageSummary {
+  classKey: string;
+  sectionName: string;
+  items: ClassSubjectCoverageItem[];
+  unlistedScheduledNames: string[];
+  totalSubjectsCount: number;
+  totalTargetPeriods: number;
+  totalScheduledPeriods: number;
+  missingSubjectsCount: number;
+  missingPeriodsCount: number;
+  totalPossibleSlots: number;
+  emptySlotsCount: number;
+}
+
+export const computeClassSubjectCoverage = (params: {
+  config: AcademicsConfigSnapshot;
+  classKey: string;
+  sectionName: string;
+  teachers?: SchoolUser[];
+}): ClassSubjectCoverageSummary => {
+  const { config, classKey, sectionName, teachers = [] } = params;
+  const ckLower = classKey.trim().toLowerCase();
+  const secLower = sectionName.trim().toLowerCase();
+  const secCfg = config.sections.find(
+    (s) => s.classKey.trim().toLowerCase() === ckLower && s.sectionName.trim().toLowerCase() === secLower
+  );
+  const periodSet = getPeriodSetForClass(config, classKey);
+  const teachingSlots = periodSet.slots.filter((s) => !s.isBreak);
+  const totalPossibleSlots = teachingSlots.length * WEEKDAYS.length;
+
+  const classEntries = config.timetable.filter(
+    (e) =>
+      e.sessionId === config.activeSessionId &&
+      e.classKey.trim().toLowerCase() === ckLower &&
+      e.sectionName.trim().toLowerCase() === secLower
+  );
+
+  const assignedIds = Array.isArray(secCfg?.subjectIds) ? secCfg!.subjectIds! : [];
+  const items: ClassSubjectCoverageItem[] = [];
+  const matchedEntryIds = new Set<string>();
+
+  for (const sid of assignedIds) {
+    const subj = config.subjects.find((s) => s.id === sid);
+    if (!subj) continue;
+    const subNameLower = subj.name.trim().toLowerCase();
+    const matching = classEntries.filter(
+      (e) => e.subjectId === subj.id || e.subjectName.trim().toLowerCase() === subNameLower
+    );
+    matching.forEach((m) => matchedEntryIds.add(m.id));
+    const scheduledCount = matching.length;
+    const targetPerWeek = getSubjectTargetWeeklyPeriods(secCfg, subj);
+    const remaining = Math.max(0, targetPerWeek - scheduledCount);
+    const mappedTid = secCfg?.subjectTeachers?.[subj.id] || '';
+    const mappedTeacher = teachers.find(
+      (t) =>
+        String(t.User_ID || '').trim().toLowerCase() === mappedTid.trim().toLowerCase() ||
+        String(t.Username || '').trim().toLowerCase() === mappedTid.trim().toLowerCase()
+    );
+    items.push({
+      subject: subj,
+      targetPerWeek,
+      scheduledCount,
+      remaining,
+      assignedTeacherId: mappedTeacher?.User_ID || mappedTid,
+      assignedTeacherName: mappedTeacher?.Name || '',
+    });
+  }
+
+  const unlistedSet = new Set<string>();
+  classEntries.forEach((e) => {
+    if (!matchedEntryIds.has(e.id) && e.subjectName.trim()) {
+      unlistedSet.add(e.subjectName.trim());
+    }
+  });
+
+  const totalTargetPeriods = items.reduce((sum, it) => sum + it.targetPerWeek, 0);
+  const missingSubjectsCount = items.filter((it) => it.remaining > 0).length;
+  const missingPeriodsCount = items.reduce((sum, it) => sum + it.remaining, 0);
+
+  return {
+    classKey,
+    sectionName,
+    items,
+    unlistedScheduledNames: Array.from(unlistedSet),
+    totalSubjectsCount: items.length,
+    totalTargetPeriods,
+    totalScheduledPeriods: classEntries.length,
+    missingSubjectsCount,
+    missingPeriodsCount,
+    totalPossibleSlots,
+    emptySlotsCount: Math.max(0, totalPossibleSlots - classEntries.length),
+  };
+};
+
+export const detectClassSubjectsFromExistingData = (params: {
+  config: AcademicsConfigSnapshot;
+  allClassSectionTargets: Array<{ classKey: string; sectionName: string }>;
+}): {
+  nextSubjects: AcademicSubject[];
+  nextSections: ClassSectionConfig[];
+  addedLinks: number;
+  updatedClasses: number;
+} => {
+  const { config, allClassSectionTargets } = params;
+  let workingSubjects = [...config.subjects];
+  const nextSections: ClassSectionConfig[] = config.sections.map((s) => ({
+    ...s,
+    subjectIds: Array.isArray(s.subjectIds) ? [...s.subjectIds] : [],
+    subjectTeachers: { ...(s.subjectTeachers || {}) },
+    subjectWeeklyPeriods: { ...(s.subjectWeeklyPeriods || {}) },
+  }));
+
+  const findOrCreateSection = (classKey: string, sectionName: string): ClassSectionConfig => {
+    let found = nextSections.find(
+      (s) =>
+        s.classKey.trim().toLowerCase() === classKey.trim().toLowerCase() &&
+        s.sectionName.trim().toLowerCase() === sectionName.trim().toLowerCase()
+    );
+    if (!found) {
+      found = {
+        id: `${classKey}::${sectionName}`,
+        classKey,
+        sectionName,
+        subjectIds: [],
+        subjectTeachers: {},
+        subjectWeeklyPeriods: {},
+      };
+      nextSections.push(found);
+    }
+    return found;
+  };
+
+  allClassSectionTargets.forEach((t) => findOrCreateSection(t.classKey, t.sectionName));
+
+  let addedLinks = 0;
+  const touchedSections = new Set<string>();
+
+  const ensureSubjectForTarget = (
+    classKey: string,
+    sectionName: string,
+    subjectId: string,
+    subjectName: string,
+    teacherId?: string
+  ) => {
+    let subj = workingSubjects.find(
+      (s) =>
+        s.id === subjectId ||
+        (subjectName && s.name.trim().toLowerCase() === subjectName.trim().toLowerCase())
+    );
+    if (!subj && subjectName.trim()) {
+      const ensured = ensureCustomSubjectInList(workingSubjects, subjectName);
+      subj = ensured.subject;
+      workingSubjects = ensured.subjects;
+    }
+    if (!subj) return;
+
+    const sec = findOrCreateSection(classKey, sectionName);
+    sec.subjectIds = sec.subjectIds || [];
+    sec.subjectTeachers = sec.subjectTeachers || {};
+    sec.subjectWeeklyPeriods = sec.subjectWeeklyPeriods || {};
+
+    if (!sec.subjectIds.includes(subj.id)) {
+      sec.subjectIds.push(subj.id);
+      if (sec.subjectWeeklyPeriods[subj.id] === undefined) {
+        sec.subjectWeeklyPeriods[subj.id] = getDefaultWeeklyPeriodsForSubject(subj);
+      }
+      addedLinks++;
+      touchedSections.add(sec.id);
+    }
+    if (teacherId && !sec.subjectTeachers[subj.id]) {
+      sec.subjectTeachers[subj.id] = teacherId;
+    }
+  };
+
+  // 1. Scan active session timetable entries
+  config.timetable
+    .filter((e) => e.sessionId === config.activeSessionId)
+    .forEach((entry) => {
+      ensureSubjectForTarget(
+        entry.classKey,
+        entry.sectionName || 'A',
+        entry.subjectId,
+        entry.subjectName,
+        entry.teacherId
+      );
+    });
+
+  // 2. Scan active session teacher proposals (approved or pending)
+  (config.teacherProposals || [])
+    .filter((p) => p.sessionId === config.activeSessionId && p.status !== 'rejected')
+    .forEach((prop) => {
+      (prop.classKeys || []).forEach((ck) => {
+        ensureSubjectForTarget(
+          ck,
+          prop.sectionName || 'A',
+          prop.subjectId,
+          prop.subjectName,
+          prop.teacherId
+        );
+      });
+    });
+
+  return {
+    nextSubjects: workingSubjects,
+    nextSections,
+    addedLinks,
+    updatedClasses: touchedSections.size,
+  };
+};
+
+export const copySchoolDayTimetable = (params: {
+  config: AcademicsConfigSnapshot;
+  sourceDay: WeekdayKey;
+  targetDays: WeekdayKey[];
+  mode: 'fill_empty' | 'replace';
+}): { nextTimetable: TimetableEntry[]; copiedCount: number } => {
+  const { config, sourceDay, targetDays, mode } = params;
+  const cleanTargets = targetDays.filter((d) => d !== sourceDay);
+  if (cleanTargets.length === 0) {
+    return { nextTimetable: config.timetable, copiedCount: 0 };
+  }
+  const sourceEntries = config.timetable.filter(
+    (e) => e.sessionId === config.activeSessionId && e.day === sourceDay
+  );
+  if (sourceEntries.length === 0) {
+    return { nextTimetable: config.timetable, copiedCount: 0 };
+  }
+
+  let working =
+    mode === 'replace'
+      ? config.timetable.filter(
+          (e) => !(e.sessionId === config.activeSessionId && cleanTargets.includes(e.day))
+        )
+      : [...config.timetable];
+
+  let copiedCount = 0;
+  for (const targetDay of cleanTargets) {
+    for (const src of sourceEntries) {
+      const existsIdx = working.findIndex(
+        (e) =>
+          e.sessionId === config.activeSessionId &&
+          e.day === targetDay &&
+          e.periodId === src.periodId &&
+          e.classKey.trim().toLowerCase() === src.classKey.trim().toLowerCase() &&
+          e.sectionName.trim().toLowerCase() === src.sectionName.trim().toLowerCase()
+      );
+      if (existsIdx >= 0 && mode === 'fill_empty') continue;
+
+      const cloned: TimetableEntry = {
+        ...src,
+        id: `${config.activeSessionId}::${src.classKey}::${src.sectionName}::${targetDay}::${src.periodId}`,
+        day: targetDay,
+      };
+      if (existsIdx >= 0) {
+        working[existsIdx] = cloned;
+      } else {
+        working.push(cloned);
+      }
+      copiedCount++;
+    }
+  }
+
+  return { nextTimetable: working, copiedCount };
+};
+
+export const autoFillTimetableForSession = (params: {
+  config: AcademicsConfigSnapshot;
+  teachers: SchoolUser[];
+  allClassSectionTargets: Array<{ classKey: string; sectionName: string; label: string }>;
+}): {
+  nextTimetable: TimetableEntry[];
+  placedCount: number;
+  unplacedCount: number;
+  unplacedNotes: string[];
+} => {
+  const { config, teachers, allClassSectionTargets } = params;
+  const working = [...config.timetable];
+  const sessionId = config.activeSessionId;
+
+  interface NeedItem {
+    classKey: string;
+    sectionName: string;
+    classLabel: string;
+    subject: AcademicSubject;
+    teacherId: string;
+    teacherName: string;
+    remaining: number;
+    roomNumber: string;
+  }
+
+  const needs: NeedItem[] = [];
+  for (const target of allClassSectionTargets) {
+    const cov = computeClassSubjectCoverage({
+      config: { ...config, timetable: working },
+      classKey: target.classKey,
+      sectionName: target.sectionName,
+      teachers,
+    });
+    const secCfg = config.sections.find(
+      (s) =>
+        s.classKey.trim().toLowerCase() === target.classKey.trim().toLowerCase() &&
+        s.sectionName.trim().toLowerCase() === target.sectionName.trim().toLowerCase()
+    );
+    for (const item of cov.items) {
+      if (item.remaining <= 0) continue;
+      needs.push({
+        classKey: target.classKey,
+        sectionName: target.sectionName,
+        classLabel: target.label,
+        subject: item.subject,
+        teacherId: item.assignedTeacherId || '',
+        teacherName: item.assignedTeacherName || '',
+        remaining: item.remaining,
+        roomNumber: secCfg?.roomNumber || '',
+      });
+    }
+  }
+
+  // Place subjects that already have a dedicated teacher first so they aren't blocked by unassigned fills
+  needs.sort((a, b) => {
+    const aHasT = a.teacherId ? 0 : 1;
+    const bHasT = b.teacherId ? 0 : 1;
+    if (aHasT !== bHasT) return aHasT - bHasT;
+    return b.remaining - a.remaining;
+  });
+
+  let placedCount = 0;
+  let unplacedCount = 0;
+  const unplacedNotes: string[] = [];
+
+  for (const need of needs) {
+    const periodSet = getPeriodSetForClass(config, need.classKey);
+    const teachingSlots = periodSet.slots.filter((s) => !s.isBreak);
+    let left = need.remaining;
+
+    // Pass 1: Spread across days that don't yet have this subject
+    // Pass 2: Any remaining open day/slot if target > 6
+    for (let pass = 0; pass < 2 && left > 0; pass++) {
+      for (const day of WEEKDAYS) {
+        if (left <= 0) break;
+        const alreadyHasSubjectOnDay = working.some(
+          (e) =>
+            e.sessionId === sessionId &&
+            e.day === day &&
+            e.classKey.trim().toLowerCase() === need.classKey.trim().toLowerCase() &&
+            e.sectionName.trim().toLowerCase() === need.sectionName.trim().toLowerCase() &&
+            (e.subjectId === need.subject.id ||
+              e.subjectName.trim().toLowerCase() === need.subject.name.trim().toLowerCase())
+        );
+        if (pass === 0 && alreadyHasSubjectOnDay) continue;
+
+        for (const slot of teachingSlots) {
+          if (left <= 0) break;
+          const cellOccupied = working.some(
+            (e) =>
+              e.sessionId === sessionId &&
+              e.day === day &&
+              e.periodId === slot.id &&
+              e.classKey.trim().toLowerCase() === need.classKey.trim().toLowerCase() &&
+              e.sectionName.trim().toLowerCase() === need.sectionName.trim().toLowerCase()
+          );
+          if (cellOccupied) continue;
+
+          let chosenTeacherId = need.teacherId;
+          let chosenTeacherName = need.teacherName;
+
+          if (chosenTeacherId) {
+            const conflicts = findTeacherConflictsAtSlot(working, {
+              sessionId,
+              day,
+              periodId: slot.id,
+              teacherId: chosenTeacherId,
+              ignoreClassKey: need.classKey,
+              ignoreSectionName: need.sectionName,
+              subjectId: need.subject.id,
+              subjectName: need.subject.name,
+            });
+            if (conflicts.length > 0) continue;
+          } else {
+            // Find any free teacher (prefer one whose Assigned_Subjects mentions this subject)
+            const fb = findFreeAndBusyTeachersAtSlot(
+              working,
+              config.substitutions,
+              sessionId,
+              day,
+              slot.id,
+              getTodayDateString(),
+              teachers
+            );
+            const subLower = need.subject.name.trim().toLowerCase();
+            const preferred = fb.freeTeachers.find((t) =>
+              String(t.Assigned_Subjects || '').toLowerCase().includes(subLower)
+            );
+            const picked = preferred || fb.freeTeachers[0];
+            if (picked) {
+              chosenTeacherId = picked.User_ID;
+              chosenTeacherName = picked.Name;
+            }
+          }
+
+          working.push({
+            id: `${sessionId}::${need.classKey}::${need.sectionName}::${day}::${slot.id}`,
+            sessionId,
+            classKey: need.classKey,
+            sectionName: need.sectionName,
+            day,
+            periodId: slot.id,
+            subjectId: need.subject.id,
+            subjectName: need.subject.name,
+            teacherId: chosenTeacherId,
+            teacherName: chosenTeacherName || 'Unassigned',
+            roomNumber: need.roomNumber,
+          });
+          placedCount++;
+          left--;
+          if (pass === 0) break; // move to next day so subject spreads across week
+        }
+      }
+    }
+
+    if (left > 0) {
+      unplacedCount += left;
+      unplacedNotes.push(`${need.classLabel}: ${need.subject.name} (${left} स्लॉट नहीं मिला)`);
+    }
+  }
+
+  return {
+    nextTimetable: working,
+    placedCount,
+    unplacedCount,
+    unplacedNotes: unplacedNotes.slice(0, 8),
+  };
+};
+
 
 
 

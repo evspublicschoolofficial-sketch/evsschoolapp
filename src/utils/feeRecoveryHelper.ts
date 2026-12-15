@@ -96,7 +96,7 @@ export const getStaffAuthHeaders = (includeJson = false): Record<string, string>
 
 export const ensureStaffSessionToken = async (
   user: Partial<SchoolUser> | null | undefined,
-  portalType: 'manager' | 'teacher' | 'driver',
+  portalType: 'manager' | 'teacher' | 'driver' | 'guard',
   password?: string
 ): Promise<{
   token: string;

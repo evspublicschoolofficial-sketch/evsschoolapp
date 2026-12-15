@@ -57,6 +57,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
       `VITE_SCHOOL_PHONE="${form.schoolPhone}"`,
       `VITE_SCHOOL_UPI_NAME="${form.defaultPayeeName}"`,
       `VITE_PWA_SHORT_NAME="${form.pwaShortName}"`,
+      `VITE_DEFAULT_LANGUAGE="${form.defaultLanguage || 'en'}"`,
       `VITE_SCHOOL_LAT="${lat}"`,
       `VITE_SCHOOL_LNG="${lng}"`,
       `VITE_SCHOOL_RADIUS_METERS="${radius}"`,
@@ -445,6 +446,19 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     placeholder="अधिकतम 14 अक्षर"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                   />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">
+                    डिफ़ॉल्ट पोर्टल भाषा (Default Language on First Open)
+                  </label>
+                  <select
+                    value={form.defaultLanguage || 'en'}
+                    onChange={(e) => handleField('defaultLanguage', e.target.value === 'hi' ? 'hi' : 'en')}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold outline-none focus:border-blue-900"
+                  >
+                    <option value="en">English (Default for English Medium Schools)</option>
+                    <option value="hi">हिंदी (Hindi Default)</option>
+                  </select>
                 </div>
               </div>
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   ClassRankInfo,
   ComputedReportCardData,
@@ -25,6 +26,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
   classRankInfo,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { bi } = useLanguage();
   const [reportVariant, setReportVariant] = useState<'classic' | 'performance'>('classic');
   const [includeWeeklyInGraph, setIncludeWeeklyInGraph] = useState<boolean>(true);
   const isTeacherPtmMode = mode === 'teacher_ptm_view_only';
@@ -32,7 +34,10 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
   const [imgError, setImgError] = useState(false);
   const [screenShieldActive, setScreenShieldActive] = useState(false);
   const [shieldReason, setShieldReason] = useState(
-    'Display temporarily hidden to prevent screenshots, printing, or copying.'
+    bi(
+      'Display temporarily hidden to prevent screenshots, printing, or copying.',
+      'स्क्रीनशॉट, प्रिंट या कॉपी रोकने के लिए प्रदर्शन अस्थायी रूप से छिपाया गया है।'
+    )
   );
 
   useEffect(() => {
@@ -75,22 +80,22 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
               .catch(() => {});
           }
         } catch {}
-        triggerShield('प्रिंट, डाउनलोड या स्क्रीनशॉट शॉर्टकट प्रतिबंधित है। यह रिपोर्ट कार्ड केवल देखने के लिए है।');
+        triggerShield(bi('Printing, downloading, or screenshot shortcuts are restricted. This report card is view-only.', 'प्रिंट, डाउनलोड या स्क्रीनशॉट शॉर्टकट प्रतिबंधित है। यह रिपोर्ट कार्ड केवल देखने के लिए है।'));
       }
     };
 
     const handleBeforePrint = () => {
-      triggerShield('इस मोड से रिपोर्ट कार्ड प्रिंट या PDF सेव करना पूर्णतः प्रतिबंधित है।');
+      triggerShield(bi('Printing or saving PDF of this report card is strictly restricted in this mode.', 'इस मोड से रिपोर्ट कार्ड प्रिंट या PDF सेव करना पूर्णतः प्रतिबंधित है।'));
     };
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        triggerShield('स्क्रीन सुरक्षा सक्रिय: पेज दोबारा खोलने के बाद नीचे बटन दबाकर मार्कशीट देखें।');
+        triggerShield(bi('Screen protection active: Click the button below after returning to resume viewing.', 'स्क्रीन सुरक्षा सक्रिय: पेज दोबारा खोलने के बाद नीचे बटन दबाकर मार्कशीट देखें।'));
       }
     };
 
     const handleWindowBlur = () => {
-      triggerShield('स्क्रीन फोकस हटने / स्क्रीनशॉट प्रयास के कारण गोपनीयता शील्ड सक्रिय हो गई है।');
+      triggerShield(bi('Privacy shield activated due to focus loss or screenshot attempt.', 'स्क्रीन फोकस हटने / स्क्रीनशॉट प्रयास के कारण गोपनीयता शील्ड सक्रिय हो गई है।'));
     };
 
     window.addEventListener('keydown', handleKeyGuard, true);
@@ -141,9 +146,14 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
         <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl">
           <i className="fa-solid fa-hourglass-half"></i>
         </div>
-        <h3 className="text-base font-black text-amber-950">Report Card Under Manager Review</h3>
+        <h3 className="text-base font-black text-amber-950">
+          {bi('Report Card Under Manager Review', 'रिपोर्ट कार्ड प्रबंधक समीक्षाधीन')}
+        </h3>
         <p className="text-xs text-amber-800 font-medium max-w-md mx-auto">
-          प्रधानाचार्य / प्रबंधक द्वारा रिपोर्ट कार्ड कन्फर्म व जारी करने के बाद यहाँ व्यू-ओनली मोड में दिखेगा।
+          {bi(
+            'The report card will appear here in view-only mode once confirmed and published by the Principal / Manager.',
+            'प्रधानाचार्य / प्रबंधक द्वारा रिपोर्ट कार्ड कन्फर्म व जारी करने के बाद यहाँ व्यू-ओनली मोड में दिखेगा।'
+          )}
         </p>
       </div>
     );
@@ -243,7 +253,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
             }`}
           >
             <i className="fa-solid fa-table-list"></i>
-            <span>क्लासिक मार्कशीट (Portrait)</span>
+            <span>{bi('Classic Marksheet (Portrait)', 'क्लासिक मार्कशीट (Portrait)')}</span>
           </button>
           <button
             type="button"
@@ -255,7 +265,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
             }`}
           >
             <i className="fa-solid fa-chart-column text-sky-400"></i>
-            <span>ग्रोथ व तुलना रिपोर्ट (A4 Landscape)</span>
+            <span>{bi('Growth & Comparison Report', 'ग्रोथ व तुलना रिपोर्ट (A4 Landscape)')}</span>
           </button>
         </div>
 
@@ -267,7 +277,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
               onChange={(e) => setIncludeWeeklyInGraph(e.target.checked)}
               className="w-3.5 h-3.5 accent-indigo-700"
             />
-            <span>साप्ताहिक टेस्ट (WT Avg) साथ दिखाएँ</span>
+            <span>{bi('Include Weekly Tests (WT Avg)', 'साप्ताहिक टेस्ट (WT Avg) साथ दिखाएँ')}</span>
           </label>
         )}
       </div>
@@ -282,13 +292,13 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
             <div>
               <div className="text-xs font-black tracking-tight">
                 {isTeacherPtmMode
-                  ? `PTM सुरक्षित व्यू-ओनली मोड (Teacher: ${ptmViewerName || 'Staff'})`
-                  : 'सुरक्षित व्यू-ओनली रिपोर्ट कार्ड (View-Only Protected Mode)'}
+                  ? bi(`PTM Protected View-Only Mode (Teacher: ${ptmViewerName || 'Staff'})`, `PTM सुरक्षित व्यू-ओनली मोड (Teacher: ${ptmViewerName || 'Staff'})`)
+                  : bi('View-Only Protected Report Card', 'सुरक्षित व्यू-ओनली रिपोर्ट कार्ड (View-Only Protected Mode)')}
               </div>
               <div className="text-[11px] text-slate-300">
                 {isTeacherPtmMode
-                  ? 'अभिभावकों को PTM में दिखाने के लिए — प्रिंट, डाउनलोड, कॉपी व स्क्रीनशॉट पूर्णतः बंद हैं।'
-                  : 'इस पोर्टल पर मार्कशीट केवल देखी जा सकती है — डाउनलोड, प्रिंट व स्क्रीनशॉट बंद हैं।'}
+                  ? bi('For showing to parents during PTM — printing, downloading, copying, and screenshots are disabled.', 'अभिभावकों को PTM में दिखाने के लिए — प्रिंट, डाउनलोड, कॉपी व स्क्रीनशॉट पूर्णतः बंद हैं।')
+                  : bi('This report card can only be viewed here — downloading, printing, and screenshots are disabled.', 'इस पोर्टल पर मार्कशीट केवल देखी जा सकती है — डाउनलोड, प्रिंट व स्क्रीनशॉट बंद हैं।')}
               </div>
             </div>
           </div>
@@ -302,11 +312,11 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
       {isParentProtected && (
         <div className="parent-print-block-notice">
           <div>
-            <p className="text-xl font-black mb-2">🔒 {schoolCfg.schoolName} — प्रिंट व डाउनलोड प्रतिबंधित</p>
+            <p className="text-xl font-black mb-2">🔒 {schoolCfg.schoolName} — {bi('Printing & Download Restricted', 'प्रिंट व डाउनलोड प्रतिबंधित')}</p>
             <p className="text-sm font-semibold">
               {isTeacherPtmMode
-                ? 'टीचर पोर्टल से मार्कशीट प्रिंट या PDF डाउनलोड करना प्रतिबंधित है। केवल मैनेजर पोर्टल से प्रिंट किया जा सकता है।'
-                : 'पेरेंट पोर्टल से डिजिटल रिपोर्ट कार्ड का प्रिंट या PDF बनाना सुरक्षा नीति के तहत बंद है। आधिकारिक प्रिंट कॉपी के लिए विद्यालय कार्यालय से संपर्क करें।'}
+                ? bi('Printing or PDF download of marksheets is restricted from Teacher Portal. Only Manager Portal can print.', 'टीचर पोर्टल से मार्कशीट प्रिंट या PDF डाउनलोड करना प्रतिबंधित है। केवल मैनेजर पोर्टल से प्रिंट किया जा सकता है।')
+                : bi('Printing or saving PDF of digital report cards from Parent Portal is disabled under security policy. Contact the school office for an official printed copy.', 'पेरेंट पोर्टल से डिजिटल रिपोर्ट कार्ड का प्रिंट या PDF बनाना सुरक्षा नीति के तहत बंद है। आधिकारिक प्रिंट कॉपी के लिए विद्यालय कार्यालय से संपर्क करें।')}
             </p>
           </div>
         </div>
@@ -384,7 +394,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
             <div className="w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-300 flex items-center justify-center text-2xl mb-3">
               <i className="fa-solid fa-eye-slash"></i>
             </div>
-            <h4 className="text-base font-black mb-1">सुरक्षा शील्ड सक्रिय (Privacy Shield)</h4>
+            <h4 className="text-base font-black mb-1">{bi('Privacy Shield Active', 'सुरक्षा शील्ड सक्रिय (Privacy Shield)')}</h4>
             <p className="text-xs text-slate-300 max-w-sm mb-4 leading-relaxed">{shieldReason}</p>
             <button
               type="button"
@@ -392,7 +402,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
               className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow-lg transition-colors"
             >
               <i className="fa-solid fa-eye mr-1.5"></i>
-              वापस देखें (Resume View)
+              {bi('Resume View', 'वापस देखें (Resume View)')}
             </button>
           </div>
         )}

@@ -13,6 +13,7 @@ export interface SchoolProfileConfig {
   campusMapsUrl: string;
   defaultPayeeName: string;
   pwaShortName: string;
+  defaultLanguage?: 'en' | 'hi';
   defaultScriptUrl: string;
   cleanTemplate: boolean;
   ownerToolsEnabled?: boolean;
@@ -74,6 +75,8 @@ function buildEnvDefaults(): SchoolProfileConfig {
     readViteEnv('VITE_SCHOOL_MAPS_URL') || `https://www.google.com/maps?q=${campusLat},${campusLng}`;
   const defaultPayeeName = readViteEnv('VITE_SCHOOL_UPI_NAME') || schoolDisplayName;
   const pwaShortName = readViteEnv('VITE_PWA_SHORT_NAME') || `${schoolCode} School`;
+  const rawDefaultLang = readViteEnv('VITE_DEFAULT_LANGUAGE').toLowerCase();
+  const defaultLanguage: 'en' | 'hi' = rawDefaultLang === 'hi' ? 'hi' : 'en';
   const defaultScriptUrl = readViteEnv('VITE_APPS_SCRIPT_URL') || FALLBACK_EVS_SCRIPT_URL;
   const cleanTemplate = parseBoolEnv(readViteEnv('VITE_CLEAN_TEMPLATE'), schoolCode !== 'EVS');
   const apkAppName = readViteEnv('VITE_APK_APP_NAME') || `${schoolCode} Driver GPS`;
@@ -96,6 +99,7 @@ function buildEnvDefaults(): SchoolProfileConfig {
     campusMapsUrl,
     defaultPayeeName,
     pwaShortName,
+    defaultLanguage,
     defaultScriptUrl,
     cleanTemplate,
     ownerToolsEnabled: !cleanTemplate && schoolCode === 'EVS',
@@ -192,6 +196,10 @@ function mergeConfig(base: SchoolProfileConfig, ...patches: Partial<SchoolProfil
         typeof patch.pwaShortName === 'string' && patch.pwaShortName.trim()
           ? patch.pwaShortName.trim()
           : acc.pwaShortName,
+      defaultLanguage:
+        patch.defaultLanguage === 'hi' || patch.defaultLanguage === 'en'
+          ? patch.defaultLanguage
+          : acc.defaultLanguage,
       defaultScriptUrl:
         typeof patch.defaultScriptUrl === 'string' && patch.defaultScriptUrl.trim()
           ? patch.defaultScriptUrl.trim()

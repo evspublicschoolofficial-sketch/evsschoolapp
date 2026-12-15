@@ -351,6 +351,8 @@ const buildServerSchoolProfileFromEnv = () => {
   const pwaShortName =
     readServerEnv('PWA_SHORT_NAME', 'VITE_PWA_SHORT_NAME') ||
     (SERVER_SCHOOL_CODE === 'EVS' ? 'EVS School' : `${SERVER_SCHOOL_CODE} School`);
+  const rawDefaultLang = readServerEnv('DEFAULT_LANGUAGE', 'VITE_DEFAULT_LANGUAGE').toLowerCase();
+  const defaultLanguage: 'en' | 'hi' = rawDefaultLang === 'hi' ? 'hi' : 'en';
   const apkAppName =
     readServerEnv('APK_APP_NAME', 'VITE_APK_APP_NAME') || `${SERVER_SCHOOL_CODE} Driver GPS`;
   const apkPackageId =
@@ -374,6 +376,7 @@ const buildServerSchoolProfileFromEnv = () => {
     campusMapsUrl,
     defaultPayeeName,
     pwaShortName,
+    defaultLanguage,
     defaultScriptUrl: DEFAULT_APPS_SCRIPT_URL,
     cleanTemplate: IS_CLEAN_TEMPLATE_SERVER,
     ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED,
@@ -882,7 +885,7 @@ function signStaffSessionToken(payload: {
   name: string;
   designation: string;
   assignedClass: string;
-  portalType: 'manager' | 'teacher' | 'driver';
+  portalType: 'manager' | 'teacher' | 'driver' | 'guard';
   exp: number;
 }): string {
   const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -897,7 +900,7 @@ function verifyStaffSessionToken(req: express.Request): {
   name: string;
   designation: string;
   assignedClass: string;
-  portalType: 'manager' | 'teacher' | 'driver';
+  portalType: 'manager' | 'teacher' | 'driver' | 'guard';
   effectiveRole: 'admin' | 'fee_incharge' | 'class_teacher' | 'none';
 } | null {
   try {
@@ -916,14 +919,16 @@ function verifyStaffSessionToken(req: express.Request): {
     if (!decoded || !decoded.exp || Date.now() > Number(decoded.exp)) {
       return null;
     }
-    const portalType: 'manager' | 'teacher' | 'driver' =
+    const portalType: 'manager' | 'teacher' | 'driver' | 'guard' =
       decoded.portalType === 'manager'
         ? 'manager'
         : decoded.portalType === 'driver'
         ? 'driver'
+        : decoded.portalType === 'guard'
+        ? 'guard'
         : 'teacher';
     const effectiveRole =
-      portalType === 'driver'
+      portalType === 'driver' || portalType === 'guard'
         ? 'none'
         : resolveEffectiveRecoveryRoleServer({
             userId: decoded.userId,
@@ -3159,6 +3164,10 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       campusMapsUrl: String(body?.campusMapsUrl || current.campusMapsUrl).trim(),
       defaultPayeeName: String(body?.defaultPayeeName || current.defaultPayeeName).trim(),
       pwaShortName: String(body?.pwaShortName || current.pwaShortName).trim(),
+      defaultLanguage:
+        body?.defaultLanguage === 'hi' || body?.defaultLanguage === 'en'
+          ? body.defaultLanguage
+          : current.defaultLanguage,
       defaultScriptUrl: SERVER_OWNER_TOOLS_ENABLED
         ? String(body?.defaultScriptUrl || current.defaultScriptUrl).trim()
         : current.defaultScriptUrl,
@@ -6943,26 +6952,30 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     ]);
     const teacherProposals = propRows
       .filter((pr) => pr[0] || pr[2])
-      .map((pr) => ({
-        id: String(pr[0] || ''),
-        sessionId: String(pr[1] || '2026-27'),
-        teacherId: String(pr[2] || ''),
-        teacherName: String(pr[3] || ''),
-        periodId: String(pr[4] || ''),
-        periodLabel: String(pr[5] || ''),
-        classKeys: safeJson(pr[6], []),
-        sectionName: String(pr[7] || 'A'),
-        subjectId: String(pr[8] || ''),
-        subjectName: String(pr[9] || ''),
-        days: safeJson(pr[10], ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
-        roomNumber: String(pr[11] || ''),
-        note: String(pr[12] || ''),
-        status: String(pr[13] || 'pending'),
-        managerNote: String(pr[14] || ''),
-        submittedAt: String(pr[15] || ''),
-        verifiedBy: String(pr[16] || ''),
-        verifiedAt: String(pr[17] || ''),
-      }));
+      .map((pr) => {
+        const meta = safeJson(pr[18], {}) as any;
+        return {
+          id: String(pr[0] || ''),
+          sessionId: String(pr[1] || '2026-27'),
+          teacherId: String(pr[2] || ''),
+          teacherName: String(pr[3] || ''),
+          periodId: String(pr[4] || ''),
+          periodLabel: String(pr[5] || ''),
+          classKeys: safeJson(pr[6], []),
+          sectionName: String(pr[7] || 'A'),
+          subjectId: String(pr[8] || ''),
+          subjectName: String(pr[9] || ''),
+          days: safeJson(pr[10], ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
+          roomNumber: String(pr[11] || ''),
+          note: String(pr[12] || ''),
+          status: String(pr[13] || 'pending'),
+          managerNote: String(pr[14] || ''),
+          submittedAt: String(pr[15] || ''),
+          verifiedBy: String(pr[16] || ''),
+          verifiedAt: String(pr[17] || ''),
+          ...(meta && typeof meta === 'object' ? meta : {}),
+        };
+      });
     const teacherAssignments = assignRows
       .filter((ar) => ar[0] || ar[2])
       .map((ar) => ({
@@ -7051,21 +7064,149 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     }
   }
 
+  let academicsSheetSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let academicsSheetSyncInFlight = false;
+  let academicsPendingSyncAgain = false;
+  let academicsLastSyncTargetUrl = '';
+  const academicsPendingDelAssignments = new Set<string>();
+  const academicsPendingDelProposals = new Set<string>();
+  let academicsSheetSyncState: {
+    status: 'idle' | 'queued' | 'syncing' | 'synced' | 'error';
+    pendingCount: number;
+    lastSyncedAt?: string;
+    error?: string;
+  } = { status: 'idle', pendingCount: 0 };
+
+  async function flushAcademicsToGoogleSheet(overrideUrl?: string): Promise<{ ok: boolean; error?: string }> {
+    if (academicsSheetSyncTimer) {
+      clearTimeout(academicsSheetSyncTimer);
+      academicsSheetSyncTimer = null;
+    }
+    if (!academicsConfigStore) return { ok: true };
+    if (academicsSheetSyncInFlight) {
+      academicsPendingSyncAgain = true;
+      return { ok: true };
+    }
+    academicsSheetSyncInFlight = true;
+    const delA = Array.from(academicsPendingDelAssignments);
+    const delP = Array.from(academicsPendingDelProposals);
+    academicsPendingDelAssignments.clear();
+    academicsPendingDelProposals.clear();
+    const targetUrl = overrideUrl || academicsLastSyncTargetUrl || undefined;
+    academicsSheetSyncState = {
+      ...academicsSheetSyncState,
+      status: 'syncing',
+      error: undefined,
+    };
+    try {
+      const gasResult = await forwardToGoogleAppsScript({
+        action: 'saveAcademicsConfig',
+        config: academicsConfigStore,
+        deletedAssignmentIds: delA,
+        deletedProposalIds: delP,
+        appsScriptUrl: targetUrl,
+      });
+      if (gasResult.ok) {
+        academicsSheetSyncState = {
+          status: 'synced',
+          pendingCount: 0,
+          lastSyncedAt: getLocalTimestampIST(),
+        };
+      } else {
+        academicsSheetSyncState = {
+          status: 'error',
+          pendingCount: 0,
+          error: gasResult.error || 'Google Sheet sync failed',
+        };
+      }
+      return { ok: gasResult.ok, error: gasResult.error };
+    } catch (e: any) {
+      const msg = e?.message || 'Google Sheet sync error';
+      academicsSheetSyncState = { status: 'error', pendingCount: 0, error: msg };
+      return { ok: false, error: msg };
+    } finally {
+      academicsSheetSyncInFlight = false;
+      if (academicsPendingSyncAgain) {
+        academicsPendingSyncAgain = false;
+        scheduleAcademicsBackgroundSheetSync(targetUrl);
+      }
+    }
+  }
+
+  function scheduleAcademicsBackgroundSheetSync(
+    targetUrl?: string,
+    delAssignments: string[] = [],
+    delProposals: string[] = []
+  ) {
+    if (targetUrl) academicsLastSyncTargetUrl = targetUrl;
+    delAssignments.forEach((id) => academicsPendingDelAssignments.add(id));
+    delProposals.forEach((id) => academicsPendingDelProposals.add(id));
+    academicsSheetSyncState = {
+      ...academicsSheetSyncState,
+      status: 'queued',
+      pendingCount: (academicsSheetSyncState.pendingCount || 0) + 1,
+      error: undefined,
+    };
+    if (academicsSheetSyncTimer) {
+      clearTimeout(academicsSheetSyncTimer);
+    }
+    academicsSheetSyncTimer = setTimeout(() => {
+      flushAcademicsToGoogleSheet(academicsLastSyncTargetUrl || undefined).catch(() => {});
+    }, 1500);
+  }
+
+  app.get('/api/academics-config/sync-status', (_req, res) => {
+    return res.json({ success: true, sheetSyncState: academicsSheetSyncState });
+  });
+
+  app.post('/api/academics-config/flush', async (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    const staff = verifyStaffSessionToken(req);
+    if (!staff || !['manager', 'teacher'].includes(staff.portalType)) {
+      return res.status(403).json({ success: false, error: 'Unauthorized' });
+    }
+    const targetUrl = resolveTargetAppsScriptUrl(req);
+    const result = await flushAcademicsToGoogleSheet(targetUrl);
+    return res.json({
+      success: true,
+      sheetSynced: result.ok,
+      sheetError: result.error,
+      sheetSyncState: academicsSheetSyncState,
+    });
+  });
+
   app.get('/api/academics-config', async (req, res) => {
     const force = req.query.fresh === '1' || req.query.refresh === '1';
     const targetUrl = resolveTargetAppsScriptUrl(req);
-    const sheetSynced = await syncAcademicsConfigFromGoogleSheet(force, targetUrl);
+    const hasPendingBackgroundWrite =
+      academicsSheetSyncState.status === 'queued' || academicsSheetSyncState.status === 'syncing';
+    const sheetSynced =
+      hasPendingBackgroundWrite && !force
+        ? false
+        : await syncAcademicsConfigFromGoogleSheet(force, targetUrl);
     return res.json({
       success: true,
       sheetSynced,
+      sheetSyncState: academicsSheetSyncState,
       config: academicsConfigStore,
     });
   });
 
   app.post('/api/academics-config', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || !['manager', 'teacher'].includes(staff.portalType)) {
+        return res.status(403).json({ success: false, error: 'Academics अपडेट करने के लिए Staff लॉगिन आवश्यक है।' });
+      }
+
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const incoming = req.body?.config || req.body || {};
+      const immediateSync = req.body?.immediateSync === true;
       const delAssignments = Array.isArray(req.body?.deletedAssignmentIds)
         ? req.body.deletedAssignmentIds.map((id: any) => String(id || '').trim()).filter(Boolean)
         : [];
@@ -7075,7 +7216,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       delAssignments.forEach((id: string) => deletedAssignmentIdsSet.add(id));
       delProposals.forEach((id: string) => deletedProposalIdsSet.add(id));
 
-      if (!academicsConfigStore || Date.now() - lastAcademicsSheetSync > 5000) {
+      // Only pull from Sheet first on cold start (never add 5-10s delay on every cell edit!)
+      if (!academicsConfigStore) {
         await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
       }
 
@@ -7103,14 +7245,6 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       };
       saveAcademicsConfigCache();
 
-      const gasResult = await forwardToGoogleAppsScript({
-        action: 'saveAcademicsConfig',
-        config: academicsConfigStore,
-        deletedAssignmentIds: delAssignments,
-        deletedProposalIds: delProposals,
-        appsScriptUrl: targetUrl,
-      });
-
       const broadcastMsg = JSON.stringify({
         type: 'APP_DATA_UPDATED',
         entity: 'academics',
@@ -7121,10 +7255,24 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
       }
 
+      if (immediateSync) {
+        const gasResult = await flushAcademicsToGoogleSheet(targetUrl);
+        return res.json({
+          success: true,
+          sheetSynced: gasResult.ok,
+          sheetError: gasResult.ok ? undefined : gasResult.error,
+          sheetSyncState: academicsSheetSyncState,
+          config: academicsConfigStore,
+        });
+      }
+
+      // Queue batched background write to Google Sheet so timetable add/edit/delete responds in <15ms
+      scheduleAcademicsBackgroundSheetSync(targetUrl, delAssignments, delProposals);
       return res.json({
         success: true,
-        sheetSynced: gasResult.ok,
-        sheetError: gasResult.ok ? undefined : gasResult.error,
+        sheetSynced: true,
+        sheetQueued: true,
+        sheetSyncState: academicsSheetSyncState,
         config: academicsConfigStore,
       });
     } catch (err: any) {
@@ -7134,17 +7282,29 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
   app.post('/api/teacher-period-proposals', async (req, res) => {
     try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || !['manager', 'teacher'].includes(staff.portalType)) {
+        return res.status(403).json({ success: false, error: 'प्रस्ताव भेजने के लिए Staff लॉगिन आवश्यक है।' });
+      }
+
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const sessionId = String(req.body?.sessionId || academicsConfigStore?.activeSessionId || '2026-27').trim();
       const teacherId = String(req.body?.teacherId || '').trim();
       const teacherName = String(req.body?.teacherName || '').trim();
+      const proposalScope: 'self' | 'class_teacher' =
+        req.body?.proposalScope === 'class_teacher' ? 'class_teacher' : 'self';
+      const targetClassKey = String(req.body?.targetClassKey || '').trim();
+      const targetSectionName = String(req.body?.targetSectionName || 'A').trim() || 'A';
       const incomingProposals = Array.isArray(req.body?.proposals) ? req.body.proposals : [];
 
       if (!teacherId) {
         return res.status(400).json({ success: false, error: 'teacherId is required' });
       }
 
-      if (!academicsConfigStore || typeof academicsConfigStore !== 'object' || Date.now() - lastAcademicsSheetSync > 5000) {
+      if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
         await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
       }
       if (!academicsConfigStore || typeof academicsConfigStore !== 'object') {
@@ -7153,11 +7313,26 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
       const tidLower = teacherId.toLowerCase();
       const tNameLower = teacherName.toLowerCase();
+      const targetClsLower = targetClassKey.toLowerCase();
+      const targetSecLower = targetSectionName.toLowerCase();
       const existingAll = Array.isArray(academicsConfigStore.teacherProposals)
         ? academicsConfigStore.teacherProposals
         : [];
       const preservedOthers = existingAll.filter((p: any) => {
         if (String(p?.sessionId || '').trim() !== sessionId) return true;
+        const pScope = p?.proposalScope === 'class_teacher' ? 'class_teacher' : 'self';
+        if (proposalScope === 'class_teacher') {
+          if (pScope !== 'class_teacher') return true;
+          const pSubId = String(p?.submittedById || '').trim().toLowerCase();
+          const pClasses = Array.isArray(p?.classKeys) ? p.classKeys.map((c: any) => String(c || '').trim().toLowerCase()) : [];
+          const pSec = String(p?.sectionName || 'A').trim().toLowerCase() || 'a';
+          const matchesTarget = targetClsLower && pClasses.includes(targetClsLower) && pSec === targetSecLower;
+          const matchesSender = pSubId && pSubId === tidLower;
+          if (matchesTarget && (matchesSender || !pSubId)) return false;
+          return true;
+        }
+        // Self-period submission: keep class_teacher proposals and other teachers' self proposals
+        if (pScope === 'class_teacher') return true;
         const pTid = String(p?.teacherId || '').trim().toLowerCase();
         const pName = String(p?.teacherName || '').trim().toLowerCase();
         if (pTid === tidLower) return false;
@@ -7171,8 +7346,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         return {
           ...p,
           sessionId,
-          teacherId,
-          teacherName: teacherName || String(p?.teacherName || '').trim(),
+          teacherId: String(p?.teacherId || teacherId).trim(),
+          teacherName: String(p?.teacherName || teacherName).trim(),
+          proposalScope: p?.proposalScope === 'class_teacher' ? 'class_teacher' : proposalScope,
+          submittedById: String(p?.submittedById || teacherId).trim(),
+          submittedByName: String(p?.submittedByName || teacherName).trim(),
           submittedAt: String(p?.submittedAt || getLocalTimestampIST()),
         };
       });
@@ -7189,6 +7367,9 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         sessionId,
         teacherId,
         teacherName,
+        proposalScope,
+        targetClassKey,
+        targetSectionName,
         proposals: sanitizedIncoming,
         appsScriptUrl: targetUrl,
       });
@@ -7464,6 +7645,57 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       title: `🤝 स्कूल फीस वादा रिमाइंडर (${promiseItem.studentName})`,
       body: `आज (${dtDisplay}) आपने ₹${amtFmt} स्कूल फीस जमा करने का वादा किया था। कृपया अभी UPI से या स्कूल कार्यालय में जमा करें।`,
       tag: `fee-promise-${promiseItem.id}-${dtDisplay}`,
+      url: '/',
+    });
+
+    let sentCount = 0;
+    const staleEndpoints = new Set<string>();
+    const webpush = await getWebPush();
+    for (const entry of matchingSubs) {
+      try {
+        await webpush.sendNotification(entry.subscription, payload);
+        sentCount++;
+      } catch (err: any) {
+        if (err?.statusCode === 410 || err?.statusCode === 404) {
+          staleEndpoints.add(entry.endpoint);
+        }
+      }
+    }
+    if (staleEndpoints.size > 0) {
+      pushSubscriptionsStore = pushSubscriptionsStore.filter((s) => !staleEndpoints.has(s.endpoint));
+      savePushSubscriptionsCache();
+    }
+    return sentCount;
+  }
+
+  async function dispatchGatePassPushToStudent(params: {
+    studentId?: string;
+    parentMobile?: string;
+    title: string;
+    body: string;
+    tag: string;
+  }): Promise<number> {
+    if (!vapidKeys.publicKey || !vapidKeys.privateKey || pushSubscriptionsStore.length === 0) return 0;
+    const targetSid = String(params.studentId || '').trim().toLowerCase();
+    const targetMobile = normalizeDigits10(params.parentMobile);
+    const matchingSubs = pushSubscriptionsStore.filter((sub) => {
+      if (sub.role !== 'parent') return false;
+      const subSid = String(sub.studentId || '').trim().toLowerCase();
+      const subSids = Array.isArray(sub.studentIds)
+        ? sub.studentIds.map((x) => String(x || '').trim().toLowerCase())
+        : [];
+      const subMobile = normalizeDigits10(sub.mobile);
+      return (
+        (targetSid && (subSid === targetSid || subSids.includes(targetSid))) ||
+        (targetMobile && subMobile === targetMobile)
+      );
+    });
+    if (matchingSubs.length === 0) return 0;
+
+    const payload = JSON.stringify({
+      title: params.title,
+      body: params.body,
+      tag: params.tag,
       url: '/',
     });
 
@@ -9695,11 +9927,13 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       const body = req.body || {};
       const query = String(body.username || body.userId || body.mobile || '').trim().toLowerCase();
       const password = String(body.password || '').trim();
-      const portalType: 'manager' | 'teacher' | 'driver' =
+      const portalType: 'manager' | 'teacher' | 'driver' | 'guard' =
         body.portalType === 'manager'
           ? 'manager'
           : body.portalType === 'driver'
           ? 'driver'
+          : body.portalType === 'guard'
+          ? 'guard'
           : 'teacher';
 
       if (!query || !password) {
@@ -9792,12 +10026,27 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       if (portalType === 'driver' && desigLower !== 'driver' && !String(matchedUser.Name || '').toLowerCase().includes('amjad')) {
         return res.status(403).json({ success: false, error: 'Driver role required' });
       }
+      if (portalType === 'guard') {
+        const isGuardOrAdmin =
+          desigLower.includes('guard') ||
+          desigLower.includes('gate') ||
+          desigLower.includes('security') ||
+          desigLower.includes('watchman') ||
+          desigLower.includes('chowkidar') ||
+          isAdminDesignationServer(designation);
+        if (!isGuardOrAdmin) {
+          return res.status(403).json({ success: false, error: 'Guard or Admin role required' });
+        }
+      }
 
       const userId = String(matchedUser.User_ID || matchedUser.Username || '').trim();
       const username = String(matchedUser.Username || '').trim();
       const name = String(matchedUser.Name || 'Staff').trim();
       const assignedClass = String(matchedUser.Assigned_Class || '').trim();
-      const effectiveRole = portalType === 'driver' ? 'none' : resolveEffectiveRecoveryRoleServer({ userId, username, name, designation });
+      const effectiveRole =
+        portalType === 'driver' || portalType === 'guard'
+          ? 'none'
+          : resolveEffectiveRecoveryRoleServer({ userId, username, name, designation });
 
       const staffToken = signStaffSessionToken({
         userId,
@@ -9820,6 +10069,769 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Auth session failed' });
+    }
+  });
+
+  // =========================================================================
+  // HYBRID GATE PASS & OTP SYSTEM (FREE IN-APP/PUSH/WHATSAPP + OPTIONAL PAID SMS API)
+  // =========================================================================
+  const GATE_PASSES_FILE = `/tmp/${SERVER_TMP_PREFIX}_gate_passes.json`;
+  const GATE_PASS_CONFIG_FILE = `/tmp/${SERVER_TMP_PREFIX}_gate_pass_config.json`;
+
+  const SMS_PROVIDER_NAME = readServerEnv('GATEPASS_SMS_PROVIDER').toLowerCase();
+  const SMS_API_KEY = readServerEnv('GATEPASS_SMS_API_KEY');
+  const SMS_TEMPLATE_ID = readServerEnv('GATEPASS_SMS_TEMPLATE_ID');
+  const WA_CLOUD_TOKEN = readServerEnv('GATEPASS_WHATSAPP_TOKEN');
+  const WA_CLOUD_PHONE_ID = readServerEnv('GATEPASS_WHATSAPP_PHONE_ID');
+
+  const isPaidSmsProviderReady = () => {
+    if (SMS_PROVIDER_NAME === 'whatsapp_cloud') {
+      return Boolean(WA_CLOUD_TOKEN && WA_CLOUD_PHONE_ID);
+    }
+    return Boolean((SMS_PROVIDER_NAME === 'fast2sms' || SMS_PROVIDER_NAME === 'msg91') && SMS_API_KEY);
+  };
+
+  let gatePassConfigStore = {
+    otpMode: 'free_hybrid' as 'free_hybrid' | 'auto_sms_with_fallback',
+    guardPortalEnabled: true,
+    otpExpiryMinutes: 15,
+    maxWrongAttempts: 5,
+    allowWalkInAtGate: true,
+    allowTeacherApproval: true,
+    allowTeacherVerifyExit: true,
+    updatedAt: SERVER_BOOT_AT,
+    updatedBy: 'System',
+  };
+  try {
+    if (fs.existsSync(GATE_PASS_CONFIG_FILE)) {
+      const savedCfg = JSON.parse(fs.readFileSync(GATE_PASS_CONFIG_FILE, 'utf-8'));
+      if (savedCfg && typeof savedCfg === 'object') {
+        gatePassConfigStore = { ...gatePassConfigStore, ...savedCfg };
+      }
+    }
+  } catch {}
+
+  const saveGatePassConfigCache = () => {
+    try {
+      fs.writeFileSync(GATE_PASS_CONFIG_FILE, JSON.stringify(gatePassConfigStore, null, 2), 'utf-8');
+    } catch {}
+  };
+
+  const getPublicGatePassConfig = () => ({
+    ...gatePassConfigStore,
+    smsProviderConfigured: isPaidSmsProviderReady(),
+    smsProviderName: SMS_PROVIDER_NAME || '',
+  });
+
+  let gatePassesStore: any[] = [];
+  let lastGatePassSheetSync = 0;
+  try {
+    if (fs.existsSync(GATE_PASSES_FILE)) {
+      const rawGp = JSON.parse(fs.readFileSync(GATE_PASSES_FILE, 'utf-8'));
+      if (Array.isArray(rawGp)) gatePassesStore = rawGp;
+    }
+  } catch {}
+
+  const saveGatePassesCache = () => {
+    try {
+      fs.writeFileSync(GATE_PASSES_FILE, JSON.stringify(gatePassesStore.slice(0, 1000), null, 2), 'utf-8');
+    } catch {}
+  };
+
+  function expireStaleGatePassesInMemory(): boolean {
+    const nowMs = Date.now();
+    let changed = false;
+    gatePassesStore = gatePassesStore.map((gp) => {
+      if (
+        gp &&
+        gp.status === 'Approved' &&
+        Number(gp.otpExpiresAtMs) > 0 &&
+        nowMs > Number(gp.otpExpiresAtMs)
+      ) {
+        changed = true;
+        return { ...gp, status: 'Expired', updatedAt: getLocalTimestampIST() };
+      }
+      return gp;
+    });
+    if (changed) saveGatePassesCache();
+    return changed;
+  }
+
+  function sanitizeGatePassForCaller(gp: any, callerType: 'parent' | 'manager' | 'teacher' | 'guard') {
+    if (!gp) return gp;
+    if (callerType === 'guard' && gp.status !== 'Exited') {
+      const { otpCode: _hiddenOtp, qrToken: _hiddenQr, ...safeRest } = gp;
+      return { ...safeRest, otpHiddenForGuard: true };
+    }
+    return gp;
+  }
+
+  async function syncGatePassesFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
+    const now = Date.now();
+    if (!force && now - lastGatePassSheetSync < 15000) return false;
+    lastGatePassSheetSync = now;
+    try {
+      const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+      const url = attachSecretToGasUrl(`${baseUrl}?action=getGatePasses&_t=${now}`);
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
+      if (!res.ok) return false;
+      const text = await res.text();
+      if (!text || text.trim().startsWith('<')) return false;
+      const json: any = JSON.parse(text);
+      if (!json || json.status === 'error' || !Array.isArray(json.passes)) return false;
+
+      const merged = new Map<string, any>();
+      for (const item of json.passes) {
+        if (item?.id) merged.set(String(item.id), item);
+      }
+      for (const localItem of gatePassesStore) {
+        if (localItem?.id) {
+          const existing = merged.get(String(localItem.id));
+          if (!existing || String(localItem.updatedAt || '') >= String(existing.updatedAt || '')) {
+            merged.set(String(localItem.id), localItem);
+          }
+        }
+      }
+      gatePassesStore = Array.from(merged.values()).sort((a, b) =>
+        String(b.requestedAt || b.updatedAt || '').localeCompare(String(a.requestedAt || a.updatedAt || ''))
+      );
+      expireStaleGatePassesInMemory();
+      saveGatePassesCache();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function sendOptionalPaidSmsOrWhatsappOtp(pass: any): Promise<{
+    channel: 'in_app_push' | 'sms_api' | 'whatsapp_api';
+    providerStatus: 'not_used' | 'sent' | 'fallback_free' | 'failed';
+  }> {
+    if (gatePassConfigStore.otpMode !== 'auto_sms_with_fallback') {
+      return { channel: 'in_app_push', providerStatus: 'not_used' };
+    }
+    const mobile10 = normalizeDigits10(pass.parentMobile);
+    if (!mobile10 || mobile10.length < 10 || !isPaidSmsProviderReady()) {
+      return { channel: 'in_app_push', providerStatus: 'fallback_free' };
+    }
+
+    const schoolName = getServerSchoolProfile().schoolDisplayName || 'School';
+    try {
+      if (SMS_PROVIDER_NAME === 'fast2sms') {
+        const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+          method: 'POST',
+          headers: {
+            authorization: SMS_API_KEY,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(
+            SMS_TEMPLATE_ID
+              ? {
+                  route: 'dlt',
+                  sender_id: 'SCHOTP',
+                  message: SMS_TEMPLATE_ID,
+                  variables_values: `${pass.otpCode}|${pass.studentName}|${pass.id}`,
+                  numbers: mobile10,
+                }
+              : {
+                  route: 'q',
+                  message: `${schoolName}: Gate Pass ${pass.id} OTP for ${pass.studentName} is ${pass.otpCode}. Valid ${gatePassConfigStore.otpExpiryMinutes} min.`,
+                  numbers: mobile10,
+                }
+          ),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          const data: any = await res.json().catch(() => ({}));
+          if (data?.return === true) {
+            return { channel: 'sms_api', providerStatus: 'sent' };
+          }
+        }
+      } else if (SMS_PROVIDER_NAME === 'msg91' && SMS_TEMPLATE_ID) {
+        const res = await fetch('https://control.msg91.com/api/v5/flow/', {
+          method: 'POST',
+          headers: {
+            authkey: SMS_API_KEY,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            template_id: SMS_TEMPLATE_ID,
+            recipients: [
+              {
+                mobiles: `91${mobile10}`,
+                otp: pass.otpCode,
+                student: pass.studentName,
+                pass_id: pass.id,
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          return { channel: 'sms_api', providerStatus: 'sent' };
+        }
+      } else if (SMS_PROVIDER_NAME === 'whatsapp_cloud' && WA_CLOUD_TOKEN && WA_CLOUD_PHONE_ID) {
+        const res = await fetch(`https://graph.facebook.com/v19.0/${encodeURIComponent(WA_CLOUD_PHONE_ID)}/messages`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${WA_CLOUD_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: `91${mobile10}`,
+            type: 'text',
+            text: {
+              body: `${schoolName} Gate Pass (${pass.id})\nStudent: ${pass.studentName}\nPickup: ${pass.pickupPersonName} (${pass.pickupRelation})\nOne-Time OTP: *${pass.otpCode}*\nValid till: ${pass.otpExpiresAt}`,
+            },
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          return { channel: 'whatsapp_api', providerStatus: 'sent' };
+        }
+      }
+    } catch (err) {
+      console.warn('[GatePass SMS Fallback]', err);
+    }
+    return { channel: 'in_app_push', providerStatus: 'fallback_free' };
+  }
+
+  function broadcastGatePassEvent(action: string, passId?: string) {
+    const broadcastMsg = JSON.stringify({
+      type: 'APP_DATA_UPDATED',
+      entity: 'gate_passes',
+      action,
+      passId: passId || '',
+      timestamp: Date.now(),
+    });
+    for (const client of clients) {
+      if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+    }
+  }
+
+  app.get('/api/gate-passes/config', (_req, res) => {
+    return res.json({ success: true, config: getPublicGatePassConfig() });
+  });
+
+  app.post('/api/gate-passes/config', (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    const staff = verifyStaffSessionToken(req);
+    if (!staff || staff.portalType !== 'manager') {
+      return res.status(403).json({ success: false, error: 'केवल Manager ही Gate Pass सेटिंग्स बदल सकते हैं।' });
+    }
+    const b = req.body || {};
+    const expNum = Number(b.otpExpiryMinutes);
+    const maxAttNum = Number(b.maxWrongAttempts);
+    gatePassConfigStore = {
+      ...gatePassConfigStore,
+      otpMode: b.otpMode === 'auto_sms_with_fallback' ? 'auto_sms_with_fallback' : b.otpMode === 'free_hybrid' ? 'free_hybrid' : gatePassConfigStore.otpMode,
+      guardPortalEnabled: typeof b.guardPortalEnabled === 'boolean' ? b.guardPortalEnabled : gatePassConfigStore.guardPortalEnabled,
+      otpExpiryMinutes: Number.isFinite(expNum) ? Math.min(60, Math.max(5, Math.round(expNum))) : gatePassConfigStore.otpExpiryMinutes,
+      maxWrongAttempts: Number.isFinite(maxAttNum) ? Math.min(10, Math.max(3, Math.round(maxAttNum))) : gatePassConfigStore.maxWrongAttempts,
+      allowWalkInAtGate: typeof b.allowWalkInAtGate === 'boolean' ? b.allowWalkInAtGate : gatePassConfigStore.allowWalkInAtGate,
+      allowTeacherApproval: typeof b.allowTeacherApproval === 'boolean' ? b.allowTeacherApproval : gatePassConfigStore.allowTeacherApproval,
+      allowTeacherVerifyExit: typeof b.allowTeacherVerifyExit === 'boolean' ? b.allowTeacherVerifyExit : gatePassConfigStore.allowTeacherVerifyExit,
+      updatedAt: getLocalTimestampIST(),
+      updatedBy: staff.name || 'Manager',
+    };
+    saveGatePassConfigCache();
+    broadcastGatePassEvent('configUpdated');
+    return res.json({ success: true, config: getPublicGatePassConfig() });
+  });
+
+  app.get('/api/gate-passes', async (req, res) => {
+    const staff = verifyStaffSessionToken(req);
+    const parent = verifyParentSessionToken(req);
+    if (!staff && !parent) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+
+    const force = req.query.refresh === '1' || req.query.fresh === '1';
+    const targetUrl = resolveTargetAppsScriptUrl(req);
+    await syncGatePassesFromGoogleSheet(force, targetUrl);
+    expireStaleGatePassesInMemory();
+
+    const callerType: 'parent' | 'manager' | 'teacher' | 'guard' = staff
+      ? staff.portalType === 'guard'
+        ? 'guard'
+        : staff.portalType === 'manager'
+        ? 'manager'
+        : 'teacher'
+      : 'parent';
+
+    let passes = gatePassesStore;
+    if (callerType === 'parent' && parent) {
+      const allowedSet = new Set(parent.studentIds.map((id) => id.trim().toLowerCase()));
+      const reqStudent = String(req.query.studentId || '').trim().toLowerCase();
+      passes = passes.filter((p) => {
+        const sid = String(p.studentId || '').trim().toLowerCase();
+        if (!allowedSet.has(sid)) return false;
+        if (reqStudent && sid !== reqStudent) return false;
+        return true;
+      });
+    } else if (callerType === 'teacher' && staff) {
+      // Teachers see passes for today or assigned classes (still allow all if Assigned_Class empty)
+      const assigned = String(staff.assignedClass || '')
+        .split(',')
+        .map((c) => c.trim().toLowerCase())
+        .filter(Boolean);
+      if (assigned.length > 0 && !isAdminDesignationServer(staff.designation)) {
+        passes = passes.filter((p) => {
+          const pCls = String(p.className || '').trim().toLowerCase();
+          return assigned.some((a) => pCls === a || pCls.includes(a));
+        });
+      }
+    } else if (callerType === 'guard') {
+      const todayIst = getLocalDateIST();
+      passes = passes.filter((p) => p.date === todayIst || p.status === 'Approved' || p.status === 'Pending');
+    }
+
+    return res.json({
+      success: true,
+      config: getPublicGatePassConfig(),
+      passes: passes.slice(0, 250).map((gp) => sanitizeGatePassForCaller(gp, callerType)),
+    });
+  });
+
+  app.post('/api/gate-passes/request', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      const parent = verifyParentSessionToken(req);
+      if (!staff && !parent) {
+        return res.status(401).json({ success: false, error: 'कृपया पहले लॉगिन करें।' });
+      }
+
+      const b = req.body || {};
+      const sId = String(b.studentId || '').trim();
+      const pickupPersonName = String(b.pickupPersonName || '').trim();
+      const pickupRelation = String(b.pickupRelation || 'Parent').trim();
+      const pickupMobile = String(b.pickupMobile || '').trim();
+      const reason = String(b.reason || '').trim();
+
+      if (!sId || !pickupPersonName || !reason) {
+        return res.status(400).json({ success: false, error: 'छात्र, लेने वाले का नाम और कारण आवश्यक है।' });
+      }
+
+      if (!staff && parent) {
+        const allowed = parent.studentIds.some((id) => id.trim().toLowerCase() === sId.toLowerCase());
+        if (!allowed) {
+          return res.status(403).json({ success: false, error: 'आप केवल अपने पंजीकृत बच्चे के लिए Gate Pass मांग सकते हैं।' });
+        }
+      }
+
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const studentsData = await fetchSheetDatasetServer('students', false, targetUrl);
+      const studentObj = (studentsData?.rows || []).find(
+        (s: any) => String(s.Student_ID || '').trim().toLowerCase() === sId.toLowerCase()
+      );
+
+      const nowMs = Date.now();
+      const nowIst = getLocalTimestampIST();
+      const todayIst = nowIst.slice(0, 10);
+      const passId = `GP-${todayIst.replace(/-/g, '').slice(2)}-${crypto.randomInt(1000, 9999)}`;
+
+      const isGuardWalkIn = staff?.portalType === 'guard' || b.mode === 'guard_walkin';
+      if (isGuardWalkIn && !gatePassConfigStore.allowWalkInAtGate) {
+        return res.status(403).json({ success: false, error: 'स्कूल सेटिंग्स में Gate Walk-In पास बंद है।' });
+      }
+      const isDirectStaffApprove =
+        Boolean(staff) &&
+        ((staff!.portalType === 'manager' || (staff!.portalType === 'teacher' && gatePassConfigStore.allowTeacherApproval)) &&
+          b.autoApprove === true) ||
+        isGuardWalkIn;
+
+      const expiryMinutes = gatePassConfigStore.otpExpiryMinutes || 15;
+      const otpExpiresAtMs = isDirectStaffApprove ? nowMs + expiryMinutes * 60 * 1000 : 0;
+      const otpExpiresAt = otpExpiresAtMs ? getLocalTimestampIST(new Date(otpExpiresAtMs)) : '';
+      const otpCode = isDirectStaffApprove ? String(crypto.randomInt(100000, 999999)) : '';
+      const schoolCode = getServerSchoolProfile().schoolCode || 'EVS';
+      const qrToken = isDirectStaffApprove
+        ? `${schoolCode}-GATEPASS:${passId}:${crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(`${passId}:${sId}:${otpCode}`).digest('hex').slice(0, 10)}`
+        : '';
+
+      const record: any = {
+        id: passId,
+        date: todayIst,
+        studentId: studentObj?.Student_ID ? String(studentObj.Student_ID) : sId,
+        studentName: String(studentObj?.Student_Name || b.studentName || sId),
+        className: String(studentObj?.Class || b.className || ''),
+        rollNumber: String(studentObj?.Roll_Number || ''),
+        fatherName: String(studentObj?.Father_Name || ''),
+        parentMobile: String(studentObj?.Parent_Mobile || parent?.mobile || ''),
+        studentPhoto: String(studentObj?.Student_Photo || ''),
+        pickupPersonName,
+        pickupRelation,
+        pickupMobile,
+        reason,
+        requestSource: isGuardWalkIn ? 'guard_walkin' : staff ? 'staff' : 'parent',
+        status: isDirectStaffApprove ? 'Approved' : 'Pending',
+        otpCode,
+        otpExpiresAtMs,
+        otpExpiresAt,
+        qrToken,
+        wrongAttempts: 0,
+        locked: false,
+        requestedBy: staff ? `${staff.name} (${staff.portalType})` : `Parent (${parent?.mobile || ''})`,
+        requestedAt: nowIst,
+        approvedBy: isDirectStaffApprove ? (isGuardWalkIn ? `Walk-In OTP (${staff?.name || 'Guard'})` : staff?.name || 'Staff') : '',
+        approvedAt: isDirectStaffApprove ? nowIst : '',
+        otpDeliveryChannel: 'in_app_push',
+        smsProviderStatus: 'not_used',
+        pushSentCount: 0,
+        updatedAt: nowIst,
+      };
+
+      if (isDirectStaffApprove) {
+        const smsRes = await sendOptionalPaidSmsOrWhatsappOtp(record);
+        record.otpDeliveryChannel = smsRes.channel;
+        record.smsProviderStatus = smsRes.providerStatus;
+
+        const pushSent = await dispatchGatePassPushToStudent({
+          studentId: record.studentId,
+          parentMobile: record.parentMobile,
+          title: `🔐 Gate Pass OTP: ${record.otpCode} (${record.studentName})`,
+          body: `${record.pickupPersonName} (${record.pickupRelation}) स्कूल से ${record.studentName} को ले जाने के लिए OTP मांग रहे हैं। वैध: ${otpExpiresAt.slice(11, 16)} तक।`,
+          tag: `gatepass-otp-${record.id}`,
+        });
+        record.pushSentCount = pushSent;
+      }
+
+      gatePassesStore = [record, ...gatePassesStore];
+      saveGatePassesCache();
+
+      forwardToGoogleAppsScript({
+        action: 'saveGatePass',
+        gatePass: record,
+        appsScriptUrl: targetUrl,
+      }).catch(() => {});
+
+      broadcastGatePassEvent('gatePassRequested', record.id);
+
+      const callerType = staff ? staff.portalType : 'parent';
+      return res.json({
+        success: true,
+        config: getPublicGatePassConfig(),
+        pass: sanitizeGatePassForCaller(record, callerType === 'driver' ? 'teacher' : callerType),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Gate pass request failed' });
+    }
+  });
+
+  app.post('/api/gate-passes/:id/approve', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !(staff.portalType === 'teacher' && gatePassConfigStore.allowTeacherApproval))) {
+        return res.status(403).json({ success: false, error: 'Gate Pass Approve करने की अनुमति केवल Manager या Teacher को है।' });
+      }
+      const passId = String(req.params.id || '').trim();
+      const idx = gatePassesStore.findIndex((p) => p.id === passId);
+      if (idx === -1) {
+        return res.status(404).json({ success: false, error: 'Gate Pass नहीं मिला' });
+      }
+      const existing = gatePassesStore[idx];
+      if (existing.status === 'Exited') {
+        return res.status(400).json({ success: false, error: 'यह पास पहले ही उपयोग हो चुका है।' });
+      }
+
+      const nowMs = Date.now();
+      const nowIst = getLocalTimestampIST();
+      const expiryMinutes = gatePassConfigStore.otpExpiryMinutes || 15;
+      const otpExpiresAtMs = nowMs + expiryMinutes * 60 * 1000;
+      const otpExpiresAt = getLocalTimestampIST(new Date(otpExpiresAtMs));
+      const otpCode = String(crypto.randomInt(100000, 999999));
+      const schoolCode = getServerSchoolProfile().schoolCode || 'EVS';
+      const qrToken = `${schoolCode}-GATEPASS:${passId}:${crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(`${passId}:${existing.studentId}:${otpCode}`).digest('hex').slice(0, 10)}`;
+
+      const updated: any = {
+        ...existing,
+        status: 'Approved',
+        otpCode,
+        otpExpiresAtMs,
+        otpExpiresAt,
+        qrToken,
+        wrongAttempts: 0,
+        locked: false,
+        approvedBy: staff.name || staff.portalType,
+        approvedAt: nowIst,
+        updatedAt: nowIst,
+      };
+
+      const smsRes = await sendOptionalPaidSmsOrWhatsappOtp(updated);
+      updated.otpDeliveryChannel = smsRes.channel;
+      updated.smsProviderStatus = smsRes.providerStatus;
+      updated.pushSentCount = await dispatchGatePassPushToStudent({
+        studentId: updated.studentId,
+        parentMobile: updated.parentMobile,
+        title: `✅ Gate Pass मंजूर — OTP: ${updated.otpCode}`,
+        body: `${updated.studentName} का Early Gate Pass (${updated.id}) मंजूर हो गया है। गेट पर OTP ${updated.otpCode} या QR दिखाएं।`,
+        tag: `gatepass-approved-${updated.id}`,
+      });
+
+      gatePassesStore[idx] = updated;
+      saveGatePassesCache();
+      forwardToGoogleAppsScript({
+        action: 'saveGatePass',
+        gatePass: updated,
+        appsScriptUrl: resolveTargetAppsScriptUrl(req),
+      }).catch(() => {});
+      broadcastGatePassEvent('gatePassApproved', updated.id);
+
+      return res.json({ success: true, pass: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Approve failed' });
+    }
+  });
+
+  app.post('/api/gate-passes/:id/reject', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && staff.portalType !== 'teacher')) {
+        return res.status(403).json({ success: false, error: 'Unauthorized' });
+      }
+      const passId = String(req.params.id || '').trim();
+      const idx = gatePassesStore.findIndex((p) => p.id === passId);
+      if (idx === -1) return res.status(404).json({ success: false, error: 'Gate Pass नहीं मिला' });
+      const existing = gatePassesStore[idx];
+      if (existing.status === 'Exited') {
+        return res.status(400).json({ success: false, error: 'बच्चा पहले ही निकल चुका है।' });
+      }
+      const nowIst = getLocalTimestampIST();
+      const updated = {
+        ...existing,
+        status: 'Rejected',
+        rejectedBy: staff.name || staff.portalType,
+        rejectedReason: String(req.body?.reason || 'अस्वीकृत (Rejected by School)').trim(),
+        updatedAt: nowIst,
+      };
+      gatePassesStore[idx] = updated;
+      saveGatePassesCache();
+
+      dispatchGatePassPushToStudent({
+        studentId: updated.studentId,
+        parentMobile: updated.parentMobile,
+        title: `❌ Gate Pass अस्वीकृत (${updated.studentName})`,
+        body: `कारण: ${updated.rejectedReason}`,
+        tag: `gatepass-rejected-${updated.id}`,
+      }).catch(() => {});
+
+      forwardToGoogleAppsScript({
+        action: 'saveGatePass',
+        gatePass: updated,
+        appsScriptUrl: resolveTargetAppsScriptUrl(req),
+      }).catch(() => {});
+      broadcastGatePassEvent('gatePassRejected', updated.id);
+      return res.json({ success: true, pass: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Reject failed' });
+    }
+  });
+
+  app.post('/api/gate-passes/:id/resend-otp', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || !['guard', 'manager', 'teacher'].includes(staff.portalType)) {
+        return res.status(403).json({ success: false, error: 'Unauthorized' });
+      }
+      const passId = String(req.params.id || '').trim();
+      const idx = gatePassesStore.findIndex((p) => p.id === passId);
+      if (idx === -1) return res.status(404).json({ success: false, error: 'Gate Pass नहीं मिला' });
+      const existing = gatePassesStore[idx];
+      if (existing.status === 'Exited' || existing.status === 'Rejected') {
+        return res.status(400).json({ success: false, error: 'इस पास के लिए नया OTP नहीं भेजा जा सकता।' });
+      }
+
+      const nowMs = Date.now();
+      const nowIst = getLocalTimestampIST();
+      const expiryMinutes = gatePassConfigStore.otpExpiryMinutes || 15;
+      const otpExpiresAtMs = nowMs + expiryMinutes * 60 * 1000;
+      const otpExpiresAt = getLocalTimestampIST(new Date(otpExpiresAtMs));
+      const otpCode = String(crypto.randomInt(100000, 999999));
+      const schoolCode = getServerSchoolProfile().schoolCode || 'EVS';
+      const qrToken = `${schoolCode}-GATEPASS:${passId}:${crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(`${passId}:${existing.studentId}:${otpCode}`).digest('hex').slice(0, 10)}`;
+
+      const updated: any = {
+        ...existing,
+        status: 'Approved',
+        otpCode,
+        otpExpiresAtMs,
+        otpExpiresAt,
+        qrToken,
+        wrongAttempts: 0,
+        locked: false,
+        updatedAt: nowIst,
+      };
+      const smsRes = await sendOptionalPaidSmsOrWhatsappOtp(updated);
+      updated.otpDeliveryChannel = smsRes.channel;
+      updated.smsProviderStatus = smsRes.providerStatus;
+      updated.pushSentCount = await dispatchGatePassPushToStudent({
+        studentId: updated.studentId,
+        parentMobile: updated.parentMobile,
+        title: `🔐 नया Gate Pass OTP: ${updated.otpCode}`,
+        body: `${updated.studentName} के गेट पास (${updated.id}) का नया OTP ${updated.otpCode} है। वैध: ${otpExpiresAt.slice(11, 16)} तक।`,
+        tag: `gatepass-resend-${updated.id}-${Date.now()}`,
+      });
+      gatePassesStore[idx] = updated;
+      saveGatePassesCache();
+      broadcastGatePassEvent('gatePassOtpResent', updated.id);
+
+      const callerType = staff.portalType === 'guard' ? 'guard' : staff.portalType === 'manager' ? 'manager' : 'teacher';
+      return res.json({ success: true, pass: sanitizeGatePassForCaller(updated, callerType) });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Resend OTP failed' });
+    }
+  });
+
+  app.post('/api/gate-passes/verify', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      const canVerify =
+        staff &&
+        (staff.portalType === 'guard' ||
+          staff.portalType === 'manager' ||
+          (staff.portalType === 'teacher' && gatePassConfigStore.allowTeacherVerifyExit));
+      if (!canVerify || !staff) {
+        return res.status(403).json({ success: false, error: 'Gate Exit Verify करने का अधिकार केवल Guard / Manager / Teacher को है।' });
+      }
+
+      expireStaleGatePassesInMemory();
+      const b = req.body || {};
+      const cleanOtp = String(b.otpCode || '').replace(/\D/g, '').trim();
+      const cleanQr = String(b.qrToken || '').trim();
+      const targetPassId = String(b.passId || '').trim();
+      const confirmExit = b.confirmExit !== false;
+
+      if (!cleanOtp && !cleanQr) {
+        return res.status(400).json({ success: false, error: 'कृपया 6-अंकीय OTP डालें या Gate Pass QR स्कैन करें।' });
+      }
+
+      let idx = -1;
+      if (cleanQr) {
+        idx = gatePassesStore.findIndex(
+          (p) => p.qrToken && p.qrToken.toLowerCase() === cleanQr.toLowerCase()
+        );
+        if (idx === -1) {
+          // Also match GP-xxxx ID embedded inside QR
+          const gpMatch = cleanQr.match(/(GP-[A-Z0-9-]+)/i);
+          if (gpMatch) {
+            const gId = gpMatch[1].toUpperCase();
+            idx = gatePassesStore.findIndex((p) => String(p.id || '').toUpperCase() === gId && p.qrToken === cleanQr);
+          }
+        }
+      } else if (targetPassId) {
+        idx = gatePassesStore.findIndex((p) => p.id === targetPassId);
+      } else if (cleanOtp) {
+        idx = gatePassesStore.findIndex(
+          (p) => p.status === 'Approved' && !p.locked && String(p.otpCode || '') === cleanOtp
+        );
+      }
+
+      if (idx === -1) {
+        if (targetPassId) {
+          return res.status(404).json({ success: false, error: 'यह Gate Pass रिकॉर्ड में नहीं मिला।' });
+        }
+        return res.status(400).json({ success: false, error: 'अमान्य OTP या QR कोड! कृपया सही 6-अंकीय OTP जांचें।' });
+      }
+
+      const gp = gatePassesStore[idx];
+      if (gp.status === 'Exited') {
+        return res.status(400).json({
+          success: false,
+          error: `यह पास पहले ही ${gp.exitTime || ''} पर इस्तेमाल हो चुका है (${gp.verifiedBy || 'Staff'}).`,
+        });
+      }
+      if (gp.status === 'Rejected') {
+        return res.status(400).json({ success: false, error: 'यह Gate Pass अस्वीकृत (Rejected) है।' });
+      }
+      if (gp.status === 'Pending') {
+        return res.status(400).json({ success: false, error: 'यह Gate Pass अभी Teacher/Manager द्वारा Approve नहीं हुआ है।' });
+      }
+      if (gp.locked) {
+        return res.status(423).json({ success: false, error: 'गलत OTP सीमा पार होने के कारण यह पास लॉक हो गया है। नया OTP भेजें।' });
+      }
+      if (Number(gp.otpExpiresAtMs) > 0 && Date.now() > Number(gp.otpExpiresAtMs)) {
+        gatePassesStore[idx] = { ...gp, status: 'Expired', updatedAt: getLocalTimestampIST() };
+        saveGatePassesCache();
+        return res.status(400).json({ success: false, error: 'इस Gate Pass का समय (15 मिनट) समाप्त हो चुका है। कृपया नया OTP भेजें।' });
+      }
+
+      // Verify OTP if verifying by OTP
+      if (!cleanQr && cleanOtp !== String(gp.otpCode || '')) {
+        const nextAttempts = Number(gp.wrongAttempts || 0) + 1;
+        const maxAtt = gatePassConfigStore.maxWrongAttempts || 5;
+        const nowLocked = nextAttempts >= maxAtt;
+        gatePassesStore[idx] = {
+          ...gp,
+          wrongAttempts: nextAttempts,
+          locked: nowLocked,
+          updatedAt: getLocalTimestampIST(),
+        };
+        saveGatePassesCache();
+        return res.status(400).json({
+          success: false,
+          remainingAttempts: Math.max(0, maxAtt - nextAttempts),
+          error: nowLocked
+            ? 'कई बार गलत OTP डालने से यह पास लॉक हो गया है! कृपया नया OTP जनरेट करें।'
+            : `गलत OTP! ${Math.max(0, maxAtt - nextAttempts)} प्रयास शेष हैं।`,
+        });
+      }
+
+      if (!confirmExit) {
+        return res.json({
+          success: true,
+          previewOnly: true,
+          pass: gp,
+        });
+      }
+
+      const nowIst = getLocalTimestampIST();
+      const updated = {
+        ...gp,
+        status: 'Exited',
+        verifiedBy: staff.name || staff.portalType,
+        verifiedRole: staff.portalType,
+        exitTime: nowIst,
+        updatedAt: nowIst,
+      };
+      gatePassesStore[idx] = updated;
+      saveGatePassesCache();
+
+      dispatchGatePassPushToStudent({
+        studentId: updated.studentId,
+        parentMobile: updated.parentMobile,
+        title: `🏫 Gate Exit Confirmation (${updated.studentName})`,
+        body: `${updated.studentName} को ${nowIst.slice(11, 16)} बजे ${updated.pickupPersonName} (${updated.pickupRelation}) के साथ सुरक्षित छुट्टी दे दी गई है। Verified by: ${updated.verifiedBy}`,
+        tag: `gatepass-exit-${updated.id}`,
+      }).catch(() => {});
+
+      forwardToGoogleAppsScript({
+        action: 'saveGatePass',
+        gatePass: updated,
+        appsScriptUrl: resolveTargetAppsScriptUrl(req),
+      }).catch(() => {});
+
+      broadcastGatePassEvent('gatePassExited', updated.id);
+      return res.json({ success: true, previewOnly: false, pass: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Verification failed' });
     }
   });
 
