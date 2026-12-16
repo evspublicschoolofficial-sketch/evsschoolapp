@@ -1730,7 +1730,7 @@ function matchServerDatesheetHeader(rawHeader: string): string | null {
   if (compact === 'class3' || norm === '3rd' || norm === '3') return 'Class 3';
   if (compact === 'class4' || norm === '4th' || norm === '4') return 'Class 4';
   if (compact === 'class5' || norm === '5th' || norm === '5') return 'Class 5';
-  if (compact === 'class6&7' || compact === 'class67' || compact === '6&7' || compact === '6th&7th' || compact === 'class6' || compact === 'class7') {
+  if (compact === 'class6&7' || compact === 'class67' || compact === '6&7' || compact === '6th&7th' || compact === 'class6' || compact === 'class7' || norm === '7th' || norm === '7') {
     return 'Class 6 & 7';
   }
   if (compact === 'class8' || norm === '8th' || norm === '8') return 'Class 8';
@@ -7054,6 +7054,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         promotionLogs: Array.isArray(sc?.promotionLogs) ? sc.promotionLogs : academicsConfigStore?.promotionLogs || [],
         teacherProposals: mergeTeacherProposalsArrays(existingProposals, sheetProposals, false),
         teacherAssignments: mergeTeacherAssignmentsArrays(existingAssignments, sheetAssignments, false),
+        disabledClassKeys: Array.isArray(sc?.disabledClassKeys) && sc.disabledClassKeys.length > 0
+          ? sc.disabledClassKeys
+          : Array.isArray(academicsConfigStore?.disabledClassKeys)
+          ? academicsConfigStore.disabledClassKeys
+          : [],
         updatedAt: sc?.updatedAt || academicsConfigStore?.updatedAt || '',
         updatedBy: sc?.updatedBy || academicsConfigStore?.updatedBy || '',
       };
@@ -7239,6 +7244,9 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       academicsConfigStore = {
         ...(academicsConfigStore || {}),
         ...incoming,
+        disabledClassKeys: Array.isArray(incoming.disabledClassKeys)
+          ? incoming.disabledClassKeys
+          : academicsConfigStore?.disabledClassKeys || [],
         teacherProposals: mergedProposals,
         teacherAssignments: mergedAssignments,
         updatedAt: getLocalTimestampIST(),
@@ -9768,6 +9776,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         'getFeePromises',
         'getExamSeatingPlan',
         'getExamSeatingHistory',
+        'getFlnProgressData',
       ]);
       if (!allowedActions.has(action)) {
         return res.status(403).json({ success: false, error: 'Action not allowed' });

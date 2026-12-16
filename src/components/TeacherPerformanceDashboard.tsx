@@ -1627,6 +1627,7 @@ function handleDeleteRowById(ss, sheetName, id) {
               (loggedTeacherId && (String(t.User_ID) === String(loggedTeacherId) || String(t.Username) === String(loggedTeacherId)))
           )}
           isManager={!isTeacherView}
+          disabledClassKeys={academicsConfig?.disabledClassKeys}
           onSyllabusUpdated={(updated) => setLoadedSyllabusTopics(updated)}
         />
       )}

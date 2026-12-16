@@ -1522,7 +1522,9 @@ export default function App() {
   const [apiError, setApiError] = useState<string | null>(null);
 
   // Dynamic Class mapping state
-  const [classMap, setClassMap] = useState<Record<string, string>>(() => getCachedData<Record<string, string>>(CACHE_KEY_CLASSES, DEFAULT_CLASS_MAP));
+  const [classMap, setClassMap] = useState<Record<string, string>>(() =>
+    getCachedData<Record<string, string>>(CACHE_KEY_CLASSES, DEFAULT_CLASS_MAP)
+  );
   // Fee Collection balance amounts by Student ID (lowercase)
   const [feeBalances, setFeeBalances] = useState<Record<string, number>>(() => getCachedData<Record<string, number>>(CACHE_KEY_FEES_BALANCES, {}));
   const [feeRecords, setFeeRecords] = useState<FeeCollectionRecord[]>(() => getCachedData<FeeCollectionRecord[]>(CACHE_KEY_FEES_RECORDS, []));
@@ -2338,6 +2340,7 @@ export default function App() {
   const [addStudentModalOpen, setAddStudentModalOpen] = useState<boolean>(false);
   const [studentToEdit, setStudentToEdit] = useState<Student | null>(null);
   const [studentNotificationSuccess, setStudentNotificationSuccess] = useState<string | null>(null);
+  const [confirmClearDueStudentId, setConfirmClearDueStudentId] = useState<string | null>(null);
 
   // Google Sheet Sync Modal State (Web App Script URL & Live Status)
   const [sheetSyncModalOpen, setSheetSyncModalOpen] = useState<boolean>(false);
@@ -15309,6 +15312,7 @@ export default function App() {
                   currentUser={teacherUser}
                   allTeachers={usersList}
                   isManager={false}
+                  disabledClassKeys={academicsConfig.disabledClassKeys || []}
                 />
               </Suspense>
             )}
@@ -17987,6 +17991,7 @@ export default function App() {
                   getStudentPhoto={getStudentPhoto}
                   managerName={managerUser?.Name || 'प्रबंधक / प्रधानाचार्य'}
                   users={usersList}
+                  disabledClassKeys={academicsConfig.disabledClassKeys || []}
                 />
               </Suspense>
             )}
@@ -18453,58 +18458,76 @@ export default function App() {
                     <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-1.5">
                         {isDue && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const confirmClear = window.confirm(
-                                `क्या आप ${selectedStudentDetail.Student_Name} का बकाया (₹${bal}) हटाकर शून्य (₹0) करना चाहते हैं?`
-                              );
-                              if (confirmClear) {
-                                const sId = String(selectedStudentDetail.Student_ID || '').trim().toLowerCase();
-                                if (sId) {
-                                  setFeeBalances((prev) => ({
-                                    ...prev,
-                                    [sId]: 0,
-                                  }));
-                                }
-                                selectedStudentDetail.Balance_Amount = 0;
-                                setStudents((prev) =>
-                                  prev.map((st) => {
-                                    if (String(st.Student_ID || '').trim().toLowerCase() === sId) {
-                                      return { ...st, Balance_Amount: 0 };
-                                    }
-                                    return st;
-                                  })
-                                );
-                                try {
-                                  const existing = localStorage.getItem('evs_custom_fee_records');
-                                  const list: FeeCollectionRecord[] = existing ? JSON.parse(existing) : [];
-                                  const clearRec: FeeCollectionRecord = {
-                                    Receipt_Number: `CLR-${Date.now().toString().slice(-6)}`,
-                                    Student_ID: selectedStudentDetail.Student_ID,
-                                    Date: getLocalDateYMD(),
-                                    Fee_Type: 'Due Cleared / Zeroed',
-                                    Month: 'Current',
-                                    Total_Amount: bal,
-                                    Amount_Paid: bal,
-                                    Balance_Amount: 0,
-                                    Payment_Mode: 'Waived / Cleared',
-                                    Received_By: managerUser?.Full_Name || 'Manager',
-                                  };
-                                  list.unshift(clearRec);
-                                  localStorage.setItem('evs_custom_fee_records', JSON.stringify(list));
-                                  setFeeRecords((prev) => [clearRec, ...prev]);
-                                } catch (err) {
-                                  console.warn('Could not save cleared fee:', err);
-                                }
-                              }
-                            }}
-                            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[11px] shadow-2xs cursor-pointer flex items-center gap-1 transition-colors"
-                            title="बकाया हटाकर ₹0 करें"
-                          >
-                            <i className="fa-solid fa-eraser"></i>
-                            <span>बकाया हटाएं / शून्य करें (Clear Due)</span>
-                          </button>
+                          confirmClearDueStudentId === String(selectedStudentDetail.Student_ID || '') ? (
+                            <div className="inline-flex flex-wrap items-center gap-1.5 bg-rose-50 border border-rose-300 px-2.5 py-1 rounded-lg">
+                              <span className="text-[11px] font-bold text-rose-900">
+                                ₹{bal} शून्य करें?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const sId = String(selectedStudentDetail.Student_ID || '').trim().toLowerCase();
+                                  if (sId) {
+                                    setFeeBalances((prev) => ({
+                                      ...prev,
+                                      [sId]: 0,
+                                    }));
+                                  }
+                                  selectedStudentDetail.Balance_Amount = 0;
+                                  setStudents((prev) =>
+                                    prev.map((st) => {
+                                      if (String(st.Student_ID || '').trim().toLowerCase() === sId) {
+                                        return { ...st, Balance_Amount: 0 };
+                                      }
+                                      return st;
+                                    })
+                                  );
+                                  try {
+                                    const existing = localStorage.getItem('evs_custom_fee_records');
+                                    const list: FeeCollectionRecord[] = existing ? JSON.parse(existing) : [];
+                                    const clearRec: FeeCollectionRecord = {
+                                      Receipt_Number: `CLR-${Date.now().toString().slice(-6)}`,
+                                      Student_ID: selectedStudentDetail.Student_ID,
+                                      Date: getLocalDateYMD(),
+                                      Fee_Type: 'Due Cleared / Zeroed',
+                                      Month: 'Current',
+                                      Total_Amount: bal,
+                                      Amount_Paid: bal,
+                                      Balance_Amount: 0,
+                                      Payment_Mode: 'Waived / Cleared',
+                                      Received_By: managerUser?.Full_Name || 'Manager',
+                                    };
+                                    list.unshift(clearRec);
+                                    localStorage.setItem('evs_custom_fee_records', JSON.stringify(list));
+                                    setFeeRecords((prev) => [clearRec, ...prev]);
+                                  } catch (err) {
+                                    console.warn('Could not save cleared fee:', err);
+                                  }
+                                  setConfirmClearDueStudentId(null);
+                                }}
+                                className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded text-[10px] cursor-pointer"
+                              >
+                                हां, शून्य करें
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmClearDueStudentId(null)}
+                                className="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded text-[10px] cursor-pointer"
+                              >
+                                नहीं
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearDueStudentId(String(selectedStudentDetail.Student_ID || ''))}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-[11px] shadow-2xs cursor-pointer flex items-center gap-1 transition-colors"
+                              title="बकाया हटाकर ₹0 करें"
+                            >
+                              <i className="fa-solid fa-eraser"></i>
+                              <span>बकाया हटाएं / शून्य करें (Clear Due)</span>
+                            </button>
+                          )
                         )}
                         <button
                           type="button"
@@ -18630,6 +18653,7 @@ export default function App() {
           studentToEdit={studentToEdit}
           classMap={classMap}
           getClassName={getClassName}
+          disabledClassKeys={academicsConfig.disabledClassKeys || []}
           onOpenSyncSettings={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
         />
 

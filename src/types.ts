@@ -510,6 +510,7 @@ export interface AcademicsConfigSnapshot {
   promotionLogs: PromotionLogEntry[];
   teacherProposals?: TeacherPeriodProposal[];
   teacherAssignments?: ManagerTeacherAssignment[];
+  disabledClassKeys?: string[];
   updatedAt?: string;
   updatedBy?: string;
 }

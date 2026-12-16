@@ -25,6 +25,7 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
   const [urlSaved, setUrlSaved] = useState<boolean>(false);
   const [testResult, setTestResult] = useState<SheetSyncDiagnostic | null>(null);
   const [triggerActionLoading, setTriggerActionLoading] = useState<string | null>(null);
+  const [pendingTriggerAction, setPendingTriggerAction] = useState<'generatePastDues' | 'generateMonthlyDues' | null>(null);
   const [triggerActionResult, setTriggerActionResult] = useState<{ action: string; message: string; success: boolean } | null>(null);
 
   useEffect(() => {
@@ -38,12 +39,12 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleRunTriggerAction = async (actionName: 'generatePastDues' | 'generateMonthlyDues') => {
-    const confirmPrompt = actionName === 'generatePastDues'
-      ? 'क्या आप Google Sheet में पूर्व महीनों के बिलिंग रिकॉर्ड जोड़ना चाहते हैं? (यदि आप रसीदें सीधे भरते हैं, तो इसकी जरूरत नहीं है)'
-      : 'क्या आप चालू माह का नया बिल Google Sheet में जोड़ना चाहते हैं?';
-    if (!window.confirm(confirmPrompt)) return;
+  const handleRunTriggerAction = (actionName: 'generatePastDues' | 'generateMonthlyDues') => {
+    setPendingTriggerAction(actionName);
+  };
 
+  const executeTriggerAction = async (actionName: 'generatePastDues' | 'generateMonthlyDues') => {
+    setPendingTriggerAction(null);
     setTriggerActionLoading(actionName);
     setTriggerActionResult(null);
     try {
@@ -333,6 +334,32 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
                 </div>
               </button>
             </div>
+
+            {pendingTriggerAction && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2 animate-fadeIn">
+                <span className="font-bold">
+                  {pendingTriggerAction === 'generatePastDues'
+                    ? 'क्या आप Google Sheet में पूर्व महीनों के बिलिंग रिकॉर्ड जोड़ना चाहते हैं? (यदि आप रसीदें सीधे भरते हैं, तो इसकी जरूरत नहीं है)'
+                    : 'क्या आप चालू माह का नया बिल Google Sheet में जोड़ना चाहते हैं?'}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => executeTriggerAction(pendingTriggerAction)}
+                    className="px-3 py-1 rounded-lg bg-[#0c2340] text-amber-300 font-bold hover:bg-blue-950 cursor-pointer"
+                  >
+                    हां, चलाएं
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingTriggerAction(null)}
+                    className="px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 cursor-pointer"
+                  >
+                    रद्द करें
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Code Selection Tabs: Snippet vs Full */}

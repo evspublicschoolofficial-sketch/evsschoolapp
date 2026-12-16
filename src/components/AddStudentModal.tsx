@@ -9,6 +9,7 @@ import {
   uploadStudentPhotoToDrive,
   CompressedStudentPhoto,
 } from '../utils/studentPhotoUpload';
+import { isClassDisabledForSchool, loadLocalAcademicsConfig } from '../utils/academicsHelper';
 
 export interface NewStudentData {
   Student_ID: string;
@@ -50,6 +51,7 @@ interface AddStudentModalProps {
   classMap?: Record<string, string>;
   getClassName?: (c: string | undefined | null) => string;
   onOpenSyncSettings?: () => void;
+  disabledClassKeys?: string[];
 }
 
 export const AddStudentModal: React.FC<AddStudentModalProps> = ({
@@ -61,6 +63,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
   classMap = {},
   getClassName = (c) => c || 'N/A',
   onOpenSyncSettings,
+  disabledClassKeys,
 }) => {
   // Form Fields
   const [studentId, setStudentId] = useState<string>('');
@@ -190,10 +193,22 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
     }
   };
 
-  // Available classes list
-  const classKeys = Object.keys(classMap).length > 0
-    ? Object.keys(classMap)
-    : ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12'];
+  // Available classes list filtered by school's active classes (still preserves studentToEdit.Class)
+  const effectiveDisabledKeys =
+    disabledClassKeys !== undefined
+      ? disabledClassKeys
+      : loadLocalAcademicsConfig().disabledClassKeys || [];
+
+  const classKeys = (
+    Object.keys(classMap).length > 0
+      ? Object.keys(classMap)
+      : ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12']
+  ).filter((k) => {
+    if (studentToEdit?.Class && k.trim().toUpperCase() === String(studentToEdit.Class).trim().toUpperCase()) {
+      return true;
+    }
+    return !isClassDisabledForSchool(k, effectiveDisabledKeys);
+  });
 
   // Initialize and auto-generate unique Student ID & Roll Number or populate edit values
   useEffect(() => {

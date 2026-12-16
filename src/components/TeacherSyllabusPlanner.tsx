@@ -4,6 +4,26 @@ import { SchoolUser, SyllabusTopicRecord } from '../types';
 import { ACADEMIC_MONTHS, getDefaultAcademicMonth } from '../utils/teacherPerformanceEngine';
 import { getAppsScriptUrl } from '../utils/busTrackingService';
 import { directGetFromSheet, dualSyncWriteToSheet } from '../utils/sheetDirectSync';
+import {
+  ACADEMICS_UPDATED_EVENT,
+  isClassDisabledForSchool,
+  loadLocalAcademicsConfig,
+} from '../utils/academicsHelper';
+
+const SCHOOL_SYLLABUS_CLASSES = [
+  'Play',
+  'Nursery (M1)',
+  'LKG (M2)',
+  'UKG (M3)',
+  'Class 1',
+  'Class 2',
+  'Class 3',
+  'Class 4',
+  'Class 5',
+  'Class 6',
+  'Class 7',
+  'Class 8',
+];
 
 interface TeacherSyllabusPlannerProps {
   currentUser?: SchoolUser | null;
@@ -11,6 +31,7 @@ interface TeacherSyllabusPlannerProps {
   isManager?: boolean;
   onClose?: () => void;
   onSyllabusUpdated?: (topics: SyllabusTopicRecord[]) => void;
+  disabledClassKeys?: string[];
 }
 
 const STORAGE_KEY = 'evs_syllabus_planner_records_v1';
@@ -109,7 +130,28 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
   isManager = false,
   onClose,
   onSyllabusUpdated,
+  disabledClassKeys,
 }) => {
+  const [localDisabledKeys, setLocalDisabledKeys] = useState<string[]>(
+    () => loadLocalAcademicsConfig().disabledClassKeys || []
+  );
+
+  useEffect(() => {
+    const onUpdated = () => {
+      setLocalDisabledKeys(loadLocalAcademicsConfig().disabledClassKeys || []);
+    };
+    window.addEventListener(ACADEMICS_UPDATED_EVENT, onUpdated as EventListener);
+    return () => window.removeEventListener(ACADEMICS_UPDATED_EVENT, onUpdated as EventListener);
+  }, []);
+
+  const effectiveDisabledKeys = disabledClassKeys !== undefined ? disabledClassKeys : localDisabledKeys;
+
+  const syllabusClassOptions = useMemo(() => {
+    return SCHOOL_SYLLABUS_CLASSES.filter(
+      (cls) => !isClassDisabledForSchool(cls, effectiveDisabledKeys)
+    );
+  }, [effectiveDisabledKeys]);
+
   const [topics, setTopics] = useState<SyllabusTopicRecord[]>(() => loadLocalSyllabusTopics());
   const [selectedMonth, setSelectedMonth] = useState<string>(() => getDefaultAcademicMonth());
   const [selectedWeek, setSelectedWeek] = useState<number>(0); // 0 = All Weeks
@@ -889,22 +931,14 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                     required
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                   >
-                    {formClass && !['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'].includes(formClass) && (
+                    {formClass && !syllabusClassOptions.includes(formClass) && (
                       <option value={formClass}>{formClass}</option>
                     )}
-                    <option value="Nursery">Nursery</option>
-                    <option value="LKG">LKG</option>
-                    <option value="UKG">UKG</option>
-                    <option value="Class 1">Class 1</option>
-                    <option value="Class 2">Class 2</option>
-                    <option value="Class 3">Class 3</option>
-                    <option value="Class 4">Class 4</option>
-                    <option value="Class 5">Class 5</option>
-                    <option value="Class 6">Class 6</option>
-                    <option value="Class 7">Class 7</option>
-                    <option value="Class 8">Class 8</option>
-                    <option value="Class 9">Class 9</option>
-                    <option value="Class 10">Class 10</option>
+                    {syllabusClassOptions.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

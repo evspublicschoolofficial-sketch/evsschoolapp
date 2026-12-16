@@ -163,6 +163,22 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const [savingPendingBatch, setSavingPendingBatch] = useState<boolean>(false);
   const [pendingActionNotice, setPendingActionNotice] = useState<string | null>(null);
 
+  // Card 5 (Faulty Behaviour) smart filters & Resolve persistence
+  const [faultyDateWindow, setFaultyDateWindow] = useState<'today' | '7d' | '30d' | 'all'>('7d');
+  const [faultyCategoryFilter, setFaultyCategoryFilter] = useState<'all' | 'discipline' | 'hygiene' | 'homework'>('all');
+  const [faultyShowResolved, setFaultyShowResolved] = useState<boolean>(false);
+  const [faultyNotice, setFaultyNotice] = useState<string | null>(null);
+  const [resolvedBehaviorMap, setResolvedBehaviorMap] = useState<Record<string, { resolvedAt: string; resolvedBy: string }>>(() => {
+    try {
+      const raw = localStorage.getItem('evs_resolved_behavior_ids_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+
   useEffect(() => {
     const refresh = () => setWaiverVersion((v) => v + 1);
     const refreshWaLogs = () => setWhatsappLogs(loadLocalWhatsappLogs());
@@ -234,6 +250,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     setBatchSenderOpen(false);
     setBatchIndex(0);
     setBatchCopiedNotice(false);
+    if (activeModal === 'faultyBehavior') {
+      setFaultyShowResolved(false);
+      setFaultyNotice(null);
+    }
     if (activeModal === 'attendanceOverview') {
       setPendingRoomFilter('ALL');
       setSelectedPendingIds({});
@@ -754,25 +774,89 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     }
   };
 
-  // 4. Faulty Behaviour Students Metrics
-  const isFaultyRecord = (rec: StudentBehaviorRecord): { isFaulty: boolean; issue: string } => {
-    const issues: string[] = [];
+  // 4. Faulty Behaviour Students Metrics (Excludes Absent & Attendance-Only records!)
+  type FaultyCategory = 'discipline' | 'hygiene' | 'homework';
 
-    // Discipline checkbox unchecked
-    if (rec.Discipline === false) {
+  const getBehaviorRecordKey = (rec: StudentBehaviorRecord): string =>
+    String(rec.Behavior_ID || `${rec.Student_ID || ''}_${rec.Date || ''}`).trim();
+
+  const isAttendanceOnlyOrAbsentRecord = (rec: StudentBehaviorRecord): boolean => {
+    if (!rec) return true;
+    if (rec.attendance_only === true || (rec as any).Attendance_Only === true) return true;
+    const bId = String(rec.Behavior_ID || '').trim().toUpperCase();
+    if (bId.startsWith('ATT-')) return true;
+    if (rec.Is_Present === false) return true;
+    const presentStr = String(rec.is_present || '').trim().toLowerCase();
+    if (presentStr === 'absent' || presentStr === 'false' || presentStr === '0' || presentStr === 'no') return true;
+    const gm = String(rec.Good_Manners || '').trim();
+    if (
+      gm === 'केवल उपस्थिति (QR)' ||
+      gm === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
+      gm === 'केवल उपस्थिति (सत्यापित)' ||
+      gm === 'Not Marked (QR Attendance)' ||
+      gm === 'N/A' ||
+      gm === '—' ||
+      gm === 'लागू नहीं (अनुपस्थित)' ||
+      gm === 'N/A (Absent)'
+    ) {
+      return true;
+    }
+    const rem = String(rec.Remark || '').trim();
+    if (
+      /Student is absent today|आज छात्र विद्यालय में अनुपस्थित रहा|QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only|Marked Present \(Attendance Only\)|के दौरान अनुपस्थित|सत्यापित व उपस्थित/i.test(
+        rem
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const isFaultyRecord = (
+    rec: StudentBehaviorRecord
+  ): { isFaulty: boolean; issue: string; categories: FaultyCategory[] } => {
+    // Never flag Absent students or Attendance-Only rows as behavioral/hygiene caution
+    if (isAttendanceOnlyOrAbsentRecord(rec)) {
+      return { isFaulty: false, issue: '', categories: [] };
+    }
+
+    const issues: string[] = [];
+    const catSet = new Set<FaultyCategory>();
+
+    // Discipline checkbox unchecked (ignore if explicitly N/A)
+    const rawDiscStr = String((rec as any).discipline ?? '').trim().toLowerCase();
+    if (rec.Discipline === false && rawDiscStr !== 'n/a') {
       issues.push('अनुशासनहीनता (Discipline Flagged)');
+      catSet.add('discipline');
     }
 
     // Remark analysis for negative/warning notes
     const remark = (rec.Remark || '').trim();
     const lowerRemark = remark.toLowerCase();
-    const negativeKeywords = [
-      'faulty', 'bad', 'poor', 'warning', 'fight', 'fighting', 'shout', 'shouting',
-      'late', 'incomplete', 'disturb', 'disturbing', 'aggressive', 'careless',
-      'action', 'caution', 'complaint', 'मारपीट', 'लड़ाई', 'शिकायत', 'शरारत',
-      'not listening', 'rudeness', 'rude', 'cheat', 'abuse', 'शोर', 'गाली'
+
+    const homeworkKeywords = [
+      'homework incomplete', 'homework not brought', 'incomplete homework', 'होमवर्क अधूरा', 'होमवर्क नहीं'
     ];
-    if (negativeKeywords.some((kw) => lowerRemark.includes(kw))) {
+    const hygieneKeywords = [
+      'not bathed', 'unwashed', 'nails are untidy', 'overgrown', 'hair is untidy', 'needs haircut',
+      'uniform is untidy', 'uniform', 'साफ-सफाई', 'नाखून', 'नहा', 'यूनिफॉर्म', 'बाल'
+    ];
+    const disciplineKeywords = [
+      'faulty', 'bad', 'poor', 'warning', 'fight', 'fighting', 'shout', 'shouting',
+      'late', 'disturb', 'disturbing', 'aggressive', 'careless',
+      'action', 'caution', 'complaint', 'मारपीट', 'लड़ाई', 'शिकायत', 'शरारत',
+      'not listening', 'rudeness', 'rude', 'cheat', 'abuse', 'शोर', 'गाली', 'देरी'
+    ];
+
+    const hasHwKw = homeworkKeywords.some((kw) => lowerRemark.includes(kw));
+    const hasHygKw = hygieneKeywords.some((kw) => lowerRemark.includes(kw));
+    const hasDiscKw = disciplineKeywords.some((kw) => lowerRemark.includes(kw));
+
+    if (hasHwKw) catSet.add('homework');
+    if (hasHygKw) catSet.add('hygiene');
+    if (hasDiscKw) catSet.add('discipline');
+
+    if (hasHwKw || hasHygKw || hasDiscKw || lowerRemark.includes('incomplete')) {
       issues.push(remark);
     }
 
@@ -780,36 +864,114 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     const manners = (rec.Good_Manners || '').trim().toLowerCase();
     if (['bad', 'poor', 'needs improvement', 'unsatisfactory', 'खराब', 'सुधार की आवश्यकता'].includes(manners)) {
       issues.push(`शिष्टाचार: ${rec.Good_Manners}`);
+      catSet.add('discipline');
     }
 
-    // All hygiene neglected
+    // All hygiene neglected (only on genuine Present + Conduct records)
     if (rec.Is_Bathed === false && rec.Nails_Clean === false && rec.Uniform_clean === false) {
       issues.push('साफ-सफाई उपेक्षित (Hygiene Neglected)');
+      catSet.add('hygiene');
     }
 
     // AI Feedback warning
     const feedback = (rec.AI_Feedback || '').toLowerCase();
     if (feedback.includes('caution') || feedback.includes('warning') || feedback.includes('attention needed')) {
       issues.push('AI चेतावनी (Caution)');
+      catSet.add('discipline');
     }
 
     if (issues.length > 0) {
-      return { isFaulty: true, issue: issues.join(' · ') };
+      if (catSet.size === 0) catSet.add('discipline');
+      return { isFaulty: true, issue: issues.join(' · '), categories: Array.from(catSet) };
     }
-    return { isFaulty: false, issue: '' };
+    return { isFaulty: false, issue: '', categories: [] };
   };
 
-  const faultyBehaviorRecords = useMemo(() => {
-    const list: { record: StudentBehaviorRecord; student?: Student; issue: string }[] = [];
+  const getDateDiffDaysFromToday = (dateStr?: string): number | null => {
+    const clean = String(dateStr || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return null;
+    const tToday = Date.parse(`${todayYmd}T00:00:00Z`);
+    const tRec = Date.parse(`${clean}T00:00:00Z`);
+    if (Number.isNaN(tToday) || Number.isNaN(tRec)) return null;
+    return Math.round((tToday - tRec) / 86400000);
+  };
+
+  const allGenuineFaultyItems = useMemo(() => {
+    const list: Array<{
+      record: StudentBehaviorRecord;
+      recKey: string;
+      student?: Student;
+      issue: string;
+      categories: FaultyCategory[];
+      diffDays: number | null;
+      isResolved: boolean;
+    }> = [];
     behaviorList.forEach((rec) => {
-      const { isFaulty, issue } = isFaultyRecord(rec);
+      const { isFaulty, issue, categories } = isFaultyRecord(rec);
       if (isFaulty) {
+        const recKey = getBehaviorRecordKey(rec);
         const student = findStudent(rec.Student_ID);
-        list.push({ record: rec, student, issue });
+        const diffDays = getDateDiffDaysFromToday(rec.Date);
+        list.push({
+          record: rec,
+          recKey,
+          student,
+          issue,
+          categories,
+          diffDays,
+          isResolved: Boolean(resolvedBehaviorMap[recKey]),
+        });
       }
     });
-    return list;
-  }, [behaviorList, studentMap]);
+    return list.sort((a, b) => String(b.record.Date || '').localeCompare(String(a.record.Date || '')));
+  }, [behaviorList, studentMap, resolvedBehaviorMap, todayYmd]);
+
+  const faultyRecent7dStudentCount = useMemo(() => {
+    const ids = new Set<string>();
+    allGenuineFaultyItems.forEach((item) => {
+      if (!item.isResolved && item.diffDays !== null && item.diffDays >= 0 && item.diffDays <= 6) {
+        ids.add(String(item.record.Student_ID || item.recKey).trim().toLowerCase());
+      }
+    });
+    return ids.size;
+  }, [allGenuineFaultyItems]);
+
+  const faultyAllUnresolvedStudentCount = useMemo(() => {
+    const ids = new Set<string>();
+    allGenuineFaultyItems.forEach((item) => {
+      if (!item.isResolved) {
+        ids.add(String(item.record.Student_ID || item.recKey).trim().toLowerCase());
+      }
+    });
+    return ids.size;
+  }, [allGenuineFaultyItems]);
+
+  const handleResolveStudentFaults = (recKeys: string[], studentLabel: string, resolve = true) => {
+    if (recKeys.length === 0) return;
+    setResolvedBehaviorMap((prev) => {
+      const next = { ...prev };
+      if (resolve) {
+        const stamp = new Date().toISOString();
+        recKeys.forEach((k) => {
+          next[k] = { resolvedAt: stamp, resolvedBy: managerName || 'Manager' };
+        });
+      } else {
+        recKeys.forEach((k) => {
+          delete next[k];
+        });
+      }
+      try {
+        localStorage.setItem('evs_resolved_behavior_ids_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setFaultyNotice(
+      resolve
+        ? `✅ ${studentLabel} का मामला "हल हो गया (Resolved)" मार्क कर दिया गया।`
+        : `↩️ ${studentLabel} का मामला पुनः सक्रिय (Reopened) कर दिया गया।`
+    );
+    setTimeout(() => setFaultyNotice(null), 4000);
+  };
 
   // Filtered Student List for Card 1 Modal
   const filteredAllStudents = useMemo(() => {
@@ -1048,10 +1210,43 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     });
   }, [whatsappLogs, waLogTypeFilter, waLogDateFilter, searchTerm]);
 
-  // Filtered Faulty Behaviour for Card 4 Modal
-  const filteredFaultyRecords = useMemo(() => {
-    return faultyBehaviorRecords.filter(({ record, student, issue }) => {
-      const term = searchTerm.toLowerCase().trim();
+  // Filtered & Student-Grouped Faulty Behaviour for Card 5 Modal
+  const filteredFaultyGroupedStudents = useMemo(() => {
+    const term = searchTerm.toLowerCase().trim();
+    const groups = new Map<
+      string,
+      {
+        studentKey: string;
+        student?: Student;
+        latestRecord: StudentBehaviorRecord;
+        classNameVal: string;
+        recKeys: string[];
+        issues: string[];
+        categories: Set<FaultyCategory>;
+        occurrences: number;
+        latestDate: string;
+        latestRemark: string;
+      }
+    >();
+
+    allGenuineFaultyItems.forEach((item) => {
+      if (faultyShowResolved ? !item.isResolved : item.isResolved) return;
+
+      // Date window filter
+      if (faultyDateWindow === 'today') {
+        if (item.diffDays !== 0) return;
+      } else if (faultyDateWindow === '7d') {
+        if (item.diffDays === null || item.diffDays < 0 || item.diffDays > 6) return;
+      } else if (faultyDateWindow === '30d') {
+        if (item.diffDays === null || item.diffDays < 0 || item.diffDays > 29) return;
+      }
+
+      // Category filter
+      if (faultyCategoryFilter !== 'all' && !item.categories.includes(faultyCategoryFilter)) {
+        return;
+      }
+
+      const { record, student, issue, categories, recKey } = item;
       const matchSearch =
         !term ||
         String(record.Student_ID || '').toLowerCase().includes(term) ||
@@ -1065,9 +1260,43 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         String(record.Class || '').toLowerCase() === classFilter.toLowerCase() ||
         getClassName(record.Class).toLowerCase() === classFilter.toLowerCase();
 
-      return matchSearch && matchClass;
+      if (!matchSearch || !matchClass) return;
+
+      const sKey = String(record.Student_ID || recKey).trim().toLowerCase();
+      const existing = groups.get(sKey);
+      if (!existing) {
+        groups.set(sKey, {
+          studentKey: sKey,
+          student,
+          latestRecord: record,
+          classNameVal: record.Class || student?.Class || '',
+          recKeys: [recKey],
+          issues: [issue],
+          categories: new Set(categories),
+          occurrences: 1,
+          latestDate: String(record.Date || ''),
+          latestRemark: String(record.Remark || '').trim(),
+        });
+      } else {
+        existing.occurrences += 1;
+        existing.recKeys.push(recKey);
+        if (!existing.issues.includes(issue)) existing.issues.push(issue);
+        categories.forEach((c) => existing.categories.add(c));
+      }
     });
-  }, [faultyBehaviorRecords, searchTerm, classFilter]);
+
+    return Array.from(groups.values()).sort((a, b) => {
+      if (b.latestDate !== a.latestDate) return b.latestDate.localeCompare(a.latestDate);
+      return b.occurrences - a.occurrences;
+    });
+  }, [
+    allGenuineFaultyItems,
+    faultyShowResolved,
+    faultyDateWindow,
+    faultyCategoryFilter,
+    searchTerm,
+    classFilter,
+  ]);
 
   return (
     <>
@@ -1336,9 +1565,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             </span>
             <div className="flex items-baseline gap-2 mt-1 tabular-nums">
               <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#d97706]">
-                {loadingBehavior ? '...' : faultyBehaviorRecords.length}
+                {loadingBehavior ? '...' : faultyRecent7dStudentCount}
               </span>
-              <span className="text-xs text-[#b45309] font-semibold">Flagged Records</span>
+              <span className="text-xs text-[#b45309] font-semibold">
+                Active (7 Days){faultyAllUnresolvedStudentCount > faultyRecent7dStudentCount ? ` · ${faultyAllUnresolvedStudentCount} All` : ''}
+              </span>
             </div>
           </div>
 
@@ -1386,7 +1617,16 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     {activeModal === 'feesOverview' && `Collected ₹${formatIndianCurrency(totalCollectedThisMonth)} · Pending ₹${formatIndianCurrency(totalPendingAmount)}`}
                     {activeModal === 'attendanceOverview' && `${todayDmy} · Present ${todayAttendanceOverview.presentPercent}% vs Absent ${todayAttendanceOverview.absentPercent}% (${todayAttendanceOverview.markedCount}/${totalStudentsCount} Marked)`}
                     {activeModal === 'absentToday' && `${effectiveAbsentCount} students absent · Call parents directly`}
-                    {activeModal === 'faultyBehavior' && `${faultyBehaviorRecords.length} students flagged for behavioral caution`}
+                    {activeModal === 'faultyBehavior' &&
+                      `${filteredFaultyGroupedStudents.length} छात्र (${
+                        faultyDateWindow === 'today'
+                          ? 'आज'
+                          : faultyDateWindow === '7d'
+                          ? 'पिछले 7 दिन'
+                          : faultyDateWindow === '30d'
+                          ? 'पिछले 30 दिन'
+                          : 'सभी तारीखें'
+                      }) · केवल वास्तविक आचरण व अनुशासन`}
                   </p>
                 </div>
               </div>
@@ -3589,79 +3829,208 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
               {/* ================================================================= */}
               {activeModal === 'faultyBehavior' && (
                 <>
-                  <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
-                    <span>
-                      <strong>आचरण व अनुशासन चेतावनी (Behavior & Disciplinary Action):</strong> तुरंत ध्यान देने योग्य
-                    </span>
-                    <span className="text-[11px] font-bold">
-                      {filteredFaultyRecords.length} मामले (Flagged Cases)
-                    </span>
+                  {/* Date Window + Category + Resolved Filter Toolbar */}
+                  <div className="mb-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 p-2.5 rounded-2xl">
+                      {/* Date Window Pills */}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { id: 'today', label: 'आज' },
+                            { id: '7d', label: 'पिछले 7 दिन' },
+                            { id: '30d', label: '30 दिन' },
+                            { id: 'all', label: 'सभी पुराने' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setFaultyDateWindow(opt.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                              faultyDateWindow === opt.id
+                                ? 'bg-[#0c2340] text-amber-300 shadow-2xs'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Category Filter */}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { id: 'all', label: 'सभी प्रकार' },
+                            { id: 'discipline', label: '🚨 अनुशासन' },
+                            { id: 'hygiene', label: '🧼 साफ-सफाई' },
+                            { id: 'homework', label: '📚 होमवर्क' },
+                          ] as const
+                        ).map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setFaultyCategoryFilter(cat.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                              faultyCategoryFilter === cat.id
+                                ? 'bg-amber-600 text-white shadow-2xs'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Active vs Resolved Switch */}
+                      <button
+                        type="button"
+                        onClick={() => setFaultyShowResolved(!faultyShowResolved)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border transition-colors ${
+                          faultyShowResolved
+                            ? 'bg-emerald-600 text-white border-emerald-700'
+                            : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {faultyShowResolved ? '✓ हल किए गए दिख रहे हैं' : '✓ हल किए गए देखें'}
+                      </button>
+                    </div>
+
+                    <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong>सही आचरण रिपोर्ट:</strong> Absent और केवल हाजिरी वाले छात्र अब यहाँ नहीं जुड़ेंगे · एक छात्र का एक संयुक्त कार्ड
+                      </span>
+                      <span className="text-[11px] font-black tabular-nums">
+                        {filteredFaultyGroupedStudents.length} छात्र ({faultyShowResolved ? 'Resolved' : 'Active'})
+                      </span>
+                    </div>
+
+                    {faultyNotice && (
+                      <div className="px-3 py-2 bg-emerald-50 border border-emerald-300 rounded-xl text-xs font-bold text-emerald-900">
+                        {faultyNotice}
+                      </div>
+                    )}
                   </div>
 
-                  {filteredFaultyRecords.length === 0 ? (
-                    <div className="text-center py-12 text-slate-400">
-                      <i className="fa-solid fa-award text-4xl mb-3 text-amber-500"></i>
+                  {filteredFaultyGroupedStudents.length === 0 ? (
+                    <div className="text-center py-10 text-slate-400 space-y-2.5">
+                      <i className="fa-solid fa-award text-4xl text-amber-500"></i>
                       <p className="font-semibold text-sm text-slate-800">
-                        कोई अनुशासनात्मक समस्या नहीं! (No faulty behaviour records found)
+                        {faultyShowResolved
+                          ? 'अभी तक कोई मामला Resolved मार्क नहीं किया गया है।'
+                          : 'चुनी गई अवधि में कोई आचरण चेतावनी नहीं है!'}
                       </p>
-                      <p className="text-xs mt-1 text-slate-500">
-                        सभी छात्रों का आचरण व स्वच्छता रिकॉर्ड संतोषजनक है।
+                      <p className="text-xs text-slate-500">
+                        {faultyShowResolved
+                          ? 'सक्रिय सूची पर वापस जाने के लिए ऊपर "हल किए गए दिख रहे हैं" बटन बंद करें।'
+                          : 'Absent और केवल हाजिरी वाले रिकॉर्ड अब अपने आप अलग कर दिए गए हैं।'}
                       </p>
+                      {!faultyShowResolved && faultyDateWindow !== 'all' && faultyAllUnresolvedStudentCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setFaultyDateWindow('all')}
+                          className="mt-2 px-4 py-2 rounded-xl bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-xs font-bold cursor-pointer"
+                        >
+                          पिछले रिकॉर्ड देखें ({faultyAllUnresolvedStudentCount} छात्र)
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {filteredFaultyRecords.map(({ record, student, issue }, idx) => {
-                        const phone = getStudentPhone(student);
+                      {filteredFaultyGroupedStudents.map((grp) => {
+                        const phone = getStudentPhone(grp.student);
+                        const studentDisplayName = grp.student?.Student_Name || `Student ${grp.latestRecord.Student_ID}`;
+                        const catLabels = Array.from(grp.categories).map((c) =>
+                          c === 'discipline' ? '🚨 अनुशासन' : c === 'hygiene' ? '🧼 साफ-सफाई' : '📚 होमवर्क'
+                        );
+                        const waText = `नमस्ते, ${getSchoolConfig().schoolDisplayName} से सूचना: आपके बच्चे ${studentDisplayName} (कक्षा ${getClassName(grp.classNameVal)}) के संबंध में शिक्षक द्वारा (${catLabels.join(', ')}) पर ध्यान देने का नोट दर्ज किया गया है${grp.latestRemark ? `: "${grp.latestRemark}"` : ''}। कृपया इस पर ध्यान दें।`;
 
                         return (
                           <div
-                            key={record.Behavior_ID || idx}
+                            key={grp.studentKey}
                             className="bg-white p-3.5 rounded-2xl border border-amber-200 hover:border-amber-400 hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex items-start gap-3 min-w-0">
                               <StudentAvatar
-                                student={student}
-                                photoUrl={student ? getStudentPhoto(student) : ''}
+                                student={grp.student}
+                                photoUrl={grp.student ? getStudentPhoto(grp.student) : ''}
                                 size="md"
                               />
                               <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <h4 className="font-extrabold text-sm text-slate-900">
-                                    {student?.Student_Name || `Student ${record.Student_ID}`}
+                                    {studentDisplayName}
                                   </h4>
-                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                    Class {getClassName(record.Class || student?.Class || '')}
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 bg-blue-100 text-blue-900 rounded">
+                                    Class {getClassName(grp.classNameVal)}
                                   </span>
-                                  <span className="text-[10px] font-mono text-slate-400">
-                                    {record.Date}
+                                  <span className="text-[10px] font-mono text-slate-500">
+                                    अंतिम: {grp.latestDate}
                                   </span>
+                                  {grp.occurrences > 1 && (
+                                    <span className="text-[10px] font-black px-1.5 py-0.5 bg-rose-100 text-rose-800 rounded">
+                                      🔁 {grp.occurrences} बार दर्ज
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="text-xs font-semibold text-amber-800 bg-amber-50 px-2 py-1 rounded-lg border border-amber-200/80 mt-1 inline-block">
-                                  ⚠ {issue}
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {catLabels.map((lbl) => (
+                                    <span
+                                      key={lbl}
+                                      className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900"
+                                    >
+                                      {lbl}
+                                    </span>
+                                  ))}
                                 </div>
-                                {record.Remark && (
+                                <div className="text-xs font-semibold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200/80 mt-1.5">
+                                  ⚠ {grp.issues[0]}
+                                </div>
+                                {grp.latestRemark && grp.latestRemark !== grp.issues[0] && (
                                   <div className="text-[11px] text-slate-600 mt-1">
-                                    शिक्षक टिप्पणी: <em>"{record.Remark}"</em>
+                                    शिक्षक टिप्पणी: <em>"{grp.latestRemark}"</em>
                                   </div>
                                 )}
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                              {phone ? (
-                                <a
-                                  href={`tel:${phone}`}
-                                  className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                  title={`अभिभावक से बात करें: ${phone}`}
-                                >
-                                  <i className="fa-solid fa-phone text-[10px]"></i>
-                                  <span>Call Parent</span>
-                                </a>
-                              ) : (
-                                <span className="text-[10px] text-slate-400 bg-slate-100 px-2.5 py-1 rounded-lg">
-                                  फ़ोन उपलब्ध नहीं
-                                </span>
+                            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                              {phone && (
+                                <>
+                                  <a
+                                    href={`tel:${phone}`}
+                                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
+                                    title={`अभिभावक से बात करें: ${phone}`}
+                                  >
+                                    <i className="fa-solid fa-phone text-[10px]"></i>
+                                    <span>Call</span>
+                                  </a>
+                                  <a
+                                    href={buildWhatsappUrl(phone, waText)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition-colors"
+                                    title="अभिभावक को WhatsApp पर सूचित करें"
+                                  >
+                                    <i className="fa-brands fa-whatsapp text-xs"></i>
+                                    <span>Alert</span>
+                                  </a>
+                                </>
                               )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleResolveStudentFaults(grp.recKeys, studentDisplayName, !faultyShowResolved)
+                                }
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors border ${
+                                  faultyShowResolved
+                                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
+                                    : 'bg-[#0c2340] hover:bg-blue-950 text-amber-300 border-[#0c2340]'
+                                }`}
+                                title={faultyShowResolved ? 'वापस सक्रिय सूची में भेजें' : 'बात हो जाने के बाद हल मार्क करें'}
+                              >
+                                {faultyShowResolved ? '↩️ Reopen' : '✓ हल हो गया'}
+                              </button>
                             </div>
                           </div>
                         );

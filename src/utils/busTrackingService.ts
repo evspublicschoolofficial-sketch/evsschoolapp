@@ -527,7 +527,7 @@ function ensureFeatureBackupTabs(ss) {
   ensureTabSafe_(ss, "Exam_Seating_History", ["Exam Seating History", "Seating_History"], ["Archive_Key", "Exam_Date", "Exam_Shift", "Slot_Key", "Room_No", "Wing", "Bench_No", "Seat_Position", "Student_ID", "Roll_Number", "Student_Name", "Class", "Invigilator", "Exam_Type", "Session", "Saved_At", "Confirmed_By", "Status"], added);
   ensureTabSafe_(ss, "Fee_Waivers", ["Fee Waivers", "FeeWaivers"], ["Student_ID", "Is_Free", "Reason", "Updated_At", "Updated_TS", "Monthly_Discount"], added);
   ensureTabSafe_(ss, "Parent_Reviews", ["Parent Reviews", "ParentReviews"], ["Review_ID", "Student_ID", "Student_Name", "Class_Name", "Parent_Name", "Father_Name", "Parent_Mobile", "Rating", "Highlight_Category", "Review_Text", "Parent_Photo", "Marketing_Consent", "Status", "Featured", "Source", "Created_At", "Updated_At", "Survey_Answers_JSON"], added);
-  ensureTabSafe_(ss, "Academics_Config", ["Academics Config", "AcademicsConfig"], ["Config_Key", "Active_Session_ID", "Sessions_JSON", "Subjects_JSON", "Period_Sets_JSON", "Student_Overrides_JSON", "Promotion_Logs_JSON", "Updated_At", "Updated_By"], added);
+  ensureTabSafe_(ss, "Academics_Config", ["Academics Config", "AcademicsConfig"], ["Config_Key", "Active_Session_ID", "Sessions_JSON", "Subjects_JSON", "Period_Sets_JSON", "Student_Overrides_JSON", "Promotion_Logs_JSON", "Updated_At", "Updated_By", "Disabled_Classes_JSON"], added);
   ensureTabSafe_(ss, "Class_Sections", ["Class Sections", "ClassSections"], ["Section_Key", "Class_Key", "Section_Name", "Room_Number", "Class_Teacher_ID", "Class_Teacher_Name", "Subject_IDs_JSON", "Subject_Teachers_JSON"], added);
   ensureTabSafe_(ss, "Class_Timetable", ["Class Timetable", "ClassTimetable", "Timetable"], ["Slot_ID", "Session_ID", "Class_Key", "Section_Name", "Day", "Period_ID", "Subject_ID", "Subject_Name", "Teacher_ID", "Teacher_Name", "Room_Number"], added);
   ensureTabSafe_(ss, "Teacher_Substitutions", ["Teacher Substitutions", "Substitutions"], ["Sub_ID", "Session_ID", "Date", "Day", "Period_ID", "Period_Label", "Class_Key", "Section_Name", "Subject_Name", "Original_Teacher_ID", "Original_Teacher_Name", "Substitute_Teacher_ID", "Substitute_Teacher_Name", "Reason", "Created_At"], added);
@@ -4161,7 +4161,7 @@ function readExamDatesheetTabRows_(ss) {
       var clsNorm = clsName.toLowerCase();
       var idx = colMap[clsNorm];
       if (idx === undefined && clsName === "Class 6 & 7") {
-        idx = colMap["class 6&7"] !== undefined ? colMap["class 6&7"] : colMap["class 6_7"];
+        idx = colMap["class 6&7"] !== undefined ? colMap["class 6&7"] : (colMap["class 6_7"] !== undefined ? colMap["class 6_7"] : colMap["class 7"]);
       }
       if (idx === undefined && clsName === "Play") {
         idx = colMap["play group"] !== undefined ? colMap["play group"] : colMap["play class"];
@@ -5606,6 +5606,7 @@ function handleGetAcademicsConfig(ss) {
     substitutions: substitutions,
     teacherProposals: teacherProposals,
     teacherAssignments: teacherAssignments,
+    disabledClassKeys: cfgRow.length >= 10 ? parseJsonSafe(cfgRow[9], []) : [],
     updatedAt: formatToLocalIST_(cfgRow[7], ""),
     updatedBy: String(cfgRow[8] || "")
   };
@@ -5629,6 +5630,9 @@ function handleSaveAcademicsConfig(ss, data) {
 
   // 1. Save Academics_Config row 2
   var cfgSheet = findExistingSheet_(ss, ["Academics_Config", "Academics Config", "AcademicsConfig"]);
+  if (cfgSheet && cfgSheet.getLastColumn() < 10) {
+    cfgSheet.getRange(1, 10).setValue("Disabled_Classes_JSON");
+  }
   var cfgRow = [
     "ACADEMICS_SETTINGS",
     String(cfg.activeSessionId || "2026-27"),
@@ -5638,7 +5642,8 @@ function handleSaveAcademicsConfig(ss, data) {
     JSON.stringify((cfg.studentOverrides && typeof cfg.studentOverrides === "object") ? cfg.studentOverrides : {}),
     JSON.stringify(Array.isArray(cfg.promotionLogs) ? cfg.promotionLogs : []),
     formatToLocalIST_(cfg.updatedAt, nowIst),
-    String(cfg.updatedBy || "Manager")
+    String(cfg.updatedBy || "Manager"),
+    JSON.stringify(Array.isArray(cfg.disabledClassKeys) ? cfg.disabledClassKeys : [])
   ];
   if (cfgSheet.getLastRow() >= 2) {
     cfgSheet.getRange(2, 1, 1, cfgRow.length).setValues([cfgRow]);

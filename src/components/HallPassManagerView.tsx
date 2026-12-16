@@ -24,6 +24,7 @@ import { generateAndDownloadHallPassPdf, HallPassPdfMode } from '../utils/hallPa
 import { GoogleSheetSyncModal } from './GoogleSheetSyncModal';
 import { isOwnerToolsEnabled } from '../config/schoolConfig';
 import { ExamSeatingPlanView } from './ExamSeatingPlanView';
+import { isClassDisabledForSchool, loadLocalAcademicsConfig } from '../utils/academicsHelper';
 
 interface HallPassManagerViewProps {
   students: Student[];
@@ -34,6 +35,7 @@ interface HallPassManagerViewProps {
   getStudentPhoto: (student: Student) => string;
   managerName: string;
   users?: SchoolUser[];
+  disabledClassKeys?: string[];
 }
 
 const normalizeClassToken = (cls?: string | null) =>
@@ -52,7 +54,15 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
   getStudentPhoto,
   managerName,
   users = [],
+  disabledClassKeys,
 }) => {
+  const effectiveDisabledKeys =
+    disabledClassKeys !== undefined
+      ? disabledClassKeys
+      : loadLocalAcademicsConfig().disabledClassKeys || [];
+  const isClass6Disabled = isClassDisabledForSchool('C10', effectiveDisabledKeys);
+  const formatDatesheetColHeader = (clsKey: string) =>
+    clsKey === 'Class 6 & 7' && isClass6Disabled ? 'Class 7' : clsKey;
   const [managerSection, setManagerSection] = useState<'hall_pass' | 'seating_plan'>('hall_pass');
   const [selectedClass, setSelectedClass] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -774,7 +784,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
                   बैकसाइड Datesheet तालिका (Play से Class 8 तक)
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  हर बच्चे के हॉल पास के पीछे उसकी कक्षा (जैसे Play, M1, Class 1, Class 6 &amp; 7) की यही Datesheet प्रिंट होगी।
+                  हर बच्चे के हॉल पास के पीछे उसकी कक्षा (जैसे Play, M1, Class 1, Class 7) की यही Datesheet प्रिंट होगी।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -847,7 +857,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
                     <th className="p-2 whitespace-nowrap">Day</th>
                     {DATESHEET_CLASS_COLUMNS.map((clsKey) => (
                       <th key={clsKey} className="p-2 whitespace-nowrap min-w-[96px]">
-                        {clsKey}
+                        {formatDatesheetColHeader(clsKey)}
                       </th>
                     ))}
                     <th className="p-2 text-center">हटाएं</th>

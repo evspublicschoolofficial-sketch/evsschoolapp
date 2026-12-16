@@ -154,6 +154,62 @@ export const WEEKDAY_LABELS_HI: Record<WeekdayKey, string> = {
   Saturday: 'शनिवार',
 };
 
+export const CLASS_MATCH_ALIASES: Record<string, string[]> = {
+  C1: ['c1', 'play', 'play group', 'playgroup', 'play class'],
+  C2: ['c2', 'm1', 'nursery', 'nur', 'nursery (m1)'],
+  C3: ['c3', 'm2', 'lkg', 'l.k.g', 'lkg (m2)'],
+  C4: ['c4', 'm3', 'ukg', 'u.k.g', 'ukg (m3)'],
+  C5: ['c5', '1st', 'class 1', 'class 1st', '1', 'कक्षा 1'],
+  C6: ['c6', '2nd', 'class 2', 'class 2nd', '2', 'कक्षा 2'],
+  C7: ['c7', '3rd', 'class 3', 'class 3rd', '3', 'कक्षा 3'],
+  C8: ['c8', '4th', 'class 4', 'class 4th', '4', 'कक्षा 4'],
+  C9: ['c9', '5th', 'class 5', 'class 5th', '5', 'कक्षा 5'],
+  C10: ['c10', '6th', 'class 6', 'class 6th', '6', 'कक्षा 6'],
+  C11: ['c11', '7th', 'class 7', 'class 7th', '7', 'कक्षा 7'],
+  C12: ['c12', '8th', 'class 8', 'class 8th', '8', 'कक्षा 8'],
+};
+
+export const normalizeClassToCanonicalKey = (classVal?: string | null): string => {
+  const raw = String(classVal || '').trim();
+  if (!raw) return '';
+  const low = raw.toLowerCase().replace(/\s+/g, ' ');
+  for (const [canon, aliases] of Object.entries(CLASS_MATCH_ALIASES)) {
+    if (aliases.includes(low)) return canon;
+  }
+  return raw.toUpperCase();
+};
+
+export const isClassDisabledForSchool = (
+  classVal?: string | null,
+  disabledClassKeys?: string[]
+): boolean => {
+  if (!Array.isArray(disabledClassKeys) || disabledClassKeys.length === 0) return false;
+  const raw = String(classVal || '').trim();
+  if (!raw) return false;
+  const targetCanon = normalizeClassToCanonicalKey(raw);
+  const targetLow = raw.toLowerCase();
+  return disabledClassKeys.some((dk) => {
+    const clean = String(dk || '').trim();
+    if (!clean) return false;
+    return (
+      clean.toLowerCase() === targetLow ||
+      normalizeClassToCanonicalKey(clean) === targetCanon
+    );
+  });
+};
+
+export const isDeletedSchoolClass = (classVal?: string | null): boolean => {
+  // Retained as backward-compatible wrapper reading current local config's disabledClassKeys
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ACADEMICS_CONFIG_STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return isClassDisabledForSchool(classVal, parsed?.disabledClassKeys);
+    }
+  } catch {}
+  return false;
+};
+
 export const STANDARD_CLASS_ORDER: string[] = [
   'C1',
   'C2',
@@ -431,18 +487,32 @@ export const normalizeAcademicsConfig = (raw: any): AcademicsConfigSnapshot => {
     }
   }
 
+  const disabledClassKeys: string[] = Array.isArray(base.disabledClassKeys)
+    ? Array.from(
+        new Set(
+          base.disabledClassKeys
+            .map((ck: any) => normalizeClassToCanonicalKey(String(ck || '').trim()))
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  const rawSections: ClassSectionConfig[] =
+    Array.isArray(base.sections) && base.sections.length > 0
+      ? base.sections
+      : DEFAULT_CLASS_SECTIONS;
+
+  const rawPeriodSets: PeriodSetConfig[] =
+    Array.isArray(base.periodSets) && base.periodSets.length > 0
+      ? base.periodSets
+      : DEFAULT_PERIOD_SETS;
+
   return {
     sessions: sessions.map((s) => ({ ...s, isActive: s.id === activeSession.id })),
     activeSessionId: activeSession.id,
     subjects: finalSubjects,
-    sections:
-      Array.isArray(base.sections) && base.sections.length > 0
-        ? base.sections
-        : DEFAULT_CLASS_SECTIONS,
-    periodSets:
-      Array.isArray(base.periodSets) && base.periodSets.length > 0
-        ? base.periodSets
-        : DEFAULT_PERIOD_SETS,
+    sections: rawSections.length > 0 ? rawSections : DEFAULT_CLASS_SECTIONS,
+    periodSets: rawPeriodSets,
     timetable: Array.isArray(base.timetable) ? base.timetable : [],
     substitutions: Array.isArray(base.substitutions) ? base.substitutions : [],
     studentOverrides:
@@ -452,6 +522,7 @@ export const normalizeAcademicsConfig = (raw: any): AcademicsConfigSnapshot => {
     promotionLogs: Array.isArray(base.promotionLogs) ? base.promotionLogs : [],
     teacherProposals: normalizeTeacherProposals(base.teacherProposals),
     teacherAssignments: normalizeTeacherAssignments(base.teacherAssignments),
+    disabledClassKeys,
     updatedAt: base.updatedAt ? String(base.updatedAt) : undefined,
     updatedBy: base.updatedBy ? String(base.updatedBy) : undefined,
   };

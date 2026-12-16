@@ -9,12 +9,18 @@ import {
   fetchFeeMasterDirectGViz,
 } from '../utils/feeMaster';
 import { getAppsScriptUrl, GOOGLE_APPS_SCRIPT_CODE } from '../utils/busTrackingService';
+import {
+  ACADEMICS_UPDATED_EVENT,
+  isClassDisabledForSchool,
+  loadLocalAcademicsConfig,
+} from '../utils/academicsHelper';
 
 interface FeeMasterModalProps {
   isOpen: boolean;
   onClose: () => void;
   apiUrl?: string;
   onFeeMasterUpdated?: () => void;
+  disabledClassKeys?: string[];
 }
 
 export const FeeMasterModal: React.FC<FeeMasterModalProps> = ({
@@ -22,18 +28,37 @@ export const FeeMasterModal: React.FC<FeeMasterModalProps> = ({
   onClose,
   apiUrl = getAppsScriptUrl(),
   onFeeMasterUpdated,
+  disabledClassKeys,
 }) => {
   const [configMap, setConfigMap] = useState<Record<string, ClassFeeConfig>>(() => getActiveFeeMasterConfig());
   const [activeGroup, setActiveGroup] = useState<'All' | 'Pre-Primary' | 'Primary' | 'Middle'>('All');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [confirmResetPending, setConfirmResetPending] = useState<boolean>(false);
 
   const [showDeployGuide, setShowDeployGuide] = useState<boolean>(false);
+  const [localDisabledKeys, setLocalDisabledKeys] = useState<string[]>(
+    () => loadLocalAcademicsConfig().disabledClassKeys || []
+  );
+
+  useEffect(() => {
+    const syncDisabled = () => {
+      setLocalDisabledKeys(loadLocalAcademicsConfig().disabledClassKeys || []);
+    };
+    window.addEventListener(ACADEMICS_UPDATED_EVENT, syncDisabled as EventListener);
+    return () => {
+      window.removeEventListener(ACADEMICS_UPDATED_EVENT, syncDisabled as EventListener);
+    };
+  }, []);
+
+  const effectiveDisabledKeys = disabledClassKeys !== undefined ? disabledClassKeys : localDisabledKeys;
 
   // Sync directly from Google Sheet when modal opens
   useEffect(() => {
     if (isOpen) {
+      setConfirmResetPending(false);
+      setLocalDisabledKeys(loadLocalAcademicsConfig().disabledClassKeys || []);
       fetchFeeMasterDirectGViz().then((fresh) => {
         if (fresh && Object.keys(fresh).length > 0) {
           setConfigMap(fresh);
@@ -70,7 +95,7 @@ export const FeeMasterModal: React.FC<FeeMasterModalProps> = ({
         setCopiedCode(false);
       }, 5000);
     } catch {
-      alert('क्लिपबोर्ड पर कॉपी नहीं हो सका।');
+      setSaveSuccessMsg('⚠️ क्लिपबोर्ड पर कॉपी नहीं हो सका।');
     }
   };
 
@@ -107,17 +132,23 @@ export const FeeMasterModal: React.FC<FeeMasterModalProps> = ({
   };
 
   const handleResetDefaults = () => {
-    if (window.confirm('क्या आप सभी कक्षाओं की फीस स्कूल डिफ़ॉल्ट दरों पर रीसेट करना चाहते हैं?')) {
-      localStorage.removeItem('evs_fee_master_config');
-      const def = getActiveFeeMasterConfig();
-      setConfigMap(def);
-      setSaveSuccessMsg('डिफ़ॉल्ट 4-फीस स्ट्रक्चर लोड हो गया है। इसे स्थायी करने के लिए Save दबाएं।');
-      setTimeout(() => setSaveSuccessMsg(null), 3000);
-    }
+    setConfirmResetPending(true);
   };
 
+  const confirmResetDefaults = () => {
+    localStorage.removeItem('evs_fee_master_config');
+    const def = getActiveFeeMasterConfig();
+    setConfigMap(def);
+    setConfirmResetPending(false);
+    setSaveSuccessMsg('डिफ़ॉल्ट 4-फीस स्ट्रक्चर लोड हो गया है। इसे स्थायी करने के लिए Save दबाएं।');
+    setTimeout(() => setSaveSuccessMsg(null), 3500);
+  };
+
+  const isMiddleSixthDisabled = isClassDisabledForSchool('6th', effectiveDisabledKeys);
   const filteredClasses = CLASS_META_LIST.filter(
-    (c) => activeGroup === 'All' || c.group === activeGroup
+    (c) =>
+      !isClassDisabledForSchool(c.key, effectiveDisabledKeys) &&
+      (activeGroup === 'All' || c.group === activeGroup)
   );
 
   return (
@@ -238,11 +269,36 @@ export const FeeMasterModal: React.FC<FeeMasterModalProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {grp === 'All' ? 'सभी कक्षाएं' : grp === 'Pre-Primary' ? 'प्री-प्राइमरी (Play-UKG)' : grp === 'Primary' ? 'प्राइमरी (1st-5th)' : 'मिडिल (6th-8th)'}
+                {grp === 'All' ? 'सभी कक्षाएं' : grp === 'Pre-Primary' ? 'प्री-प्राइमरी (Play-UKG)' : grp === 'Primary' ? 'प्राइमरी (1st-5th)' : isMiddleSixthDisabled ? 'मिडिल (7th-8th)' : 'मिडिल (6th-8th)'}
               </button>
             ))}
           </div>
         </div>
+
+        {/* Inline Reset Confirmation Banner */}
+        {confirmResetPending && (
+          <div className="mx-5 mt-3 p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 animate-fadeIn">
+            <span className="font-bold">
+              क्या आप सभी कक्षाओं की फीस स्कूल डिफ़ॉल्ट दरों पर रीसेट करना चाहते हैं?
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={confirmResetDefaults}
+                className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+              >
+                हां, रीसेट करें
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetPending(false)}
+                className="px-3 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 cursor-pointer"
+              >
+                रद्द करें
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Success Alert */}
         {saveSuccessMsg && (

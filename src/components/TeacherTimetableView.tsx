@@ -7,6 +7,7 @@ import {
 } from '../types';
 import {
   STANDARD_CLASS_ORDER,
+  isClassDisabledForSchool,
   WEEKDAYS,
   WEEKDAY_LABELS_HI,
   applyTeacherProposalsToTimetableAndSections,
@@ -142,13 +143,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   const allClassKeys = useMemo(() => {
     const keys = new Set<string>(STANDARD_CLASS_ORDER);
     Object.keys(classMap || {}).forEach((k) => {
-      if (k.trim()) keys.add(k.trim());
+      const ck = k.trim();
+      if (ck) keys.add(ck);
     });
     config.sections.forEach((s) => {
-      if (s.classKey.trim()) keys.add(s.classKey.trim());
+      const ck = s.classKey.trim();
+      if (ck) keys.add(ck);
     });
-    return Array.from(keys);
-  }, [classMap, config.sections]);
+    return Array.from(keys).filter((ck) => !isClassDisabledForSchool(ck, config.disabledClassKeys));
+  }, [classMap, config.sections, config.disabledClassKeys]);
 
   const classSectionTargets = useMemo(() => {
     const map = new Map<string, { classKey: string; sectionName: string; roomNumber?: string }>();

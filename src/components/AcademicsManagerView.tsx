@@ -19,6 +19,8 @@ import {
   WEEKDAYS,
   WEEKDAY_LABELS_HI,
   STANDARD_CLASS_ORDER,
+  isClassDisabledForSchool,
+  normalizeClassToCanonicalKey,
   AcademicsSheetSyncStatus,
   ProposalConflictDetail,
   applyTeacherProposalsToTimetableAndSections,
@@ -185,18 +187,19 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     ).length;
   }, [config.teacherAssignments, config.activeSessionId, activeTeachingManager]);
 
-  const allClassKeys = useMemo(() => {
+  const allKnownClassKeys = useMemo(() => {
     const keys = new Set<string>(STANDARD_CLASS_ORDER);
     Object.keys(classMap || {}).forEach((k) => {
-      if (k.trim()) keys.add(k.trim());
+      const ck = k.trim();
+      if (ck) keys.add(ck);
     });
     config.sections.forEach((s) => {
-      if (s.classKey.trim()) keys.add(s.classKey.trim());
+      const ck = s.classKey.trim();
+      if (ck) keys.add(ck);
     });
     students.forEach((st) => {
       const c = String(st.Class || '').trim();
       if (c && !keys.has(c)) {
-        // Match by name if possible
         const foundKey = Object.entries(classMap || {}).find(
           ([, name]) => String(name || '').toLowerCase() === c.toLowerCase()
         )?.[0];
@@ -205,6 +208,10 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     });
     return Array.from(keys);
   }, [classMap, config.sections, students]);
+
+  const allClassKeys = useMemo(() => {
+    return allKnownClassKeys.filter((ck) => !isClassDisabledForSchool(ck, config.disabledClassKeys));
+  }, [allKnownClassKeys, config.disabledClassKeys]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -1022,6 +1029,33 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     await commitConfig({ ...config, sections: nextSections }, msg);
   };
 
+  const handleToggleSchoolClassActive = async (classKey: string) => {
+    const canonical = normalizeClassToCanonicalKey(classKey) || classKey;
+    const currentDisabled = Array.isArray(config.disabledClassKeys) ? config.disabledClassKeys : [];
+    const currentlyDisabled = isClassDisabledForSchool(canonical, currentDisabled);
+
+    if (!currentlyDisabled && allClassKeys.length <= 1) {
+      showToast('⚠️ कम से कम 1 कक्षा स्कूल में सक्रिय रहनी चाहिए');
+      return;
+    }
+
+    const nextDisabled = currentlyDisabled
+      ? currentDisabled.filter(
+          (dk) =>
+            dk.toLowerCase() !== canonical.toLowerCase() &&
+            normalizeClassToCanonicalKey(dk).toLowerCase() !== canonical.toLowerCase()
+        )
+      : Array.from(new Set([...currentDisabled, canonical]));
+
+    const clsLabel = getClassName(canonical);
+    await commitConfig(
+      { ...config, disabledClassKeys: nextDisabled },
+      currentlyDisabled
+        ? `✅ कक्षा "${clsLabel}" इस स्कूल के लिए चालू (Active) कर दी गई`
+        : `✅ कक्षा "${clsLabel}" इस स्कूल के लिए बंद (Hidden) कर दी गई — अन्य स्कूलों में यह चालू रहेगी`
+    );
+  };
+
   const handleAddSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newSubjectName.trim();
@@ -1188,6 +1222,19 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [promoTargetSession, setPromoTargetSession] = useState<string>(config.activeSessionId);
   const [promoActionType, setPromoActionType] = useState<'Promote' | 'Detain' | 'Passout'>('Promote');
   const [selectedPromoStudentIds, setSelectedPromoStudentIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (allClassKeys.length === 0) return;
+    if (!allClassKeys.includes(ttClassKey)) setTtClassKey(allClassKeys[0]);
+    if (!allClassKeys.includes(secFilterClass)) {
+      const nextCk = allClassKeys[0];
+      setSecFilterClass(nextCk);
+      const firstSec = config.sections.find((s) => s.classKey.toLowerCase() === nextCk.toLowerCase());
+      if (firstSec) setSelectedSectionId(firstSec.id);
+    }
+    if (!allClassKeys.includes(subClassKey)) setSubClassKey(allClassKeys[0]);
+    if (!allClassKeys.includes(promoFromClass)) setPromoFromClass(allClassKeys[0]);
+  }, [allClassKeys, ttClassKey, secFilterClass, subClassKey, promoFromClass, config.sections]);
 
   const promoSourceStudents = useMemo(() => {
     return students.filter((st) => {
@@ -3465,8 +3512,48 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       {/* SUB-TAB 2: CLASS SECTIONS, SUBJECTS & SUBJECT-TEACHER MAPPING     */}
       {/* ================================================================= */}
       {subTab === 'sections' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Sections & Class Teacher */}
+        <div className="space-y-5">
+          {/* School Active Classes Toggle Bar (Per-School Customization: e.g. Class 6 ON/OFF) */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  🏫 मेरे स्कूल की सक्रिय कक्षाएं (School Active Classes)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  जो कक्षा आपके स्कूल में नहीं चलती (जैसे Class 6th) उसे यहाँ 1-क्लिक में बंद करें — यह केवल आपके स्कूल में छिपेगी, दूसरे स्कूलों में सभी कक्षाएं चालू रहेंगी।
+                </p>
+              </div>
+              <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200">
+                सक्रिय: {allClassKeys.length} / {allKnownClassKeys.length} कक्षाएं
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {allKnownClassKeys.map((ck) => {
+                const isDisabled = isClassDisabledForSchool(ck, config.disabledClassKeys);
+                const label = getClassName(ck);
+                return (
+                  <button
+                    key={ck}
+                    type="button"
+                    onClick={() => handleToggleSchoolClassActive(ck)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                      isDisabled
+                        ? 'bg-rose-50/80 text-rose-700 border-rose-200 line-through opacity-80 hover:opacity-100'
+                        : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                    title={isDisabled ? 'क्लिक करके इस कक्षा को चालू करें' : 'क्लिक करके इस कक्षा को अपने स्कूल में बंद करें'}
+                  >
+                    <span>{isDisabled ? '✕' : '✓'}</span>
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Left: Sections & Class Teacher */}
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
               <div>
@@ -3826,6 +3913,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                 </div>
               ))}
             </div>
+          </div>
           </div>
         </div>
       )}

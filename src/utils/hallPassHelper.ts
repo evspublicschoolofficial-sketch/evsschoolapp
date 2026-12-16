@@ -321,10 +321,17 @@ const isHolidayRow = (subjects: Record<string, string> | undefined): boolean => 
 };
 
 const backfillEmptyDatesheetColumns = (rows: HallPassDatesheetRow[]): HallPassDatesheetRow[] => {
-  const cloned = rows.map((row) => ({
-    ...row,
-    subjects: { ...(row.subjects || {}) },
-  }));
+  const cloned = rows.map((row) => {
+    const nextSub = { ...(row.subjects || {}) };
+    if (!nextSub['Class 6 & 7']) {
+      const legacy = readSubjectForClassKey(nextSub, 'Class 6 & 7');
+      if (legacy) nextSub['Class 6 & 7'] = legacy;
+    }
+    return {
+      ...row,
+      subjects: nextSub,
+    };
+  });
 
   DATESHEET_CLASS_COLUMNS.forEach((cls) => {
     const hasAnyForClass = cloned.some((r) => Boolean(readSubjectForClassKey(r.subjects, cls)));
@@ -587,7 +594,7 @@ const matchDatesheetColumnName = (rawHeader: string): (typeof DATESHEET_CLASS_CO
   if (compact === 'class3' || norm === '3rd' || norm === '3') return 'Class 3';
   if (compact === 'class4' || norm === '4th' || norm === '4') return 'Class 4';
   if (compact === 'class5' || norm === '5th' || norm === '5') return 'Class 5';
-  if (compact === 'class6&7' || compact === 'class67' || compact === '6&7' || compact === '6th&7th' || compact === 'class6' || compact === 'class7') {
+  if (compact === 'class6&7' || compact === 'class67' || compact === '6&7' || compact === '6th&7th' || compact === 'class6' || compact === 'class7' || norm === '7th' || norm === '7') {
     return 'Class 6 & 7';
   }
   if (compact === 'class8' || norm === '8th' || norm === '8') return 'Class 8';
