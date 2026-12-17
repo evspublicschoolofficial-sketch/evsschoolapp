@@ -12,7 +12,15 @@ import {
   fetchRouteStopsFromApi,
   fetchRouteStopsFromGoogleSheet,
   saveRouteStopsToApi,
+  BusTrackingSchedule,
+  BUS_SCHEDULE_UPDATED_EVENT,
+  loadLocalBusSchedule,
+  fetchBusScheduleFromApi,
+  saveBusScheduleToApi,
+  evaluateBusScheduleStatus,
+  formatHHMM12Hr,
 } from '../utils/busTrackingService';
+import { getStaffAuthHeaders } from '../utils/feeRecoveryHelper';
 import {
   getActiveSchoolLocation,
   updateSchoolLocation,
@@ -70,6 +78,25 @@ const loadStoppagesForRoute = (routeId: string): RouteStoppage[] => {
   return [];
 };
 
+const parseTelemetryEpochMs = (t?: Partial<VanTelemetry> | null, fallbackStr?: string): number => {
+  if (typeof t?.lastTelemetryEpochMs === 'number' && !isNaN(t.lastTelemetryEpochMs) && t.lastTelemetryEpochMs > 0) {
+    return t.lastTelemetryEpochMs;
+  }
+  const candidates = [t?.lastServerSync, t?.lastUpdated, fallbackStr];
+  for (const c of candidates) {
+    if (!c) continue;
+    const raw = String(c).trim();
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+      const iso = raw.replace(' ', 'T') + (raw.length === 16 ? ':00' : '') + '+05:30';
+      const ms = Date.parse(iso);
+      if (!isNaN(ms)) return ms;
+    }
+    const ms = Date.parse(raw);
+    if (!isNaN(ms)) return ms;
+  }
+  return 0;
+};
+
 interface ManagerVanTrackerProps {
   students?: Student[];
   users?: SchoolUser[];
@@ -83,6 +110,23 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
 }) => {
   const schoolCfg = useSchoolConfig();
   const cleanMode = isCleanTemplateMode(schoolCfg);
+
+  const apkZipFileName = useMemo(() => {
+    const label = (schoolCfg.schoolShortName || schoolCfg.schoolCode || 'School')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return `${label || 'School'}-Driver-APK-GitHub.zip`;
+  }, [schoolCfg.schoolShortName, schoolCfg.schoolCode]);
+
+  const apkZipDownloadUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (schoolCfg.apkAppName) params.set('apkAppName', schoolCfg.apkAppName);
+    if (schoolCfg.apkPackageId) params.set('apkPackageId', schoolCfg.apkPackageId);
+    if (schoolCfg.schoolShortName || schoolCfg.schoolCode) {
+      params.set('schoolShortName', schoolCfg.schoolShortName || schoolCfg.schoolCode);
+    }
+    return `/api/driver-apk-project.zip?${params.toString()}`;
+  }, [schoolCfg.apkAppName, schoolCfg.apkPackageId, schoolCfg.schoolShortName, schoolCfg.schoolCode]);
 
   // Real Bus_Tracking sheet records
   const [sheetBuses, setSheetBuses] = useState<BusTrackingRecord[]>([]);
@@ -134,6 +178,15 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
   const [sheetStopsSyncSuccess, setSheetStopsSyncSuccess] = useState<boolean>(false);
   const lastAnnouncedStopKeyRef = useRef<string | null>(null);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  // Manager Auto-Schedule & Driver Offline Alert State
+  const [busSchedule, setBusSchedule] = useState<BusTrackingSchedule>(() => loadLocalBusSchedule());
+  const [scheduleDraft, setScheduleDraft] = useState<BusTrackingSchedule>(() => loadLocalBusSchedule());
+  const [showSchedulePanel, setShowSchedulePanel] = useState<boolean>(false);
+  const [savingSchedule, setSavingSchedule] = useState<boolean>(false);
+  const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
+  const [offlineMutedUntilMs, setOfflineMutedUntilMs] = useState<number>(0);
+  const lastOfflineChimeKeyRef = useRef<string>('');
 
   // User Interaction Audio Unlock (ensures Web Speech API & Web Audio API play without browser block)
   useEffect(() => {
@@ -484,6 +537,10 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
             setStoppages(stops);
           }
         });
+      } else if (msg.type === 'APP_DATA_UPDATED' && msg.entity === 'bus_schedule') {
+        fetchBusScheduleFromApi().then((sched) => {
+          setBusSchedule(sched);
+        });
       }
     });
 
@@ -535,6 +592,35 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       window.removeEventListener('storage', handleStorageChange);
     };
   }, [activeRouteId]);
+
+  // Keep Manager Auto-Schedule synced + 10s live clock for Driver Offline detection
+  useEffect(() => {
+    let mounted = true;
+    const syncSched = () => {
+      fetchBusScheduleFromApi()
+        .then((sched) => {
+          if (mounted) setBusSchedule(sched);
+        })
+        .catch(() => {});
+    };
+    syncSched();
+
+    const onLocalScheduleEvent = (e: Event) => {
+      const detail = (e as CustomEvent<BusTrackingSchedule>)?.detail;
+      if (detail) setBusSchedule(detail);
+    };
+    window.addEventListener(BUS_SCHEDULE_UPDATED_EVENT, onLocalScheduleEvent);
+
+    const pollSchedTimer = setInterval(syncSched, 30000);
+    const clockTimer = setInterval(() => setNowTickMs(Date.now()), 10000);
+
+    return () => {
+      mounted = false;
+      window.removeEventListener(BUS_SCHEDULE_UPDATED_EVENT, onLocalScheduleEvent);
+      clearInterval(pollSchedTimer);
+      clearInterval(clockTimer);
+    };
+  }, []);
 
   // Fast 6-Second Google Sheet & 2.5-Second Telemetry refresh loop
   useEffect(() => {
@@ -668,10 +754,12 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       );
 
     // Check if direct live telemetry exists and is fresh (within 90s)
+    const liveEpochMs = parseTelemetryEpochMs(live);
     const isDirectFresh =
-      live &&
-      !live.isLiveFromSheet &&
-      Date.now() - new Date(live.lastUpdated).getTime() < 90000;
+      Boolean(live) &&
+      !live?.isLiveFromSheet &&
+      liveEpochMs > 0 &&
+      Date.now() - liveEpochMs < 90000;
 
     let targetLat = schoolCoords.lat || schoolCfg.campusLat;
     let targetLng = schoolCoords.lng || schoolCfg.campusLng;
@@ -791,8 +879,107 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       isLiveFromSheet: isFromSheet,
       sosAlert: live?.sosAlert,
       sosMessage: live?.sosMessage,
+      lastServerSync: live?.lastServerSync,
+      lastTelemetryEpochMs: live?.lastTelemetryEpochMs,
     };
   }, [activeBus, selectedBusId, liveTelemetry, users]);
+
+  const scheduleStatus = useMemo(
+    () => evaluateBusScheduleStatus(busSchedule, new Date(nowTickMs)),
+    [busSchedule, nowTickMs]
+  );
+
+  const driverOfflineInfo = useMemo(() => {
+    if (!scheduleStatus.isWithinWindow) {
+      return {
+        isOffline: false,
+        explicitlyStopped: false,
+        elapsedMinutes: null as number | null,
+        reasonText: '',
+      };
+    }
+
+    const busId = String(activeTelemetry.busId || '').trim();
+    const driverName = String(activeTelemetry.driverName || '').trim().toLowerCase();
+    const liveRecord =
+      liveTelemetry[busId] ||
+      (Object.values(liveTelemetry) as VanTelemetry[]).find(
+        (t) =>
+          String(t.busId).trim() === busId ||
+          (driverName && t.driverName && t.driverName.toLowerCase().includes(driverName))
+      );
+
+    const explicitlyStopped = Boolean(liveRecord && !liveRecord.isLiveFromSheet && liveRecord.status === 'stopped');
+    const lastPingMs = parseTelemetryEpochMs(liveRecord || activeTelemetry, activeBus?.Last_Updated);
+    const thresholdMs = Math.max(1, Number(busSchedule.offlineAlertMinutes) || 2) * 60 * 1000;
+    const elapsedMs = lastPingMs > 0 ? Math.max(0, nowTickMs - lastPingMs) : Infinity;
+    const elapsedMinutes = Number.isFinite(elapsedMs) ? Math.floor(elapsedMs / 60000) : null;
+    const isStale = elapsedMs >= thresholdMs;
+
+    if (!explicitlyStopped && !isStale) {
+      return {
+        isOffline: false,
+        explicitlyStopped: false,
+        elapsedMinutes,
+        reasonText: '',
+      };
+    }
+
+    const reasonText = explicitlyStopped
+      ? `ड्राइवर ने स्कूल समय (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)}) के दौरान GPS ट्रैकिंग बंद कर दी है!`
+      : elapsedMinutes !== null
+      ? `पिछले ${elapsedMinutes} मिनट से ड्राइवर की लाइव लोकेशन प्राप्त नहीं हुई है (स्कूल समय: ${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)})`
+      : `स्कूल समय चालू है (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)}), लेकिन ड्राइवर का GPS अभी शुरू नहीं हुआ है`;
+
+    return {
+      isOffline: true,
+      explicitlyStopped,
+      elapsedMinutes,
+      reasonText,
+    };
+  }, [scheduleStatus.isWithinWindow, busSchedule, activeTelemetry, liveTelemetry, activeBus?.Last_Updated, nowTickMs]);
+
+  useEffect(() => {
+    if (!driverOfflineInfo.isOffline) {
+      lastOfflineChimeKeyRef.current = '';
+      return;
+    }
+    if (nowTickMs < offlineMutedUntilMs) return;
+    const key = `${scheduleStatus.dayKey}_${activeTelemetry.busId}_${driverOfflineInfo.explicitlyStopped ? 'stopped' : 'stale'}`;
+    if (lastOfflineChimeKeyRef.current !== key) {
+      lastOfflineChimeKeyRef.current = key;
+      playMetroChime();
+    }
+  }, [driverOfflineInfo.isOffline, driverOfflineInfo.explicitlyStopped, scheduleStatus.dayKey, activeTelemetry.busId, nowTickMs, offlineMutedUntilMs, playMetroChime]);
+
+  const handleOpenSchedulePanel = () => {
+    setScheduleDraft({ ...busSchedule });
+    setShowSchedulePanel((prev) => !prev);
+  };
+
+  const handleSaveSchedule = async () => {
+    setSavingSchedule(true);
+    try {
+      const res = await saveBusScheduleToApi(scheduleDraft, getStaffAuthHeaders(true));
+      setBusSchedule(res.schedule);
+      setScheduleDraft(res.schedule);
+      if (res.success) {
+        setShowSchedulePanel(false);
+        setActionToast({
+          text: `✅ समय सेटिंग सेव हो गई: ${formatHHMM12Hr(res.schedule.startTime)} – ${formatHHMM12Hr(res.schedule.stopTime)} (ड्राइवर ऐप स्वतः इसी समय पर चलेगी)`,
+          type: 'success',
+        });
+      } else {
+        setActionToast({
+          text: res.error || '⚠️ समय केवल इसी डिवाइस पर सेव हुआ (सर्वर सेव के लिए Manager लॉगिन जांचें)',
+          type: 'error',
+        });
+      }
+      setTimeout(() => setActionToast(null), 4000);
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   // =========================================================================
   // DYNAMIC AUTO-ROUTE SWITCHER (Only 1 vehicle in school - auto-detects route)
@@ -1404,9 +1591,339 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
               <i className={`fa-solid ${sheetSyncingStops ? 'fa-spinner fa-spin' : sheetStopsSyncSuccess ? 'fa-check' : 'fa-cloud-arrow-up'}`}></i>
               <span>{sheetSyncingStops ? 'सिंक हो रहा...' : sheetStopsSyncSuccess ? 'शीट में सुरक्षित!' : "💾 'Route_Stops' सिंक"}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={handleOpenSchedulePanel}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer active:scale-95 ${
+                showSchedulePanel
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-300/60'
+                  : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-400/40'
+              }`}
+              title="गर्मी/सर्दी के अनुसार ड्राइवर GPS ऑटो-शुरू और बंद होने का समय सेट करें"
+            >
+              <i className="fa-solid fa-clock"></i>
+              <span>⏰ समय ({formatHHMM12Hr(busSchedule.startTime)} – {formatHHMM12Hr(busSchedule.stopTime)})</span>
+            </button>
+
+            <a
+              href={apkZipDownloadUrl}
+              download={apkZipFileName}
+              onClick={() => {
+                setShowSchedulePanel(true);
+                setActionToast({
+                  text: `📦 ${schoolCfg.apkAppName || 'Driver GPS'} Android APK प्रोजेक्ट डाउनलोड शुरू! नीचे दिए 3 आसान स्टेप्स से GitHub पर 2 मिनट में APK बनाएं।`,
+                  type: 'info',
+                });
+              }}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all flex items-center gap-1.5 border border-emerald-400 cursor-pointer shadow-xs"
+              title="GitHub से अलग ड्राइवर Android APK बनाने के लिए पूरा प्रोजेक्ट (.zip) डाउनलोड करें"
+            >
+              <i className="fa-brands fa-android text-amber-300"></i>
+              <span>📲 Driver APK (.zip)</span>
+            </a>
           </div>
         </div>
       </div>
+
+      {/* AUTO-SCHEDULE SETTINGS PANEL (Summer / Winter Timing & Offline Alert Config) */}
+      {showSchedulePanel && (
+        <div className="bg-white rounded-3xl border-2 border-amber-400 shadow-xl p-4 sm:p-5 space-y-4 animate-fadeIn">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-base font-black">
+                <i className="fa-solid fa-clock"></i>
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900">
+                  ⏰ ड्राइवर GPS ऑटो-शेड्यूल (गर्मी / सर्दी समय सेटिंग)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  यहाँ से समय बदलने पर ड्राइवर पोर्टल और भविष्य की Android ऐप दोनों अपने आप इसी समय पर GPS शुरू/बंद करेंगी।
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSchedulePanel(false)}
+              className="self-end sm:self-center px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              ✕ बंद करें
+            </button>
+          </div>
+
+          {/* Season Presets */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-600 mr-1">त्वरित प्रीसेट:</span>
+            <button
+              type="button"
+              onClick={() =>
+                setScheduleDraft((prev) => ({
+                  ...prev,
+                  startTime: '06:00',
+                  stopTime: '15:00',
+                  seasonLabel: 'गर्मी का समय',
+                }))
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                scheduleDraft.startTime === '06:00' && scheduleDraft.stopTime === '15:00'
+                  ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'
+              }`}
+            >
+              ☀️ गर्मी (06:00 AM – 03:00 PM)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setScheduleDraft((prev) => ({
+                  ...prev,
+                  startTime: '07:30',
+                  stopTime: '15:30',
+                  seasonLabel: 'सर्दी का समय',
+                }))
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                scheduleDraft.startTime === '07:30' && scheduleDraft.stopTime === '15:30'
+                  ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
+                  : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border-blue-200'
+              }`}
+            >
+              ❄️ सर्दी (07:30 AM – 03:30 PM)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setScheduleDraft((prev) => ({
+                  ...prev,
+                  startTime: '06:30',
+                  stopTime: '15:30',
+                  seasonLabel: 'सामान्य समय',
+                }))
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                scheduleDraft.startTime === '06:30' && scheduleDraft.stopTime === '15:30'
+                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+              }`}
+            >
+              🏫 सामान्य (06:30 AM – 03:30 PM)
+            </button>
+          </div>
+
+          {/* Time & Threshold Inputs */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block bg-slate-50 p-3 rounded-2xl border border-slate-200">
+              <span className="text-[11px] font-bold text-slate-600 block mb-1">
+                🟢 सुबह शुरू होने का समय (Start Time)
+              </span>
+              <input
+                type="time"
+                value={scheduleDraft.startTime}
+                onChange={(e) =>
+                  setScheduleDraft((prev) => ({ ...prev, startTime: e.target.value, seasonLabel: 'कस्टम समय' }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-black text-slate-900"
+              />
+            </label>
+
+            <label className="block bg-slate-50 p-3 rounded-2xl border border-slate-200">
+              <span className="text-[11px] font-bold text-slate-600 block mb-1">
+                🔴 दोपहर/शाम बंद होने का समय (Stop Time)
+              </span>
+              <input
+                type="time"
+                value={scheduleDraft.stopTime}
+                onChange={(e) =>
+                  setScheduleDraft((prev) => ({ ...prev, stopTime: e.target.value, seasonLabel: 'कस्टम समय' }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-black text-slate-900"
+              />
+            </label>
+
+            <label className="block bg-slate-50 p-3 rounded-2xl border border-slate-200">
+              <span className="text-[11px] font-bold text-slate-600 block mb-1">
+                🔔 ऑफलाइन अलर्ट सीमा (Offline Alert)
+              </span>
+              <select
+                value={scheduleDraft.offlineAlertMinutes}
+                onChange={(e) =>
+                  setScheduleDraft((prev) => ({
+                    ...prev,
+                    offlineAlertMinutes: Math.max(1, Number(e.target.value) || 2),
+                  }))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-black text-slate-900"
+              >
+                <option value={1}>1 मिनट से सिग्नल न आए</option>
+                <option value={2}>2 मिनट से सिग्नल न आए (सुझावित)</option>
+                <option value={3}>3 मिनट से सिग्नल न आए</option>
+                <option value={5}>5 मिनट से सिग्नल न आए</option>
+              </select>
+            </label>
+          </div>
+
+          {/* Switches */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <label className="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={scheduleDraft.enabled}
+                onChange={(e) => setScheduleDraft((prev) => ({ ...prev, enabled: e.target.checked }))}
+                className="w-4 h-4 accent-emerald-600"
+              />
+              <span className="font-bold text-slate-800">ऑटो-शेड्यूल चालू रखें</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={scheduleDraft.skipSunday}
+                onChange={(e) => setScheduleDraft((prev) => ({ ...prev, skipSunday: e.target.checked }))}
+                className="w-4 h-4 accent-blue-600"
+              />
+              <span className="font-bold text-slate-800">रविवार (Sunday) ऑटो-बंद</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={scheduleDraft.lockDriverStop}
+                onChange={(e) => setScheduleDraft((prev) => ({ ...prev, lockDriverStop: e.target.checked }))}
+                className="w-4 h-4 accent-rose-600"
+              />
+              <span className="font-bold text-slate-800">स्कूल समय में Stop चेतावनी</span>
+            </label>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <div className="text-xs text-slate-600 flex items-center gap-2">
+              <span className={`inline-block w-2.5 h-2.5 rounded-full ${scheduleStatus.isWithinWindow ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+              <span>
+                अभी की स्थिति:{' '}
+                <strong className="text-slate-900">
+                  {!busSchedule.enabled
+                    ? 'ऑटो-शेड्यूल बंद है'
+                    : scheduleStatus.isSunday && busSchedule.skipSunday
+                    ? 'आज रविवार है (ट्रैकिंग बंद)'
+                    : scheduleStatus.isWithinWindow
+                    ? `स्कूल शिफ्ट सक्रिय (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)})`
+                    : `स्कूल समय से बाहर (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)})`}
+                </strong>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveSchedule}
+              disabled={savingSchedule}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              <i className={`fa-solid ${savingSchedule ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`}></i>
+              <span>{savingSchedule ? 'सेव हो रहा है...' : '💾 समय सेटिंग सेव करें'}</span>
+            </button>
+          </div>
+
+          {/* Standalone Android Driver APK (GitHub Auto-Build) Download Card */}
+          <div className="p-3.5 rounded-2xl bg-slate-900 text-white border border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs">
+              <div className="font-black text-amber-300 flex items-center gap-2 text-sm">
+                <i className="fa-brands fa-android text-emerald-400 text-base"></i>
+                <span>अलग Android ड्राइवर ऐप (APK) — GitHub ऑटो-बिल्ड पैकेज</span>
+              </div>
+              <p className="text-slate-300 leading-relaxed">
+                <strong>1.</strong> दाईं तरफ से <strong className="text-white">.zip डाउनलोड</strong> करके Extract करें (या AI Studio से इस प्रोजेक्ट को सीधे GitHub पर Push करें)।{' '}
+                <strong>2.</strong> GitHub के <strong className="text-white">Actions</strong> टैब में <strong className="text-amber-300">Build EVS Driver APK</strong> चलाएं।{' '}
+                <strong>3.</strong> 2 मिनट में तैयार <strong className="text-emerald-300">EVS-Driver-Tracker-APK (.apk)</strong> डाउनलोड करके ड्राइवर के फ़ोन में इंस्टॉल कर दें।
+              </p>
+            </div>
+            <a
+              href={apkZipDownloadUrl}
+              download={apkZipFileName}
+              className="shrink-0 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-2 shadow-md"
+            >
+              <i className="fa-solid fa-download"></i>
+              <span>APK प्रोजेक्ट (.zip) डाउनलोड</span>
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* REAL-TIME DRIVER OFFLINE ALERT BANNER (Active during school hours if driver stops or signal goes stale) */}
+      {driverOfflineInfo.isOffline && (
+        nowTickMs >= offlineMutedUntilMs ? (
+          <div className="p-4 bg-gradient-to-r from-rose-700 via-red-600 to-rose-700 text-white rounded-2xl shadow-xl border-2 border-rose-300 flex flex-col md:flex-row md:items-center justify-between gap-3 animate-fadeIn">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center text-xl shrink-0 animate-bounce">
+                <i className="fa-solid fa-satellite-dish"></i>
+              </div>
+              <div className="text-xs space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <strong className="text-sm sm:text-base font-black">
+                    ⚠️ ड्राइवर ऑफलाइन अलर्ट: {activeTelemetry.driverName} (वैन {activeTelemetry.busId})
+                  </strong>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 font-black text-[10px]">
+                    {driverOfflineInfo.explicitlyStopped
+                      ? 'GPS बंद किया गया'
+                      : driverOfflineInfo.elapsedMinutes !== null
+                      ? `${driverOfflineInfo.elapsedMinutes} मिनट से ऑफलाइन`
+                      : 'सिग्नल प्रतीक्षा'}
+                  </span>
+                </div>
+                <p className="text-rose-100 font-medium">{driverOfflineInfo.reasonText}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              {activeTelemetry.driverPhone && (
+                <a
+                  href={`tel:${activeTelemetry.driverPhone}`}
+                  className="px-3 py-2 rounded-xl bg-white text-rose-700 hover:bg-rose-50 font-black text-xs flex items-center gap-1.5 shadow-sm"
+                >
+                  <i className="fa-solid fa-phone"></i>
+                  <span>कॉल करें</span>
+                </a>
+              )}
+
+              {activeTelemetry.driverPhone && (
+                <a
+                  href={`https://wa.me/91${String(activeTelemetry.driverPhone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+                    `नमस्ते ${activeTelemetry.driverName} जी,\nस्कूल समय (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)}) चालू है लेकिन वैन (${activeTelemetry.busId}) की लोकेशन बंद दिख रही है। कृपया तुरंत नीचे लिंक दबाकर GPS चालू करें:\n\n${driverMagicLinkUrl}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm"
+                >
+                  <i className="fa-brands fa-whatsapp"></i>
+                  <span>1-क्लिक लिंक भेजें</span>
+                </a>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setOfflineMutedUntilMs(Date.now() + 10 * 60 * 1000)}
+                className="px-3 py-2 rounded-xl bg-rose-900/60 hover:bg-rose-900 text-rose-100 font-bold text-xs border border-rose-300/40 cursor-pointer"
+                title="10 मिनट के लिए यह अलर्ट बैनर और अलार्म चुप करें"
+              >
+                🔕 10 मिनट चुप करें
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 py-2 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-2">
+            <span>
+              🔕 ड्राइवर ऑफलाइन अलर्ट 10 मिनट के लिए म्यूट है ({activeTelemetry.driverName} — वैन {activeTelemetry.busId})
+            </span>
+            <button
+              type="button"
+              onClick={() => setOfflineMutedUntilMs(0)}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] cursor-pointer"
+            >
+              फिर दिखाएं
+            </button>
+          </div>
+        )
+      )}
 
       {/* SOS Alert (Only if active) */}
       {activeTelemetry.sosAlert && (

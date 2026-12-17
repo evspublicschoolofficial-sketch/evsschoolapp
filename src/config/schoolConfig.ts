@@ -58,11 +58,46 @@ function sanitizeCode(raw: string, fallback = 'EVS'): string {
   return cleaned || fallback;
 }
 
+function deriveCustomShortName(displayName: string, schoolCode: string, kind: 'pwa' | 'short' | 'apk' | 'pkg'): string {
+  const cleanName = String(displayName || '').trim();
+  const isCustomName = Boolean(cleanName) && !/^(e\.?\s*v\.?\s*s\.?|evs\b)/i.test(cleanName);
+  const words = cleanName.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const firstWord = words[0] || '';
+  const compactDisplay = cleanName
+    .replace(/\s+public\s+school$/i, ' School')
+    .replace(/\s+high\s+school$/i, ' School')
+    .trim();
+
+  if (kind === 'pkg') {
+    if (schoolCode !== 'EVS') return `com.school.${schoolCode.toLowerCase()}.driver`;
+    if (isCustomName && firstWord) return `com.school.${firstWord.toLowerCase().replace(/[^a-z0-9]/g, '') || 'custom'}.driver`;
+    return 'com.evspublicschool.driver';
+  }
+  if (kind === 'pwa') {
+    if (schoolCode !== 'EVS') {
+      return isCustomName && compactDisplay.length <= 16 ? compactDisplay : `${schoolCode} School`;
+    }
+    if (isCustomName) {
+      return (compactDisplay.length <= 16 ? compactDisplay : `${firstWord} School`.slice(0, 16)).trim();
+    }
+    return 'EVS School';
+  }
+  if (kind === 'apk') {
+    if (schoolCode !== 'EVS') return `${schoolCode} Driver GPS`;
+    if (isCustomName && firstWord) return `${firstWord} Driver GPS`.slice(0, 24).trim();
+    return 'EVS Driver GPS';
+  }
+  if (schoolCode !== 'EVS') return schoolCode;
+  if (isCustomName && firstWord) return firstWord.slice(0, 12);
+  return 'E.V.S.';
+}
+
 function buildEnvDefaults(): SchoolProfileConfig {
   const schoolName = readViteEnv('VITE_SCHOOL_NAME') || 'E.V.S. PUBLIC SCHOOL';
   const schoolDisplayName = readViteEnv('VITE_SCHOOL_DISPLAY_NAME') || schoolName;
   const schoolCode = sanitizeCode(readViteEnv('VITE_SCHOOL_CODE'), 'EVS');
-  const schoolShortName = readViteEnv('VITE_SCHOOL_SHORT_NAME') || (schoolCode === 'EVS' ? 'E.V.S.' : schoolCode);
+  const schoolShortName =
+    readViteEnv('VITE_SCHOOL_SHORT_NAME') || deriveCustomShortName(schoolDisplayName, schoolCode, 'short');
   const schoolAddress =
     readViteEnv('VITE_SCHOOL_ADDRESS') || 'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231';
   const schoolLocality = readViteEnv('VITE_SCHOOL_LOCALITY') || 'Chilkana Sultanpur';
@@ -74,15 +109,16 @@ function buildEnvDefaults(): SchoolProfileConfig {
   const campusMapsUrl =
     readViteEnv('VITE_SCHOOL_MAPS_URL') || `https://www.google.com/maps?q=${campusLat},${campusLng}`;
   const defaultPayeeName = readViteEnv('VITE_SCHOOL_UPI_NAME') || schoolDisplayName;
-  const pwaShortName = readViteEnv('VITE_PWA_SHORT_NAME') || `${schoolCode} School`;
+  const pwaShortName =
+    readViteEnv('VITE_PWA_SHORT_NAME') || deriveCustomShortName(schoolDisplayName, schoolCode, 'pwa');
   const rawDefaultLang = readViteEnv('VITE_DEFAULT_LANGUAGE').toLowerCase();
   const defaultLanguage: 'en' | 'hi' = rawDefaultLang === 'hi' ? 'hi' : 'en';
   const defaultScriptUrl = readViteEnv('VITE_APPS_SCRIPT_URL') || FALLBACK_EVS_SCRIPT_URL;
   const cleanTemplate = parseBoolEnv(readViteEnv('VITE_CLEAN_TEMPLATE'), schoolCode !== 'EVS');
-  const apkAppName = readViteEnv('VITE_APK_APP_NAME') || `${schoolCode} Driver GPS`;
+  const apkAppName =
+    readViteEnv('VITE_APK_APP_NAME') || deriveCustomShortName(schoolDisplayName, schoolCode, 'apk');
   const apkPackageId =
-    readViteEnv('VITE_APK_PACKAGE_ID') ||
-    (schoolCode === 'EVS' ? 'com.evspublicschool.driver' : `com.school.${schoolCode.toLowerCase()}.driver`);
+    readViteEnv('VITE_APK_PACKAGE_ID') || deriveCustomShortName(schoolDisplayName, schoolCode, 'pkg');
 
   return {
     schoolName,
@@ -246,7 +282,21 @@ export function applyDocumentBranding(cfg: SchoolProfileConfig = cachedConfig): 
     setMeta('meta[name="description"]', desc);
     setMeta('meta[property="og:title"]', portalTitle);
     setMeta('meta[property="og:description"]', desc);
-    setMeta('meta[name="apple-mobile-web-app-title"]', cfg.pwaShortName || cfg.schoolShortName);
+    const shortLabel = cfg.pwaShortName || cfg.schoolShortName;
+    setMeta('meta[name="apple-mobile-web-app-title"]', shortLabel);
+
+    const manifestLink = document.querySelector('link[rel="manifest"]');
+    if (manifestLink) {
+      const isCustomBranding =
+        !/^e\.?\s*v\.?\s*s\.?\s+public\s+school$/i.test(cfg.schoolDisplayName.trim()) ||
+        (shortLabel && shortLabel.trim() !== 'EVS School');
+      const nextHref = isCustomBranding
+        ? `/api/manifest.webmanifest?name=${encodeURIComponent(portalTitle)}&short_name=${encodeURIComponent(shortLabel)}`
+        : '/manifest.webmanifest';
+      if (manifestLink.getAttribute('href') !== nextHref) {
+        manifestLink.setAttribute('href', nextHref);
+      }
+    }
   } catch {}
 }
 

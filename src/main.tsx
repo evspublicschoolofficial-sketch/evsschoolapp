@@ -6,6 +6,11 @@ import { LanguageProvider } from './contexts/LanguageContext.tsx';
 import './index.css';
 
 import { initPWAUpdater } from './utils/pwaUpdater';
+import { applyDocumentBranding, getSchoolConfig, syncSchoolConfigFromServer } from './config/schoolConfig';
+
+// Apply custom school title & manifest link immediately on boot
+applyDocumentBranding(getSchoolConfig());
+void syncSchoolConfigFromServer();
 
 // Initialize PWA Service Worker & Live App Update Checker
 initPWAUpdater();

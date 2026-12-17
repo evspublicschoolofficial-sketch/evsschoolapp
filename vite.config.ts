@@ -161,10 +161,37 @@ function pwaBuildVersionPlugin(buildVersion: string, isBuild: boolean): Plugin {
       const schoolLocality = String(
         process.env.VITE_SCHOOL_LOCALITY || process.env.SCHOOL_LOCALITY || (BUILD_SCHOOL_CODE === 'EVS' ? 'चिलकाना सुल्तानपुर, सहारनपुर' : '')
       ).trim();
+      const isCustomSchoolName = Boolean(schoolDisplayName) && !/^(e\.?\s*v\.?\s*s\.?|evs\b)/i.test(schoolDisplayName);
+      const compactDisplayShort = schoolDisplayName
+        .replace(/\s+public\s+school$/i, ' School')
+        .replace(/\s+high\s+school$/i, ' School')
+        .trim();
+      const firstSchoolWord =
+        schoolDisplayName
+          .replace(/[^a-zA-Z0-9\s]/g, ' ')
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)[0] || BUILD_SCHOOL_CODE;
+      const derivedPwaShort =
+        BUILD_SCHOOL_CODE !== 'EVS'
+          ? compactDisplayShort.length <= 16 && isCustomSchoolName
+            ? compactDisplayShort
+            : `${BUILD_SCHOOL_CODE} School`
+          : isCustomSchoolName
+          ? (compactDisplayShort.length <= 16 ? compactDisplayShort : `${firstSchoolWord} School`.slice(0, 16)).trim()
+          : 'EVS School';
       const pwaShortName = String(
-        process.env.VITE_PWA_SHORT_NAME || process.env.PWA_SHORT_NAME || (BUILD_SCHOOL_CODE === 'EVS' ? 'EVS School' : `${BUILD_SCHOOL_CODE} School`)
+        process.env.VITE_PWA_SHORT_NAME || process.env.PWA_SHORT_NAME || derivedPwaShort
       ).trim();
-      const schoolPrefixLower = BUILD_SCHOOL_CODE.toLowerCase();
+      const schoolPrefixLower = (
+        BUILD_SCHOOL_CODE !== 'EVS'
+          ? BUILD_SCHOOL_CODE
+          : isCustomSchoolName
+          ? firstSchoolWord
+          : BUILD_SCHOOL_CODE
+      )
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '') || 'school';
 
       const swPath = path.join(distDir, 'sw.js');
       if (fs.existsSync(swPath)) {
@@ -174,6 +201,7 @@ function pwaBuildVersionPlugin(buildVersion: string, isBuild: boolean): Plugin {
           `const CACHE_NAME = '${schoolPrefixLower}-school-pwa-${buildVersion}';`
         );
         rawSw = rawSw.replace(/E\.V\.S\. PUBLIC SCHOOL/g, schoolName);
+        rawSw = rawSw.replace(/EVS School/g, pwaShortName);
         rawSw = rawSw.replace(/evs-school-alert/g, `${schoolPrefixLower}-school-alert`);
         rawSw = rawSw.replace(/evs-push-alert/g, `${schoolPrefixLower}-push-alert`);
         fs.writeFileSync(swPath, rawSw, 'utf-8');

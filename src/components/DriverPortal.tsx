@@ -10,6 +10,13 @@ import {
   syncLocationToSharedApi,
   testGoogleSheetSync,
   DEFAULT_SCHOOL_COORDS,
+  BusTrackingSchedule,
+  loadLocalBusSchedule,
+  fetchBusScheduleFromApi,
+  evaluateBusScheduleStatus,
+  formatHHMM12Hr,
+  BUS_SCHEDULE_UPDATED_EVENT,
+  calculateDistanceKm,
 } from '../utils/busTrackingService';
 import { ensureStaffSessionToken, setStoredStaffToken } from '../utils/feeRecoveryHelper';
 import { isCleanTemplateMode } from '../config/schoolConfig';
@@ -204,6 +211,95 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
 
   const lastWatchBroadcastRef = useRef<number>(0);
   const lastSpeedCalcRef = useRef<{ lat: number; lng: number; time: number } | null>(null);
+  const lastAcceptedGpsRef = useRef<{ lat: number; lng: number; time: number; acc: number } | null>(null);
+  const [gpsQualityNote, setGpsQualityNote] = useState<string | null>(null);
+
+  // Manager-controlled Auto-Schedule (Summer / Winter start-stop times)
+  const [busSchedule, setBusSchedule] = useState<BusTrackingSchedule>(() => loadLocalBusSchedule());
+  const [scheduleToast, setScheduleToast] = useState<string | null>(null);
+  const [confirmStopDuringSchoolHours, setConfirmStopDuringSchoolHours] = useState<boolean>(false);
+  const autoStartedWindowKeyRef = useRef<string>('');
+  const autoStoppedWindowKeyRef = useRef<string>('');
+
+  // High-precision GPS filter: rejects weak cell-tower spikes, locks stationary drift, and smooths jitter
+  const processIncomingGpsFix = (
+    rawLat: number,
+    rawLng: number,
+    rawAcc: number,
+    deviceSpeedMps: number | null,
+    rawHeading: number | null
+  ): { accepted: boolean; lat: number; lng: number; acc: number; spd: number; hd: number } => {
+    const acc = Math.round(rawAcc || 8);
+    const nowMs = Date.now();
+    const prev = lastAcceptedGpsRef.current;
+
+    // 1. Reject cell-tower / Wi-Fi coarse fallback (> 50m) once a true GPS fix exists
+    if (hasRealGpsFixRef.current && acc > 50) {
+      setGpsQualityNote(
+        `कमज़ोर नेटवर्क/टावर सिग्नल (±${acc}m) अनदेखा किया गया — पिछली सटीक लोकेशन सुरक्षित है`
+      );
+      return {
+        accepted: false,
+        lat: latestCoordsRef.current.lat,
+        lng: latestCoordsRef.current.lng,
+        acc: latestCoordsRef.current.acc || acc,
+        spd: 0,
+        hd: latestCoordsRef.current.heading || 0,
+      };
+    }
+
+    if (prev) {
+      const distMeters = calculateDistanceKm(prev.lat, prev.lng, rawLat, rawLng) * 1000;
+      const elapsedSec = Math.max(0.25, (nowMs - prev.time) / 1000);
+
+      // 2. Reject impossible teleport spikes (> 115 km/h over short interval with imperfect accuracy)
+      if (elapsedSec <= 15 && distMeters > Math.max(120, elapsedSec * 32) && acc > 20) {
+        setGpsQualityNote(
+          `अचानक ${Math.round(distMeters)}m की GPS छलांग रोकी गई (±${acc}m)`
+        );
+        return {
+          accepted: false,
+          lat: prev.lat,
+          lng: prev.lng,
+          acc: prev.acc,
+          spd: 0,
+          hd: latestCoordsRef.current.heading || 0,
+        };
+      }
+
+      // 3. Stationary drift lock: prevent pin from wobbling when bus is parked
+      const impliedKmh = (distMeters / elapsedSec) * 3.6;
+      if (distMeters < 10 && (acc >= 15 || impliedKmh < 3.5)) {
+        lastAcceptedGpsRef.current = { ...prev, time: nowMs };
+        setGpsQualityNote(null);
+        return {
+          accepted: true,
+          lat: prev.lat,
+          lng: prev.lng,
+          acc: Math.min(prev.acc, acc),
+          spd: 0,
+          hd: latestCoordsRef.current.heading || 0,
+        };
+      }
+
+      // 4. Light smoothing when moving gently (10m – 120m) so marker follows the road cleanly
+      if (distMeters >= 10 && distMeters <= 120) {
+        const smoothLat = rawLat * 0.78 + prev.lat * 0.22;
+        const smoothLng = rawLng * 0.78 + prev.lng * 0.22;
+        const spd = computeSpeedKmh(smoothLat, smoothLng, deviceSpeedMps);
+        const hd = rawHeading || 0;
+        lastAcceptedGpsRef.current = { lat: smoothLat, lng: smoothLng, time: nowMs, acc };
+        setGpsQualityNote(null);
+        return { accepted: true, lat: smoothLat, lng: smoothLng, acc, spd, hd };
+      }
+    }
+
+    const spd = computeSpeedKmh(rawLat, rawLng, deviceSpeedMps);
+    const hd = rawHeading || 0;
+    lastAcceptedGpsRef.current = { lat: rawLat, lng: rawLng, time: nowMs, acc };
+    setGpsQualityNote(null);
+    return { accepted: true, lat: rawLat, lng: rawLng, acc, spd, hd };
+  };
 
   // Compute live speed in km/h: Uses device GPS speed if present, or calculates delta distance / delta time
   const computeSpeedKmh = (lat: number, lng: number, deviceSpeedMps: number | null): number => {
@@ -229,8 +325,8 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
           Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
         const distMeters = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
-        // Filter out small stationary GPS jitter (less than 3.5m)
-        if (distMeters >= 3.5) {
+        // Filter out small stationary GPS jitter (less than 5m)
+        if (distMeters >= 5) {
           const kmh = Math.round((distMeters / timeDiffSec) * 3.6);
           if (kmh <= 100) {
             return kmh;
@@ -570,18 +666,25 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setFetchingGps(false);
+        const filtered = processIncomingGpsFix(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.accuracy || 8,
+          pos.coords.speed,
+          pos.coords.heading
+        );
+        if (!filtered.accepted) {
+          // Even if coarse reading was rejected, keep previous locked coordinates if we had a fix
+          return;
+        }
         hasRealGpsFixRef.current = true;
         setGpsStatus('locked');
         setGpsError(null);
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const acc = pos.coords.accuracy || 8;
-        const spd = computeSpeedKmh(lat, lng, pos.coords.speed);
-        const hd = pos.coords.heading || 0;
+        const { lat, lng, acc, spd, hd } = filtered;
 
         setLatitude(lat);
         setLongitude(lng);
-        setAccuracy(Math.round(acc));
+        setAccuracy(acc);
         setSpeed(spd);
         setHeading(hd);
         latestCoordsRef.current = { lat, lng, speed: spd, accuracy: acc, heading: hd };
@@ -659,11 +762,17 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
         }
         const id = navigator.geolocation.watchPosition(
           (pos) => {
-            const lat = pos.coords.latitude;
-            const lng = pos.coords.longitude;
-            const spd = computeSpeedKmh(lat, lng, pos.coords.speed);
-            const acc = Math.round(pos.coords.accuracy || 8);
-            const hd = pos.coords.heading || 0;
+            const filtered = processIncomingGpsFix(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              pos.coords.accuracy || 8,
+              pos.coords.speed,
+              pos.coords.heading
+            );
+            if (!filtered.accepted) {
+              return;
+            }
+            const { lat, lng, spd, acc, hd } = filtered;
 
             hasRealGpsFixRef.current = true;
             setGpsStatus('locked');
@@ -755,19 +864,90 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     };
   }, [loggedDriver, autoStartFromLink]);
 
+  // Sync Manager-controlled Auto-Schedule on mount & every 30s + WebSocket/custom event
+  useEffect(() => {
+    let active = true;
+    const loadSched = () => {
+      fetchBusScheduleFromApi().then((s) => {
+        if (active) setBusSchedule(s);
+      });
+    };
+    loadSched();
+    const pollId = setInterval(loadSched, 30000);
+    const onLocalSchedUpdate = () => setBusSchedule(loadLocalBusSchedule());
+    window.addEventListener(BUS_SCHEDULE_UPDATED_EVENT, onLocalSchedUpdate);
+    return () => {
+      active = false;
+      clearInterval(pollId);
+      window.removeEventListener(BUS_SCHEDULE_UPDATED_EVENT, onLocalSchedUpdate);
+    };
+  }, []);
+
+  // Auto-Start at scheduled morning time & Auto-Stop after school stop time
+  useEffect(() => {
+    if (!loggedDriver) return;
+    const checkScheduleWindow = () => {
+      if (!busSchedule.enabled) return;
+      const st = evaluateBusScheduleStatus(busSchedule);
+      const windowKey = `${st.dayKey}_${busSchedule.startTime}_${busSchedule.stopTime}`;
+
+      if (st.isWithinWindow) {
+        if (!isTrackingRef.current && autoStartedWindowKeyRef.current !== windowKey) {
+          autoStartedWindowKeyRef.current = windowKey;
+          isTrackingRef.current = true;
+          setIsTracking(true);
+          setVanStatus('running');
+          setCountdown(5);
+          startTrackingServices();
+          setScheduleToast(
+            `⏰ ऑटो शेड्यूल (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)}): लाइव लोकेशन स्वतः चालू हो गई!`
+          );
+          setTimeout(() => setScheduleToast(null), 6000);
+        }
+      } else if (st.pastStopTime && isTrackingRef.current && autoStoppedWindowKeyRef.current !== windowKey) {
+        autoStoppedWindowKeyRef.current = windowKey;
+        isTrackingRef.current = false;
+        stopTrackingServices();
+        setIsTracking(false);
+        setVanStatus('stopped');
+        setGpsStatus('idle');
+        setCountdown(5);
+        broadcastLocation(latitude, longitude, 0, accuracy, heading, { force: true, customStatus: 'stopped' });
+        setScheduleToast(
+          `⏰ निर्धारित समय (${formatHHMM12Hr(busSchedule.stopTime)}) पूरा — लोकेशन ऑटो-बंद हो गई।`
+        );
+        setTimeout(() => setScheduleToast(null), 7000);
+      }
+    };
+
+    checkScheduleWindow();
+    const timer = setInterval(checkScheduleWindow, 15000);
+    return () => clearInterval(timer);
+  }, [loggedDriver, busSchedule, latitude, longitude, accuracy, heading]);
+
+  const executeForceStopTracking = () => {
+    setConfirmStopDuringSchoolHours(false);
+    isTrackingRef.current = false;
+    stopTrackingServices();
+    setIsTracking(false);
+    setVanStatus('stopped');
+    setGpsStatus('idle');
+    setCountdown(5);
+    // Inform backend and manager view that tracking has explicitly stopped
+    broadcastLocation(latitude, longitude, 0, accuracy, heading, { force: true, customStatus: 'stopped' });
+  };
+
   // Start / Stop Live GPS Tracking (with 5s interval & continuous movement broadcast)
   const toggleTracking = () => {
     if (isTracking) {
-      // STOP TRACKING
-      isTrackingRef.current = false;
-      stopTrackingServices();
-      setIsTracking(false);
-      setVanStatus('stopped');
-      setGpsStatus('idle');
-      setCountdown(5);
-      // Inform backend and manager view that tracking has explicitly stopped
-      broadcastLocation(latitude, longitude, 0, accuracy, heading, { force: true, customStatus: 'stopped' });
+      const schedStatus = evaluateBusScheduleStatus(busSchedule);
+      if (busSchedule.lockDriverStop && schedStatus.isWithinWindow && !confirmStopDuringSchoolHours) {
+        setConfirmStopDuringSchoolHours(true);
+        return;
+      }
+      executeForceStopTracking();
     } else {
+      setConfirmStopDuringSchoolHours(false);
       // START TRACKING (5 seconds cycle + continuous movement broadcast)
       setGpsError(null);
       isTrackingRef.current = true;
@@ -1332,6 +1512,68 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* MANAGER AUTO-SCHEDULE & STOP CONFIRMATION / GPS FILTER NOTICE */}
+            {busSchedule.enabled && (
+              <div className="p-3.5 rounded-2xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-[#0c2340] text-amber-300 flex items-center justify-center shrink-0">
+                    <i className="fa-solid fa-clock"></i>
+                  </span>
+                  <div>
+                    <strong className="font-black">
+                      ⏰ मैनेजर ऑटो-शेड्यूल ({busSchedule.seasonLabel || 'सक्रिय'}): {formatHHMM12Hr(busSchedule.startTime)} – {formatHHMM12Hr(busSchedule.stopTime)}
+                    </strong>
+                    <div className="text-[11px] text-indigo-800">
+                      {evaluateBusScheduleStatus(busSchedule).isWithinWindow
+                        ? '🟢 अभी स्कूल समय चालू है — कृपया फोन का Location और Net चालू रखें।'
+                        : busSchedule.skipSunday && evaluateBusScheduleStatus(busSchedule).isSunday
+                        ? '☀️ आज रविवार (छुट्टी) है — ऑटो ट्रैकिंग बंद रहेगी।'
+                        : `⏳ तय समय (${formatHHMM12Hr(busSchedule.startTime)}) पर लोकेशन स्वतः चालू और (${formatHHMM12Hr(busSchedule.stopTime)}) पर बंद हो जाएगी।`}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-900">
+                  🎯 सटीक GPS फ़िल्टर चालू (±50m से खराब सिग्नल ब्लॉक)
+                </span>
+              </div>
+            )}
+
+            {scheduleToast && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-bold">
+                {scheduleToast}
+              </div>
+            )}
+
+            {gpsQualityNote && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
+                🛡️ GPS फ़िल्टर: {gpsQualityNote}
+              </div>
+            )}
+
+            {confirmStopDuringSchoolHours && (
+              <div className="p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-950 text-xs flex flex-wrap items-center justify-between gap-2 animate-fadeIn">
+                <span className="font-bold">
+                  ⚠️ अभी स्कूल समय ({formatHHMM12Hr(busSchedule.startTime)} – {formatHHMM12Hr(busSchedule.stopTime)}) चालू है! बंद करने पर मैनेजर को तुरंत Offline अलर्ट जाएगा।
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={executeForceStopTracking}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                  >
+                    फिर भी रोकें
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmStopDuringSchoolHours(false)}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-800 font-bold hover:bg-slate-100 cursor-pointer"
+                  >
+                    चालू रखें
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 15-SECOND SYNC STATUS & COUNTDOWN BANNER */}
             <div

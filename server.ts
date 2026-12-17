@@ -3,6 +3,7 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
 
@@ -325,13 +326,53 @@ async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerL
   return fallback;
 }
 
+const deriveServerCustomLabel = (
+  displayName: string,
+  schoolCode: string,
+  kind: 'pwa' | 'short' | 'apk' | 'pkg'
+): string => {
+  const cleanName = String(displayName || '').trim();
+  const isCustomName = Boolean(cleanName) && !/^(e\.?\s*v\.?\s*s\.?|evs\b)/i.test(cleanName);
+  const words = cleanName.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const firstWord = words[0] || '';
+  const compactDisplay = cleanName
+    .replace(/\s+public\s+school$/i, ' School')
+    .replace(/\s+high\s+school$/i, ' School')
+    .trim();
+
+  if (kind === 'pkg') {
+    if (schoolCode !== 'EVS') return `com.school.${schoolCode.toLowerCase()}.driver`;
+    if (isCustomName && firstWord) {
+      return `com.school.${firstWord.toLowerCase().replace(/[^a-z0-9]/g, '') || 'custom'}.driver`;
+    }
+    return 'com.evspublicschool.driver';
+  }
+  if (kind === 'pwa') {
+    if (schoolCode !== 'EVS') {
+      return isCustomName && compactDisplay.length <= 16 ? compactDisplay : `${schoolCode} School`;
+    }
+    if (isCustomName) {
+      return (compactDisplay.length <= 16 ? compactDisplay : `${firstWord} School`.slice(0, 16)).trim();
+    }
+    return 'EVS School';
+  }
+  if (kind === 'apk') {
+    if (schoolCode !== 'EVS') return `${schoolCode} Driver GPS`;
+    if (isCustomName && firstWord) return `${firstWord} Driver GPS`.slice(0, 24).trim();
+    return 'EVS Driver GPS';
+  }
+  if (schoolCode !== 'EVS') return schoolCode;
+  if (isCustomName && firstWord) return firstWord.slice(0, 12);
+  return 'E.V.S.';
+};
+
 const buildServerSchoolProfileFromEnv = () => {
   const schoolName = readServerEnv('SCHOOL_NAME', 'VITE_SCHOOL_NAME') || 'E.V.S. PUBLIC SCHOOL';
   const schoolDisplayName =
     readServerEnv('SCHOOL_DISPLAY_NAME', 'VITE_SCHOOL_DISPLAY_NAME') || schoolName || 'E.V.S. Public School';
   const schoolShortName =
     readServerEnv('SCHOOL_SHORT_NAME', 'VITE_SCHOOL_SHORT_NAME') ||
-    (SERVER_SCHOOL_CODE === 'EVS' ? 'E.V.S.' : SERVER_SCHOOL_CODE);
+    deriveServerCustomLabel(schoolDisplayName, SERVER_SCHOOL_CODE, 'short');
   const schoolAddress =
     readServerEnv('SCHOOL_ADDRESS', 'VITE_SCHOOL_ADDRESS') ||
     'Saharanpur road, Chilkana Sultanpur, Chilkana, Uttar Pradesh 247231';
@@ -350,16 +391,15 @@ const buildServerSchoolProfileFromEnv = () => {
   const defaultPayeeName = readServerEnv('SCHOOL_UPI_NAME', 'VITE_SCHOOL_UPI_NAME') || schoolDisplayName;
   const pwaShortName =
     readServerEnv('PWA_SHORT_NAME', 'VITE_PWA_SHORT_NAME') ||
-    (SERVER_SCHOOL_CODE === 'EVS' ? 'EVS School' : `${SERVER_SCHOOL_CODE} School`);
+    deriveServerCustomLabel(schoolDisplayName, SERVER_SCHOOL_CODE, 'pwa');
   const rawDefaultLang = readServerEnv('DEFAULT_LANGUAGE', 'VITE_DEFAULT_LANGUAGE').toLowerCase();
   const defaultLanguage: 'en' | 'hi' = rawDefaultLang === 'hi' ? 'hi' : 'en';
   const apkAppName =
-    readServerEnv('APK_APP_NAME', 'VITE_APK_APP_NAME') || `${SERVER_SCHOOL_CODE} Driver GPS`;
+    readServerEnv('APK_APP_NAME', 'VITE_APK_APP_NAME') ||
+    deriveServerCustomLabel(schoolDisplayName, SERVER_SCHOOL_CODE, 'apk');
   const apkPackageId =
     readServerEnv('APK_PACKAGE_ID', 'VITE_APK_PACKAGE_ID') ||
-    (SERVER_SCHOOL_CODE === 'EVS'
-      ? 'com.evspublicschool.driver'
-      : `com.school.${SERVER_SCHOOL_CODE.toLowerCase()}.driver`);
+    deriveServerCustomLabel(schoolDisplayName, SERVER_SCHOOL_CODE, 'pkg');
 
   return {
     schoolName,
@@ -452,6 +492,77 @@ function saveTelemetryCache() {
   } catch (e) {
     console.warn('Could not write telemetry cache file:', e);
   }
+}
+
+// =========================================================================
+// BUS TRACKING AUTO-SCHEDULE (SUMMER / WINTER START-STOP & OFFLINE THRESHOLD)
+// =========================================================================
+const BUS_SCHEDULE_FILE = '/tmp/evs_bus_tracking_schedule.json';
+
+interface ServerBusSchedule {
+  enabled: boolean;
+  startTime: string;
+  stopTime: string;
+  skipSunday: boolean;
+  offlineAlertMinutes: number;
+  lockDriverStop: boolean;
+  seasonLabel: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+const DEFAULT_BUS_SCHEDULE: ServerBusSchedule = {
+  enabled: true,
+  startTime: '06:30',
+  stopTime: '15:30',
+  skipSunday: true,
+  offlineAlertMinutes: 2,
+  lockDriverStop: false,
+  seasonLabel: 'सामान्य समय',
+  updatedAt: '',
+  updatedBy: '',
+};
+
+let busScheduleStore: ServerBusSchedule = { ...DEFAULT_BUS_SCHEDULE };
+try {
+  if (fs.existsSync(BUS_SCHEDULE_FILE)) {
+    const rawSched = JSON.parse(fs.readFileSync(BUS_SCHEDULE_FILE, 'utf-8'));
+    if (rawSched && typeof rawSched === 'object') {
+      busScheduleStore = { ...DEFAULT_BUS_SCHEDULE, ...rawSched };
+    }
+  }
+} catch {}
+
+function saveBusScheduleCache() {
+  try {
+    fs.writeFileSync(BUS_SCHEDULE_FILE, JSON.stringify(busScheduleStore, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('Could not write bus schedule cache file:', e);
+  }
+}
+
+function getISTScheduleStatus(sched: ServerBusSchedule) {
+  const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const hh = String(istNow.getUTCHours()).padStart(2, '0');
+  const mm = String(istNow.getUTCMinutes()).padStart(2, '0');
+  const nowHHMM = `${hh}:${mm}`;
+  const isSunday = istNow.getUTCDay() === 0;
+  const parseMin = (t: string) => {
+    const m = /^(\d{2}):(\d{2})$/.exec(String(t || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+  };
+  const nowMin = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+  const startMin = parseMin(sched.startTime);
+  const stopMin = parseMin(sched.stopTime);
+  const isWithinWindow =
+    Boolean(sched.enabled) &&
+    !(sched.skipSunday && isSunday) &&
+    startMin >= 0 &&
+    stopMin >= 0 &&
+    (startMin <= stopMin
+      ? nowMin >= startMin && nowMin <= stopMin
+      : nowMin >= startMin || nowMin <= stopMin);
+  return { serverTimeIST: nowHHMM, isSunday, isWithinWindow };
 }
 
 // =========================================================================
@@ -2432,27 +2543,50 @@ function getHaversineDistanceMeters(lat1: number, lon1: number, lat2: number, lo
 function processTelemetryPayload(data: any) {
   const busId = String(data.busId || data.bus_id || 'ecad7ddc').trim();
   const driverName = String(data.driverName || data.driver_name || 'Amjad').trim();
-  const lat = typeof data.latitude === 'number' ? data.latitude : parseFloat(data.latitude);
-  const lng = typeof data.longitude === 'number' ? data.longitude : parseFloat(data.longitude);
+  let lat = typeof data.latitude === 'number' ? data.latitude : parseFloat(data.latitude);
+  let lng = typeof data.longitude === 'number' ? data.longitude : parseFloat(data.longitude);
 
   if (isNaN(lat) || isNaN(lng)) {
     return null;
   }
 
-  const locStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
   const now = getLocalTimestampIST();
+  const nowEpochMs = Date.now();
   const existing = liveTelemetryStore[busId];
+  const incomingAcc = typeof data.accuracy === 'number' ? Math.round(data.accuracy) : Number(data.accuracy) || 8;
+
+  // Reject noisy cell-tower fallback spikes & impossible jumps when recent accurate GPS fix exists
+  let usedPrevCoordsForJitter = false;
+  if (existing && typeof existing.latitude === 'number' && typeof existing.longitude === 'number') {
+    const prevEpoch = Number(existing.lastTelemetryEpochMs || 0);
+    const ageSec = prevEpoch > 0 ? (nowEpochMs - prevEpoch) / 1000 : 999;
+    const prevAcc = Number(existing.accuracy || 999);
+    const jumpDist = getHaversineDistanceMeters(existing.latitude, existing.longitude, lat, lng);
+
+    if (
+      ageSec >= 0 &&
+      ageSec <= 45 &&
+      !existing.isLiveFromSheet &&
+      ((incomingAcc > 65 && prevAcc <= 35) || (ageSec > 0 && ageSec <= 6 && jumpDist > 350 && incomingAcc > 20))
+    ) {
+      lat = existing.latitude;
+      lng = existing.longitude;
+      usedPrevCoordsForJitter = true;
+    }
+  }
+
+  const locStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 
   // Derive instantaneous speed if device GPS speed is 0 or null
-  let finalSpeed = typeof data.speed === 'number' && data.speed > 0 ? Math.round(data.speed) : 0;
+  let finalSpeed = usedPrevCoordsForJitter ? (existing?.speed || 0) : (typeof data.speed === 'number' && data.speed > 0 ? Math.round(data.speed) : 0);
   let finalHeading = typeof data.heading === 'number' ? data.heading : (existing?.heading || 0);
 
-  if ((!finalSpeed || finalSpeed === 0) && existing && existing.latitude && existing.longitude) {
-    const prevTime = new Date(existing.lastServerSync || existing.lastUpdated).getTime();
-    const elapsedSec = (Date.now() - prevTime) / 1000;
+  if (!usedPrevCoordsForJitter && (!finalSpeed || finalSpeed === 0) && existing && existing.latitude && existing.longitude) {
+    const prevTime = Number(existing.lastTelemetryEpochMs || 0) || new Date(existing.lastServerSync || existing.lastUpdated).getTime();
+    const elapsedSec = (nowEpochMs - prevTime) / 1000;
     if (elapsedSec >= 1 && elapsedSec <= 60) {
       const distMeters = getHaversineDistanceMeters(existing.latitude, existing.longitude, lat, lng);
-      if (distMeters >= 3.5) {
+      if (distMeters >= 5) {
         const computedKmh = Math.round((distMeters / elapsedSec) * 3.6);
         if (computedKmh <= 100) {
           finalSpeed = computedKmh;
@@ -2478,13 +2612,14 @@ function processTelemetryPayload(data: any) {
     currentLocationStr: locStr,
     latitude: lat,
     longitude: lng,
-    accuracy: data.accuracy || 8,
+    accuracy: usedPrevCoordsForJitter ? (existing?.accuracy || incomingAcc) : incomingAcc,
     speed: finalSpeed,
     heading: finalHeading,
     lastUpdated: data.lastUpdated || now,
     status: data.status || 'running',
     isLiveFromSheet: false,
     lastServerSync: now,
+    lastTelemetryEpochMs: nowEpochMs,
   };
 
   liveTelemetryStore[busId] = telemetry;
@@ -2642,6 +2777,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     '/api/version',
     '/api/school-config',
     '/api/license-status',
+    '/api/manifest.json',
+    '/api/manifest.webmanifest',
     '/api/auth/logout',
     '/api/auth/session',
   ]);
@@ -5184,6 +5321,280 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       return res.json({ ok: response.ok, configured: true, response: text.slice(0, 200) });
     } catch (err: any) {
       return res.json({ ok: false, configured: false, error: err.message });
+    }
+  });
+
+  // Standard PKZIP builder (no external npm package required) for downloadable Android Driver APK source
+  const CRC_TABLE = (() => {
+    const tbl = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      tbl[i] = c >>> 0;
+    }
+    return tbl;
+  })();
+
+  const crc32Buf = (buf: Buffer): number => {
+    let crc = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+      crc = CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+
+  const buildAndroidProjectZipBuffer = (
+    rootDir: string,
+    branding: {
+      dynamicServerUrl?: string;
+      apkAppName?: string;
+      apkPackageId?: string;
+      schoolShortName?: string;
+    } = {}
+  ): Buffer => {
+    const escapeXml = (val: string) =>
+      String(val || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    const escapeKotlinStr = (val: string) =>
+      String(val || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$');
+
+    const safeAppName = String(branding.apkAppName || 'EVS Driver GPS').replace(/[\r\n]/g, '').trim().slice(0, 32) || 'EVS Driver GPS';
+    const rawPkg = String(branding.apkPackageId || '').trim().toLowerCase();
+    const safePkgId = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(rawPkg) ? rawPkg : 'com.evs.drivertracker';
+    const safeShortLabel =
+      String(branding.schoolShortName || 'EVS').replace(/[\r\n]/g, '').trim().slice(0, 20) || 'EVS';
+
+    const entries: Array<{ nameBuf: Buffer; data: Buffer }> = [];
+    const walk = (dir: string, relPrefix: string) => {
+      const items = fs.readdirSync(dir, { withFileTypes: true });
+      for (const item of items) {
+        if (item.name === 'build' || item.name === '.gradle' || item.name === '.idea') continue;
+        const fullPath = path.join(dir, item.name);
+        const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;
+        if (item.isDirectory()) {
+          walk(fullPath, relPath);
+        } else if (item.isFile()) {
+          let fileBuf = fs.readFileSync(fullPath);
+          if (item.name === 'Prefs.kt' && branding.dynamicServerUrl) {
+            const text = fileBuf.toString('utf8').replace(
+              /const val DEFAULT_SERVER_URL = "[^"]*"/,
+              `const val DEFAULT_SERVER_URL = "${escapeKotlinStr(branding.dynamicServerUrl)}"`
+            );
+            fileBuf = Buffer.from(text, 'utf8');
+          } else if (relPath.endsWith('res/values/strings.xml')) {
+            const text = fileBuf.toString('utf8').replace(
+              /<string name="app_name">[^<]*<\/string>/,
+              `<string name="app_name">${escapeXml(safeAppName)}</string>`
+            );
+            fileBuf = Buffer.from(text, 'utf8');
+          } else if (relPath.endsWith('app/build.gradle.kts')) {
+            // Keep namespace = "com.evs.drivertracker" intact so Kotlin imports stay valid; only personalize applicationId
+            const text = fileBuf.toString('utf8').replace(
+              /applicationId\s*=\s*"[^"]*"/,
+              `applicationId = "${safePkgId}"`
+            );
+            fileBuf = Buffer.from(text, 'utf8');
+          } else if (relPath.endsWith('res/layout/activity_main.xml')) {
+            const text = fileBuf.toString('utf8').replace(
+              /android:text="🚐 EVS स्कूल ड्राइवर GPS ऐप"/,
+              `android:text="🚐 ${escapeXml(safeShortLabel)} ड्राइवर GPS ऐप"`
+            );
+            fileBuf = Buffer.from(text, 'utf8');
+          } else if (item.name === 'LocationTrackingService.kt') {
+            let text = fileBuf.toString('utf8');
+            text = text.replace(
+              /"EVS Driver GPS Tracking"/,
+              `"${escapeKotlinStr(safeAppName)} Tracking"`
+            );
+            text = text.replace(
+              /\.setContentTitle\("EVS ड्राइवर GPS ट्रैकर"\)/,
+              `.setContentTitle("${escapeKotlinStr(safeShortLabel)} ड्राइवर GPS ट्रैकर")`
+            );
+            fileBuf = Buffer.from(text, 'utf8');
+          }
+          entries.push({
+            nameBuf: Buffer.from(relPath, 'utf8'),
+            data: fileBuf,
+          });
+        }
+      }
+    };
+    walk(rootDir, '');
+
+    const localChunks: Buffer[] = [];
+    const centralChunks: Buffer[] = [];
+    let offset = 0;
+
+    for (const entry of entries) {
+      const crc = crc32Buf(entry.data);
+      const compressed = zlib.deflateRawSync(entry.data);
+      const localHdr = Buffer.alloc(30);
+      localHdr.writeUInt32LE(0x04034b50, 0);
+      localHdr.writeUInt16LE(20, 4);
+      localHdr.writeUInt16LE(0x0800, 6); // UTF-8
+      localHdr.writeUInt16LE(8, 8); // Deflate
+      localHdr.writeUInt16LE(0, 10);
+      localHdr.writeUInt16LE(0, 12);
+      localHdr.writeUInt32LE(crc, 14);
+      localHdr.writeUInt32LE(compressed.length, 18);
+      localHdr.writeUInt32LE(entry.data.length, 22);
+      localHdr.writeUInt16LE(entry.nameBuf.length, 26);
+      localHdr.writeUInt16LE(0, 28);
+
+      localChunks.push(localHdr, entry.nameBuf, compressed);
+
+      const cdHdr = Buffer.alloc(46);
+      cdHdr.writeUInt32LE(0x02014b50, 0);
+      cdHdr.writeUInt16LE(20, 4);
+      cdHdr.writeUInt16LE(20, 6);
+      cdHdr.writeUInt16LE(0x0800, 8);
+      cdHdr.writeUInt16LE(8, 10);
+      cdHdr.writeUInt16LE(0, 12);
+      cdHdr.writeUInt16LE(0, 14);
+      cdHdr.writeUInt32LE(crc, 16);
+      cdHdr.writeUInt32LE(compressed.length, 20);
+      cdHdr.writeUInt32LE(entry.data.length, 24);
+      cdHdr.writeUInt16LE(entry.nameBuf.length, 28);
+      cdHdr.writeUInt16LE(0, 30);
+      cdHdr.writeUInt16LE(0, 32);
+      cdHdr.writeUInt16LE(0, 34);
+      cdHdr.writeUInt16LE(0, 36);
+      cdHdr.writeUInt32LE(0, 38);
+      cdHdr.writeUInt32LE(offset, 42);
+
+      centralChunks.push(cdHdr, entry.nameBuf);
+      offset += localHdr.length + entry.nameBuf.length + compressed.length;
+    }
+
+    const centralBuf = Buffer.concat(centralChunks);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(0, 4);
+    eocd.writeUInt16LE(0, 6);
+    eocd.writeUInt16LE(entries.length, 8);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(centralBuf.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    eocd.writeUInt16LE(0, 20);
+
+    return Buffer.concat([...localChunks, centralBuf, eocd]);
+  };
+
+  app.get('/api/driver-apk-project.zip', (req, res) => {
+    try {
+      const androidDir = path.join(process.cwd(), 'android-driver-app');
+      if (!fs.existsSync(androidDir)) {
+        return res.status(404).json({ success: false, error: 'Android Driver project folder not found' });
+      }
+      const prof = getServerSchoolProfile();
+      const host = String(req.get('host') || '').trim();
+      const dynamicServerUrl =
+        host && !host.includes('localhost') && !host.includes('127.0.0.1') && !host.includes('ais-dev-')
+          ? `https://${host}`
+          : undefined;
+      const qApkName = String(req.query.apkAppName || '').replace(/[\r\n<>]/g, '').trim().slice(0, 32);
+      const qApkPkg = String(req.query.apkPackageId || '').trim().toLowerCase();
+      const qShortName = String(req.query.schoolShortName || '').replace(/[\r\n<>]/g, '').trim().slice(0, 20);
+
+      const apkAppName = qApkName || prof.apkAppName || 'EVS Driver GPS';
+      const apkPackageId =
+        /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(qApkPkg)
+          ? qApkPkg
+          : /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(String(prof.apkPackageId || ''))
+          ? prof.apkPackageId
+          : 'com.evs.drivertracker';
+      const schoolShortName = qShortName || prof.schoolShortName || prof.schoolCode || 'EVS';
+      const zipSlug =
+        schoolShortName.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') || prof.schoolCode || 'School';
+
+      const zipBuf = buildAndroidProjectZipBuffer(androidDir, {
+        dynamicServerUrl,
+        apkAppName,
+        apkPackageId,
+        schoolShortName,
+      });
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${zipSlug}-Driver-APK-GitHub.zip"`);
+      res.setHeader('Content-Length', String(zipBuf.length));
+      return res.send(zipBuf);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to build zip' });
+    }
+  });
+
+  // GET / POST bus tracking auto-schedule (readable by Web DriverPortal & external Android APK)
+  app.get('/api/bus-tracking/schedule', (_req, res) => {
+    const status = getISTScheduleStatus(busScheduleStore);
+    res.json({
+      success: true,
+      schedule: busScheduleStore,
+      ...status,
+    });
+  });
+
+  app.post('/api/bus-tracking/schedule', (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && staff.effectiveRole !== 'admin')) {
+        return res.status(403).json({ success: false, error: 'केवल Manager ही बस ट्रैकिंग समय बदल सकते हैं।' });
+      }
+      const body = req.body?.schedule || req.body || {};
+      const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
+      const startTime = timeRegex.test(String(body.startTime || '').trim())
+        ? String(body.startTime).trim()
+        : busScheduleStore.startTime;
+      const stopTime = timeRegex.test(String(body.stopTime || '').trim())
+        ? String(body.stopTime).trim()
+        : busScheduleStore.stopTime;
+      const offlineMinsRaw = Number(body.offlineAlertMinutes);
+      const offlineAlertMinutes =
+        !Number.isNaN(offlineMinsRaw) && offlineMinsRaw >= 1 && offlineMinsRaw <= 30
+          ? Math.round(offlineMinsRaw)
+          : busScheduleStore.offlineAlertMinutes;
+
+      busScheduleStore = {
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : busScheduleStore.enabled,
+        startTime,
+        stopTime,
+        skipSunday: body.skipSunday !== undefined ? Boolean(body.skipSunday) : busScheduleStore.skipSunday,
+        offlineAlertMinutes,
+        lockDriverStop: body.lockDriverStop !== undefined ? Boolean(body.lockDriverStop) : busScheduleStore.lockDriverStop,
+        seasonLabel: String(body.seasonLabel || busScheduleStore.seasonLabel || 'सामान्य समय').trim().slice(0, 60),
+        updatedAt: getLocalTimestampIST(),
+        updatedBy: staff.name || 'Manager',
+      };
+      saveBusScheduleCache();
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'bus_schedule',
+        action: 'update',
+        schedule: busScheduleStore,
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(broadcastMsg);
+        }
+      }
+
+      const status = getISTScheduleStatus(busScheduleStore);
+      return res.json({
+        success: true,
+        schedule: busScheduleStore,
+        ...status,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save bus schedule' });
     }
   });
 
@@ -11427,16 +11838,21 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     }
   });
 
-  // Dynamic Web App Manifest routes reflecting configured school branding
-  app.get(['/manifest.json', '/manifest.webmanifest'], (_req, res) => {
+  // Dynamic Web App Manifest routes reflecting configured school branding (plus query overrides for serverless/Vercel)
+  app.get(['/manifest.json', '/manifest.webmanifest', '/api/manifest.json', '/api/manifest.webmanifest'], (req, res) => {
     const prof = getServerSchoolProfile();
-    res.setHeader('Content-Type', 'application/manifest+json');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const rawName = String(req.query.name || '').replace(/[\r\n<>]/g, '').trim().slice(0, 80);
+    const rawShort = String(req.query.short_name || '').replace(/[\r\n<>]/g, '').trim().slice(0, 24);
+    const manifestName = rawName || `${prof.schoolDisplayName} Portal`;
+    const manifestShort = rawShort || prof.pwaShortName;
+    const descSchool = rawName ? rawName.replace(/\s+Portal$/i, '').trim() : prof.schoolDisplayName;
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     res.json({
       id: '/',
-      name: `${prof.schoolDisplayName} Portal`,
-      short_name: prof.pwaShortName,
-      description: `Official Web Portal for ${prof.schoolDisplayName} featuring Parent Portal, Teacher Dashboard, Manager Dashboard, and Driver Portal with real-time GPS van tracking.`,
+      name: manifestName,
+      short_name: manifestShort,
+      description: `Official Web Portal for ${descSchool} featuring Parent Portal, Teacher Dashboard, Manager Dashboard, and Driver Portal with real-time GPS van tracking.`,
       start_url: '/',
       scope: '/',
       display: 'standalone',

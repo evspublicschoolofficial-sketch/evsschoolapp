@@ -31,6 +31,7 @@ import {
   computeTopClassMicroGaps,
   fetchFlnProgressSnapshot,
   formatSkillLevelShortCode,
+  getAssessmentAverageScore,
   getAssessmentDominantLevel,
   getFlnCyclesForSession,
   getIsoWeekInfo,
@@ -151,7 +152,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
     return list;
   }, [students, teacherScope]);
 
-  const [activeSubTab, setActiveSubTab] = useState<'assess' | 'comparison' | 'routine' | 'spot_check'>('assess');
+  const [activeSubTab, setActiveSubTab] = useState<'assess' | 'school_levels' | 'comparison' | 'routine' | 'spot_check'>('assess');
   const [selectedClass, setSelectedClass] = useState<string>(() => classOptions[0] || '');
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [levelFilter, setLevelFilter] = useState<'all' | FlnSupportLevel>('all');
@@ -159,6 +160,15 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
   const [showRubricGuide, setShowRubricGuide] = useState<boolean>(true);
   const [unlockBaseline, setUnlockBaseline] = useState<boolean>(false);
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
+
+  // School-wide Level / Group Board states
+  const [schoolClassFilter, setSchoolClassFilter] = useState<string>('ALL');
+  const [schoolLevelFilter, setSchoolLevelFilter] = useState<'all' | FlnSupportLevel>('all');
+  const [schoolCycleId, setSchoolCycleId] = useState<string>('__latest__');
+  const [schoolSkillScope, setSchoolSkillScope] = useState<'overall' | FlnSkillKey>('overall');
+  const [schoolSortBy, setSchoolSortBy] = useState<
+    'weakest_first' | 'strongest_first' | 'class_roll' | 'low_attendance' | 'name_az'
+  >('weakest_first');
 
   // Phase 3 comparison states
   const [compareCycleA, setCompareCycleA] = useState<string>('baseline');
@@ -577,6 +587,226 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
     const idSet = new Set(classStudents.map((s) => String(s.Student_ID || '').trim().toLowerCase()));
     return schoolInsights.filter((ins) => idSet.has(ins.studentId.toLowerCase()));
   }, [schoolInsights, classStudents]);
+
+  // Whole-School Level & Group Board Data (All Classes + Sortable Student Directory)
+  const schoolDirectoryRows = useMemo(() => {
+    const cycleMap = new Map<string, FlnAssessmentRecord>();
+    if (schoolCycleId !== '__latest__') {
+      snapshot.assessments
+        .filter((a) => (!a.sessionId || a.sessionId === selectedSession) && a.cycleId === schoolCycleId)
+        .forEach((a) => {
+          const sid = String(a.studentId || '').trim().toLowerCase();
+          if (sid) cycleMap.set(sid, a);
+        });
+    }
+
+    const levelRankMap: Record<FlnSupportLevel, number> = {
+      group_3: 1,
+      group_2: 2,
+      group_1: 3,
+      group_1_plus: 4,
+      not_assessed: 5,
+    };
+
+    return schoolInsights.map((ins) => {
+      const sidLower = ins.studentId.toLowerCase();
+      const record = schoolCycleId === '__latest__' ? ins.latestRecord : cycleMap.get(sidLower) || null;
+      const level: FlnSupportLevel =
+        schoolSkillScope === 'overall'
+          ? getAssessmentDominantLevel(record)
+          : record?.skills?.[schoolSkillScope] || 'not_assessed';
+      const avgScore =
+        schoolSkillScope === 'overall'
+          ? getAssessmentAverageScore(record)
+          : FLN_LEVEL_META[level].score > 0
+          ? FLN_LEVEL_META[level].score
+          : null;
+
+      return {
+        insight: ins,
+        record,
+        level,
+        levelRank: levelRankMap[level],
+        avgScore,
+        rawClass: String(ins.student.Class || '').trim(),
+        normClass: normalizeClassToken(ins.student.Class || ''),
+        displayClass: getDisplayClassName(ins.student.Class || ''),
+        classOrder: getClassSortOrder(ins.student.Class || ''),
+      };
+    });
+  }, [schoolInsights, snapshot.assessments, selectedSession, schoolCycleId, schoolSkillScope, classMap]);
+
+  const schoolLevelSummaryCounts = useMemo(() => {
+    const base =
+      schoolClassFilter === 'ALL'
+        ? schoolDirectoryRows
+        : schoolDirectoryRows.filter((r) => r.normClass === normalizeClassToken(schoolClassFilter));
+    const counts: Record<'total' | 'assessed' | FlnSupportLevel, number> = {
+      total: base.length,
+      assessed: 0,
+      group_3: 0,
+      group_2: 0,
+      group_1: 0,
+      group_1_plus: 0,
+      not_assessed: 0,
+    };
+    base.forEach((r) => {
+      counts[r.level] += 1;
+      if (r.level !== 'not_assessed') counts.assessed += 1;
+    });
+    return counts;
+  }, [schoolDirectoryRows, schoolClassFilter]);
+
+  const schoolClassMatrix = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        rawClass: string;
+        normClass: string;
+        displayName: string;
+        classOrder: number;
+        total: number;
+        assessed: number;
+        group_3: number;
+        group_2: number;
+        group_1: number;
+        group_1_plus: number;
+        not_assessed: number;
+      }
+    >();
+
+    schoolDirectoryRows.forEach((r) => {
+      const key = r.normClass || 'unknown';
+      const existing = map.get(key) || {
+        rawClass: r.rawClass,
+        normClass: r.normClass,
+        displayName: r.displayClass,
+        classOrder: r.classOrder,
+        total: 0,
+        assessed: 0,
+        group_3: 0,
+        group_2: 0,
+        group_1: 0,
+        group_1_plus: 0,
+        not_assessed: 0,
+      };
+      existing.total += 1;
+      existing[r.level] += 1;
+      if (r.level !== 'not_assessed') existing.assessed += 1;
+      map.set(key, existing);
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.classOrder - b.classOrder);
+  }, [schoolDirectoryRows]);
+
+  const filteredSortedSchoolRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const normFilterCls = schoolClassFilter === 'ALL' ? '' : normalizeClassToken(schoolClassFilter);
+
+    const list = schoolDirectoryRows.filter((r) => {
+      if (normFilterCls && r.normClass !== normFilterCls) return false;
+      if (schoolLevelFilter !== 'all' && r.level !== schoolLevelFilter) return false;
+      if (q) {
+        const hay = `${r.insight.student.Student_Name} ${r.insight.student.Father_Name || ''} ${r.insight.studentId} ${r.insight.student.Roll_Number || ''} ${r.displayClass} ${r.insight.student.Parent_Mobile || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return list.slice().sort((a, b) => {
+      if (schoolSortBy === 'weakest_first') {
+        if (a.levelRank !== b.levelRank) return a.levelRank - b.levelRank;
+        const sa = a.avgScore ?? 99;
+        const sb = b.avgScore ?? 99;
+        if (sa !== sb) return sa - sb;
+        if (a.classOrder !== b.classOrder) return a.classOrder - b.classOrder;
+        return String(a.insight.student.Student_Name || '').localeCompare(String(b.insight.student.Student_Name || ''));
+      }
+      if (schoolSortBy === 'strongest_first') {
+        const orderA = a.level === 'not_assessed' ? 99 : 5 - a.levelRank;
+        const orderB = b.level === 'not_assessed' ? 99 : 5 - b.levelRank;
+        if (orderA !== orderB) return orderA - orderB;
+        const sa = a.avgScore ?? -1;
+        const sb = b.avgScore ?? -1;
+        if (sa !== sb) return sb - sa;
+        if (a.classOrder !== b.classOrder) return a.classOrder - b.classOrder;
+        return String(a.insight.student.Student_Name || '').localeCompare(String(b.insight.student.Student_Name || ''));
+      }
+      if (schoolSortBy === 'low_attendance') {
+        const aa = a.insight.attendancePct ?? 999;
+        const ab = b.insight.attendancePct ?? 999;
+        if (aa !== ab) return aa - ab;
+        if (a.levelRank !== b.levelRank) return a.levelRank - b.levelRank;
+        return String(a.insight.student.Student_Name || '').localeCompare(String(b.insight.student.Student_Name || ''));
+      }
+      if (schoolSortBy === 'name_az') {
+        return String(a.insight.student.Student_Name || '').localeCompare(String(b.insight.student.Student_Name || ''));
+      }
+      // class_roll default
+      if (a.classOrder !== b.classOrder) return a.classOrder - b.classOrder;
+      const ra = Number(a.insight.student.Roll_Number || 9999);
+      const rb = Number(b.insight.student.Roll_Number || 9999);
+      if (ra !== rb) return ra - rb;
+      return String(a.insight.student.Student_Name || '').localeCompare(String(b.insight.student.Student_Name || ''));
+    });
+  }, [schoolDirectoryRows, schoolClassFilter, schoolLevelFilter, searchQuery, schoolSortBy]);
+
+  const handleExportSchoolLevelsCsv = () => {
+    const levelLabelShort = (lvl: FlnSupportLevel) => {
+      if (lvl === 'group_3') return 'समूह 3 (स्तर 1)';
+      if (lvl === 'group_2') return 'समूह 2 (स्तर 2)';
+      if (lvl === 'group_1') return 'समूह 1 (स्तर 3)';
+      if (lvl === 'group_1_plus') return 'समूह 1+ (स्तर 4)';
+      return 'जाँच बाकी';
+    };
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'क्रम',
+      'Student_ID',
+      'विद्यार्थी नाम',
+      'कक्षा',
+      'रोल नंबर',
+      'पिता का नाम',
+      'मोबाइल',
+      'वर्तमान समूह/स्तर',
+      'औसत स्कोर (4 में से)',
+      'पढ़ना',
+      'लिखना',
+      'गणित',
+      'बोलना',
+      'हाजिरी %',
+      'होमवर्क %',
+      '15-दिन उपाय',
+    ];
+    const rows = filteredSortedSchoolRows.map((r, idx) => [
+      idx + 1,
+      r.insight.studentId,
+      r.insight.student.Student_Name,
+      r.displayClass,
+      r.insight.student.Roll_Number || '',
+      r.insight.student.Father_Name || '',
+      r.insight.student.Parent_Mobile || '',
+      levelLabelShort(r.level),
+      r.avgScore ?? '',
+      FLN_LEVEL_META[r.record?.skills?.reading || 'not_assessed'].shortHi,
+      FLN_LEVEL_META[r.record?.skills?.writing || 'not_assessed'].shortHi,
+      FLN_LEVEL_META[r.record?.skills?.maths || 'not_assessed'].shortHi,
+      FLN_LEVEL_META[r.record?.skills?.speaking || 'not_assessed'].shortHi,
+      r.insight.attendancePct ?? '',
+      r.insight.homeworkPct ?? '',
+      r.record?.actionPlan || '',
+    ]);
+    const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(esc).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `FLN_School_Level_List_${schoolCycleId}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const comparisonRows = useMemo(
     () =>
@@ -1044,14 +1274,25 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
-            {activeSubTab === 'comparison' && (
+            {(activeSubTab === 'comparison' || activeSubTab === 'school_levels') && (
               <button
                 type="button"
                 onClick={handlePrintComparisonReport}
                 className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <i className="fa-solid fa-print mr-1.5" aria-hidden="true"></i>
-                प्रिंट तुलना रिपोर्ट (A4)
+                प्रिंट रिपोर्ट (A4)
+              </button>
+            )}
+
+            {activeSubTab === 'school_levels' && (
+              <button
+                type="button"
+                onClick={handleExportSchoolLevelsCsv}
+                className="px-3.5 py-2 border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                <i className="fa-solid fa-file-excel mr-1.5" aria-hidden="true"></i>
+                Excel / CSV डाउनलोड
               </button>
             )}
 
@@ -1113,6 +1354,29 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveSubTab('school_levels')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-2 border ${
+                activeSubTab === 'school_levels'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <i className="fa-solid fa-layer-group" aria-hidden="true"></i>
+              <span>पूरा स्कूल (समूह-वार सूची)</span>
+              {schoolLevelSummaryCounts.group_3 > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
+                    activeSubTab === 'school_levels'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-rose-100 text-rose-800'
+                  }`}
+                >
+                  समूह 3: {schoolLevelSummaryCounts.group_3}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSubTab('comparison')}
               className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-2 border ${
                 activeSubTab === 'comparison'
@@ -1162,11 +1426,74 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
             )}
           </div>
           <span className="text-xs text-slate-500 tabular-nums">
-            कक्षा में कुल विद्यार्थी: {classStudents.length}
+            {activeSubTab === 'school_levels'
+              ? `पूरे स्कूल में कुल विद्यार्थी: ${scopedSchoolStudents.length}`
+              : `कक्षा में कुल विद्यार्थी: ${classStudents.length}`}
           </span>
         </div>
 
         {/* Selectors Row */}
+        {activeSubTab === 'school_levels' ? (
+          <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 no-print">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">चक्र (Cycle)</label>
+              <select
+                value={schoolCycleId}
+                onChange={(e) => setSchoolCycleId(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium"
+              >
+                <option value="__latest__">नवीनतम आकलन (Latest)</option>
+                {cycleOptions.map((cyc) => (
+                  <option key={cyc.id} value={cyc.id}>
+                    {cyc.labelHi}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">कक्षा फ़िल्टर (Class)</label>
+              <select
+                value={schoolClassFilter}
+                onChange={(e) => setSchoolClassFilter(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium"
+              >
+                <option value="ALL">सभी कक्षाएँ (पूरा स्कूल · {scopedSchoolStudents.length})</option>
+                {classOptions.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {getDisplayClassName(cls)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">कौशल आधार (Skill Level)</label>
+              <select
+                value={schoolSkillScope}
+                onChange={(e) => setSchoolSkillScope(e.target.value as 'overall' | FlnSkillKey)}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-medium"
+              >
+                <option value="overall">समग्र स्तर (सभी 4 कौशल)</option>
+                <option value="reading">पढ़ना (Reading)</option>
+                <option value="writing">लिखना (Writing)</option>
+                <option value="maths">गणित (Maths)</option>
+                <option value="speaking">बोलना (Speaking)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">खोजें (नाम / ID / मोबाइल)</label>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="नाम, ID, कक्षा या नंबर..."
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+              />
+            </div>
+          </div>
+        ) : (
         <div className="mt-3 pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
 
           {activeSubTab === 'assess' ? (
@@ -1295,6 +1622,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
             </div>
           </div>
         </div>
+        )}
 
         {/* Status / Baseline Lock Notice */}
         {statusNotice && (
@@ -1334,6 +1662,401 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
           </div>
         )}
       </div>
+
+      {activeSubTab === 'school_levels' && (
+        <div id="printable-fln-comparison-sheet" className="space-y-4">
+          {/* Print Header */}
+          <div className="hidden print:block border-b-2 border-slate-900 pb-3 mb-3">
+            <div className="text-lg font-bold text-slate-900">
+              {getSchoolConfig().schoolDisplayName} — पूरे स्कूल की FLN स्तर/समूह रिपोर्ट
+            </div>
+            <div className="text-xs text-slate-600 mt-1">
+              सत्र: {selectedSession} · कक्षा: {schoolClassFilter === 'ALL' ? 'पूरा स्कूल' : getDisplayClassName(schoolClassFilter)} · कुल दिख रहे छात्र: {filteredSortedSchoolRows.length}
+            </div>
+          </div>
+
+          {/* Interactive School-Wide Group / Level Cards */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  पूरे स्कूल के स्तर-वार समूह ({schoolClassFilter === 'ALL' ? 'सभी कक्षाएँ' : getDisplayClassName(schoolClassFilter)})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  किसी भी समूह कार्ड पर क्लिक करके नीचे उन सभी बच्चों की सूची देखें व शॉर्ट करें (समूह 3 = स्तर 1 से समूह 1+ = स्तर 4)
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                जाँच पूर्ण: {schoolLevelSummaryCounts.assessed} / {schoolLevelSummaryCounts.total}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSchoolLevelFilter('all')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer tabular-nums ${
+                  schoolLevelFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                    : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <div className="text-[11px] opacity-80 font-semibold">सभी विद्यार्थी</div>
+                <div className="text-xl font-black mt-0.5">{schoolLevelSummaryCounts.total}</div>
+                <div className="text-[10px] opacity-75 mt-0.5">100% सूची</div>
+              </button>
+
+              {(
+                [
+                  { key: 'group_3', title: 'समूह 3 (स्तर 1)', sub: 'अतिरिक्त सहायता' },
+                  { key: 'group_2', title: 'समूह 2 (स्तर 2)', sub: 'संकेत के साथ' },
+                  { key: 'group_1', title: 'समूह 1 (स्तर 3)', sub: 'स्वतंत्र अभ्यास' },
+                  { key: 'group_1_plus', title: 'समूह 1+ (स्तर 4)', sub: 'उत्कृष्ट विस्तार' },
+                  { key: 'not_assessed', title: 'जाँच बाकी', sub: 'आकलन शेष' },
+                ] as const
+              ).map((item) => {
+                const meta = FLN_LEVEL_META[item.key];
+                const cnt = schoolLevelSummaryCounts[item.key];
+                const pct =
+                  schoolLevelSummaryCounts.total > 0
+                    ? Math.round((cnt / schoolLevelSummaryCounts.total) * 100)
+                    : 0;
+                const isActive = schoolLevelFilter === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setSchoolLevelFilter(isActive ? 'all' : item.key)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer tabular-nums ${
+                      isActive ? meta.activeBtnClass : meta.badgeClass
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold flex items-center justify-between gap-1">
+                      <span>{item.title}</span>
+                      <i className={`fa-solid ${meta.icon}`} aria-hidden="true"></i>
+                    </div>
+                    <div className="text-xl font-black mt-0.5">{cnt}</div>
+                    <div className="text-[10px] opacity-80 mt-0.5">
+                      {item.sub} · {pct}%
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Clickable Class x Group Matrix Table */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+              <h3 className="text-sm font-bold text-slate-900">
+                कक्षा-वार समूह संख्या मैट्रिक्स (संख्या पर क्लिक करें — वही बच्चे नीचे खुलेंगे)
+              </h3>
+              <span className="text-xs text-slate-500">Play से Class 8 तक हर क्लास का स्तर</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="px-3.5 py-2.5 font-bold">कक्षा</th>
+                    <th className="px-3 py-2.5 font-bold text-right">कुल</th>
+                    <th className="px-3 py-2.5 font-bold text-right text-rose-700">समूह 3 (स्तर 1)</th>
+                    <th className="px-3 py-2.5 font-bold text-right text-amber-700">समूह 2 (स्तर 2)</th>
+                    <th className="px-3 py-2.5 font-bold text-right text-emerald-700">समूह 1 (स्तर 3)</th>
+                    <th className="px-3 py-2.5 font-bold text-right text-indigo-700">समूह 1+ (स्तर 4)</th>
+                    <th className="px-3 py-2.5 font-bold text-right text-slate-500">जाँच बाकी</th>
+                    <th className="px-3.5 py-2.5 font-bold text-right">जाँच %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {schoolClassMatrix.map((row) => {
+                    const isSelectedRow =
+                      schoolClassFilter !== 'ALL' &&
+                      normalizeClassToken(schoolClassFilter) === row.normClass;
+                    const assessedPct = row.total > 0 ? Math.round((row.assessed / row.total) * 100) : 0;
+                    const pickCell = (lvl: 'all' | FlnSupportLevel) => {
+                      setSchoolClassFilter(row.rawClass || row.normClass);
+                      setSchoolLevelFilter(lvl);
+                    };
+                    return (
+                      <tr
+                        key={row.normClass || row.displayName}
+                        className={isSelectedRow ? 'bg-slate-100/90' : 'hover:bg-slate-50/70'}
+                      >
+                        <td className="px-3.5 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => pickCell('all')}
+                            className="hover:underline text-left cursor-pointer"
+                          >
+                            {row.displayName}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold">{row.total}</td>
+                        <td className="px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            disabled={row.group_3 === 0}
+                            onClick={() => pickCell('group_3')}
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              row.group_3 > 0
+                                ? 'bg-rose-50 text-rose-800 hover:bg-rose-100 cursor-pointer border border-rose-200'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            {row.group_3}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            disabled={row.group_2 === 0}
+                            onClick={() => pickCell('group_2')}
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              row.group_2 > 0
+                                ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 cursor-pointer border border-amber-200'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            {row.group_2}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            disabled={row.group_1 === 0}
+                            onClick={() => pickCell('group_1')}
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              row.group_1 > 0
+                                ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 cursor-pointer border border-emerald-200'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            {row.group_1}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <button
+                            type="button"
+                            disabled={row.group_1_plus === 0}
+                            onClick={() => pickCell('group_1_plus')}
+                            className={`px-2 py-0.5 rounded font-bold ${
+                              row.group_1_plus > 0
+                                ? 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 cursor-pointer border border-indigo-200'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            {row.group_1_plus}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 text-right text-slate-600">
+                          {row.not_assessed > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => pickCell('not_assessed')}
+                              className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                            >
+                              {row.not_assessed}
+                            </button>
+                          ) : (
+                            '0'
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-semibold text-slate-700">
+                          {assessedPct}%
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Sortable School-Wide Student Directory Table */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  विद्यार्थी स्तर सूची ({filteredSortedSchoolRows.length} विद्यार्थी)
+                </h3>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  सक्रिय फ़िल्टर:{' '}
+                  <strong>{schoolClassFilter === 'ALL' ? 'पूरा स्कूल' : getDisplayClassName(schoolClassFilter)}</strong>
+                  {' · '}
+                  <strong>
+                    {schoolLevelFilter === 'all' ? 'सभी स्तर' : FLN_LEVEL_META[schoolLevelFilter].labelHi}
+                  </strong>
+                  {(schoolClassFilter !== 'ALL' || schoolLevelFilter !== 'all' || searchQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSchoolClassFilter('ALL');
+                        setSchoolLevelFilter('all');
+                        setSearchQuery('');
+                      }}
+                      className="ml-2 text-indigo-700 hover:underline font-semibold cursor-pointer no-print"
+                    >
+                      फ़िल्टर साफ़ करें
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 no-print">
+                <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">क्रम (Sort):</label>
+                <select
+                  value={schoolSortBy}
+                  onChange={(e) => setSchoolSortBy(e.target.value as any)}
+                  className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-900 font-semibold"
+                >
+                  <option value="weakest_first">सबसे कमज़ोर पहले (समूह 3 → 1+)</option>
+                  <option value="strongest_first">सबसे तेज़ पहले (समूह 1+ → 3)</option>
+                  <option value="class_roll">कक्षा व रोल नंबर अनुसार</option>
+                  <option value="low_attendance">कम हाज़िरी पहले</option>
+                  <option value="name_az">नाम (A–Z)</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredSortedSchoolRows.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                इस फ़िल्टर में कोई विद्यार्थी नहीं मिला।
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-700">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2.5 font-bold">#</th>
+                      <th className="px-3.5 py-2.5 font-bold">विद्यार्थी · पिता / मोबाइल</th>
+                      <th className="px-3 py-2.5 font-bold">कक्षा</th>
+                      <th className="px-3.5 py-2.5 font-bold">स्तर / समूह</th>
+                      <th className="px-3.5 py-2.5 font-bold">4 कौशल (प · लि · ग · बो)</th>
+                      <th className="px-3 py-2.5 font-bold">हाज़िरी · HW</th>
+                      <th className="px-3.5 py-2.5 font-bold">कमी / 15-दिन उपाय</th>
+                      <th className="px-3 py-2.5 font-bold text-right no-print">कार्रवाई</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 align-top">
+                    {filteredSortedSchoolRows.map((row, idx) => {
+                      const st = row.insight.student;
+                      const sid = row.insight.studentId;
+                      const meta = FLN_LEVEL_META[row.level];
+                      const plan = row.record?.actionPlan || row.insight.latestRecord?.actionPlan || '';
+                      return (
+                        <tr key={sid || idx} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-3 text-slate-400 tabular-nums">{idx + 1}</td>
+                          <td className="px-3.5 py-3">
+                            <div className="font-bold text-slate-900">{st.Student_Name}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              ID: {sid}
+                              {st.Roll_Number ? ` · Roll ${st.Roll_Number}` : ''}
+                              {st.Father_Name ? ` · पिता: ${st.Father_Name}` : ''}
+                            </div>
+                            {st.Parent_Mobile && (
+                              <div className="text-[11px] text-slate-500 tabular-nums">
+                                📞 {st.Parent_Mobile}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 font-semibold text-slate-800 whitespace-nowrap">
+                            {row.displayClass}
+                          </td>
+                          <td className="px-3.5 py-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold ${meta.badgeClass}`}
+                            >
+                              <i className={`fa-solid ${meta.icon}`} aria-hidden="true"></i>
+                              <span>{meta.shortHi}</span>
+                            </span>
+                            {row.avgScore !== null && (
+                              <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                                औसत: <strong>{row.avgScore}</strong> / 4
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-3">
+                            <div className="flex flex-wrap gap-1 tabular-nums">
+                              {FLN_SKILL_ORDER.map((sk) => {
+                                const skLvl = row.record?.skills?.[sk] || 'not_assessed';
+                                const skMeta = FLN_LEVEL_META[skLvl];
+                                const prefix =
+                                  sk === 'reading'
+                                    ? 'प'
+                                    : sk === 'writing'
+                                    ? 'लि'
+                                    : sk === 'maths'
+                                    ? 'ग'
+                                    : 'बो';
+                                return (
+                                  <span
+                                    key={sk}
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${skMeta.badgeClass}`}
+                                    title={FLN_LEVEL_META[skLvl].labelHi}
+                                  >
+                                    {prefix}: {formatSkillLevelShortCode(skLvl)}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap tabular-nums text-[11px]">
+                            <div>
+                              हाज़िरी:{' '}
+                              <span
+                                className={`font-bold ${
+                                  row.insight.attendancePct !== null && row.insight.attendancePct < 75
+                                    ? 'text-rose-700'
+                                    : 'text-slate-800'
+                                }`}
+                              >
+                                {row.insight.attendancePct !== null ? `${row.insight.attendancePct}%` : '—'}
+                              </span>
+                            </div>
+                            <div className="text-slate-500">
+                              HW:{' '}
+                              <span className="font-semibold text-slate-700">
+                                {row.insight.homeworkPct !== null ? `${row.insight.homeworkPct}%` : '—'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-3 max-w-xs text-[11px]">
+                            {plan ? (
+                              <div className="text-emerald-800 font-medium">{plan}</div>
+                            ) : row.insight.rootCauseHints.length > 0 ? (
+                              <div className="text-rose-700">{row.insight.rootCauseHints.join(' · ')}</div>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-right whitespace-nowrap no-print">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const matchingCls =
+                                  classOptions.find((c) => normalizeClassToken(c) === row.normClass) || row.rawClass;
+                                if (matchingCls) setSelectedClass(matchingCls);
+                                setLevelFilter('all');
+                                setSearchQuery('');
+                                setExpandedStudentId(sid);
+                                setActiveSubTab('assess');
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              आकलन खोलें
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {activeSubTab === 'assess' && (
         <>

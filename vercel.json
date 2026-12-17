@@ -19,6 +19,19 @@
       ]
     },
     {
+      "source": "/manifest\\.(webmanifest|json)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, max-age=0"
+        }
+      ]
+    },
+    {
       "source": "/.well-known/assetlinks.json",
       "headers": [
         {
@@ -42,6 +55,14 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/manifest.webmanifest",
+      "destination": "/api/index?__path=manifest.webmanifest"
+    },
+    {
+      "source": "/manifest.json",
+      "destination": "/api/index?__path=manifest.json"
+    },
     {
       "source": "/api/(.*)",
       "destination": "/api/index?__path=$1"

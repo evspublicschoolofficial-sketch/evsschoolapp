@@ -77,7 +77,33 @@ export interface VanTelemetry {
   sosAlert?: boolean;
   sosMessage?: string;
   isLiveFromSheet?: boolean;
+  lastServerSync?: string;
+  lastTelemetryEpochMs?: number;
 }
+
+export interface BusTrackingSchedule {
+  enabled: boolean;
+  startTime: string; // HH:MM (24h)
+  stopTime: string;  // HH:MM (24h)
+  skipSunday: boolean;
+  offlineAlertMinutes: number;
+  lockDriverStop: boolean;
+  seasonLabel?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export const DEFAULT_BUS_TRACKING_SCHEDULE: BusTrackingSchedule = {
+  enabled: true,
+  startTime: '06:30',
+  stopTime: '15:30',
+  skipSunday: true,
+  offlineAlertMinutes: 2,
+  lockDriverStop: false,
+  seasonLabel: 'सामान्य समय',
+};
+
+export const BUS_SCHEDULE_UPDATED_EVENT = 'evs_bus_schedule_updated';
 
 // School Campus Coordinates derived from central schoolConfig
 const _initialSchoolCfg = getSchoolConfig();
@@ -271,6 +297,145 @@ export const fetchTelemetryFromSharedApi = async (): Promise<Record<string, VanT
     }
   } catch (e) {}
   return {};
+};
+
+const getBusScheduleStorageKey = () => {
+  const cfg = getSchoolConfig();
+  return cfg.schoolCode === 'EVS' ? 'evs_bus_tracking_schedule_v1' : getScopedStorageKey('bus_tracking_schedule_v1', cfg);
+};
+
+export const loadLocalBusSchedule = (): BusTrackingSchedule => {
+  try {
+    const raw = localStorage.getItem(getBusScheduleStorageKey());
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...DEFAULT_BUS_TRACKING_SCHEDULE, ...parsed };
+      }
+    }
+  } catch {}
+  return { ...DEFAULT_BUS_TRACKING_SCHEDULE };
+};
+
+export const saveLocalBusSchedule = (schedule: BusTrackingSchedule) => {
+  try {
+    localStorage.setItem(getBusScheduleStorageKey(), JSON.stringify(schedule));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(BUS_SCHEDULE_UPDATED_EVENT, { detail: schedule }));
+    }
+  } catch {}
+};
+
+export const fetchBusScheduleFromApi = async (): Promise<BusTrackingSchedule> => {
+  try {
+    const res = await fetch(`/api/bus-tracking/schedule?_t=${Date.now()}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.schedule && typeof data.schedule === 'object') {
+        const merged = { ...DEFAULT_BUS_TRACKING_SCHEDULE, ...data.schedule };
+        saveLocalBusSchedule(merged);
+        return merged;
+      }
+    }
+  } catch {}
+  return loadLocalBusSchedule();
+};
+
+export const saveBusScheduleToApi = async (
+  schedule: BusTrackingSchedule,
+  authHeaders: Record<string, string> = {}
+): Promise<{ success: boolean; schedule: BusTrackingSchedule; error?: string }> => {
+  saveLocalBusSchedule(schedule);
+  try {
+    const res = await fetch('/api/bus-tracking/schedule', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({ schedule }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.schedule) {
+      const merged = { ...DEFAULT_BUS_TRACKING_SCHEDULE, ...data.schedule };
+      saveLocalBusSchedule(merged);
+      return { success: true, schedule: merged };
+    }
+    return {
+      success: false,
+      schedule,
+      error: data?.error || 'सर्वर पर समय सेव नहीं हो सका (केवल स्थानीय सेव हुआ)',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      schedule,
+      error: err?.message || 'नेटवर्क त्रुटि',
+    };
+  }
+};
+
+export const formatHHMM12Hr = (hhmm?: string): string => {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return hhmm || '';
+  let h = parseInt(m[1], 10);
+  const min = m[2];
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${String(h).padStart(2, '0')}:${min} ${ampm}`;
+};
+
+export const evaluateBusScheduleStatus = (
+  schedule: BusTrackingSchedule,
+  nowDate: Date = new Date()
+): {
+  isWithinWindow: boolean;
+  beforeStartTime: boolean;
+  pastStopTime: boolean;
+  isSunday: boolean;
+  nowHHMM: string;
+  dayKey: string;
+} => {
+  const istMs = nowDate.getTime() + 5.5 * 60 * 60 * 1000;
+  const ist = new Date(istMs);
+  const hh = ist.getUTCHours();
+  const mm = ist.getUTCMinutes();
+  const nowMin = hh * 60 + mm;
+  const nowHHMM = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const isSunday = ist.getUTCDay() === 0;
+  const dayKey = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+
+  const parseMin = (t: string) => {
+    const m = /^(\d{2}):(\d{2})$/.exec(String(t || '').trim());
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : -1;
+  };
+  const startMin = parseMin(schedule.startTime);
+  const stopMin = parseMin(schedule.stopTime);
+
+  if (!schedule.enabled || (schedule.skipSunday && isSunday) || startMin < 0 || stopMin < 0) {
+    return {
+      isWithinWindow: false,
+      beforeStartTime: false,
+      pastStopTime: false,
+      isSunday,
+      nowHHMM,
+      dayKey,
+    };
+  }
+
+  const isWithinWindow =
+    startMin <= stopMin
+      ? nowMin >= startMin && nowMin <= stopMin
+      : nowMin >= startMin || nowMin <= stopMin;
+
+  return {
+    isWithinWindow,
+    beforeStartTime: startMin <= stopMin ? nowMin < startMin : false,
+    pastStopTime: startMin <= stopMin ? nowMin > stopMin : false,
+    isSunday,
+    nowHHMM,
+    dayKey,
+  };
 };
 
 // // Ready-to-copy Google Apps Script Code for Google Sheets (Code.gs)

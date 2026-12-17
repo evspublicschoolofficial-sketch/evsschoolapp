@@ -5,7 +5,6 @@ const CACHE_NAME = 'evs-school-pwa-v10';
 
 // Static core assets to pre-cache on install (HTML is always fetched Network-First)
 const PRECACHE_ASSETS = [
-  '/manifest.webmanifest',
   '/favicon.png',
   '/icon.svg',
   '/apple-touch-icon.png',
@@ -158,12 +157,14 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // Never intercept APIs, WebSockets, version metadata, or the service worker script itself
+  // Never intercept APIs, WebSockets, manifest branding, version metadata, or the service worker script itself
   if (
     url.pathname.startsWith('/api') ||
     url.pathname.startsWith('/ws') ||
     url.pathname === '/version.json' ||
-    url.pathname === '/sw.js'
+    url.pathname === '/sw.js' ||
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname === '/manifest.json'
   ) {
     return;
   }
@@ -225,14 +226,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // CASE 3: Icons, Fonts, Manifest, External CDNs — Stale-While-Revalidate
+  // CASE 3: Icons, Fonts, External CDNs — Stale-While-Revalidate
   const isStaticAsset =
     isScriptOrStyle ||
     url.pathname.endsWith('.woff2') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.jpg') ||
     url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.webmanifest') ||
     url.hostname.includes('cdnjs.cloudflare.com') ||
     url.hostname.includes('fonts.gstatic.com');
 
