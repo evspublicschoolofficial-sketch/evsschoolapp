@@ -3559,19 +3559,40 @@ export default function App() {
         }
       } catch {}
 
-      const allBeh = [...serverCustomBeh, ...localCustomBeh, ...records];
+      const normalizeBehRecord = (b: any): StudentBehaviorRecord => {
+        const pres = isBehaviorPresent(b);
+        return {
+          ...b,
+          Student_ID: String(b.Student_ID ?? b.student_id ?? '').trim(),
+          Date: normalizeDateISO(b.Date ?? b.date ?? ''),
+          Is_Present: pres,
+          is_present: pres ? 'Present' : 'Absent',
+        };
+      };
+
+      const allBeh = [
+        ...serverCustomBeh.map(normalizeBehRecord),
+        ...localCustomBeh.map(normalizeBehRecord),
+        ...[...records].reverse().map(normalizeBehRecord),
+      ];
       const seenBeh = new Set<string>();
+      const seenStudentDate = new Set<string>();
       const mergedBeh: StudentBehaviorRecord[] = [];
 
       for (const b of allBeh) {
         if (!b) continue;
+        const sIdLower = String(b.Student_ID || '').trim().toLowerCase();
+        const dtIso = String(b.Date || '').trim();
+        const sKey = sIdLower && dtIso ? `${sIdLower}_${dtIso}` : '';
         const bIdKey = String(b.Behavior_ID || '').trim().toLowerCase();
-        const sKey = `${String(b.Student_ID || '').toLowerCase()}_${b.Date}`;
-        const key = bIdKey || sKey;
-        if (key && !seenBeh.has(key)) {
-          seenBeh.add(key);
-          mergedBeh.push(b);
+        if (sKey) {
+          if (seenStudentDate.has(sKey)) continue;
+          seenStudentDate.add(sKey);
+        } else if (bIdKey) {
+          if (seenBeh.has(bIdKey)) continue;
         }
+        if (bIdKey) seenBeh.add(bIdKey);
+        mergedBeh.push(b);
       }
 
       setBehaviorList(mergedBeh);
@@ -6930,45 +6951,37 @@ export default function App() {
       } as StudentBehaviorRecord;
     });
 
-    // 1. Update React state immediately
+    // 1. Update React state immediately (remove any older duplicate for same Student_ID + Date)
     setBehaviorList((prev) => {
-      const updated = [...prev];
+      let updated = [...prev];
       formattedRecords.forEach((fullRec) => {
         const sId = String(fullRec.Student_ID || '').trim().toLowerCase();
-        const dt = fullRec.Date;
-        const bId = fullRec.Behavior_ID;
-        const idx = updated.findIndex(
-          (b) =>
-            b.Behavior_ID === bId ||
-            (sId && String(b.Student_ID || '').trim().toLowerCase() === sId && b.Date === dt)
-        );
-        if (idx >= 0) {
-          updated[idx] = fullRec;
-        } else {
-          updated.unshift(fullRec);
-        }
+        const dt = normalizeDateISO(fullRec.Date);
+        const bId = String(fullRec.Behavior_ID || '').trim().toLowerCase();
+        updated = updated.filter((b) => {
+          const sameBId = bId && String(b.Behavior_ID || '').trim().toLowerCase() === bId;
+          const sameStuDate = sId && dt && String(b.Student_ID || '').trim().toLowerCase() === sId && normalizeDateISO(b.Date) === dt;
+          return !sameBId && !sameStuDate;
+        });
+        updated.unshift(fullRec);
       });
       return updated;
     });
 
-    // 2. Persist in localStorage
+    // 2. Persist in localStorage (cleanly deduplicated by Student_ID + Date)
     try {
       const existing = localStorage.getItem('evs_custom_behavior_records');
-      const list: StudentBehaviorRecord[] = existing ? JSON.parse(existing) : [];
+      let list: StudentBehaviorRecord[] = existing ? JSON.parse(existing) : [];
       formattedRecords.forEach((fullRec) => {
         const sId = String(fullRec.Student_ID || '').trim().toLowerCase();
-        const dt = fullRec.Date;
-        const bId = fullRec.Behavior_ID;
-        const idx = list.findIndex(
-          (b) =>
-            b.Behavior_ID === bId ||
-            (sId && String(b.Student_ID || '').trim().toLowerCase() === sId && b.Date === dt)
-        );
-        if (idx >= 0) {
-          list[idx] = fullRec;
-        } else {
-          list.unshift(fullRec);
-        }
+        const dt = normalizeDateISO(fullRec.Date);
+        const bId = String(fullRec.Behavior_ID || '').trim().toLowerCase();
+        list = list.filter((b) => {
+          const sameBId = bId && String(b.Behavior_ID || '').trim().toLowerCase() === bId;
+          const sameStuDate = sId && dt && String(b.Student_ID || '').trim().toLowerCase() === sId && normalizeDateISO(b.Date) === dt;
+          return !sameBId && !sameStuDate;
+        });
+        list.unshift(fullRec);
       });
       localStorage.setItem('evs_custom_behavior_records', JSON.stringify(list));
     } catch (e) {

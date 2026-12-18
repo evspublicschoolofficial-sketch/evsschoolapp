@@ -88,6 +88,22 @@ export const formatIndianCurrency = (num: number): string => {
   return Number(num || 0).toLocaleString('en-IN');
 };
 
+const isRecordPresentRobust = (rec: any): boolean => {
+  if (!rec) return true;
+  const val =
+    rec.Is_Present !== undefined
+      ? rec.Is_Present
+      : rec.is_present !== undefined
+      ? rec.is_present
+      : rec.attendance;
+  if (val === false || val === 0) return false;
+  if (val === true || val === 1) return true;
+  const s = String(val ?? '').trim().toLowerCase();
+  if (s === 'absent' || s === 'no' || s === 'false' || s === '0' || s === 'a' || s === 'anupasthit') return false;
+  if (s === 'present' || s === 'yes' || s === 'true' || s === '1' || s === 'p' || s === 'upasthit') return true;
+  return true;
+};
+
 export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   students,
   feeRecords,
@@ -153,7 +169,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const [loadingWaLogs, setLoadingWaLogs] = useState<boolean>(false);
   const [waLogTypeFilter, setWaLogTypeFilter] = useState<'ALL' | 'Absent Alert' | 'Fee Due Reminder' | 'Staff Salary Slip'>('ALL');
   const [waLogDateFilter, setWaLogDateFilter] = useState<string>('');
-  const [attendanceOverviewTab, setAttendanceOverviewTab] = useState<'classes' | 'pending'>('pending');
+  const [attendanceOverviewTab, setAttendanceOverviewTab] = useState<'classes' | 'pending'>('classes');
   const [seatingSnapshotData, setSeatingSnapshotData] = useState<ExamSeatingSnapshot | null>(null);
   const [seatingHistoryList, setSeatingHistoryList] = useState<ExamSeatingHistoryEntry[]>(() => loadLocalSeatingHistory());
   const [loadingSeatingLookup, setLoadingSeatingLookup] = useState<boolean>(false);
@@ -255,6 +271,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       setFaultyNotice(null);
     }
     if (activeModal === 'attendanceOverview') {
+      setAttendanceOverviewTab('classes');
       setPendingRoomFilter('ALL');
       setSelectedPendingIds({});
       setConfirmPendingAction(null);
@@ -411,9 +428,35 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     return behaviorList.filter((b) => isDateToday(b.Date));
   }, [behaviorList, todayDmy, todayYmd]);
 
+  // 3B. Today's Overall & Class-wise Attendance Overview (% Present vs % Absent)
+  // Keep first (newest) record per student so older Sheet rows can never overwrite recent Absent edits
+  const todayStatusByStudent = useMemo(() => {
+    const map = new Map<
+      string,
+      { studentId: string; isPresent: boolean; classId: string; record: StudentBehaviorRecord }
+    >();
+    todayAttendanceRecords.forEach((rec) => {
+      const cleanId = String(rec.Student_ID || '').trim().toLowerCase();
+      if (!cleanId || map.has(cleanId)) return;
+      const st = studentMap.get(cleanId);
+      const isPresent = isRecordPresentRobust(rec);
+      map.set(cleanId, {
+        studentId: rec.Student_ID,
+        isPresent,
+        classId: String(st?.Class || rec.Class || '').trim(),
+        record: rec,
+      });
+    });
+    return map;
+  }, [todayAttendanceRecords, studentMap]);
+
   const todayAbsentRecords = useMemo(() => {
-    return todayAttendanceRecords.filter((b) => b.Is_Present === false);
-  }, [todayAttendanceRecords]);
+    const abs: StudentBehaviorRecord[] = [];
+    todayStatusByStudent.forEach((entry) => {
+      if (!entry.isPresent) abs.push(entry.record);
+    });
+    return abs;
+  }, [todayStatusByStudent]);
 
   // Latest recorded date if today has no attendance records submitted yet
   const latestRecordedDate = useMemo(() => {
@@ -427,32 +470,18 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const recentAbsentRecords = useMemo(() => {
     if (todayAbsentRecords.length > 0) return todayAbsentRecords;
     if (!latestRecordedDate) return [];
-    return behaviorList.filter((b) => b.Date === latestRecordedDate && b.Is_Present === false);
+    const seen = new Set<string>();
+    return behaviorList.filter((b) => {
+      if (b.Date !== latestRecordedDate || isRecordPresentRobust(b)) return false;
+      const sid = String(b.Student_ID || '').trim().toLowerCase();
+      if (sid && seen.has(sid)) return false;
+      if (sid) seen.add(sid);
+      return true;
+    });
   }, [todayAbsentRecords, latestRecordedDate, behaviorList]);
 
   // Effective absent count for summary card
   const effectiveAbsentCount = todayAttendanceRecords.length > 0 ? todayAbsentRecords.length : recentAbsentRecords.length;
-
-  // 3B. Today's Overall & Class-wise Attendance Overview (% Present vs % Absent)
-  const todayStatusByStudent = useMemo(() => {
-    const map = new Map<
-      string,
-      { studentId: string; isPresent: boolean; classId: string; record: StudentBehaviorRecord }
-    >();
-    todayAttendanceRecords.forEach((rec) => {
-      const cleanId = String(rec.Student_ID || '').trim().toLowerCase();
-      if (!cleanId) return;
-      const st = studentMap.get(cleanId);
-      const isPresent = rec.Is_Present !== false;
-      map.set(cleanId, {
-        studentId: rec.Student_ID,
-        isPresent,
-        classId: String(st?.Class || rec.Class || '').trim(),
-        record: rec,
-      });
-    });
-    return map;
-  }, [todayAttendanceRecords, studentMap]);
 
   const todayAttendanceOverview = useMemo(() => {
     let presentCount = 0;

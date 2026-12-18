@@ -3622,11 +3622,47 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     return list;
   };
 
+  const parseServerBehaviorPresent = (rec: any): boolean => {
+    if (!rec) return true;
+    const raw =
+      rec.Is_Present !== undefined
+        ? rec.Is_Present
+        : rec.is_present !== undefined
+        ? rec.is_present
+        : rec.isAttendancePresent !== undefined
+        ? rec.isAttendancePresent
+        : rec.attendance;
+    if (raw === false || raw === 0) return false;
+    if (raw === true || raw === 1) return true;
+    const s = String(raw ?? '').trim().toLowerCase();
+    if (s === 'absent' || s === 'no' || s === 'false' || s === '0' || s === 'a' || s === 'anupasthit') return false;
+    if (s === 'present' || s === 'yes' || s === 'true' || s === '1' || s === 'p' || s === 'upasthit') return true;
+    return true;
+  };
+
   // Persistent Behavior Storage
   const getBehaviorList = (): any[] => {
     try {
       if (fs.existsSync(BEHAVIOR_FILE)) {
-        return JSON.parse(fs.readFileSync(BEHAVIOR_FILE, 'utf-8'));
+        const raw = JSON.parse(fs.readFileSync(BEHAVIOR_FILE, 'utf-8'));
+        if (!Array.isArray(raw)) return [];
+        const seen = new Set<string>();
+        const cleaned: any[] = [];
+        for (const r of raw) {
+          if (!r || typeof r !== 'object') continue;
+          const sId = String(r.Student_ID || r.student_id || '').trim().toLowerCase();
+          const dt = String(r.Date || r.date || '').trim();
+          const key = sId && dt ? `${sId}_${dt}` : String(r.Behavior_ID || r.behavior_id || '').trim().toLowerCase();
+          if (key && seen.has(key)) continue;
+          if (key) seen.add(key);
+          const presBool = parseServerBehaviorPresent(r);
+          cleaned.push({
+            ...r,
+            Is_Present: presBool,
+            is_present: presBool ? 'Present' : 'Absent',
+          });
+        }
+        return cleaned;
       }
     } catch (e) {
       console.warn('Error reading behavior file:', e);
@@ -3645,30 +3681,36 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     for (const it of items) {
       if (!it) continue;
       const sId = String(it.student_id || it.Student_ID || '').trim();
-      const dt = it.date || it.Date || getLocalDateIST();
+      const dt = String(it.date || it.Date || getLocalDateIST()).trim();
       const bId = String(it.behavior_id || it.Behavior_ID || (sId ? `BEH-${sId}-${dt}` : `BEH-${Date.now()}`));
+      const presBool = parseServerBehaviorPresent(it);
       const isAttOnly =
         it.attendance_only === true ||
         it.Attendance_Only === true ||
         bId.toUpperCase().startsWith('ATT-') ||
-        String(it.good_manners || it.Good_Manners || '').trim() === 'केवल उपस्थिति (QR)';
+        String(it.good_manners || it.Good_Manners || '').trim() === 'केवल उपस्थिति (QR)' ||
+        String(it.good_manners || it.Good_Manners || '').trim() === 'केवल उपस्थिति (हाजिरी रजिस्टर)';
 
       const idx = list.findIndex(
-        (b) => b.Behavior_ID === bId || (sId && String(b.Student_ID || '').trim().toLowerCase() === sId.toLowerCase() && b.Date === dt)
+        (b) =>
+          (sId && String(b.Student_ID || '').trim().toLowerCase() === sId.toLowerCase() && String(b.Date || '').trim() === dt) ||
+          b.Behavior_ID === bId
       );
       const existing = idx >= 0 ? list[idx] : null;
       const existingIsManual =
         existing &&
         existing.attendance_only !== true &&
         !String(existing.Behavior_ID || '').toUpperCase().startsWith('ATT-') &&
-        String(existing.Good_Manners || '').trim() !== 'केवल उपस्थिति (QR)';
+        String(existing.Good_Manners || '').trim() !== 'केवल उपस्थिति (QR)' &&
+        String(existing.Good_Manners || '').trim() !== 'केवल उपस्थिति (हाजिरी रजिस्टर)';
 
-      // If QR attendance-only scan arrives when teacher already saved manual behavior, only mark Present
+      // If QR attendance-only scan arrives when teacher already saved manual behavior, keep behavior unless absent was explicitly marked
       const normalized =
-        isAttOnly && existingIsManual
+        isAttOnly && existingIsManual && presBool
           ? {
               ...existing,
-              Is_Present: it.is_present ?? it.Is_Present ?? true,
+              Is_Present: true,
+              is_present: 'Present',
             }
           : isAttOnly
           ? {
@@ -3680,10 +3722,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
               Is_Bathed: false,
               Nails_Clean: false,
               Uniform_clean: false,
-              Good_Manners: it.good_manners || it.Good_Manners || 'केवल उपस्थिति (QR)',
+              Good_Manners: it.good_manners || it.Good_Manners || (presBool ? 'केवल उपस्थिति (QR)' : 'लागू नहीं (अनुपस्थित)'),
               Discipline: false,
-              Is_Present: it.is_present ?? it.Is_Present ?? true,
-              Remark: it.remark || it.Remark || 'QR स्कैन द्वारा केवल उपस्थिति दर्ज',
+              Is_Present: presBool,
+              is_present: presBool ? 'Present' : 'Absent',
+              Remark: it.remark || it.Remark || (presBool ? 'QR स्कैन द्वारा केवल उपस्थिति दर्ज' : 'आज छात्र विद्यालय में अनुपस्थित रहा।'),
               AI_Feedback: '',
             }
           : {
@@ -3692,21 +3735,21 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
               Date: dt,
               Class: it.class || it.Class || '',
               attendance_only: false,
-              Is_Bathed: it.is_bathed ?? it.Is_Bathed ?? true,
-              Nails_Clean: it.nails_clean ?? it.Nails_Clean ?? true,
-              Uniform_clean: it.uniform_clean ?? it.Uniform_clean ?? true,
-              Good_Manners: it.good_manners || it.Good_Manners || 'Good',
-              Discipline: it.discipline ?? it.Discipline ?? true,
-              Is_Present: it.is_present ?? it.Is_Present ?? true,
+              Is_Bathed: presBool ? (it.is_bathed ?? it.Is_Bathed ?? true) : false,
+              Nails_Clean: presBool ? (it.nails_clean ?? it.Nails_Clean ?? true) : false,
+              Uniform_clean: presBool ? (it.uniform_clean ?? it.Uniform_clean ?? true) : false,
+              Good_Manners: it.good_manners || it.Good_Manners || (presBool ? 'Good' : 'लागू नहीं (अनुपस्थित)'),
+              Discipline: presBool ? (it.discipline ?? it.Discipline ?? true) : false,
+              Is_Present: presBool,
+              is_present: presBool ? 'Present' : 'Absent',
               Remark: it.remark || it.Remark || '',
-              AI_Feedback: it.ai_feedback || it.AI_Feedback || '',
+              AI_Feedback: presBool ? (it.ai_feedback || it.AI_Feedback || '') : '',
             };
 
       if (idx >= 0) {
-        list[idx] = normalized;
-      } else {
-        list.unshift(normalized);
+        list.splice(idx, 1);
       }
+      list.unshift(normalized);
     }
 
     try {

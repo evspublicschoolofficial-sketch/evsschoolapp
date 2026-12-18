@@ -330,14 +330,14 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
     });
   }, [students, selectedClass, getClassName]);
 
-  // Saved records lookup for selectedDate (matched with normalized ISO dates)
+  // Saved records lookup for selectedDate (keep first/newest record per student)
   const savedRecordsMap = useMemo(() => {
     const map = new Map<string, StudentBehaviorRecord>();
     const selIso = normalizeDateISO(selectedDate);
     behaviorRecords.forEach((b) => {
       const sId = String(b.Student_ID || '').trim().toLowerCase();
       const bDateIso = normalizeDateISO(b.Date);
-      if (sId && bDateIso === selIso) {
+      if (sId && bDateIso === selIso && !map.has(sId)) {
         map.set(sId, b);
       }
     });
@@ -664,12 +664,8 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   };
 
   // Reusable batch save handler for any subset of students (main list or Pending modal)
-  const saveStudentsSubset = async (studentsToSave: Student[], closePendingAfter = false, forceSaveOnHoliday = false) => {
+  const saveStudentsSubset = async (studentsToSave: Student[], closePendingAfter = false) => {
     if (studentsToSave.length === 0) return;
-    if ((selectedDateHoliday || isSelectedSunday) && !forceSaveOnHoliday) {
-      setPendingHolidayConfirm({ students: studentsToSave, closeAfter: closePendingAfter });
-      return;
-    }
     setPendingHolidayConfirm(null);
     setIsSaving(true);
     setSaveErrorMsg(null);
@@ -837,9 +833,11 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
         setPendingModalOpen(false);
       }
       const conductSavedCount = recordsToSave.filter((r) => !r.attendance_only).length;
+      const savedAbsentCount = recordsToSave.filter((r) => r.Is_Present === false).length;
+      const savedPresentCount = recordsToSave.length - savedAbsentCount;
       const msg = isEn
-        ? `🎉 Saved attendance for ${recordsToSave.length} student${recordsToSave.length === 1 ? '' : 's'} of Class ${getClassName(selectedClass)}${conductSavedCount > 0 ? ` (${conductSavedCount} conduct log${conductSavedCount === 1 ? '' : 's'})` : ''}!`
-        : `🎉 क्लास ${getClassName(selectedClass)} के ${recordsToSave.length} छात्र की हाजिरी सुरक्षित हो गई${conductSavedCount > 0 ? ` (${conductSavedCount} आचरण लॉग सहित)` : ''}!`;
+        ? `🎉 Saved Class ${getClassName(selectedClass)}: ${savedPresentCount} Present, ${savedAbsentCount} Absent${conductSavedCount > 0 ? ` (${conductSavedCount} conduct)` : ''}!`
+        : `🎉 क्लास ${getClassName(selectedClass)} की हाजिरी सेव हो गई — ${savedPresentCount} Present, ${savedAbsentCount} Absent${conductSavedCount > 0 ? ` (${conductSavedCount} आचरण सहित)` : ''}!`;
       setSaveSuccessMsg(msg);
       setTimeout(() => setSaveSuccessMsg(null), 6000);
     } catch (err: any) {
@@ -854,7 +852,24 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   };
 
   const handleSaveAll = async () => {
-    await saveStudentsSubset(displayedStudents, false);
+    // Save every visible student PLUS any student in this class manually toggled by the user
+    const idSet = new Set<string>();
+    const combined: Student[] = [];
+    displayedStudents.forEach((st) => {
+      const sId = String(st.Student_ID || '').trim();
+      if (sId && !idSet.has(sId)) {
+        idSet.add(sId);
+        combined.push(st);
+      }
+    });
+    classStudents.forEach((st) => {
+      const sId = String(st.Student_ID || '').trim();
+      if (sId && touchedStudentsRef.current.has(sId) && !idSet.has(sId)) {
+        idSet.add(sId);
+        combined.push(st);
+      }
+    });
+    await saveStudentsSubset(combined, false);
   };
 
   // Filtered pending students for the dedicated Pending Students modal
@@ -1052,7 +1067,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                 </button>
                 <button
                   type="button"
-                  onClick={() => saveStudentsSubset(pendingHolidayConfirm.students, pendingHolidayConfirm.closeAfter, true)}
+                  onClick={() => saveStudentsSubset(pendingHolidayConfirm.students, pendingHolidayConfirm.closeAfter)}
                   className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
                 >
                   हाँ, फिर भी सेव करें
@@ -1577,7 +1592,15 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
               className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg hover:shadow-amber-400/30 flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
             >
               <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-check-double'} text-base`}></i>
-              <span>{isSaving ? (isEn ? 'Saving...' : 'सेव हो रहा है...') : (isEn ? '💾 Save Remaining Students' : '💾 बाकी छात्रों की हाजिरी सेव करें')}</span>
+              <span>
+                {isSaving
+                  ? isEn
+                    ? 'Saving...'
+                    : 'सेव हो रहा है...'
+                  : isEn
+                  ? `💾 Save Attendance (${presentCount} P, ${absentCount} A)`
+                  : `💾 हाजिरी सेव करें (${presentCount} Present, ${absentCount} Absent)`}
+              </span>
             </button>
           </div>
         </div>
