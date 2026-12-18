@@ -1459,12 +1459,13 @@ async function forwardToGoogleAppsScript(payload: any) {
     let lastPostText = '';
     let postCheck: { ok: boolean; error?: string } = { ok: false };
     try {
+      const gasPostTimeoutMs = formattedPayload.action === 'saveAcademicsConfig' ? 38000 : 25000;
       const res = await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(formattedPayload),
         redirect: 'follow',
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(gasPostTimeoutMs),
       });
       lastPostStatus = res.status;
       lastPostText = await res.text();
@@ -7805,6 +7806,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     return { teacherProposals, teacherAssignments };
   }
 
+  let lastLocalAcademicsMutationMs = 0;
+
   async function syncAcademicsConfigFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
     const now = Date.now();
     if (!force && now - lastAcademicsSheetSync < 6000) return false;
@@ -7814,7 +7817,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const url = attachSecretToGasUrl(`${baseUrl}?action=getAcademicsConfig&_t=${now}`);
       let sc: any = null;
       try {
-        const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(9500) });
+        const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(18000) });
         if (res.ok) {
           const text = await res.text();
           if (text && !text.trim().startsWith('<')) {
@@ -7846,6 +7849,34 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const sheetAssignments = Array.isArray(sc?.teacherAssignments)
         ? sc.teacherAssignments
         : gvizFallback?.teacherAssignments || [];
+
+      const hasLocalStore = Boolean(academicsConfigStore && typeof academicsConfigStore === 'object');
+      const localUpdatedMs = parseTimestampMs(academicsConfigStore?.updatedAt);
+      const sheetUpdatedMs = parseTimestampMs(sc?.updatedAt);
+      const hasPendingWrite =
+        academicsSheetSyncState.status === 'queued' ||
+        academicsSheetSyncState.status === 'syncing' ||
+        academicsPendingSyncAgain;
+      const hasErroredLocalChanges =
+        academicsSheetSyncState.status === 'error' &&
+        hasLocalStore &&
+        (lastLocalAcademicsMutationMs > 0 || (localUpdatedMs > 0 && localUpdatedMs >= sheetUpdatedMs));
+      const sheetIsOlderThanLocal =
+        hasLocalStore &&
+        localUpdatedMs > 0 &&
+        (sheetUpdatedMs === 0 || localUpdatedMs > sheetUpdatedMs + 1000);
+      const preserveLocalCore =
+        hasLocalStore && (hasPendingWrite || hasErroredLocalChanges || sheetIsOlderThanLocal);
+
+      if (preserveLocalCore) {
+        academicsConfigStore = {
+          ...(academicsConfigStore || {}),
+          teacherProposals: mergeTeacherProposalsArrays(existingProposals, sheetProposals, false),
+          teacherAssignments: mergeTeacherAssignmentsArrays(existingAssignments, sheetAssignments, false),
+        };
+        saveAcademicsConfigCache();
+        return false;
+      }
 
       academicsConfigStore = {
         ...(academicsConfigStore || {}),
@@ -7921,22 +7952,36 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         appsScriptUrl: targetUrl,
       });
       if (gasResult.ok) {
-        academicsSheetSyncState = {
-          status: 'synced',
-          pendingCount: 0,
-          lastSyncedAt: getLocalTimestampIST(),
-        };
+        academicsSheetSyncState = academicsPendingSyncAgain
+          ? {
+              status: 'queued',
+              pendingCount: Math.max(1, academicsSheetSyncState.pendingCount || 1),
+              lastSyncedAt: getLocalTimestampIST(),
+            }
+          : {
+              status: 'synced',
+              pendingCount: 0,
+              lastSyncedAt: getLocalTimestampIST(),
+            };
       } else {
         academicsSheetSyncState = {
-          status: 'error',
-          pendingCount: 0,
+          status: academicsPendingSyncAgain ? 'queued' : 'error',
+          pendingCount: academicsPendingSyncAgain
+            ? Math.max(1, academicsSheetSyncState.pendingCount || 1)
+            : 0,
           error: gasResult.error || 'Google Sheet sync failed',
         };
       }
       return { ok: gasResult.ok, error: gasResult.error };
     } catch (e: any) {
       const msg = e?.message || 'Google Sheet sync error';
-      academicsSheetSyncState = { status: 'error', pendingCount: 0, error: msg };
+      academicsSheetSyncState = {
+        status: academicsPendingSyncAgain ? 'queued' : 'error',
+        pendingCount: academicsPendingSyncAgain
+          ? Math.max(1, academicsSheetSyncState.pendingCount || 1)
+          : 0,
+        error: msg,
+      };
       return { ok: false, error: msg };
     } finally {
       academicsSheetSyncInFlight = false;
@@ -7995,9 +8040,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     const force = req.query.fresh === '1' || req.query.refresh === '1';
     const targetUrl = resolveTargetAppsScriptUrl(req);
     const hasPendingBackgroundWrite =
-      academicsSheetSyncState.status === 'queued' || academicsSheetSyncState.status === 'syncing';
+      academicsSheetSyncState.status === 'queued' ||
+      academicsSheetSyncState.status === 'syncing' ||
+      academicsPendingSyncAgain;
+    const hasUnsyncedErroredWrite =
+      academicsSheetSyncState.status === 'error' &&
+      Boolean(academicsConfigStore) &&
+      lastLocalAcademicsMutationMs > 0;
     const sheetSynced =
-      hasPendingBackgroundWrite && !force
+      hasPendingBackgroundWrite || hasUnsyncedErroredWrite
         ? false
         : await syncAcademicsConfigFromGoogleSheet(force, targetUrl);
     return res.json({
@@ -8060,6 +8111,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         teacherAssignments: mergedAssignments,
         updatedAt: getLocalTimestampIST(),
       };
+      lastLocalAcademicsMutationMs = Date.now();
       saveAcademicsConfigCache();
 
       const broadcastMsg = JSON.stringify({
@@ -8177,6 +8229,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         teacherProposals: [...preservedOthers, ...sanitizedIncoming],
         updatedAt: getLocalTimestampIST(),
       };
+      lastLocalAcademicsMutationMs = Date.now();
       saveAcademicsConfigCache();
 
       let gasResult = await forwardToGoogleAppsScript({
@@ -8315,6 +8368,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         teacherAssignments: nextList,
         updatedAt: getLocalTimestampIST(),
       };
+      lastLocalAcademicsMutationMs = Date.now();
       saveAcademicsConfigCache();
 
       let gasResult = await forwardToGoogleAppsScript({

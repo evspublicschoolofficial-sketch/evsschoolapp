@@ -585,6 +585,13 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
           teacherUser.Name || 'Manager'
         );
         const saveRes = await saveAcademicsConfigToServer(appliedConfig, teacherUser.Name || 'Manager');
+        if (!saveRes.success) {
+          setSubmitBanner({
+            type: 'error',
+            text: `टाइमटेबल सर्वर पर सेव नहीं हो सका: ${saveRes.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें।'}`,
+          });
+          return;
+        }
         let latestConfig = saveRes.config;
 
         const openTimetableAssignments = (latestConfig.teacherAssignments || []).filter(
@@ -911,6 +918,13 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
           teacherUser.Name || 'Manager'
         );
         const saveRes = await saveAcademicsConfigToServer(applied, teacherUser.Name || 'Manager');
+        if (!saveRes.success) {
+          setSubmitBanner({
+            type: 'error',
+            text: `टाइमटेबल सर्वर पर सेव नहीं हो सका: ${saveRes.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें।'}`,
+          });
+          return;
+        }
         onConfigUpdated?.(saveRes.config);
         setSubmitBanner({
           type: 'success',

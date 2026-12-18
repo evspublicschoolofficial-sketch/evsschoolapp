@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AcademicSession,
   AcademicSubject,
@@ -77,6 +77,8 @@ interface AcademicsManagerViewProps {
     next: AcademicsConfigSnapshot,
     options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
   ) => Promise<{
+    success?: boolean;
+    serverOk?: boolean;
     sheetSynced?: boolean;
     sheetQueued?: boolean;
     sheetError?: string;
@@ -124,6 +126,10 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [isSheetSyncing, setIsSheetSyncing] = useState(false);
   const [lastSheetSyncState, setLastSheetSyncState] = useState<'idle' | 'queued' | 'synced' | 'local_only'>('idle');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const latestConfigRef = useRef<AcademicsConfigSnapshot>(config);
+  useEffect(() => {
+    latestConfigRef.current = config;
+  }, [config]);
 
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
 
@@ -237,6 +243,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     msg?: string,
     options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
   ) => {
+    latestConfigRef.current = next;
     // Immediate optimistic local UI update (0ms wait)
     if (onLocalConfigUpdated) {
       onLocalConfigUpdated(next);
@@ -248,7 +255,12 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     try {
       const res = await onSaveConfig(next, options);
       if (res && typeof res === 'object') {
-        if (res.sheetQueued) {
+        if (res.success === false) {
+          setLastSheetSyncState('local_only');
+          showToast(
+            `⚠️ सर्वर/Sheet पर सेव नहीं हो सका: ${res.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें'}`
+          );
+        } else if (res.sheetQueued) {
           setLastSheetSyncState('queued');
           pollBackgroundSyncCompletion();
         } else if (res.sheetSynced) {
@@ -284,6 +296,24 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     if (!onRefreshFromSheet || isSheetSyncing) return;
     setIsSheetSyncing(true);
     try {
+      // Push any queued/unsynced local edits to Google Sheet before pulling so new periods are never lost
+      const st = await fetchAcademicsSheetSyncStatus();
+      if (
+        lastSheetSyncState === 'queued' ||
+        lastSheetSyncState === 'local_only' ||
+        st?.status === 'queued' ||
+        st?.status === 'syncing' ||
+        st?.status === 'error'
+      ) {
+        const flushRes = await flushAcademicsToSheetNow();
+        if (!flushRes.sheetSynced) {
+          setLastSheetSyncState('local_only');
+          showToast(
+            `⚠️ पहले स्थानीय बदलाव Sheet में सेव नहीं हो सके (${flushRes.sheetError || 'Apps Script जाँचें'}) — मौजूदा टाइमटेबल सुरक्षित रखा गया है`
+          );
+          return;
+        }
+      }
       const ok = await onRefreshFromSheet();
       if (ok !== false) {
         setLastSheetSyncState('synced');
@@ -778,7 +808,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
   const handleSaveTimetableCell = async () => {
     if (!editingCell) return;
-    let workingSubjects = [...config.subjects];
+    const baseCfg = latestConfigRef.current;
+    let workingSubjects = [...baseCfg.subjects];
     let subj = workingSubjects.find((s) => s.id === editingCell.subjectId);
     if (editingCell.subjectId === '__custom__' || !subj) {
       if (!editingCell.customSubjectName.trim()) {
@@ -805,9 +836,9 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       [...selectedTargets, ...deselectedTargets].map((k) => k.toLowerCase())
     );
 
-    const preserved = config.timetable.filter((e) => {
+    const preserved = baseCfg.timetable.filter((e) => {
       if (
-        e.sessionId === config.activeSessionId &&
+        e.sessionId === baseCfg.activeSessionId &&
         targetDaySet.has(e.day) &&
         e.periodId === editingCell.slot.id
       ) {
@@ -823,8 +854,8 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         const [ck, secName = 'A'] = targetKey.split('::');
         const peers = selectedTargets.filter((k) => k.toLowerCase() !== targetKey.toLowerCase());
         newEntries.push({
-          id: `${config.activeSessionId}::${ck}::${secName}::${d}::${editingCell.slot.id}`,
-          sessionId: config.activeSessionId,
+          id: `${baseCfg.activeSessionId}::${ck}::${secName}::${d}::${editingCell.slot.id}`,
+          sessionId: baseCfg.activeSessionId,
           classKey: ck,
           sectionName: secName,
           day: d,
@@ -839,9 +870,9 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       }
     }
 
-    let nextSections = config.sections;
+    let nextSections = baseCfg.sections;
     if (editingCell.syncSubjectTeacher && teacher?.User_ID) {
-      nextSections = [...config.sections];
+      nextSections = [...baseCfg.sections];
       selectedTargets.forEach((targetKey) => {
         const [ck, secName = 'A'] = targetKey.split('::');
         const idx = nextSections.findIndex(
@@ -884,7 +915,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
     setEditingCell(null);
     await commitConfig(
-      { ...config, subjects: workingSubjects, timetable: [...preserved, ...newEntries], sections: nextSections },
+      { ...baseCfg, subjects: workingSubjects, timetable: [...preserved, ...newEntries], sections: nextSections },
       combinedCount > 1
         ? `✅ ${dayLabel} (${editingCell.slot.label}) — ${combinedCount} Combined कक्षाओं के लिए तुरंत सेव!`
         : `✅ ${dayLabel} (${editingCell.slot.label}) तुरंत सेव!`
@@ -893,21 +924,22 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
   const handleDeleteTimetableCell = async () => {
     if (!editingCell) return;
+    const baseCfg = latestConfigRef.current;
     const currentTarget = `${editingCell.classKey}::${editingCell.sectionName}`.toLowerCase();
     const targetDays = editingCell.applyDays.length > 0 ? editingCell.applyDays : [editingCell.day];
     const deleteIds = new Set(
       targetDays.map(
         (d) =>
-          `${config.activeSessionId}::${editingCell.classKey}::${editingCell.sectionName}::${d}::${editingCell.slot.id}`.toLowerCase()
+          `${baseCfg.activeSessionId}::${editingCell.classKey}::${editingCell.sectionName}::${d}::${editingCell.slot.id}`.toLowerCase()
       )
     );
     const targetDaySet = new Set(targetDays);
 
-    const filtered = config.timetable
+    const filtered = baseCfg.timetable
       .filter((e) => !deleteIds.has(e.id.toLowerCase()))
       .map((e) => {
         if (
-          e.sessionId === config.activeSessionId &&
+          e.sessionId === baseCfg.activeSessionId &&
           targetDaySet.has(e.day) &&
           e.periodId === editingCell.slot.id &&
           Array.isArray(e.combinedWith)
@@ -919,7 +951,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       });
     setEditingCell(null);
     await commitConfig(
-      { ...config, timetable: filtered },
+      { ...baseCfg, timetable: filtered },
       targetDays.length > 1
         ? `🗑️ ${targetDays.length} दिनों से (${editingCell.slot.label}) तुरंत हटाया गया`
         : '🗑️ पीरियड तुरंत हटाया गया'
@@ -927,9 +959,10 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   };
 
   const handleCopyDayTimetable = async () => {
-    const sourceEntries = config.timetable.filter(
+    const baseCfg = latestConfigRef.current;
+    const sourceEntries = baseCfg.timetable.filter(
       (e) =>
-        e.sessionId === config.activeSessionId &&
+        e.sessionId === baseCfg.activeSessionId &&
         e.classKey.toLowerCase() === ttClassKey.toLowerCase() &&
         e.sectionName.toLowerCase() === effectiveTtSection.toLowerCase() &&
         e.day === copySourceDay
@@ -950,10 +983,10 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     }
 
     const targetDaySet = new Set(targetDays);
-    const preserved = config.timetable.filter(
+    const preserved = baseCfg.timetable.filter(
       (e) =>
         !(
-          e.sessionId === config.activeSessionId &&
+          e.sessionId === baseCfg.activeSessionId &&
           e.classKey.toLowerCase() === ttClassKey.toLowerCase() &&
           e.sectionName.toLowerCase() === effectiveTtSection.toLowerCase() &&
           targetDaySet.has(e.day)
@@ -965,14 +998,14 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       for (const src of sourceEntries) {
         clones.push({
           ...src,
-          id: `${config.activeSessionId}::${ttClassKey}::${effectiveTtSection}::${tDay}::${src.periodId}`,
+          id: `${baseCfg.activeSessionId}::${ttClassKey}::${effectiveTtSection}::${tDay}::${src.periodId}`,
           day: tDay,
         });
       }
     }
 
     await commitConfig(
-      { ...config, timetable: [...preserved, ...clones] },
+      { ...baseCfg, timetable: [...preserved, ...clones] },
       `✅ ${WEEKDAY_LABELS_HI[copySourceDay]} का टाइमटेबल कॉपी हो गया!`
     );
   };

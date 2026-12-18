@@ -231,7 +231,7 @@ export async function directGetFromSheet(
   try {
     const serverRes = await fetch(`/api/apps-script-get?action=${encodeURIComponent(action)}&_t=${Date.now()}`, {
       headers: { 'x-apps-script-url': targetUrl },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(18000),
     });
     if (serverRes.ok) {
       const ct = serverRes.headers.get('content-type') || '';
@@ -246,7 +246,7 @@ export async function directGetFromSheet(
   try {
     const res = await fetch(`${targetUrl}?action=${encodeURIComponent(action)}&_t=${Date.now()}`, {
       redirect: 'follow',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(18000),
     });
     const text = await res.text();
     const check = parseGasText(text);

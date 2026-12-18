@@ -123,14 +123,77 @@ const mergeAcademicsConfigsSafely = (
     });
   });
 
+  const baseMs = parseTimestampMs(baseCfg.updatedAt);
+  const sheetMs = parseTimestampMs(sheetCfg.updatedAt);
+  const takeSheetCore =
+    baseMs === 0 ||
+    sheetMs > baseMs ||
+    (sheetMs === baseMs && !baseCfg.timetable?.length && Boolean(sheetCfg.timetable?.length));
+
   return {
     ...baseCfg,
-    sessions: sheetCfg.sessions?.length ? sheetCfg.sessions : baseCfg.sessions,
-    subjects: sheetCfg.subjects?.length ? sheetCfg.subjects : baseCfg.subjects,
-    periodSets: sheetCfg.periodSets?.length ? sheetCfg.periodSets : baseCfg.periodSets,
-    sections: sheetCfg.sections?.length ? sheetCfg.sections : baseCfg.sections,
-    timetable: sheetCfg.timetable?.length ? sheetCfg.timetable : baseCfg.timetable,
-    substitutions: sheetCfg.substitutions?.length ? sheetCfg.substitutions : baseCfg.substitutions,
+    activeSessionId: takeSheetCore
+      ? sheetCfg.activeSessionId || baseCfg.activeSessionId
+      : baseCfg.activeSessionId || sheetCfg.activeSessionId,
+    sessions: takeSheetCore
+      ? sheetCfg.sessions?.length
+        ? sheetCfg.sessions
+        : baseCfg.sessions
+      : baseCfg.sessions?.length
+      ? baseCfg.sessions
+      : sheetCfg.sessions,
+    subjects: takeSheetCore
+      ? sheetCfg.subjects?.length
+        ? sheetCfg.subjects
+        : baseCfg.subjects
+      : baseCfg.subjects?.length
+      ? baseCfg.subjects
+      : sheetCfg.subjects,
+    periodSets: takeSheetCore
+      ? sheetCfg.periodSets?.length
+        ? sheetCfg.periodSets
+        : baseCfg.periodSets
+      : baseCfg.periodSets?.length
+      ? baseCfg.periodSets
+      : sheetCfg.periodSets,
+    sections: takeSheetCore
+      ? sheetCfg.sections?.length
+        ? sheetCfg.sections
+        : baseCfg.sections
+      : baseCfg.sections?.length
+      ? baseCfg.sections
+      : sheetCfg.sections,
+    timetable: takeSheetCore
+      ? sheetCfg.timetable?.length
+        ? sheetCfg.timetable
+        : baseCfg.timetable
+      : baseCfg.timetable,
+    substitutions: takeSheetCore
+      ? sheetCfg.substitutions?.length
+        ? sheetCfg.substitutions
+        : baseCfg.substitutions
+      : baseCfg.substitutions,
+    disabledClassKeys: takeSheetCore
+      ? sheetCfg.disabledClassKeys?.length
+        ? sheetCfg.disabledClassKeys
+        : baseCfg.disabledClassKeys
+      : baseCfg.disabledClassKeys,
+    studentOverrides: takeSheetCore
+      ? sheetCfg.studentOverrides && Object.keys(sheetCfg.studentOverrides).length > 0
+        ? sheetCfg.studentOverrides
+        : baseCfg.studentOverrides
+      : baseCfg.studentOverrides,
+    promotionLogs: takeSheetCore
+      ? sheetCfg.promotionLogs?.length
+        ? sheetCfg.promotionLogs
+        : baseCfg.promotionLogs
+      : baseCfg.promotionLogs,
+    updatedAt: takeSheetCore
+      ? sheetCfg.updatedAt || baseCfg.updatedAt
+      : baseCfg.updatedAt || sheetCfg.updatedAt,
+    updatedBy: takeSheetCore
+      ? sheetCfg.updatedBy || baseCfg.updatedBy
+      : baseCfg.updatedBy || sheetCfg.updatedBy,
     teacherProposals: Array.from(propMap.values()),
     teacherAssignments: Array.from(assignMap.values()),
   };
@@ -565,12 +628,13 @@ export const fetchAcademicsConfigFromServer = async (
   const activeUrl = (getAppsScriptUrl() || '').trim();
   let serverCfg: AcademicsConfigSnapshot | null = null;
   let serverSheetSynced = false;
+  let serverSheetSyncStatus: AcademicsSheetSyncStatus['status'] | '' = '';
   try {
     const res = await fetch(
       forceRefresh ? '/api/academics-config?refresh=1' : '/api/academics-config',
       {
         headers: activeUrl ? { 'x-apps-script-url': activeUrl } : undefined,
-        signal: AbortSignal.timeout(9500),
+        signal: AbortSignal.timeout(18000),
       }
     );
     if (res.ok) {
@@ -578,19 +642,30 @@ export const fetchAcademicsConfigFromServer = async (
       if (data?.config) {
         serverCfg = normalizeAcademicsConfig(data.config);
         serverSheetSynced = Boolean(data.sheetSynced);
+        serverSheetSyncStatus = data?.sheetSyncState?.status || '';
       }
     }
   } catch {}
+
+  const serverHasUnsyncedChanges =
+    Boolean(serverCfg) &&
+    (serverSheetSyncStatus === 'queued' ||
+      serverSheetSyncStatus === 'syncing' ||
+      serverSheetSyncStatus === 'error');
+
+  if (serverCfg && serverHasUnsyncedChanges) {
+    return saveLocalAcademicsConfig(serverCfg);
+  }
 
   if ((!serverCfg || (forceRefresh && !serverSheetSynced)) && activeUrl) {
     try {
       const directRes = await directGetFromSheet('getAcademicsConfig', activeUrl);
       if (directRes.ok && directRes.json?.config) {
         const directCfg = normalizeAcademicsConfig(directRes.json.config);
-        if (!serverCfg) {
-          return saveLocalAcademicsConfig(directCfg);
-        }
-        return saveLocalAcademicsConfig(mergeAcademicsConfigsSafely(serverCfg, directCfg));
+        const baseForMerge = serverCfg || (local.updatedAt ? local : null);
+        return saveLocalAcademicsConfig(
+          baseForMerge ? mergeAcademicsConfigsSafely(baseForMerge, directCfg) : directCfg
+        );
       }
     } catch {}
   }
@@ -608,13 +683,15 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
   const local = loadLocalAcademicsConfig();
   const activeUrl = (getAppsScriptUrl() || '').trim();
   let serverCfg: AcademicsConfigSnapshot | null = null;
+  let serverSheetSyncStatus: AcademicsSheetSyncStatus['status'] | '' = '';
   try {
     const res = await fetch('/api/academics-config?refresh=1', {
       headers: activeUrl ? { 'x-apps-script-url': activeUrl } : undefined,
-      signal: AbortSignal.timeout(9500),
+      signal: AbortSignal.timeout(18000),
     });
     if (res.ok) {
       const data = await res.json();
+      serverSheetSyncStatus = data?.sheetSyncState?.status || '';
       if (data?.config) {
         serverCfg = saveLocalAcademicsConfig(data.config);
       }
@@ -624,13 +701,23 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
     }
   } catch {}
 
+  const serverHasUnsyncedChanges =
+    Boolean(serverCfg) &&
+    (serverSheetSyncStatus === 'queued' ||
+      serverSheetSyncStatus === 'syncing' ||
+      serverSheetSyncStatus === 'error');
+  if (serverCfg && serverHasUnsyncedChanges) {
+    return { sheetSynced: false, config: serverCfg };
+  }
+
   if (activeUrl) {
     try {
       const directRes = await directGetFromSheet('getAcademicsConfig', activeUrl);
       if (directRes.ok && directRes.json?.config) {
         const directCfg = normalizeAcademicsConfig(directRes.json.config);
+        const baseForMerge = serverCfg || (local.updatedAt ? local : null);
         const resolvedCfg = saveLocalAcademicsConfig(
-          serverCfg ? mergeAcademicsConfigsSafely(serverCfg, directCfg) : directCfg
+          baseForMerge ? mergeAcademicsConfigsSafely(baseForMerge, directCfg) : directCfg
         );
         return { sheetSynced: true, config: resolvedCfg };
       }
@@ -694,6 +781,7 @@ export const saveAcademicsConfigToServer = async (
   options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
 ): Promise<{
   success: boolean;
+  serverOk?: boolean;
   sheetSynced: boolean;
   sheetQueued?: boolean;
   sheetError?: string;
@@ -735,7 +823,8 @@ export const saveAcademicsConfigToServer = async (
   });
 
   return {
-    success: true,
+    success: Boolean(syncRes.serverOk || syncRes.sheetSynced),
+    serverOk: Boolean(syncRes.serverOk),
     sheetSynced: syncRes.sheetSynced,
     sheetQueued: Boolean(syncRes.data?.sheetQueued),
     sheetError: syncRes.sheetError,

@@ -30,6 +30,7 @@ import {
   invalidateAcademicsCache,
   isAssignmentTargetedToTeacher,
   loadLocalAcademicsConfig,
+  parseTimestampMs,
   saveAcademicsConfigToServer,
   syncAcademicsConfigFromSheetWithStatus,
 } from './utils/academicsHelper';
@@ -2489,18 +2490,29 @@ export default function App() {
   const [academicsConfig, setAcademicsConfig] = useState<AcademicsConfigSnapshot>(() =>
     loadLocalAcademicsConfig()
   );
+  const academicsMutationEpochRef = useRef<number>(0);
+  const lastAcademicsMutationAtRef = useRef<number>(0);
+
+  const applyLocalAcademicsUpdate = (nextConfig: AcademicsConfigSnapshot) => {
+    academicsMutationEpochRef.current += 1;
+    lastAcademicsMutationAtRef.current = Date.now();
+    setAcademicsConfig(nextConfig);
+  };
 
   const handleSaveAcademicsConfig = async (
     nextConfig: AcademicsConfigSnapshot,
     options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
   ) => {
+    const saveEpoch = ++academicsMutationEpochRef.current;
+    lastAcademicsMutationAtRef.current = Date.now();
     setAcademicsConfig(nextConfig);
     const res = await saveAcademicsConfigToServer(
       nextConfig,
       managerUser?.Name || teacherUser?.Name || 'Manager',
       options
     );
-    if (res?.config) {
+    lastAcademicsMutationAtRef.current = Date.now();
+    if (res?.config && saveEpoch === academicsMutationEpochRef.current) {
       setAcademicsConfig(res.config);
     }
     return res;
@@ -5576,11 +5588,21 @@ export default function App() {
     let alive = true;
     const pullLatestAcademics = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (Date.now() - lastAcademicsMutationAtRef.current < 8000) return;
+      const reqEpoch = academicsMutationEpochRef.current;
       fetchAcademicsConfigFromServer(true)
         .then((cfg) => {
-          if (alive && cfg) {
-            setAcademicsConfig(cfg);
-          }
+          if (!alive || !cfg) return;
+          if (reqEpoch !== academicsMutationEpochRef.current) return;
+          if (Date.now() - lastAcademicsMutationAtRef.current < 8000) return;
+          setAcademicsConfig((prev) => {
+            const prevMs = parseTimestampMs(prev?.updatedAt);
+            const nextMs = parseTimestampMs(cfg?.updatedAt);
+            if (prevMs > 0 && nextMs > 0 && prevMs > nextMs) {
+              return prev;
+            }
+            return cfg;
+          });
         })
         .catch(() => {});
     };
@@ -19046,7 +19068,7 @@ export default function App() {
                 <AcademicsManagerView
                   config={academicsConfig}
                   onSaveConfig={handleSaveAcademicsConfig}
-                  onLocalConfigUpdated={setAcademicsConfig}
+                  onLocalConfigUpdated={applyLocalAcademicsUpdate}
                   onRefreshFromSheet={handleRefreshAcademicsFromSheet}
                   onOpenSheetSetup={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
                   students={students}
