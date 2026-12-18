@@ -14,6 +14,7 @@ export interface SchoolProfileConfig {
   defaultPayeeName: string;
   pwaShortName: string;
   defaultLanguage?: 'en' | 'hi';
+  parentGreeting?: string;
   defaultScriptUrl: string;
   cleanTemplate: boolean;
   ownerToolsEnabled?: boolean;
@@ -113,6 +114,7 @@ function buildEnvDefaults(): SchoolProfileConfig {
     readViteEnv('VITE_PWA_SHORT_NAME') || deriveCustomShortName(schoolDisplayName, schoolCode, 'pwa');
   const rawDefaultLang = readViteEnv('VITE_DEFAULT_LANGUAGE').toLowerCase();
   const defaultLanguage: 'en' | 'hi' = rawDefaultLang === 'hi' ? 'hi' : 'en';
+  const parentGreeting = readViteEnv('VITE_PARENT_GREETING') || 'Assalamualaikum, Respected Parent';
   const defaultScriptUrl = readViteEnv('VITE_APPS_SCRIPT_URL') || FALLBACK_EVS_SCRIPT_URL;
   const cleanTemplate = parseBoolEnv(readViteEnv('VITE_CLEAN_TEMPLATE'), schoolCode !== 'EVS');
   const apkAppName =
@@ -136,6 +138,7 @@ function buildEnvDefaults(): SchoolProfileConfig {
     defaultPayeeName,
     pwaShortName,
     defaultLanguage,
+    parentGreeting,
     defaultScriptUrl,
     cleanTemplate,
     ownerToolsEnabled: !cleanTemplate && schoolCode === 'EVS',
@@ -236,6 +239,10 @@ function mergeConfig(base: SchoolProfileConfig, ...patches: Partial<SchoolProfil
         patch.defaultLanguage === 'hi' || patch.defaultLanguage === 'en'
           ? patch.defaultLanguage
           : acc.defaultLanguage,
+      parentGreeting:
+        typeof patch.parentGreeting === 'string' && patch.parentGreeting.trim()
+          ? patch.parentGreeting.trim()
+          : acc.parentGreeting,
       defaultScriptUrl:
         typeof patch.defaultScriptUrl === 'string' && patch.defaultScriptUrl.trim()
           ? patch.defaultScriptUrl.trim()
@@ -254,6 +261,10 @@ let cachedConfig: SchoolProfileConfig = mergeConfig(
 
 export function getSchoolConfig(): SchoolProfileConfig {
   return cachedConfig;
+}
+
+export function getParentGreeting(cfg: SchoolProfileConfig = cachedConfig): string {
+  return (cfg.parentGreeting || '').trim() || 'Assalamualaikum, Respected Parent';
 }
 
 export function isCleanTemplateMode(cfg: SchoolProfileConfig = cachedConfig): boolean {

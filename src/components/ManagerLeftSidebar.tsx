@@ -618,11 +618,11 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                       : bi('Edit school name, address, phone & GPS', 'स्कूल का नाम, पता, फ़ोन व कैंपस GPS सेटअप खोलें')
                   }
                 >
-                  <i className="fa-solid fa-school-flag" aria-hidden="true"></i>
+                  <i className="fa-solid fa-sliders" aria-hidden="true"></i>
                   <span>
                     {ownerTools
-                      ? bi('School Profile & Clone Setup', 'स्कूल प्रोफ़ाइल व Clone Setup')
-                      : bi('School Profile Settings', 'स्कूल प्रोफ़ाइल सेटिंग्स')}
+                      ? bi('Master School Settings & Clone', 'पूरी ऐप सेटिंग्स (Master Settings)')
+                      : bi('Master School Settings', 'पूरी ऐप सेटिंग्स (Master Settings)')}
                   </span>
                 </button>
               )}

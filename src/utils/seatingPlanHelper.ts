@@ -3,6 +3,7 @@ import { HallPassConfig, Student } from '../types';
 import { getAppsScriptUrl } from './busTrackingService';
 import { getExamDisplayTitle } from './hallPassHelper';
 import { directGetFromSheet, dualSyncWriteToSheet } from './sheetDirectSync';
+import { getSchoolConfig } from '../config/schoolConfig';
 
 export interface RoomCustomMeta {
   roomNumber: string;
@@ -965,7 +966,7 @@ export function generateExamSeatingPlanPdf(opts: {
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
-    doc.text('E.V.S. PUBLIC SCHOOL — EXAM SEATING PLAN MASTER CHART', 105, 19, { align: 'center' });
+    doc.text(`${getSchoolConfig().schoolName} — EXAM SEATING PLAN MASTER CHART`, 105, 19, { align: 'center' });
     doc.setTextColor(...AMBER);
     doc.setFontSize(9.5);
     doc.text(
@@ -1068,7 +1069,7 @@ export function generateExamSeatingPlanPdf(opts: {
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13.5);
-    doc.text(`E.V.S. PUBLIC SCHOOL — ${room.roomNumber.toUpperCase()}`, 14, 18.5);
+    doc.text(`${getSchoolConfig().schoolName} — ${room.roomNumber.toUpperCase()}`, 14, 18.5);
 
     doc.setTextColor(...AMBER);
     doc.setFontSize(9);

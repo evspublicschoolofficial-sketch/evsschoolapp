@@ -20,6 +20,7 @@ import { normalizeClassToken } from '../utils/classPerformanceReportHelper';
 import { getLocalTimestamp } from '../utils/localTime';
 import { logWhatsappAlertBackup } from '../utils/whatsappReminders';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { getParentGreeting } from '../config/schoolConfig';
 
 interface SchoolStudentIntelligenceViewProps {
   students: Student[];
@@ -473,7 +474,7 @@ export const SchoolStudentIntelligenceView: React.FC<SchoolStudentIntelligenceVi
     const msg =
       `*${schoolCfg.schoolName} — Academic Guidance Report*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `*${getParentGreeting(schoolCfg)},*\n\n` +
       `Please find the subject-wise and topic-wise learning progress for your ward:\n\n` +
       `👤 *Student:* *${p.student.Student_Name}* (ID: ${p.studentId})\n` +
       `📊 *Overall Score:* ${p.overallPct !== null ? `${p.overallPct}%` : 'Evaluation in Progress'} (${p.category})\n` +

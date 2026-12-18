@@ -1,4 +1,5 @@
 import React, { ErrorInfo, ReactNode } from 'react';
+import { getSchoolConfig } from '../config/schoolConfig';
 
 interface Props {
   children: ReactNode;
@@ -102,7 +103,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
             <div className="space-y-2">
               <h1 className="text-xl sm:text-2xl font-black text-white">
-                ई.वी.एस. पब्लिक स्कूल
+                {getSchoolConfig().schoolDisplayName}
               </h1>
               <p className="text-xs text-amber-300 font-bold uppercase tracking-wider">
                 पोर्टल पुनः लोड करें

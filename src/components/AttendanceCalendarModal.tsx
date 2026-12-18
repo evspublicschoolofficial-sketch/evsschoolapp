@@ -1346,7 +1346,7 @@ export const AttendanceCalendarModal: React.FC<AttendanceCalendarModalProps> = (
         {/* Footer */}
         <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
           <span className="font-medium">
-            ✅ स्कूल हॉलिडे डेटाबेस ई.वी.एस. पब्लिक स्कूल सर्वर व Google Sheet से स्वचालित रूप से लिंक रहता है।
+            ✅ स्कूल हॉलिडे डेटाबेस {effectiveSchoolName} सर्वर व Google Sheet से स्वचालित रूप से लिंक रहता है।
           </span>
           <button
             type="button"

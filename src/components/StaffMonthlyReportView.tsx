@@ -1825,7 +1825,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                 <div className="border-b-2 border-[#0c2340] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <div className="text-lg font-black text-[#0c2340] uppercase tracking-tight">
-                      {schoolName || 'E.V.S. PUBLIC SCHOOL'}
+                      {schoolName || getSchoolConfig().schoolName}
                     </div>
                     <div className="text-[11px] text-slate-500 font-medium">
                       आधिकारिक मासिक वेतन विवरण पत्र (Official Monthly Salary Statement)

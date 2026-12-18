@@ -14,7 +14,7 @@ import {
   Student,
 } from '../types';
 import { getLocalDateYMD, getLocalMonthYM, formatLocalDateTime } from '../utils/localTime';
-import { normalizeStudentId } from '../utils/feeCalculation';
+import { getStudentHeadPaymentStatus, normalizeStudentId } from '../utils/feeCalculation';
 import { saveFeePromiseToServer, formatPromiseDateDisplay } from '../utils/feePromiseHelper';
 import {
   buildRecoveryStudentRows,
@@ -50,6 +50,8 @@ interface FeeRecoveryWorkspaceProps {
   onOpenAddFeeModal?: (studentId: string) => void;
   onOpenStudentLedger?: (student: Student) => void;
   onRefreshFees?: () => void;
+  initialSubTab?: RecoverySubTab;
+  subTabEpoch?: number;
 }
 
 type RecoverySubTab = 'queue' | 'classes' | 'installments' | 'targets' | 'controls';
@@ -85,19 +87,33 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
   onOpenAddFeeModal,
   onOpenStudentLedger,
   onRefreshFees,
+  initialSubTab,
+  subTabEpoch = 0,
 }) => {
   const isAdmin = effectiveRole === 'admin';
   const isFeeIncharge = effectiveRole === 'fee_incharge';
   const isClassTeacher = effectiveRole === 'class_teacher';
   const canCollectPayments = isAdmin || isFeeIncharge;
 
-  const [subTab, setSubTab] = useState<RecoverySubTab>('queue');
+  const [subTab, setSubTab] = useState<RecoverySubTab>(initialSubTab || 'queue');
   const [filterMode, setFilterMode] = useState<RecoveryFilterMode>('today_queue');
   const [classFilter, setClassFilter] = useState<string>('all');
+  const [villageFilter, setVillageFilter] = useState<string>('all');
+  const [agingFilter, setAgingFilter] = useState<'all' | 'overdue_1' | 'overdue_2plus'>('all');
+  const [feeHeadFilter, setFeeHeadFilter] = useState<'all' | 'tuition' | 'exam' | 'transport' | 'admission' | 'books'>('all');
+  const [dueRangeFilter, setDueRangeFilter] = useState<'all' | '1_1000' | '1001_3000' | '3000_plus'>('all');
+  const [recoverySortBy, setRecoverySortBy] = useState<'urgency' | 'due_desc' | 'due_asc' | 'name_asc'>('urgency');
+  const [showMoreRecoveryFilters, setShowMoreRecoveryFilters] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [isSyncingBundle, setIsSyncingBundle] = useState<boolean>(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab, subTabEpoch]);
 
   // Follow-up Modal State
   const [followupTarget, setFollowupTarget] = useState<RecoveryStudentRow | null>(null);
@@ -210,14 +226,70 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
   }, [scopedStudents, getClassName]);
 
+  const villageOptionsForFilter = useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>();
+    scopedStudents.forEach((st) => {
+      const rawV = String((st as any)['Village/rRoute'] || st.Village || '').trim();
+      const key = rawV ? rawV.toLowerCase() : '__local__';
+      const label = rawV || 'स्थानीय / बिना रूट';
+      const prev = map.get(key);
+      if (prev) prev.count += 1;
+      else map.set(key, { label, count: 1 });
+    });
+    return Array.from(map.entries())
+      .map(([key, info]) => ({ key, ...info }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'hi', { sensitivity: 'base' }));
+  }, [scopedStudents]);
+
   const filteredQueueRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return allRecoveryRows.filter((r) => {
+    const list = allRecoveryRows.filter((r) => {
       if (classFilter !== 'all' && r.classKey.toLowerCase() !== classFilter.toLowerCase()) {
         return false;
       }
+      if (villageFilter !== 'all') {
+        const rawV = String((r.student as any)['Village/rRoute'] || r.student.Village || '').trim();
+        const vKey = rawV ? rawV.toLowerCase() : '__local__';
+        if (vKey !== villageFilter) return false;
+      }
+      if (agingFilter !== 'all') {
+        if (r.dueBalance <= 0) return false;
+        const netMonthly = Math.max(0, Number(r.metrics.netMonthlyTuition ?? r.metrics.monthlyTuition ?? 0));
+        const exactOverdueMonths = netMonthly > 0 ? r.dueBalance / netMonthly : 1;
+        const isHeavyOverdue = exactOverdueMonths >= 2;
+        if (agingFilter === 'overdue_2plus' && !isHeavyOverdue) return false;
+        if (agingFilter === 'overdue_1' && isHeavyOverdue) return false;
+      }
+      if (feeHeadFilter !== 'all') {
+        const otherFees = r.metrics.itemizedOtherFees || [];
+        const headStatus = getStudentHeadPaymentStatus(r.student, feeRecords);
+        if (feeHeadFilter === 'tuition' && !((r.metrics.tuitionDue ?? 0) > 0)) return false;
+        if (feeHeadFilter === 'admission' && !((r.metrics.admissionDue ?? 0) > 0)) return false;
+        if (
+          feeHeadFilter === 'books' &&
+          !(headStatus.books.remaining > 0 || otherFees.some((f) => /book|पुस्तक|stationary/i.test(f.type) && f.balance > 0))
+        )
+          return false;
+        if (
+          feeHeadFilter === 'exam' &&
+          !(!headStatus.exam.isFullYearPaid || otherFees.some((f) => /exam|परीक्षा/i.test(f.type) && f.balance > 0))
+        )
+          return false;
+        if (
+          feeHeadFilter === 'transport' &&
+          !(
+            otherFees.some((f) => /transport|वाहन|bus|van|auto/i.test(f.type) && f.balance > 0) ||
+            (r.dueBalance > 0 && Boolean((r.student as any)['Village/rRoute'] || r.student.Village))
+          )
+        )
+          return false;
+      }
+      if (dueRangeFilter === '1_1000' && !(r.dueBalance >= 1 && r.dueBalance <= 1000)) return false;
+      if (dueRangeFilter === '1001_3000' && !(r.dueBalance >= 1001 && r.dueBalance <= 3000)) return false;
+      if (dueRangeFilter === '3000_plus' && !(r.dueBalance > 3000)) return false;
+
       if (q) {
-        const hay = `${r.student.Student_Name} ${r.student.Student_ID} ${r.student.Father_Name} ${r.student.Parent_Mobile} ${r.classLabel}`.toLowerCase();
+        const hay = `${r.student.Student_Name} ${r.student.Student_ID} ${r.student.Father_Name} ${r.student.Parent_Mobile} ${r.classLabel} ${(r.student as any)['Village/rRoute'] || r.student.Village || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       switch (filterMode) {
@@ -249,7 +321,31 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           return r.dueBalance > 0;
       }
     });
-  }, [allRecoveryRows, classFilter, searchTerm, filterMode]);
+
+    if (recoverySortBy === 'due_desc') {
+      return [...list].sort((a, b) => b.dueBalance - a.dueBalance);
+    }
+    if (recoverySortBy === 'due_asc') {
+      return [...list].sort((a, b) => a.dueBalance - b.dueBalance);
+    }
+    if (recoverySortBy === 'name_asc') {
+      return [...list].sort((a, b) =>
+        String(a.student.Student_Name || '').localeCompare(String(b.student.Student_Name || ''), 'en', { sensitivity: 'base' })
+      );
+    }
+    return list;
+  }, [
+    allRecoveryRows,
+    classFilter,
+    villageFilter,
+    agingFilter,
+    feeHeadFilter,
+    dueRangeFilter,
+    recoverySortBy,
+    feeRecords,
+    searchTerm,
+    filterMode,
+  ]);
 
   const classBreakdown = useMemo(() => computeClassRecoveryBreakdown(allRecoveryRows), [allRecoveryRows]);
 
@@ -755,14 +851,14 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <div className="sm:col-span-2 relative">
                 <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="छात्र का नाम, ID, पिता का नाम या मोबाइल नंबर खोजें..."
+                  placeholder="छात्र का नाम, ID, पिता का नाम, गाँव या मोबाइल खोजें..."
                   className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:border-[#0c2340] focus:outline-none"
                 />
               </div>
@@ -781,7 +877,114 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   </option>
                 ))}
               </select>
+
+              <button
+                type="button"
+                onClick={() => setShowMoreRecoveryFilters((v) => !v)}
+                className={`px-3 py-2 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  showMoreRecoveryFilters ||
+                  villageFilter !== 'all' ||
+                  agingFilter !== 'all' ||
+                  feeHeadFilter !== 'all' ||
+                  dueRangeFilter !== 'all' ||
+                  recoverySortBy !== 'urgency'
+                    ? 'bg-indigo-700 text-white border-indigo-700'
+                    : 'bg-slate-50 text-indigo-900 border-indigo-200 hover:bg-indigo-50'
+                }`}
+              >
+                <i className="fa-solid fa-sliders text-[11px]"></i>
+                <span>गाँव / माह / रेंज फ़िल्टर</span>
+              </button>
             </div>
+
+            {showMoreRecoveryFilters && (
+              <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 animate-fadeIn">
+                <select
+                  value={villageFilter}
+                  onChange={(e) => setVillageFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
+                  aria-label="गाँव या रूट चुनें"
+                >
+                  <option value="all">गाँव / रूट: सभी</option>
+                  {villageOptionsForFilter.map((v) => (
+                    <option key={v.key} value={v.key}>
+                      {v.label} ({v.count})
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={agingFilter}
+                  onChange={(e) => setAgingFilter(e.target.value as any)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
+                  aria-label="माह बकाया अवधि"
+                >
+                  <option value="all">अवधि: 1 व 2+ माह सभी</option>
+                  <option value="overdue_1">🟡 1 माह / आंशिक बकाया</option>
+                  <option value="overdue_2plus">🔴 2+ माह बकाया</option>
+                </select>
+
+                <select
+                  value={feeHeadFilter}
+                  onChange={(e) => setFeeHeadFilter(e.target.value as any)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
+                  aria-label="फीस टाइप चुनें"
+                >
+                  <option value="all">फ़ीस टाइप: सभी हेड</option>
+                  <option value="tuition">📘 Monthly Tuition बकाया</option>
+                  <option value="exam">📝 Exam Fee बकाया</option>
+                  <option value="transport">🚐 Van / Transport बकाया</option>
+                  <option value="admission">🎓 Admission Fee बकाया</option>
+                  <option value="books">📚 Books बकाया</option>
+                </select>
+
+                <select
+                  value={dueRangeFilter}
+                  onChange={(e) => setDueRangeFilter(e.target.value as any)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
+                  aria-label="बकाया रेंज"
+                >
+                  <option value="all">बकाया रेंज: सभी राशियाँ</option>
+                  <option value="1_1000">₹1 – ₹1,000</option>
+                  <option value="1001_3000">₹1,001 – ₹3,000</option>
+                  <option value="3000_plus">₹3,000+ (Priority)</option>
+                </select>
+
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={recoverySortBy}
+                    onChange={(e) => setRecoverySortBy(e.target.value as any)}
+                    className="flex-1 px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none"
+                    aria-label="क्रम बदलें"
+                  >
+                    <option value="urgency">Sort: प्राथमिकता अनुसार</option>
+                    <option value="due_desc">💰 सबसे ज़्यादा बकाया पहले</option>
+                    <option value="due_asc">⬇️ कम बकाया पहले</option>
+                    <option value="name_asc">🔤 नाम अनुसार (A–Z)</option>
+                  </select>
+                  {(villageFilter !== 'all' ||
+                    agingFilter !== 'all' ||
+                    feeHeadFilter !== 'all' ||
+                    dueRangeFilter !== 'all' ||
+                    recoverySortBy !== 'urgency') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVillageFilter('all');
+                        setAgingFilter('all');
+                        setFeeHeadFilter('all');
+                        setDueRangeFilter('all');
+                        setRecoverySortBy('urgency');
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                      title="फ़िल्टर रीसेट करें"
+                    >
+                      <i className="fa-solid fa-rotate-left"></i>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Student Cards */}

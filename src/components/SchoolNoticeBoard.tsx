@@ -124,13 +124,14 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
   const [noticeToDelete, setNoticeToDelete] = useState<SchoolNotice | null>(null);
   const [deleteToast, setDeleteToast] = useState<string | null>(null);
   const [playingSirenNoticeId, setPlayingSirenNoticeId] = useState<string | null>(null);
-  const [isSyncingSheet, setIsSyncingSheet] = useState<boolean>(false);
   const [sheetSyncMsg, setSheetSyncMsg] = useState<string | null>(null);
+  const [showArchivedNotices, setShowArchivedNotices] = useState<boolean>(false);
 
   // Form State for Adding Notice
   const [newTitle, setNewTitle] = useState<string>('');
   const [newCategory, setNewCategory] = useState<SchoolNotice['category']>('general');
   const [newDate, setNewDate] = useState<string>(() => getLocalDateYMD());
+  const [newExpiresAt, setNewExpiresAt] = useState<string>('');
   const [newTargetClass, setNewTargetClass] = useState<string>('All');
   const [newDescription, setNewDescription] = useState<string>('');
   const [newIsPinned, setNewIsPinned] = useState<boolean>(false);
@@ -201,48 +202,18 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
     };
   }, []);
 
-  const handleSyncToSheet = async () => {
-    setIsSyncingSheet(true);
-    setSheetSyncMsg(null);
-    try {
-      const url = getAppsScriptUrl();
-      const res = await syncNoticesToGoogleSheet(notices, url);
-      if (res.success) {
-        setSheetSyncMsg(bi('✅ "School_Notices" sheet updated in Google Sheet!', '✅ Google Sheet में "School_Notices" शीट सफलतापूर्वक अपडेट हो गई!'));
-      } else {
-        setSheetSyncMsg(`⚠️ ${bi('Note:', 'नोट:')} ${res.message || bi('Saved locally', 'लोकल में सुरक्षित')}`);
-      }
-    } catch (e: any) {
-      setSheetSyncMsg(bi('⚠️ Sync error: Please check Apps Script URL', '⚠️ सिंक त्रुटि: कृपया Apps Script लिंक जांचें'));
-    } finally {
-      setIsSyncingSheet(false);
-      setTimeout(() => setSheetSyncMsg(null), 4000);
-    }
-  };
-
-  const handleFetchFromSheet = async () => {
-    setIsSyncingSheet(true);
-    setSheetSyncMsg(null);
-    try {
-      const url = getAppsScriptUrl();
-      const sheetNotices = await fetchNoticesFromGoogleSheet(url);
-      if (sheetNotices && sheetNotices.length > 0) {
-        setNotices(sheetNotices);
-        setSheetSyncMsg(bi(`✅ Loaded ${sheetNotices.length} notices from Google Sheet!`, `✅ Google Sheet से ${sheetNotices.length} नोटिस लोड किए गए!`));
-      } else {
-        setSheetSyncMsg(bi('ℹ️ No extra notices found in Google Sheet', 'ℹ️ Google Sheet में कोई अतिरिक्त नोटिस नहीं मिले'));
-      }
-    } catch (e) {
-      setSheetSyncMsg(bi('⚠️ Error loading from Google Sheet', '⚠️ Google Sheet से लोड करने में त्रुटि'));
-    } finally {
-      setIsSyncingSheet(false);
-      setTimeout(() => setSheetSyncMsg(null), 4000);
-    }
-  };
+  const todayYMD = getLocalDateYMD();
+  const archivedCount = useMemo(
+    () => notices.filter((n) => Boolean(n.expiresAt && n.expiresAt < todayYMD)).length,
+    [notices, todayYMD]
+  );
 
   const filteredNotices = useMemo(() => {
     return notices
       .filter((n) => {
+        const isExpired = Boolean(n.expiresAt && n.expiresAt < todayYMD);
+        if (!showArchivedNotices && isExpired) return false;
+        if (showArchivedNotices && !isExpired) return false;
         if (activeCategory === 'emergency') {
           return n.category === 'emergency' || n.isEmergency === true;
         }
@@ -267,7 +238,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
         if (!a.isPinned && b.isPinned) return 1;
         return new Date(b.date).getTime() - new Date(a.date).getTime();
       });
-  }, [notices, activeCategory, searchTerm]);
+  }, [notices, activeCategory, searchTerm, showArchivedNotices, todayYMD]);
 
   const handleAddNotice = (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,6 +254,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
       issuedBy: isManager ? bi('School Management', 'स्कूल प्रबंधन (Management)') : bi('Teacher', 'शिक्षक वर्ग (Teacher)'),
       isPinned: newIsEmergency ? true : newIsPinned,
       isEmergency: newIsEmergency,
+      ...(newExpiresAt ? { expiresAt: newExpiresAt } : {}),
     };
 
     const nextList = [notice, ...notices];
@@ -290,6 +262,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
     setIsAddModalOpen(false);
     setNewTitle('');
     setNewDescription('');
+    setNewExpiresAt('');
     setNewIsPinned(false);
     setNewIsEmergency(false);
 
@@ -474,39 +447,30 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {archivedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowArchivedNotices((v) => !v)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer shrink-0 ${
+                showArchivedNotices
+                  ? 'bg-amber-400 text-slate-950 border-amber-300'
+                  : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+              }`}
+            >
+              {showArchivedNotices
+                ? bi('Active Notices', 'सक्रिय सूचनाएँ देखें')
+                : bi(`Archived (${archivedCount})`, `पुराने / समाप्त (${archivedCount})`)}
+            </button>
+          )}
           {(isManager || isTeacher) && (
-            <>
-              <button
-                type="button"
-                onClick={handleSyncToSheet}
-                disabled={isSyncingSheet}
-                title={bi("Sync all notices to 'School_Notices' tab in Google Sheet", "Google Sheet में 'School_Notices' टैब में सभी सूचनाएं सिंक करें")}
-                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 border border-white/20 shadow-xs cursor-pointer transition-colors active:scale-95 disabled:opacity-50 shrink-0"
-              >
-                <i className={`fa-solid ${isSyncingSheet ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'} text-amber-300`}></i>
-                <span>{isSyncingSheet ? bi('Syncing...', 'सिंक हो रहा है...') : bi('Save to Sheet', 'Sheet में सहेजें')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleFetchFromSheet}
-                disabled={isSyncingSheet}
-                title={bi("Load latest notices from Google Sheet 'School_Notices'", "Google Sheet 'School_Notices' से ताज़ा नोटिस लोड करें")}
-                className="px-3 py-2 rounded-xl bg-blue-900/60 hover:bg-blue-900 text-blue-200 hover:text-white font-semibold text-xs flex items-center gap-1 border border-blue-700/60 cursor-pointer transition-colors active:scale-95 shrink-0"
-              >
-                <i className="fa-solid fa-rotate text-xs"></i>
-                <span className="hidden md:inline">{bi('Load from Sheet', 'Sheet से लोड')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95 shrink-0"
-              >
-                <i className="fa-solid fa-plus"></i>
-                <span>{bi('Issue New Notice', 'नई सूचना जारी करें')}</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95 shrink-0"
+            >
+              <i className="fa-solid fa-plus"></i>
+              <span>{bi('Issue New Notice', 'नई सूचना जारी करें')}</span>
+            </button>
           )}
         </div>
       </div>
@@ -870,6 +834,19 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-slate-800 focus:outline-hidden"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {bi('Auto-Archive After Date (Optional)', 'इस तारीख के बाद स्वतः पुराना/Archive हो (Optional)')}
+                </label>
+                <input
+                  type="date"
+                  value={newExpiresAt}
+                  min={newDate}
+                  onChange={(e) => setNewExpiresAt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-800 focus:outline-hidden"
+                />
               </div>
 
               {/* Emergency Siren Alert Toggle Switch */}

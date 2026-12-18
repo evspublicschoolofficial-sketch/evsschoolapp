@@ -25,6 +25,7 @@ import {
   getActiveSchoolLocation,
   updateSchoolLocation,
 } from '../utils/schoolLocationService';
+import { getSchoolConfig } from '../config/schoolConfig';
 import { playLoudChime, unlockAudioContext } from '../utils/sirenAudio';
 import {
   RouteStoppage,
@@ -183,6 +184,20 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
   const [busSchedule, setBusSchedule] = useState<BusTrackingSchedule>(() => loadLocalBusSchedule());
   const [scheduleDraft, setScheduleDraft] = useState<BusTrackingSchedule>(() => loadLocalBusSchedule());
   const [showSchedulePanel, setShowSchedulePanel] = useState<boolean>(false);
+  const [showVanSettings, setShowVanSettings] = useState<boolean>(false);
+  const routeLabelStorageKey = `school_van_route_labels_${schoolCfg.schoolCode || 'EVS'}`;
+  const [routeLabels, setRouteLabels] = useState<{ r1: string; r2: string }>(() => {
+    const def1 = cleanMode ? 'रूट #1 (Primary)' : 'रूट #1 (नरेला - सीकरी खुर्द)';
+    const def2 = cleanMode ? 'रूट #2 (Secondary)' : 'रूट #2 (इब्राहिमपुरा)';
+    try {
+      const saved = localStorage.getItem(`school_van_route_labels_${schoolCfg.schoolCode || 'EVS'}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return { r1: parsed.r1 || def1, r2: parsed.r2 || def2 };
+      }
+    } catch {}
+    return { r1: def1, r2: def2 };
+  });
   const [savingSchedule, setSavingSchedule] = useState<boolean>(false);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
   const [offlineMutedUntilMs, setOfflineMutedUntilMs] = useState<number>(0);
@@ -1389,28 +1404,29 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
               <span>कॉल</span>
             </a>
 
-            <a
-              href={`https://wa.me/91${String(activeTelemetry.driverPhone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
-                `नमस्ते ${activeTelemetry.driverName} जी,\nवैन (${selectedBusId}) की लाइव लोकेशन चालू करने के लिए बस नीचे दिया लिंक 1 बार दबाएं (ऑटो लॉगिन + GPS शुरू हो जाएगा):\n\n${driverMagicLinkUrl}`
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-600 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs"
-              title="ड्राइवर को WhatsApp पर 1-क्लिक GPS लिंक भेजें"
-            >
-              <i className="fa-brands fa-whatsapp"></i>
-              <span>ड्राइवर लिंक WhatsApp</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={handleCopyDriverMagicLink}
-              className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black transition-all flex items-center gap-1.5 border border-teal-400 cursor-pointer shadow-xs"
-              title="ड्राइवर का सीधा 1-क्लिक लॉगिन + ऑटो GPS लिंक कॉपी करें"
-            >
-              <i className={`fa-solid ${copiedDriverLink ? 'fa-check' : 'fa-wand-magic-sparkles'}`}></i>
-              <span>{copiedDriverLink ? 'लिंक कॉपी हुआ!' : '1-क्लिक ड्राइवर लिंक'}</span>
-            </button>
+            <div className="inline-flex items-center rounded-xl overflow-hidden border border-emerald-500/60 shadow-xs">
+              <a
+                href={`https://wa.me/91${String(activeTelemetry.driverPhone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(
+                  `नमस्ते ${activeTelemetry.driverName} जी,\nवैन (${selectedBusId}) की लाइव लोकेशन चालू करने के लिए बस नीचे दिया लिंक 1 बार दबाएं (ऑटो लॉगिन + GPS शुरू हो जाएगा):\n\n${driverMagicLinkUrl}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center gap-1.5"
+                title="ड्राइवर को WhatsApp पर 1-क्लिक GPS लिंक भेजें"
+              >
+                <i className="fa-brands fa-whatsapp"></i>
+                <span>ड्राइवर लिंक</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleCopyDriverMagicLink}
+                className="px-2.5 py-1.5 bg-teal-700 hover:bg-teal-600 text-white text-xs font-black transition-all flex items-center gap-1 border-l border-emerald-400/40 cursor-pointer"
+                title="ड्राइवर का सीधा 1-क्लिक लॉगिन + ऑटो GPS लिंक कॉपी करें"
+              >
+                <i className={`fa-solid ${copiedDriverLink ? 'fa-check' : 'fa-copy'}`}></i>
+                <span>{copiedDriverLink ? 'कॉपी!' : 'कॉपी'}</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -1435,7 +1451,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
           </div>
         </div>
 
-        {/* Middle Line: Route & Shift Selector Pills + Action Buttons */}
+        {/* Middle Line: Route & Shift Selector Pills + Essential Field Actions */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-3 border-t border-white/10">
           {/* Route & Shift Pills */}
           <div className="flex items-center gap-2 flex-wrap">
@@ -1459,7 +1475,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                 title="गाड़ी की लाइव लोकेशन के आधार पर रूट 1 या रूट 2 अपने आप बदलेगा"
               >
                 <i className={`fa-solid fa-wand-magic-sparkles text-xs ${autoRouteEnabled ? 'text-amber-300 animate-pulse' : ''}`}></i>
-                <span>⚡ ऑटो-रूट (लोकेशन अनुसार)</span>
+                <span>⚡ ऑटो-रूट</span>
               </button>
 
               <button
@@ -1475,7 +1491,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                🚐 रूट #1 (नरेला - सीकरी खुर्द)
+                🚐 {routeLabels.r1}
               </button>
 
               <button
@@ -1491,7 +1507,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                🚐 रूट #2 (इब्राहिमपुरा)
+                🚐 {routeLabels.r2}
               </button>
 
               <button
@@ -1508,7 +1524,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                 }`}
                 title="सभी रूटों के स्टॉपेज एक साथ देखें"
               >
-                🌐 सभी स्टॉप्स (Master)
+                🌐 सभी स्टॉप्स
               </button>
             </div>
 
@@ -1538,7 +1554,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
             </div>
           </div>
 
-          {/* Action Buttons: Add Stop, Drop Pin, School Pin, Sheet Sync */}
+          {/* Essential Action Buttons + Van Settings Drawer Toggle */}
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
@@ -1565,91 +1581,124 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
 
             <button
               type="button"
-              onClick={() => setIsSchoolPinMode(!isSchoolPinMode)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer ${
-                isSchoolPinMode
-                  ? 'bg-indigo-600 text-white border-indigo-400 ring-2 ring-indigo-400 font-black'
-                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+              onClick={() => {
+                const next = !(showVanSettings || showSchedulePanel);
+                setShowVanSettings(next);
+                if (next && !showSchedulePanel) handleOpenSchedulePanel();
+                if (!next) setShowSchedulePanel(false);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer active:scale-95 ${
+                showVanSettings || showSchedulePanel
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-300/60'
+                  : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-400/40'
               }`}
-              title="स्कूल का सही स्थान नक्शे पर सेट करें"
+              title="समय सेटिंग, स्कूल पिन, Route_Stops सिंक, रूट नाम व Driver APK"
             >
-              <i className="fa-solid fa-school text-amber-300"></i>
-              <span>{isSchoolPinMode ? '🏫 स्कूल मोड ON' : '🏫 स्कूल पिन बदलें'}</span>
+              <i className="fa-solid fa-sliders"></i>
+              <span>⚙️ वैन व रूट सेटिंग</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* UNIFIED VAN & ROUTE SETTINGS DRAWER */}
+      {(showVanSettings || showSchedulePanel) && (
+        <div className="bg-white rounded-3xl border-2 border-amber-400 shadow-xl p-4 sm:p-5 space-y-4 animate-fadeIn">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-base font-black">
+                <i className="fa-solid fa-sliders"></i>
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900">
+                  ⚙️ वैन, GPS शेड्यूल, स्कूल पिन व रूट सेटिंग्स
+                </h3>
+                <p className="text-xs text-slate-500">
+                  गर्मी/सर्दी GPS समय, स्कूल कैंपस पिन, Google Sheet स्टॉप सिंक, रूट नाम व ड्राइवर Android APK
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowVanSettings(false);
+                setShowSchedulePanel(false);
+              }}
+              className="self-end sm:self-center px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              ✕ बंद करें
+            </button>
+          </div>
+
+          {/* Quick Admin Setup Tools Strip */}
+          <div className="flex flex-wrap items-center gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setIsSchoolPinMode(!isSchoolPinMode)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer ${
+                isSchoolPinMode
+                  ? 'bg-indigo-600 text-white border-indigo-400 ring-2 ring-indigo-300 font-black'
+                  : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+              }`}
+            >
+              <i className="fa-solid fa-school text-indigo-600"></i>
+              <span>{isSchoolPinMode ? '🏫 स्कूल पिन मोड ON (मैप पर क्लिक करें)' : '🏫 स्कूल पिन बदलें'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleSyncStoppagesToSheet}
               disabled={sheetSyncingStops}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer active:scale-95 ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer active:scale-95 ${
                 sheetStopsSyncSuccess
                   ? 'bg-emerald-600 text-white border-emerald-500 font-black'
-                  : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700'
+                  : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
               }`}
-              title="Google Sheet के 'Route_Stops' टैब में सभी स्टॉपेज सुरक्षित करें"
             >
-              <i className={`fa-solid ${sheetSyncingStops ? 'fa-spinner fa-spin' : sheetStopsSyncSuccess ? 'fa-check' : 'fa-cloud-arrow-up'}`}></i>
-              <span>{sheetSyncingStops ? 'सिंक हो रहा...' : sheetStopsSyncSuccess ? 'शीट में सुरक्षित!' : "💾 'Route_Stops' सिंक"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenSchedulePanel}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer active:scale-95 ${
-                showSchedulePanel
-                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-300/60'
-                  : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-400/40'
-              }`}
-              title="गर्मी/सर्दी के अनुसार ड्राइवर GPS ऑटो-शुरू और बंद होने का समय सेट करें"
-            >
-              <i className="fa-solid fa-clock"></i>
-              <span>⏰ समय ({formatHHMM12Hr(busSchedule.startTime)} – {formatHHMM12Hr(busSchedule.stopTime)})</span>
+              <i className={`fa-solid ${sheetSyncingStops ? 'fa-spinner fa-spin' : sheetStopsSyncSuccess ? 'fa-check' : 'fa-cloud-arrow-up'} text-emerald-600`}></i>
+              <span>{sheetSyncingStops ? 'सिंक हो रहा...' : sheetStopsSyncSuccess ? 'शीट में सुरक्षित!' : "💾 'Route_Stops' Sheet सिंक"}</span>
             </button>
 
             <a
               href={apkZipDownloadUrl}
               download={apkZipFileName}
-              onClick={() => {
-                setShowSchedulePanel(true);
-                setActionToast({
-                  text: `📦 ${schoolCfg.apkAppName || 'Driver GPS'} Android APK प्रोजेक्ट डाउनलोड शुरू! नीचे दिए 3 आसान स्टेप्स से GitHub पर 2 मिनट में APK बनाएं।`,
-                  type: 'info',
-                });
-              }}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all flex items-center gap-1.5 border border-emerald-400 cursor-pointer shadow-xs"
-              title="GitHub से अलग ड्राइवर Android APK बनाने के लिए पूरा प्रोजेक्ट (.zip) डाउनलोड करें"
+              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all flex items-center gap-1.5 border border-emerald-500 cursor-pointer shadow-xs"
             >
               <i className="fa-brands fa-android text-amber-300"></i>
               <span>📲 Driver APK (.zip)</span>
             </a>
           </div>
-        </div>
-      </div>
 
-      {/* AUTO-SCHEDULE SETTINGS PANEL (Summer / Winter Timing & Offline Alert Config) */}
-      {showSchedulePanel && (
-        <div className="bg-white rounded-3xl border-2 border-amber-400 shadow-xl p-4 sm:p-5 space-y-4 animate-fadeIn">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-base font-black">
-                <i className="fa-solid fa-clock"></i>
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-black text-slate-900">
-                  ⏰ ड्राइवर GPS ऑटो-शेड्यूल (गर्मी / सर्दी समय सेटिंग)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  यहाँ से समय बदलने पर ड्राइवर पोर्टल और भविष्य की Android ऐप दोनों अपने आप इसी समय पर GPS शुरू/बंद करेंगी।
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSchedulePanel(false)}
-              className="self-end sm:self-center px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-            >
-              ✕ बंद करें
-            </button>
+          {/* Customizable Route Display Names (White-Label Safe) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+            <label className="block">
+              <span className="text-[11px] font-bold text-slate-600 block mb-1">रूट #1 का नाम (Display Label)</span>
+              <input
+                type="text"
+                value={routeLabels.r1}
+                onChange={(e) => {
+                  const next = { ...routeLabels, r1: e.target.value };
+                  setRouteLabels(next);
+                  try { localStorage.setItem(routeLabelStorageKey, JSON.stringify(next)); } catch {}
+                }}
+                placeholder="रूट #1"
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-bold text-slate-600 block mb-1">रूट #2 का नाम (Display Label)</span>
+              <input
+                type="text"
+                value={routeLabels.r2}
+                onChange={(e) => {
+                  const next = { ...routeLabels, r2: e.target.value };
+                  setRouteLabels(next);
+                  try { localStorage.setItem(routeLabelStorageKey, JSON.stringify(next)); } catch {}
+                }}
+                placeholder="रूट #2"
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+              />
+            </label>
           </div>
 
           {/* Season Presets */}
@@ -1989,7 +2038,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
       {schoolPinSuccess && (
         <div className="p-3 bg-emerald-600 text-white rounded-2xl text-xs font-bold flex items-center gap-2 shadow-md animate-fadeIn">
           <i className="fa-solid fa-circle-check text-base"></i>
-          <span>✓ ई.वी.एस. पब्लिक स्कूल की लोकेशन सफलतापूर्वक अपडेट हो गई! नक्शा व रूट स्वतः अपडेट हो गए हैं।</span>
+          <span>✓ {getSchoolConfig().schoolDisplayName} की लोकेशन सफलतापूर्वक अपडेट हो गई! नक्शा व रूट स्वतः अपडेट हो गए हैं।</span>
         </div>
       )}
 

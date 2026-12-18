@@ -164,7 +164,7 @@ export const SchoolLocationModal: React.FC<SchoolLocationModalProps> = ({
   const isInside = liveDistance !== null ? liveDistance <= (currentConfig.radiusMeters || 2500) : false;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-[125] flex items-start justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto">
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden w-full max-w-lg my-auto max-h-[92vh] flex flex-col transition-all animate-fadeIn">
         {/* Header */}
         <div className="bg-[#0c2340] text-white p-4 sm:p-5 flex items-center justify-between shrink-0">

@@ -317,6 +317,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   const [pendingModalOpen, setPendingModalOpen] = useState<boolean>(false);
   const [pendingSearch, setPendingSearch] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [pendingHolidayConfirm, setPendingHolidayConfirm] = useState<{ students: Student[]; closeAfter: boolean } | null>(null);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
 
@@ -663,8 +664,13 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
   };
 
   // Reusable batch save handler for any subset of students (main list or Pending modal)
-  const saveStudentsSubset = async (studentsToSave: Student[], closePendingAfter = false) => {
+  const saveStudentsSubset = async (studentsToSave: Student[], closePendingAfter = false, forceSaveOnHoliday = false) => {
     if (studentsToSave.length === 0) return;
+    if ((selectedDateHoliday || isSelectedSunday) && !forceSaveOnHoliday) {
+      setPendingHolidayConfirm({ students: studentsToSave, closeAfter: closePendingAfter });
+      return;
+    }
+    setPendingHolidayConfirm(null);
     setIsSaving(true);
     setSaveErrorMsg(null);
 
@@ -1011,24 +1017,49 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
         </div>
       </div>
 
-      {/* Holiday / Sunday Notification Banner */}
+      {/* Holiday / Sunday Notification Banner + Inline Guard Confirm */}
       {(selectedDateHoliday || isSelectedSunday) && (
-        <div className="p-3.5 bg-amber-50 border-2 border-amber-300 rounded-2xl text-amber-950 font-bold text-xs sm:text-sm flex items-center justify-between gap-2 shadow-xs">
-          <div className="flex items-center gap-2">
-            <span className="text-base">🌴</span>
-            <span>
-              {selectedDateHoliday
-                ? (isEn
-                    ? `School Holiday on ${selectedDate}: ${selectedDateHoliday.title}`
-                    : `${selectedDate} को विद्यालय अवकाश है: ${selectedDateHoliday.title}`)
-                : (isEn
-                    ? `Sunday Holiday on ${selectedDate}`
-                    : `${selectedDate} को रविवार (साप्ताहिक अवकाश) है`)}
+        <div className="p-3.5 bg-amber-50 border-2 border-amber-300 rounded-2xl text-amber-950 font-bold text-xs sm:text-sm space-y-2.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-base">🌴</span>
+              <span>
+                {selectedDateHoliday
+                  ? (isEn
+                      ? `School Holiday on ${selectedDate}: ${selectedDateHoliday.title}`
+                      : `${selectedDate} को विद्यालय अवकाश है: ${selectedDateHoliday.title}`)
+                  : (isEn
+                      ? `Sunday Holiday on ${selectedDate}`
+                      : `${selectedDate} को रविवार (साप्ताहिक अवकाश) है`)}
+              </span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-black shrink-0">
+              {selectedDateHoliday ? 'School Holiday' : 'Sunday'}
             </span>
           </div>
-          <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-black shrink-0">
-            {selectedDateHoliday ? 'School Holiday' : 'Sunday'}
-          </span>
+          {pendingHolidayConfirm && (
+            <div className="bg-white border border-amber-400 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <span className="text-xs font-extrabold text-rose-800">
+                ⚠️ क्या आप वाकई अवकाश के दिन ({selectedDate}) की हाजिरी सेव करना चाहते हैं?
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPendingHolidayConfirm(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  रद्द करें
+                </button>
+                <button
+                  type="button"
+                  onClick={() => saveStudentsSubset(pendingHolidayConfirm.students, pendingHolidayConfirm.closeAfter, true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  हाँ, फिर भी सेव करें
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

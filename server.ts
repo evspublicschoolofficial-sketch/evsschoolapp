@@ -3052,6 +3052,78 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   const TEACHER_ASSIGNMENTS_FILE = '/tmp/evs_teacher_class_assignments.json';
   const TEACHER_PROFILES_FILE = '/tmp/evs_teacher_profiles.json';
   const TEACHER_QR_ATTENDANCE_ACCESS_FILE = '/tmp/evs_teacher_qr_attendance_access.json';
+  const CUSTOM_USERS_FILE = '/tmp/evs_custom_users.json';
+
+  interface CustomUsersStore {
+    users: Record<string, any>;
+    deletedIds: string[];
+  }
+
+  const getCustomUsersStore = (): CustomUsersStore => {
+    try {
+      if (fs.existsSync(CUSTOM_USERS_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(CUSTOM_USERS_FILE, 'utf-8'));
+        if (parsed && typeof parsed === 'object') {
+          return {
+            users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
+            deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [],
+          };
+        }
+      }
+    } catch {}
+    return { users: {}, deletedIds: [] };
+  };
+
+  const writeCustomUsersStore = (store: CustomUsersStore) => {
+    try {
+      fs.writeFileSync(CUSTOM_USERS_FILE, JSON.stringify(store, null, 2), 'utf-8');
+    } catch {}
+  };
+
+  const mergeCustomUsersWithBase = (baseRows: any[], includePassword = false): any[] => {
+    const store = getCustomUsersStore();
+    const deletedSet = new Set(store.deletedIds.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean));
+    const customList = Object.values(store.users || {});
+    const merged: any[] = [];
+    const matchedCustomKeys = new Set<string>();
+
+    for (const row of baseRows || []) {
+      const rId = String(row?.User_ID || row?.user_id || '').trim();
+      const rUn = String(row?.Username || row?.username || '').trim();
+      const rIdL = rId.toLowerCase();
+      const rUnL = rUn.toLowerCase();
+      if ((rIdL && deletedSet.has(rIdL)) || (rUnL && deletedSet.has(rUnL))) {
+        continue;
+      }
+      const override = customList.find((cu: any) => {
+        const cIdL = String(cu?.User_ID || '').trim().toLowerCase();
+        const cUnL = String(cu?.Username || '').trim().toLowerCase();
+        return (rIdL && cIdL === rIdL) || (rUnL && cUnL === rUnL);
+      });
+      if (override) {
+        const key = String(override.User_ID || override.Username || '').trim().toLowerCase();
+        if (key) matchedCustomKeys.add(key);
+        const combined = {
+          ...row,
+          ...override,
+          Password: override.Password ? override.Password : row.Password,
+        };
+        merged.push(includePassword ? combined : stripSensitiveUserFields(combined));
+      } else {
+        merged.push(includePassword ? row : stripSensitiveUserFields(row));
+      }
+    }
+
+    for (const cu of customList) {
+      const cIdL = String(cu?.User_ID || '').trim().toLowerCase();
+      const cUnL = String(cu?.Username || '').trim().toLowerCase();
+      const key = cIdL || cUnL;
+      if (!key || matchedCustomKeys.has(key) || deletedSet.has(cIdL) || deletedSet.has(cUnL)) continue;
+      merged.push(includePassword ? cu : stripSensitiveUserFields(cu));
+    }
+
+    return merged;
+  };
 
   interface TeacherProfileEntry {
     assigned_subjects?: string;
@@ -4201,6 +4273,289 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     }).catch(() => {});
 
     res.json({ success: true, profiles: updated });
+  });
+
+  // Endpoints for Village & Auto Transport Config Sync (Server + Google Sheet 2-Way Sync)
+  const TRANSPORT_AUTO_CONFIG_FILE = '/tmp/evs_transport_auto_config.json';
+  const getLocalTransportAutoConfig = () => {
+    try {
+      if (fs.existsSync(TRANSPORT_AUTO_CONFIG_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(TRANSPORT_AUTO_CONFIG_FILE, 'utf-8'));
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return null;
+  };
+
+  app.get('/api/transport-auto-config', async (req, res) => {
+    let config = getLocalTransportAutoConfig();
+    const force = req.query.refresh === '1' || req.query.sync === '1' || !config;
+    const targetUrl = resolveTargetAppsScriptUrl(req);
+    if (force && targetUrl) {
+      try {
+        const sep = targetUrl.includes('?') ? '&' : '?';
+        const gRes = await fetch(attachSecretToGasUrl(`${targetUrl}${sep}action=getTransportAutoConfig&_t=${Date.now()}`), {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+        });
+        if (gRes.ok) {
+          const gJson: any = await gRes.json().catch(() => null);
+          if (gJson?.config && typeof gJson.config === 'object') {
+            if (!config || req.query.refresh === '1' || String(gJson.config.updatedAt || '') > String(config.updatedAt || '')) {
+              config = gJson.config;
+              try {
+                fs.writeFileSync(TRANSPORT_AUTO_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
+              } catch {}
+            }
+          }
+        }
+      } catch {}
+    }
+    return res.json({
+      success: true,
+      config: config || { villageConfigs: {}, studentAutoMap: {}, includeTransportInFeeBilling: false },
+    });
+  });
+
+  app.post('/api/transport-auto-config', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const b = req.body || {};
+      const cfgIn = b.config && typeof b.config === 'object' ? b.config : b;
+      const cleanCfg = {
+        villageConfigs: cfgIn?.villageConfigs && typeof cfgIn.villageConfigs === 'object' ? cfgIn.villageConfigs : {},
+        studentAutoMap: cfgIn?.studentAutoMap && typeof cfgIn.studentAutoMap === 'object' ? cfgIn.studentAutoMap : {},
+        includeTransportInFeeBilling: Boolean(cfgIn?.includeTransportInFeeBilling),
+        updatedAt: getLocalTimestampIST(),
+      };
+      try {
+        fs.writeFileSync(TRANSPORT_AUTO_CONFIG_FILE, JSON.stringify(cleanCfg, null, 2), 'utf-8');
+      } catch {}
+
+      const updateBroadcast = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'transport_auto',
+        action: 'saveTransportAutoConfig',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(updateBroadcast);
+        }
+      }
+
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const gasRes = await forwardToGoogleAppsScript({
+        action: 'saveTransportAutoConfig',
+        config: cleanCfg,
+        appsScriptUrl: targetUrl,
+      });
+
+      return res.json({
+        success: true,
+        sheetSynced: gasRes.ok,
+        sheetError: gasRes.ok ? undefined : gasRes.error,
+        config: cleanCfg,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save transport auto config' });
+    }
+  });
+
+  // Endpoints for Manager Add / Edit / Password Update / Delete Staff Users
+  app.post('/api/users/save', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (staff && !isAdminDesignationServer(staff.designation)) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल अधिकृत Manager/Admin ही स्टाफ जोड़ या पासवर्ड बदल सकते हैं।',
+        });
+      }
+
+      const b = req.body || {};
+      const uIn = b.user && typeof b.user === 'object' ? b.user : b;
+      const isNew = b.isNew === true || uIn.isNew === true;
+      const name = String(uIn.Name || uIn.name || '').trim();
+      const mobile = String(uIn.Mobile_number || uIn.mobile_number || uIn.mobile || '').trim();
+      const username = String(uIn.Username || uIn.username || '').trim();
+      const password = String(uIn.Password || uIn.password || '').trim();
+      const designation = String(uIn.Designation || uIn.designation || 'Teacher').trim();
+      const assignedClass = String(uIn.Assigned_Class || uIn.assigned_class || '').trim();
+      const assignedSubjects = String(uIn.Assigned_Subjects || uIn.assigned_subjects || '').trim();
+      const department = String(uIn.Department || uIn.department || '').trim();
+      let userId = String(uIn.User_ID || uIn.user_id || uIn.userId || '').trim();
+
+      if (!name || (!username && !mobile)) {
+        return res.status(400).json({
+          success: false,
+          error: 'स्टाफ का नाम और यूजरनेम या मोबाइल नंबर आवश्यक है।',
+        });
+      }
+      if (isNew && !password) {
+        return res.status(400).json({
+          success: false,
+          error: 'नए स्टाफ के लिए लॉगिन पासवर्ड डालना ज़रूरी है।',
+        });
+      }
+
+      if (!userId) {
+        userId = `USR-${Date.now().toString().slice(-6)}`;
+      }
+
+      const store = getCustomUsersStore();
+      const storeKey = userId.toLowerCase();
+      const prevEntry =
+        store.users[storeKey] ||
+        Object.values(store.users).find(
+          (cu: any) =>
+            (username && String(cu?.Username || '').trim().toLowerCase() === username.toLowerCase()) ||
+            (userId && String(cu?.User_ID || '').trim().toLowerCase() === userId.toLowerCase())
+        ) ||
+        {};
+
+      const nextRecord = {
+        User_ID: userId,
+        Mobile_number: mobile,
+        Username: username || prevEntry.Username || mobile.replace(/\D/g, '').slice(-10),
+        Password: password || prevEntry.Password || '',
+        Name: name,
+        Designation: designation,
+        Assigned_Class: assignedClass,
+        Assigned_Subjects: assignedSubjects || prevEntry.Assigned_Subjects || '',
+        Department: department,
+        Teacher_Photo: String(uIn.Teacher_Photo || prevEntry.Teacher_Photo || ''),
+        updatedAt: getLocalTimestampIST(),
+      };
+
+      store.users[storeKey] = nextRecord;
+      store.deletedIds = store.deletedIds.filter(
+        (id) =>
+          id.toLowerCase() !== userId.toLowerCase() &&
+          (!nextRecord.Username || id.toLowerCase() !== nextRecord.Username.toLowerCase())
+      );
+      writeCustomUsersStore(store);
+
+      cachedUsersForAuth.fetchedAt = 0;
+      serverSheetCache.delete('users_safe');
+
+      const updateBroadcast = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'users',
+        action: 'saveUser',
+        details: { userId, username: nextRecord.Username, name },
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(updateBroadcast);
+        }
+      }
+
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const gasRes = await forwardToGoogleAppsScript({
+        action: 'saveUser',
+        isNew,
+        user: nextRecord,
+        User_ID: nextRecord.User_ID,
+        Mobile_number: nextRecord.Mobile_number,
+        Username: nextRecord.Username,
+        Password: nextRecord.Password,
+        Name: nextRecord.Name,
+        Designation: nextRecord.Designation,
+        Assigned_Class: nextRecord.Assigned_Class,
+        Assigned_Subjects: nextRecord.Assigned_Subjects,
+        Department: nextRecord.Department,
+        appsScriptUrl: targetUrl,
+      });
+
+      return res.json({
+        success: true,
+        sheetSynced: gasRes.ok,
+        sheetError: gasRes.ok ? undefined : gasRes.error,
+        user: stripSensitiveUserFields(nextRecord),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to save staff user' });
+    }
+  });
+
+  app.post('/api/users/delete', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (staff && !isAdminDesignationServer(staff.designation)) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल अधिकृत Manager/Admin ही स्टाफ रिकॉर्ड हटा सकते हैं।',
+        });
+      }
+
+      const b = req.body || {};
+      const userId = String(b.user_id || b.userId || b.User_ID || '').trim();
+      const username = String(b.username || b.Username || '').trim();
+      if (!userId && !username) {
+        return res.status(400).json({ success: false, error: 'User ID or Username is required' });
+      }
+
+      const store = getCustomUsersStore();
+      if (userId) {
+        delete store.users[userId.toLowerCase()];
+        if (!store.deletedIds.some((d) => d.toLowerCase() === userId.toLowerCase())) {
+          store.deletedIds.push(userId);
+        }
+      }
+      if (username) {
+        if (!store.deletedIds.some((d) => d.toLowerCase() === username.toLowerCase())) {
+          store.deletedIds.push(username);
+        }
+        for (const [k, v] of Object.entries(store.users)) {
+          if (String((v as any)?.Username || '').trim().toLowerCase() === username.toLowerCase()) {
+            delete store.users[k];
+          }
+        }
+      }
+      writeCustomUsersStore(store);
+
+      cachedUsersForAuth.fetchedAt = 0;
+      serverSheetCache.delete('users_safe');
+
+      const updateBroadcast = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'users',
+        action: 'deleteUser',
+        details: { userId, username },
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(updateBroadcast);
+        }
+      }
+
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const gasRes = await forwardToGoogleAppsScript({
+        action: 'deleteUser',
+        user_id: userId,
+        username,
+        appsScriptUrl: targetUrl,
+      });
+
+      return res.json({
+        success: true,
+        sheetSynced: gasRes.ok,
+        sheetError: gasRes.ok ? undefined : gasRes.error,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to delete staff user' });
+    }
   });
 
   // Endpoints for Teacher Performance Tracking, Monthly Leaderboard & Teacher of the Year
@@ -10058,9 +10413,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
               rows = [parsed.configs];
             }
             if (key === 'users_safe') {
-              rows = rows.map(stripSensitiveUserFields);
+              rows = mergeCustomUsersWithBase(rows, false);
             }
-            if (rows.length > 0 || key === 'behavior' || key === 'fee_waivers' || key === 'homework_tracker') {
+            if (rows.length > 0 || key === 'behavior' || key === 'fee_waivers' || key === 'homework_tracker' || key === 'users_safe') {
               const entry: CachedSheetPayload = { fetchedAt: now, rows, source: 'apps_script' };
               serverSheetCache.set(key, entry);
               return entry;
@@ -10087,12 +10442,19 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         let rows = parseGvizJsonPayload(text);
         if (rows.length === 0) continue;
         if (key === 'users_safe') {
-          rows = rows.map(stripSensitiveUserFields);
+          rows = mergeCustomUsersWithBase(rows, false);
         }
         const entry: CachedSheetPayload = { fetchedAt: now, rows, source: 'gviz' };
         serverSheetCache.set(key, entry);
         return entry;
       } catch {}
+    }
+
+    if (key === 'users_safe') {
+      const localOnlyUsers = mergeCustomUsersWithBase([], false);
+      if (localOnlyUsers.length > 0) {
+        return { fetchedAt: now, rows: localOnlyUsers, source: 'apps_script' };
+      }
     }
 
     return cached || null;
@@ -10188,6 +10550,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         'getExamSeatingPlan',
         'getExamSeatingHistory',
         'getFlnProgressData',
+        'getTransportAutoConfig',
       ]);
       if (!allowedActions.has(action)) {
         return res.status(403).json({ success: false, error: 'Action not allowed' });
@@ -10233,14 +10596,15 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
               return obj;
             });
             if (list.length > 0) {
-              cachedUsersForAuth = { fetchedAt: Date.now(), users: list };
-              return list;
+              const mergedList = mergeCustomUsersWithBase(list, true);
+              cachedUsersForAuth = { fetchedAt: Date.now(), users: mergedList };
+              return mergedList;
             }
           }
         }
       }
     } catch {}
-    return cachedUsersForAuth.users;
+    return mergeCustomUsersWithBase(cachedUsersForAuth.users, true);
   }
 
   // Server-verified Parent Login (verifies child match & issues HttpOnly scoped cookie)
@@ -10365,39 +10729,78 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       let gasSecretRejected = false;
       const targetUrl = resolveTargetAppsScriptUrl(req);
 
-      // 1. Primary: Verify directly inside Private Google Apps Script (never transmits passwords!)
+      // 0. Check in-app custom user override / newly added staff / updated password first
       try {
-        const gasRes = await fetch(targetUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'verifyUserLogin',
-            username: query,
-            userId: query,
-            mobile: query,
-            password,
-            portalType,
-            ...(APPS_SCRIPT_SECRET ? { api_secret: APPS_SCRIPT_SECRET } : {}),
-          }),
-          redirect: 'follow',
-          signal: AbortSignal.timeout(10000),
+        const store = getCustomUsersStore();
+        const deletedSet = new Set(store.deletedIds.map((x) => String(x || '').trim().toLowerCase()));
+        const cleanDigits = query.replace(/\D/g, '');
+        const customHit = Object.values(store.users || {}).find((u: any) => {
+          const uName = String(u.Username || '').trim().toLowerCase();
+          const uId = String(u.User_ID || '').trim().toLowerCase();
+          const uFull = String(u.Name || '').trim().toLowerCase();
+          const uMob = String(u.Mobile_number || '').replace(/\D/g, '');
+          return (
+            (uName && uName === query) ||
+            (uId && uId === query) ||
+            (uFull && uFull === query) ||
+            (cleanDigits.length >= 4 &&
+              (uMob === cleanDigits ||
+                uMob.endsWith(cleanDigits) ||
+                (cleanDigits.length >= 10 && uMob.length >= 10 && uMob.slice(-10) === cleanDigits.slice(-10))))
+          );
         });
-        const gasText = await gasRes.text();
-        if (gasText && !gasText.trim().startsWith('<')) {
-          const gasJson = JSON.parse(gasText);
-          if (gasJson?.status === 'success' && gasJson?.verified && gasJson?.user) {
-            matchedUser = gasJson.user;
+        if (customHit) {
+          const cIdL = String(customHit.User_ID || '').trim().toLowerCase();
+          const cUnL = String(customHit.Username || '').trim().toLowerCase();
+          if (deletedSet.has(cIdL) || deletedSet.has(cUnL)) {
+            return res.status(404).json({ success: false, error: 'User not found' });
+          }
+          const customPass = String(customHit.Password || '').trim();
+          if (customPass) {
+            if (customPass !== password) {
+              return res.status(401).json({ success: false, error: 'Invalid credentials' });
+            }
+            matchedUser = customHit;
             verifiedByGas = true;
-          } else if (gasJson?.status === 'error' && (gasJson?.code === 401 || gasJson?.code === 403 || gasJson?.code === 404)) {
-            return res.status(Number(gasJson.code) || 401).json({
-              success: false,
-              error: gasJson.message || 'Invalid credentials',
-            });
-          } else if (gasJson?.status === 'error' && /unauthorized|secret/i.test(String(gasJson?.message || ''))) {
-            gasSecretRejected = true;
           }
         }
       } catch {}
+
+      // 1. Primary: Verify directly inside Private Google Apps Script (never transmits passwords!)
+      if (!verifiedByGas) {
+        try {
+          const gasRes = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'verifyUserLogin',
+              username: query,
+              userId: query,
+              mobile: query,
+              password,
+              portalType,
+              ...(APPS_SCRIPT_SECRET ? { api_secret: APPS_SCRIPT_SECRET } : {}),
+            }),
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000),
+          });
+          const gasText = await gasRes.text();
+          if (gasText && !gasText.trim().startsWith('<')) {
+            const gasJson = JSON.parse(gasText);
+            if (gasJson?.status === 'success' && gasJson?.verified && gasJson?.user) {
+              matchedUser = gasJson.user;
+              verifiedByGas = true;
+            } else if (gasJson?.status === 'error' && (gasJson?.code === 401 || gasJson?.code === 403 || gasJson?.code === 404)) {
+              return res.status(Number(gasJson.code) || 401).json({
+                success: false,
+                error: gasJson.message || 'Invalid credentials',
+              });
+            } else if (gasJson?.status === 'error' && /unauthorized|secret/i.test(String(gasJson?.message || ''))) {
+              gasSecretRejected = true;
+            }
+          }
+        } catch {}
+      }
 
       // 2. Fallback: Server-side Users sheet verification (when old Apps Script lacks verifyUserLogin)
       if (!verifiedByGas) {

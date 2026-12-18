@@ -4,6 +4,7 @@ import {
   normalizeStudentId,
   StudentFeeMetrics,
 } from './feeCalculation';
+import { getParentGreeting, getSchoolConfig } from '../config/schoolConfig';
 
 export interface FamilyMemberFeeSummary {
   student: Student;
@@ -279,11 +280,12 @@ export const buildFamilyWhatsappDueReminder = (
     })
     .join('\n');
 
+  const cfg = getSchoolConfig();
   return (
-    `*E.V.S. PUBLIC SCHOOL — Family Fee Statement*\n` +
+    `*${cfg.schoolName} — Family Fee Statement*\n` +
     `_(${family.members.length} ${family.members.length === 1 ? 'Child' : 'Children'} • Up to ${family.currentMonth})_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `*${getParentGreeting()},*\n\n` +
     `Please find below the updated school fee summary for your family:\n\n` +
     `👨‍👧‍👦 *Parent / Guardian:* ${family.fatherName}\n` +
     `📱 *Mobile:* ${family.displayMobile}\n` +
@@ -298,7 +300,7 @@ export const buildFamilyWhatsappDueReminder = (
     `_(कृपया यदि आपने शुल्क जमा कर दिया है, तो इस संदेश को अनदेखा करें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `_Warm Regards,_\n` +
-    `*Accounts Department — E.V.S. Public School*`
+    `*Accounts Department — ${cfg.schoolDisplayName}*`
   );
 };
 
@@ -335,10 +337,11 @@ export const buildFamilyWhatsappPaymentReceipt = (params: {
     })
     .join('\n');
 
+  const cfg = getSchoolConfig();
   return (
-    `*E.V.S. PUBLIC SCHOOL — Official Combined Fee Receipt*\n` +
+    `*${cfg.schoolName} — Official Combined Fee Receipt*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `*${getParentGreeting()},*\n\n` +
     `Thank you for your fee payment. Please find your official receipt details below:\n\n` +
     `📅 *Date:* ${params.date}\n` +
     `👨‍👧‍👦 *Parent / Guardian:* ${params.family.fatherName} (${params.family.displayMobile})\n` +
@@ -352,6 +355,6 @@ export const buildFamilyWhatsappPaymentReceipt = (params: {
     `_(शुल्क भुगतान के लिए धन्यवाद। कृपया यह रसीद सुरक्षित रखें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `_Warm Regards,_\n` +
-    `*Accounts Department — E.V.S. Public School*`
+    `*Accounts Department — ${cfg.schoolDisplayName}*`
   );
 };

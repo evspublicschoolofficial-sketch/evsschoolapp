@@ -121,6 +121,7 @@ export interface SchoolNotice {
   issuedBy?: string;
   isPinned?: boolean;
   isEmergency?: boolean;
+  expiresAt?: string;
 }
 
 export interface StaffAttendanceRecord {
@@ -308,6 +309,7 @@ export interface HallPassConfig {
   examScheduleLine: string;
   instructionLine: string;
   publishedToParent: boolean;
+  enforceFeeHold?: boolean;
   allowedOverrides: Record<string, HallPassOverride>;
   datesheetArrivalLine?: string;
   datesheetHolidayNote?: string;

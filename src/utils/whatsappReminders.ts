@@ -2,6 +2,7 @@
 import { getAppsScriptUrl } from './busTrackingService';
 import { dualSyncWriteToSheet } from './sheetDirectSync';
 import { getLocalDateYMD } from './localTime';
+import { getParentGreeting, getSchoolConfig } from '../config/schoolConfig';
 
 export interface WhatsappAlertLog {
   id: string;
@@ -169,29 +170,31 @@ export const buildAbsentAlertMessage = (params: {
         ? `and kindly ensure timely preparation and attendance for the upcoming paper.`
         : `and kindly ensure timely attendance for all remaining examinations as per the Date Sheet.`;
 
+    const cfg = getSchoolConfig();
     return (
-      `*E.V.S. PUBLIC SCHOOL — Examination Absence Notice*\n` +
+      `*${cfg.schoolName} — Examination Absence Notice*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `*${getParentGreeting()},*\n\n` +
       `Please be informed that your ward *${studentName}*${rollText} was marked *Absent* during today's examination${examText} on *${dateStr}*.${todayPaperLine}${nextPaperLine}${remarkLine}\n\n` +
       `⚠️ *Important:* Absence during examinations directly affects academic assessment. If there is an urgent reason, kindly inform the School Office / Exam Coordinator immediately ${followUpLine}\n\n` +
       `_(परीक्षा में अनुपस्थिति से बच्चे के परिणाम पर प्रभाव पड़ सकता है। किसी विशेष कारण की सूचना कृपया तुरंत विद्यालय कार्यालय को दें।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `_Warm Regards,_\n` +
-      `*Examination Department — E.V.S. Public School*`
+      `*Examination Department — ${cfg.schoolDisplayName}*`
     );
   }
 
+  const cfg = getSchoolConfig();
   return (
-    `*E.V.S. PUBLIC SCHOOL — Daily Attendance Notice*\n` +
+    `*${cfg.schoolName} — Daily Attendance Notice*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `*${getParentGreeting()},*\n\n` +
     `Please be informed that your ward *${studentName}*${rollText} has been marked *Absent* today (*${dateStr}*).${remarkLine}\n\n` +
     `Regular attendance is essential for steady academic progress. Kindly inform the School Office in case of any urgent reason or leave, and help your child revise today's classwork and homework at home.\n\n` +
     `_(बच्चे की नियमित उपस्थिति पढ़ाई के लिए अत्यंत आवश्यक है। किसी कारणवश अनुपस्थिति होने पर कृपया विद्यालय को अवश्य सूचित करें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `_Warm Regards,_\n` +
-    `*Administration Office — E.V.S. Public School*`
+    `*Administration Office — ${cfg.schoolDisplayName}*`
   );
 };
 
@@ -207,10 +210,11 @@ export const buildFeeDueReminderMessage = (params: {
   const fatherLine = fatherName ? ` (Father: Mr. ${fatherName})` : '';
   const idLine = studentId ? `\n🆔 *Student ID:* ${studentId}` : '';
 
+  const cfg = getSchoolConfig();
   return (
-    `*E.V.S. PUBLIC SCHOOL — Fee Due Reminder*\n` +
+    `*${cfg.schoolName} — Fee Due Reminder*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `*${getParentGreeting()},*\n\n` +
     `This is a gentle and polite reminder regarding the pending school fee for your ward:\n\n` +
     `👤 *Student:* *${studentName}*${fatherLine}${idLine}\n` +
     `⚠️ *Total Pending Due:* *₹${formattedAmt}*\n\n` +
@@ -218,7 +222,7 @@ export const buildFeeDueReminderMessage = (params: {
     `_(कृपया यदि आपने हाल ही में शुल्क जमा कर दिया है, तो इस संदेश को अनदेखा करें। किसी भी सहायता के लिए कार्यालय से संपर्क करें।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `_Warm Regards,_\n` +
-    `*Accounts Department — E.V.S. Public School*`
+    `*Accounts Department — ${cfg.schoolDisplayName}*`
   );
 };
 
@@ -251,10 +255,11 @@ export const buildFeePromiseReminderMessage = (params: {
     return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : promisedDate;
   })();
 
+  const cfg = getSchoolConfig();
   return (
-    `*E.V.S. PUBLIC SCHOOL — Fee Commitment Reminder*\n` +
+    `*${cfg.schoolName} — Fee Commitment Reminder*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `*Assalamualaikum, Respected Parent,*\n\n` +
+    `*${getParentGreeting()},*\n\n` +
     `This is a polite reminder regarding your committed fee payment date for your ward:\n\n` +
     `👤 *Student:* *${studentName}*${fatherLine}${idLine}\n` +
     `📅 *Committed Date:* *${formattedDate}* ${isOverdue ? '_(Overdue)_' : '_(Due Today)_'}\n` +
@@ -264,7 +269,7 @@ export const buildFeePromiseReminderMessage = (params: {
     `_(यदि आपने भुगतान कर दिया है, तो कृपया इस संदेश को अनदेखा करें। सहयोग के लिए धन्यवाद।)_\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `_Warm Regards,_\n` +
-    `*Accounts Department — E.V.S. Public School*`
+    `*Accounts Department — ${cfg.schoolDisplayName}*`
   );
 };
 
@@ -286,7 +291,7 @@ export const buildTeacherTaskWhatsappMessage = (params: {
       : '';
 
   return (
-    `*E.V.S. PUBLIC SCHOOL — स्टाफ कार्य स्मरण (Reminder)*\n` +
+    `*${getSchoolConfig().schoolName} — स्टाफ कार्य स्मरण (Reminder)*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `आदरणीय *${teacherName}*,\n\n` +
     `${
@@ -300,7 +305,7 @@ export const buildTeacherTaskWhatsappMessage = (params: {
     revLine +
     `\nकृपया *Teacher Portal* खोलकर इसे आज ही पूरा करके *Submit* करें ताकि स्कूल का रिकॉर्ड व टाइमटेबल समय पर पूरा हो सके।\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `_${senderName || 'प्रबंधक'} — ई.वी.एस. पब्लिक स्कूल_`
+    `_${senderName || 'प्रबंधक'} — ${getSchoolConfig().schoolDisplayName}_`
   );
 };
 
@@ -316,7 +321,7 @@ export const buildStaffGroupPendingWhatsappMessage = (params: {
     .join('\n');
 
   return (
-    `*E.V.S. PUBLIC SCHOOL — आवश्यक स्टाफ सूचना*\n` +
+    `*${getSchoolConfig().schoolName.toUpperCase()} — आवश्यक स्टाफ सूचना*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
     `सभी आदरणीय शिक्षक एवं स्टाफ ध्यान दें:\n\n` +
     `📌 *लंबित कार्य:* *${taskTitle}*\n` +
@@ -325,7 +330,7 @@ export const buildStaffGroupPendingWhatsappMessage = (params: {
     `${listLines}\n\n` +
     `कृपया *Teacher Portal* में लॉगिन करके इसे तुरंत पूरा कर दें।\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `_${senderName || 'प्रबंधक'} — ई.वी.एस. पब्लिक स्कूल_`
+    `_${senderName || 'प्रबंधक'} — ${getSchoolConfig().schoolDisplayName}_`
   );
 };
 

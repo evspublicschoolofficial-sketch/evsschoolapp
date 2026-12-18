@@ -115,6 +115,7 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
   const totalPendingCount = pendingMarks.length + pendingMetaList.length;
 
   const [hasManuallySwitchedTab, setHasManuallySwitchedTab] = useState(false);
+  const [showAccessRulesDrawer, setShowAccessRulesDrawer] = useState(false);
 
   const [activeSubTab, setActiveSubTab] = useState<
     | 'pending_approvals'
@@ -518,6 +519,9 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
   const [customSubject, setCustomSubject] = useState<string>('');
   const [maxMarksInput, setMaxMarksInput] = useState<string>(String(DEFAULT_MAX_MARKS_BY_TERM.Quarterly));
   const [savingMarks, setSavingMarks] = useState(false);
+  const [showCsvMarksImport, setShowCsvMarksImport] = useState(false);
+  const [csvMarksPaste, setCsvMarksPaste] = useState('');
+  const csvMarksFileRef = useRef<HTMLInputElement | null>(null);
 
   const subjectAccessForClass = useMemo(() => {
     const base = marksAccessPlan.getSubjectsForClass(selectedClass);
@@ -674,6 +678,154 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
       }
       return next;
     });
+  };
+
+  const handleDownloadSampleMarksCsv = () => {
+    const header = 'Roll_Number,Student_ID,Student_Name,Marks_Obtained\n';
+    const rows = batchEntryStudents
+      .map((st) => {
+        const sid = String(st.Student_ID || '').trim();
+        const cur = marksDraft[sid];
+        const existingVal = cur?.absent ? 'AB' : cur?.obtained || '';
+        const safeName = String(st.Student_Name || '').replace(/"/g, '""');
+        return `${String(st.Roll_Number || '').trim()},"${sid}","${safeName}",${existingVal}`;
+      })
+      .join('\n');
+    const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeCls = String(selectedClass || 'Class').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeSub = String(effectiveSubject || 'Subject').replace(/[^a-zA-Z0-9_-]/g, '_');
+    a.download = `Marks_${safeCls}_${examTerm}_${safeSub}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleApplyCsvMarksPaste = (rawInput?: string) => {
+    const text = (rawInput !== undefined ? rawInput : csvMarksPaste).trim();
+    if (!text) {
+      setStatusBanner({
+        type: 'warning',
+        text: 'कृपया पहले CSV फाइल अपलोड करें या रोल नंबर / ID और अंक पेस्ट करें।',
+      });
+      return;
+    }
+
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    // Build fast lookup maps for students in the selected class
+    const byId = new Map<string, Student>();
+    const byRoll = new Map<string, Student>();
+    const byName = new Map<string, Student>();
+    batchEntryStudents.forEach((st) => {
+      const sid = String(st.Student_ID || '').trim().toLowerCase();
+      const roll = String(st.Roll_Number || '').trim().toLowerCase();
+      const name = String(st.Student_Name || '').trim().toLowerCase();
+      if (sid) byId.set(sid, st);
+      if (roll && !byRoll.has(roll)) byRoll.set(roll, st);
+      if (name && !byName.has(name)) byName.set(name, st);
+    });
+
+    const parseCells = (line: string): string[] => {
+      const sep = line.includes('\t') ? '\t' : line.includes(';') ? ';' : line.includes('|') ? '|' : ',';
+      return line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+    };
+
+    let matchedCount = 0;
+    let skippedCount = 0;
+    const nextDraft: Record<string, DraftRowState> = { ...marksDraft };
+
+    lines.forEach((line, idx) => {
+      const cells = parseCells(line).filter((c, i) => !(i === 0 && c === '') || cellsLengthCheck(line));
+      function cellsLengthCheck(l: string) {
+        return l.length > 0;
+      }
+      if (cells.length < 2) {
+        skippedCount++;
+        return;
+      }
+      // Skip header row
+      if (
+        idx === 0 &&
+        /roll|student_id|student id|name|marks/i.test(cells.join(' ')) &&
+        !/^\d+(\.\d+)?$/.test(cells[cells.length - 1]) &&
+        !/^(ab|abs|absent)$/i.test(cells[cells.length - 1])
+      ) {
+        return;
+      }
+
+      // Support 2-column (ID/Roll/Name, Marks) or 3-4 column (Roll, ID, Name, Marks)
+      const lastCell = cells[cells.length - 1].trim();
+      let matchedStudent: Student | undefined;
+      for (let i = 0; i < cells.length - 1; i++) {
+        const key = cells[i].trim().toLowerCase();
+        if (!key) continue;
+        matchedStudent = byId.get(key) || byRoll.get(key) || byName.get(key);
+        if (matchedStudent) break;
+      }
+      if (!matchedStudent) {
+        skippedCount++;
+        return;
+      }
+
+      const sid = String(matchedStudent.Student_ID || '').trim();
+      if (!sid) {
+        skippedCount++;
+        return;
+      }
+
+      const cur = nextDraft[sid] || { obtained: '', absent: false, remarks: '' };
+      if (/^(ab|a|abs|absent|अनुपस्थित)$/i.test(lastCell)) {
+        nextDraft[sid] = {
+          obtained: '',
+          absent: true,
+          remarks: isAutoGeneratedRemark(cur.remarks)
+            ? generateAutoPerformanceRemark({ obtained: 0, maxMarks, isAbsent: true })
+            : cur.remarks,
+        };
+        dirtyStudentIdsRef.current.add(sid);
+        matchedCount++;
+        return;
+      }
+
+      const cleanedNum = lastCell.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+      if (!cleanedNum || Number.isNaN(parseFloat(cleanedNum))) {
+        skippedCount++;
+        return;
+      }
+
+      nextDraft[sid] = {
+        obtained: cleanedNum,
+        absent: false,
+        remarks: isAutoGeneratedRemark(cur.remarks)
+          ? generateAutoPerformanceRemark({ obtained: cleanedNum, maxMarks, isAbsent: false })
+          : cur.remarks,
+      };
+      dirtyStudentIdsRef.current.add(sid);
+      matchedCount++;
+    });
+
+    if (matchedCount > 0) {
+      setMarksDraft(nextDraft);
+      persistLocalDraft(nextDraft);
+      setShowCsvMarksImport(false);
+      setCsvMarksPaste('');
+      setStatusBanner({
+        type: 'success',
+        text: `✅ CSV / Excel से ${matchedCount} छात्रों के अंक सीधे भर दिए गए!${
+          skippedCount > 0 ? ` (${skippedCount} पंक्तियां मेल नहीं खाईं)` : ''
+        } अब "सेव करें" बटन दबाएं।`,
+      });
+    } else {
+      setStatusBanner({
+        type: 'warning',
+        text: 'कोई छात्र रोल नंबर / Student ID से मेल नहीं खाया। उदाहरण: 1, 38 या टेम्प्लेट CSV डाउनलोड करके भरें।',
+      });
+    }
   };
 
   useEffect(() => {
@@ -1619,134 +1771,164 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
           </div>
         </div>
 
-        {/* MANAGER ONLY: Permission Control Panel (Teacher PTM View, Parent View, & Subject-Teacher Marks Mode) */}
+        {/* MANAGER ONLY: Collapsible Permission Control Drawer Trigger */}
         {isManager && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              disabled={updatingAccess}
-              onClick={() => handleToggleAccessConfig('allowTeacherPtmView')}
-              className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60 ${
-                accessConfig.allowTeacherPtmView
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
+          <div className="pt-2 border-t border-slate-100 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAccessRulesDrawer((prev) => !prev)}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+                  showAccessRulesDrawer
+                    ? 'bg-indigo-900 text-white border-indigo-900'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                }`}
+              >
+                <i className="fa-solid fa-sliders" aria-hidden="true"></i>
+                <span>एक्सेस व मार्क्स नियम</span>
                 <span
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                    showAccessRulesDrawer ? 'bg-white/15 text-amber-200' : 'bg-white text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  PTM: {accessConfig.allowTeacherPtmView ? 'ON' : 'LOCK'} · पेरेंट: {accessConfig.allowParentView ? 'LIVE' : 'HIDE'}
+                </span>
+                <i className={`fa-solid ${showAccessRulesDrawer ? 'fa-chevron-up' : 'fa-chevron-down'} text-[10px]`} aria-hidden="true"></i>
+              </button>
+              <span className="text-[11px] font-semibold text-slate-500">
+                मोड: {accessConfig.marksEntryMode === 'strict_subject' ? 'Strict Subject-Only' : 'Hybrid (Class + Subject)'}
+              </span>
+            </div>
+
+            {showAccessRulesDrawer && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 animate-fadeIn">
+                <button
+                  type="button"
+                  disabled={updatingAccess}
+                  onClick={() => handleToggleAccessConfig('allowTeacherPtmView')}
+                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60 ${
                     accessConfig.allowTeacherPtmView
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-200 text-slate-600'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
                   }`}
                 >
-                  <i className={`fa-solid ${accessConfig.allowTeacherPtmView ? 'fa-eye' : 'fa-lock'}`}></i>
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-black truncate">
-                    टीचर PTM मार्कशीट व्यू अनुमति
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                        accessConfig.allowTeacherPtmView
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <i className={`fa-solid ${accessConfig.allowTeacherPtmView ? 'fa-eye' : 'fa-lock'}`}></i>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black truncate">
+                        टीचर PTM मार्कशीट व्यू अनुमति
+                      </div>
+                      <div className="text-[10px] text-slate-600 truncate">
+                        {accessConfig.allowTeacherPtmView
+                          ? 'चालू: टीचर PTM में पेरेंट्स को View-Only दिखा सकते हैं (No Print/Screenshot)'
+                          : 'बंद: टीचर मार्कशीट नहीं देख सकते, केवल नंबर दर्ज कर सकते हैं'}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-600 truncate">
-                    {accessConfig.allowTeacherPtmView
-                      ? 'चालू: टीचर PTM में पेरेंट्स को View-Only दिखा सकते हैं (No Print/Screenshot)'
-                      : 'बंद: टीचर मार्कशीट नहीं देख सकते, केवल नंबर दर्ज कर सकते हैं'}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
-                  accessConfig.allowTeacherPtmView
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-300 text-slate-800'
-                }`}
-              >
-                {accessConfig.allowTeacherPtmView ? 'ON' : 'LOCKED'}
-              </span>
-            </button>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                      accessConfig.allowTeacherPtmView
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-300 text-slate-800'
+                    }`}
+                  >
+                    {accessConfig.allowTeacherPtmView ? 'ON' : 'LOCKED'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              disabled={updatingAccess}
-              onClick={() => handleToggleAccessConfig('allowParentView')}
-              className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60 ${
-                accessConfig.allowParentView
-                  ? 'bg-blue-50 border-blue-300 text-blue-950'
-                  : 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100/70'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                <button
+                  type="button"
+                  disabled={updatingAccess}
+                  onClick={() => handleToggleAccessConfig('allowParentView')}
+                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60 ${
                     accessConfig.allowParentView
-                      ? 'bg-blue-700 text-white'
-                      : 'bg-amber-500 text-slate-950'
+                      ? 'bg-blue-50 border-blue-300 text-blue-950'
+                      : 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100/70'
                   }`}
                 >
-                  <i className={`fa-solid ${accessConfig.allowParentView ? 'fa-users' : 'fa-user-lock'}`}></i>
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-black truncate">
-                    बच्चों / पेरेंट पोर्टल पर रिपोर्ट कार्ड दिखाएँ
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                        accessConfig.allowParentView
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-amber-500 text-slate-950'
+                      }`}
+                    >
+                      <i className={`fa-solid ${accessConfig.allowParentView ? 'fa-users' : 'fa-user-lock'}`}></i>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black truncate">
+                        बच्चों / पेरेंट पोर्टल पर रिपोर्ट कार्ड दिखाएँ
+                      </div>
+                      <div className="text-[10px] text-slate-600 truncate">
+                        {accessConfig.allowParentView
+                          ? 'LIVE: अभिभावक अपने बच्चों का View-Only रिपोर्ट कार्ड देख सकते हैं'
+                          : 'बंद: जब आप चाहें तभी ऑन करें — अभी पेरेंट्स को परिणाम नहीं दिखेगा'}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-600 truncate">
-                    {accessConfig.allowParentView
-                      ? 'LIVE: अभिभावक अपने बच्चों का View-Only रिपोर्ट कार्ड देख सकते हैं'
-                      : 'बंद: जब आप चाहें तभी ऑन करें — अभी पेरेंट्स को परिणाम नहीं दिखेगा'}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
-                  accessConfig.allowParentView
-                    ? 'bg-blue-700 text-white'
-                    : 'bg-amber-500 text-slate-950'
-                }`}
-              >
-                {accessConfig.allowParentView ? 'LIVE' : 'HIDDEN'}
-              </span>
-            </button>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                      accessConfig.allowParentView
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-amber-500 text-slate-950'
+                    }`}
+                  >
+                    {accessConfig.allowParentView ? 'LIVE' : 'HIDDEN'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              disabled={updatingAccess}
-              onClick={() => handleToggleAccessConfig('marksEntryMode')}
-              className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60 ${
-                accessConfig.marksEntryMode === 'strict_subject'
-                  ? 'bg-indigo-50 border-indigo-300 text-indigo-950'
-                  : 'bg-teal-50 border-teal-300 text-teal-950'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                <button
+                  type="button"
+                  disabled={updatingAccess}
+                  onClick={() => handleToggleAccessConfig('marksEntryMode')}
+                  className={`p-3 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer disabled:opacity-60 ${
                     accessConfig.marksEntryMode === 'strict_subject'
-                      ? 'bg-indigo-700 text-white'
-                      : 'bg-teal-600 text-white'
+                      ? 'bg-indigo-50 border-indigo-300 text-indigo-950'
+                      : 'bg-teal-50 border-teal-300 text-teal-950'
                   }`}
                 >
-                  <i className="fa-solid fa-chalkboard-user"></i>
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-black truncate">
-                    टीचर मार्क्स एंट्री नियम
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                        accessConfig.marksEntryMode === 'strict_subject'
+                          ? 'bg-indigo-700 text-white'
+                          : 'bg-teal-600 text-white'
+                      }`}
+                    >
+                      <i className="fa-solid fa-chalkboard-user"></i>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black truncate">
+                        टीचर मार्क्स एंट्री नियम
+                      </div>
+                      <div className="text-[10px] text-slate-600 truncate">
+                        {accessConfig.marksEntryMode === 'strict_subject'
+                          ? 'Strict Subject-Only: केवल अपने विषय के ही अंक भरें'
+                          : 'Hybrid: Class Teacher सभी विषय + Subject Teacher अपना विषय'}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-600 truncate">
-                    {accessConfig.marksEntryMode === 'strict_subject'
-                      ? 'Strict Subject-Only: केवल अपने विषय के ही अंक भरें'
-                      : 'Hybrid: Class Teacher सभी विषय + Subject Teacher अपना विषय'}
-                  </div>
-                </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                      accessConfig.marksEntryMode === 'strict_subject'
+                        ? 'bg-indigo-700 text-white'
+                        : 'bg-teal-700 text-white'
+                    }`}
+                  >
+                    {accessConfig.marksEntryMode === 'strict_subject' ? 'SUBJECT ONLY' : 'HYBRID'}
+                  </span>
+                </button>
               </div>
-              <span
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
-                  accessConfig.marksEntryMode === 'strict_subject'
-                    ? 'bg-indigo-700 text-white'
-                    : 'bg-teal-700 text-white'
-                }`}
-              >
-                {accessConfig.marksEntryMode === 'strict_subject' ? 'SUBJECT ONLY' : 'HYBRID'}
-              </span>
-            </button>
+            )}
           </div>
         )}
 
@@ -1830,32 +2012,18 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                 type="button"
                 onClick={() => {
                   setHasManuallySwitchedTab(true);
-                  setActiveSubTab('class_report');
+                  if (activeSubTab !== 'class_report' && activeSubTab !== 'student_intelligence') {
+                    setActiveSubTab('class_report');
+                  }
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                  activeSubTab === 'class_report'
+                  activeSubTab === 'class_report' || activeSubTab === 'student_intelligence'
                     ? 'bg-sky-700 text-white shadow-xs'
                     : 'bg-sky-50 text-sky-900 border border-sky-200 hover:bg-sky-100'
                 }`}
               >
                 <i className="fa-solid fa-chart-column"></i>
-                <span>Class Performance Report</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setHasManuallySwitchedTab(true);
-                  setActiveSubTab('student_intelligence');
-                }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                  activeSubTab === 'student_intelligence'
-                    ? 'bg-rose-700 text-white shadow-xs'
-                    : 'bg-rose-50 text-rose-900 border border-rose-200 hover:bg-rose-100'
-                }`}
-              >
-                <i className="fa-solid fa-bullseye"></i>
-                <span>Weak / Good / Strong Analyzer</span>
+                <span>📊 रिपोर्ट व कमज़ोर/स्ट्रॉन्ग विश्लेषण</span>
               </button>
             </>
           ) : (
@@ -1880,32 +2048,18 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                 type="button"
                 onClick={() => {
                   setHasManuallySwitchedTab(true);
-                  setActiveSubTab('class_report');
+                  if (activeSubTab !== 'class_report' && activeSubTab !== 'student_intelligence') {
+                    setActiveSubTab('class_report');
+                  }
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                  activeSubTab === 'class_report'
+                  activeSubTab === 'class_report' || activeSubTab === 'student_intelligence'
                     ? 'bg-sky-700 text-white shadow-xs'
                     : 'bg-sky-50 text-sky-900 border border-sky-200 hover:bg-sky-100'
                 }`}
               >
                 <i className="fa-solid fa-chart-column"></i>
-                <span>Class Performance Report</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setHasManuallySwitchedTab(true);
-                  setActiveSubTab('student_intelligence');
-                }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                  activeSubTab === 'student_intelligence'
-                    ? 'bg-rose-700 text-white shadow-xs'
-                    : 'bg-rose-50 text-rose-900 border border-rose-200 hover:bg-rose-100'
-                }`}
-              >
-                <i className="fa-solid fa-bullseye"></i>
-                <span>Weak / Good / Strong Analyzer</span>
+                <span>📊 रिपोर्ट व कमज़ोर/स्ट्रॉन्ग विश्लेषण</span>
               </button>
 
               <button
@@ -3227,6 +3381,19 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
+                  onClick={() => setShowCsvMarksImport((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer flex items-center gap-1 whitespace-nowrap border transition-all ${
+                    showCsvMarksImport
+                      ? 'bg-amber-500 text-slate-950 border-amber-600'
+                      : 'bg-white hover:bg-amber-50 text-amber-900 border-amber-300'
+                  }`}
+                  title="Excel या CSV फाइल से एक साथ पूरी कक्षा के अंक भरें"
+                >
+                  <i className="fa-solid fa-file-csv"></i>
+                  <span>📥 CSV / Excel मार्क्स भरें</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleAutoFillAllRemarks}
                   className="px-2.5 py-1 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white text-[10px] font-black cursor-pointer flex items-center gap-1 whitespace-nowrap"
                   title="अंकों के प्रतिशत के अनुसार सभी छात्रों का रिमार्क स्वतः भरें"
@@ -3251,6 +3418,81 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                 )}
               </div>
             </div>
+
+            {showCsvMarksImport && (
+              <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-300 space-y-2.5 animate-fadeIn">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black text-amber-950">
+                      📥 Excel / CSV से एक साथ पूरी कक्षा के अंक भरें ({effectiveSubject} • /{maxMarks})
+                    </h4>
+                    <p className="text-[11px] text-amber-900">
+                      हर लाइन में <b>Roll No / Student ID</b> और <b>अंक (या AB)</b> कॉमा/टैब से अलग लिखें — जैसे: <code>1, 38</code> या <code>2, AB</code>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleDownloadSampleMarksCsv}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-amber-300 text-[11px] font-black text-slate-800 cursor-pointer flex items-center gap-1"
+                    >
+                      <i className="fa-solid fa-download text-indigo-700"></i>
+                      <span>कक्षा CSV टेम्प्लेट डाउनलोड</span>
+                    </button>
+                    <input
+                      ref={csvMarksFileRef}
+                      type="file"
+                      accept=".csv,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const content = String(reader.result || '');
+                          setCsvMarksPaste(content);
+                          handleApplyCsvMarksPaste(content);
+                        };
+                        reader.readAsText(file);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => csvMarksFileRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white text-[11px] font-black cursor-pointer flex items-center gap-1"
+                    >
+                      <i className="fa-solid fa-upload"></i>
+                      <span>CSV फाइल चुनें</span>
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  rows={4}
+                  value={csvMarksPaste}
+                  onChange={(e) => setCsvMarksPaste(e.target.value)}
+                  placeholder={`उदाहरण (Excel से कॉपी-पेस्ट भी कर सकते हैं):\n1, 37\n2, AB\n3, 39.5`}
+                  className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs font-mono outline-none focus:border-indigo-700"
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCsvMarksImport(false)}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    बंद करें
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyCsvMarksPaste()}
+                    className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer flex items-center gap-1.5"
+                  >
+                    <i className="fa-solid fa-check"></i>
+                    <span>तालिका में अंक भरें</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs min-w-[640px]">
@@ -3303,28 +3545,42 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
                                 : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                             }`}
                           >
-                            {rowState.absent ? 'Absent' : 'Present'}
+                            {rowState.absent ? 'AB (अनुपस्थित)' : '✓ Present'}
                           </button>
                         </td>
                         <td className="py-2 px-3 text-center">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            disabled={rowState.absent}
-                            value={rowState.absent ? '' : rowState.obtained}
-                            onChange={(e) => {
-                              const cleaned = e.target.value
-                                .replace(/[^0-9.]/g, '')
-                                .replace(/(\..*)\./g, '$1');
-                              updateStudentDraftRow(sid, { obtained: cleaned });
-                            }}
-                            placeholder={rowState.absent ? 'AB' : `0 - ${maxMarks}`}
-                            className={`w-24 px-2.5 py-1.5 rounded-lg border text-center font-black text-slate-900 disabled:bg-slate-100 outline-none ${
-                              isOverMax
-                                ? 'border-rose-500 bg-rose-50 focus:border-rose-600'
-                                : 'border-slate-300 focus:border-indigo-700'
-                            }`}
-                          />
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              disabled={rowState.absent}
+                              value={rowState.absent ? '' : rowState.obtained}
+                              onChange={(e) => {
+                                const cleaned = e.target.value
+                                  .replace(/[^0-9.]/g, '')
+                                  .replace(/(\..*)\./g, '$1');
+                                updateStudentDraftRow(sid, { obtained: cleaned });
+                              }}
+                              placeholder={rowState.absent ? 'AB' : `0 - ${maxMarks}`}
+                              className={`w-20 px-2 py-1.5 rounded-lg border text-center font-black text-slate-900 disabled:bg-rose-50 disabled:text-rose-700 outline-none ${
+                                isOverMax
+                                  ? 'border-rose-500 bg-rose-50 focus:border-rose-600'
+                                  : 'border-slate-300 focus:border-indigo-700'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateStudentDraftRow(sid, { absent: !rowState.absent })}
+                              title="1-टैप अनुपस्थित (AB) बदलें"
+                              className={`px-1.5 py-1.5 rounded-lg text-[10px] font-black border cursor-pointer transition-colors ${
+                                rowState.absent
+                                  ? 'bg-rose-600 text-white border-rose-700'
+                                  : 'bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border-slate-300'
+                              }`}
+                            >
+                              AB
+                            </button>
+                          </div>
                           {isOverMax && (
                             <div className="text-[9px] font-bold text-rose-600 mt-0.5">अधिकतम {maxMarks} से अधिक!</div>
                           )}
@@ -3523,6 +3779,42 @@ export const ReportCardManagerView: React.FC<ReportCardManagerViewProps> = ({
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* UNIFIED 2-IN-1 ANALYTICS SWITCHER (OPTION A: Class Report + Weak/Good/Strong Sorting) */}
+      {(activeSubTab === 'class_report' || activeSubTab === 'student_intelligence') && (
+        <div className="no-print bg-white border border-slate-200 rounded-2xl p-2 shadow-xs flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setHasManuallySwitchedTab(true);
+              setActiveSubTab('class_report');
+            }}
+            className={`flex-1 min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              activeSubTab === 'class_report'
+                ? 'bg-sky-700 text-white shadow-sm'
+                : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <i className="fa-solid fa-chart-column" aria-hidden="true"></i>
+            <span>🏫 क्लास रिपोर्ट (A4 प्रिंट व औसत ग्राफ़)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHasManuallySwitchedTab(true);
+              setActiveSubTab('student_intelligence');
+            }}
+            className={`flex-1 min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              activeSubTab === 'student_intelligence'
+                ? 'bg-rose-700 text-white shadow-sm'
+                : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <i className="fa-solid fa-bullseye" aria-hidden="true"></i>
+            <span>🎯 कमज़ोर / सामान्य / स्ट्रॉन्ग छात्र (Sorting व Filter)</span>
+          </button>
         </div>
       )}
 

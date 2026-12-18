@@ -149,6 +149,8 @@ const OfficialFeeReceiptModal = lazyWithRetry(() => import('./components/Officia
 const AttendanceCalendarModal = lazyWithRetry(() => import('./components/AttendanceCalendarModal').then((m) => ({ default: m.AttendanceCalendarModal })));
 const AddFeeModal = lazyWithRetry(() => import('./components/AddFeeModal').then((m) => ({ default: m.AddFeeModal })));
 const AddStudentModal = lazyWithRetry(() => import('./components/AddStudentModal').then((m) => ({ default: m.AddStudentModal })));
+const BulkCsvStudentImportModal = lazyWithRetry(() => import('./components/StudentBatchToolsModal').then((m) => ({ default: m.BulkCsvStudentImportModal })));
+const BatchStudentIdCardPrintModal = lazyWithRetry(() => import('./components/StudentBatchToolsModal').then((m) => ({ default: m.BatchStudentIdCardPrintModal })));
 const StudentBehaviorModal = lazyWithRetry(() => import('./components/StudentBehaviorModal').then((m) => ({ default: m.StudentBehaviorModal })));
 const SchoolQRCodeModal = lazyWithRetry(() => import('./components/SchoolQRCodeModal').then((m) => ({ default: m.SchoolQRCodeModal })));
 const ManagerOverviewModals = lazyWithRetry(() => import('./components/ManagerOverviewModals').then((m) => ({ default: m.ManagerOverviewModals })));
@@ -172,6 +174,9 @@ const ManagerTeacherAssignmentsView = lazyWithRetry(() => import('./components/M
 const FeeRecoveryWorkspace = lazyWithRetry(() => import('./components/FeeRecoveryWorkspace').then((m) => ({ default: m.FeeRecoveryWorkspace })));
 const StudentProgressFLNView = lazyWithRetry(() => import('./components/StudentProgressFLNView').then((m) => ({ default: m.StudentProgressFLNView })));
 const SchoolProfileSettingsModal = lazyWithRetry(() => import('./components/SchoolProfileSettingsModal').then((m) => ({ default: m.SchoolProfileSettingsModal })));
+const SchoolSettingsHubModal = lazyWithRetry(() => import('./components/SchoolSettingsHubModal').then((m) => ({ default: m.SchoolSettingsHubModal })));
+const SchoolShiftSettingsModal = lazyWithRetry(() => import('./components/SchoolShiftSettingsModal').then((m) => ({ default: m.SchoolShiftSettingsModal })));
+const SchoolLocationModal = lazyWithRetry(() => import('./components/SchoolLocationModal').then((m) => ({ default: m.SchoolLocationModal })));
 const ParentGatePassView = lazyWithRetry(() => import('./components/ParentGatePassView').then((m) => ({ default: m.ParentGatePassView })));
 const StaffGatePassManager = lazyWithRetry(() => import('./components/StaffGatePassManager').then((m) => ({ default: m.StaffGatePassManager })));
 import type { GatePassConfig, GatePassRecord } from './types/gatePass';
@@ -184,6 +189,7 @@ import {
 import {
   applyDocumentBranding,
   getCampusQrPrefix,
+  getParentGreeting,
   getSchoolConfig,
   getScopedStorageKey,
   isCleanTemplateMode,
@@ -2048,8 +2054,37 @@ export default function App() {
   const [guardUser, setGuardUser] = useState<SchoolUser | null>(initialSession.guardUser);
   const [guardLoginInput, setGuardLoginInput] = useState<string>('');
   const [guardPasswordInput, setGuardPasswordInput] = useState<string>('');
+  const [showGuardPassword, setShowGuardPassword] = useState<boolean>(false);
   const [guardLoginError, setGuardLoginError] = useState<string | null>(null);
   const [guardLoginSubmitting, setGuardLoginSubmitting] = useState<boolean>(false);
+
+  // Staff Directory CRUD & Compact Drawer States
+  const [editingStaffAccessUserId, setEditingStaffAccessUserId] = useState<string | null>(null);
+  const [staffFormModalOpen, setStaffFormModalOpen] = useState<boolean>(false);
+  const [staffFormMode, setStaffFormMode] = useState<'add' | 'edit'>('add');
+  const [staffFormState, setStaffFormState] = useState<{
+    User_ID: string;
+    Name: string;
+    Username: string;
+    Mobile_number: string;
+    Designation: string;
+    Password: string;
+    Assigned_Class: string;
+    Department: string;
+  }>({
+    User_ID: '',
+    Name: '',
+    Username: '',
+    Mobile_number: '',
+    Designation: 'Teacher',
+    Password: '',
+    Assigned_Class: '',
+    Department: '',
+  });
+  const [staffFormSaving, setStaffFormSaving] = useState<boolean>(false);
+  const [staffFormError, setStaffFormError] = useState<string | null>(null);
+  const [showStaffFormPassword, setShowStaffFormPassword] = useState<boolean>(false);
+  const [confirmDeleteStaffUser, setConfirmDeleteStaffUser] = useState<SchoolUser | null>(null);
 
   const [driverMagicBusId, setDriverMagicBusId] = useState<string | undefined>(() => {
     try {
@@ -2338,6 +2373,8 @@ export default function App() {
 
   // Add Student Modal State (Manager Portal: नया छात्र जोड़ें / संपादित करें)
   const [addStudentModalOpen, setAddStudentModalOpen] = useState<boolean>(false);
+  const [bulkCsvImportModalOpen, setBulkCsvImportModalOpen] = useState<boolean>(false);
+  const [batchIdCardPrintOpen, setBatchIdCardPrintOpen] = useState<boolean>(false);
   const [studentToEdit, setStudentToEdit] = useState<Student | null>(null);
   const [studentNotificationSuccess, setStudentNotificationSuccess] = useState<string | null>(null);
   const [confirmClearDueStudentId, setConfirmClearDueStudentId] = useState<string | null>(null);
@@ -2345,6 +2382,19 @@ export default function App() {
   // Google Sheet Sync Modal State (Web App Script URL & Live Status)
   const [sheetSyncModalOpen, setSheetSyncModalOpen] = useState<boolean>(false);
   const [schoolProfileModalOpen, setSchoolProfileModalOpen] = useState<boolean>(false);
+  const [settingsHubOpen, setSettingsHubOpen] = useState<boolean>(false);
+  const [settingsHubSection, setSettingsHubSection] = useState<
+    'profile' | 'timing_gps' | 'fees_setup' | 'academics_exams' | 'permissions' | 'sheet_sync'
+  >('profile');
+  const [shiftSettingsModalOpen, setShiftSettingsModalOpen] = useState<boolean>(false);
+  const [schoolLocationModalOpen, setSchoolLocationModalOpen] = useState<boolean>(false);
+  const [showStudentAdvancedFilters, setShowStudentAdvancedFilters] = useState<boolean>(false);
+  const [openStudentRowMenuId, setOpenStudentRowMenuId] = useState<string | null>(null);
+  const [feeDashboardJumpTarget, setFeeDashboardJumpTarget] = useState<{
+    view?: 'trends' | 'student' | 'family' | 'allLedger' | 'classRegister' | 'upiQueue' | 'feeWaivers' | 'promises' | 'recovery';
+    action?: 'open_fee_master' | 'open_upi_settings' | 'open_recovery_controls';
+    epoch: number;
+  } | null>(null);
 
   // Official Printable Fee Receipt Modal State
   const [activeReceiptModalData, setActiveReceiptModalData] = useState<{
@@ -4545,7 +4595,7 @@ export default function App() {
       const msg =
         `*${schoolCfg.schoolName} — Admission Confirmation*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `*${getParentGreeting(schoolCfg)},*\n\n` +
         `We are pleased to welcome your ward to ${schoolCfg.schoolDisplayName}. Registration details are as follows:\n\n` +
         `👤 *Student Name:* *${newStudent.Student_Name}*\n` +
         `🆔 *Student ID:* ${newStudent.Student_ID}\n` +
@@ -4569,6 +4619,44 @@ export default function App() {
     realtimeSync.broadcastUpdate('student', 'addStudent', newStudent);
 
     return syncResult;
+  };
+
+  // Manager: Batch Import Students from CSV / Excel
+  const handleBatchImportStudents = async (newStudents: Student[]) => {
+    if (!newStudents || newStudents.length === 0) return;
+    const stamped = newStudents.map((s) => ({
+      ...s,
+      _isCustom: true,
+      _createdAt: getLocalTimestamp(),
+    }));
+    try {
+      const saved = localStorage.getItem('evs_custom_students');
+      const list: Student[] = saved ? JSON.parse(saved) : [];
+      const newIds = new Set(stamped.map((s) => String(s.Student_ID).toLowerCase().trim()));
+      const updatedCustom = [...stamped, ...list.filter((s) => !newIds.has(String(s.Student_ID).toLowerCase().trim()))];
+      localStorage.setItem('evs_custom_students', JSON.stringify(updatedCustom));
+    } catch {}
+
+    setStudents((prev) => {
+      const newIds = new Set(stamped.map((s) => String(s.Student_ID).toLowerCase().trim()));
+      const updated = [...stamped, ...prev.filter((s) => !newIds.has(String(s.Student_ID).toLowerCase().trim()))];
+      saveToPhoneMemory(CACHE_KEY_STUDENTS, updated);
+      return updated;
+    });
+
+    setStudentNotificationSuccess(`⏳ ${stamped.length} छात्र ऐप में जुड़े — Google Sheet में सिंक हो रहे हैं...`);
+    let okCount = 0;
+    for (const s of stamped) {
+      try {
+        const res = await syncStudentToSheet(s);
+        if (res.success) okCount++;
+      } catch {}
+    }
+    realtimeSync.broadcastUpdate('student', 'batchAddStudents', { count: stamped.length });
+    setStudentNotificationSuccess(
+      `✅ ${stamped.length} नए छात्र जोड़े गए (${okCount} Google Sheet में सिंक हुए)!`
+    );
+    setTimeout(() => setStudentNotificationSuccess(null), 5000);
   };
 
   // Manager: Delete student from portal and Google Sheet
@@ -5502,18 +5590,20 @@ export default function App() {
     const remark = latestBehaviorRecord?.Remark || '';
     const cacheKey = `${sId}_${recordDate}_${isAbsent}_${hwCount}_${remark}`;
 
+    const greetingBase = schoolCfg.parentGreeting?.trim() || 'Assalamualaikum, Respected Parent';
+
     // Instant smart rule-based greeting in active language (no redundant AI network call)
     let localGreeting = '';
     if (isAbsent) {
       localGreeting =
         currentLang === 'en'
-          ? `Assalamualaikum, Respected Parent! ${sName} was marked absent today. We hope everything is well and safe at home. Please check today's missed assignments in the Homework section below.`
-          : `Assalamualaikum, Respected Parent! आज ${sName} स्कूल में अनुपस्थित (Absent) रहे। आशा है कि वे स्वस्थ व सुरक्षित हैं। आज का छूटा हुआ गृहकार्य नीचे Homework अनुभाग में देखें।`;
+          ? `${greetingBase}! ${sName} was marked absent today. We hope everything is well and safe at home. Please check today's missed assignments in the Homework section below.`
+          : `${greetingBase}! आज ${sName} स्कूल में अनुपस्थित (Absent) रहे। आशा है कि वे स्वस्थ व सुरक्षित हैं। आज का छूटा हुआ गृहकार्य नीचे Homework अनुभाग में देखें।`;
     } else if (latestBehaviorRecord) {
       const hasManualBehavior = !isAttendanceOnlyRecord(latestBehaviorRecord);
       localGreeting =
         currentLang === 'en'
-          ? `Assalamualaikum, Respected Parent! We are glad to inform you that ${sName} attended school today${
+          ? `${greetingBase}! We are glad to inform you that ${sName} attended school today${
               hasManualBehavior ? ' and studied with good discipline and dedication' : ''
             }. ${
               hasManualBehavior && remark && !remark.toLowerCase().includes('fault')
@@ -5524,7 +5614,7 @@ export default function App() {
                 ? `Homework for ${hwSubjects || `${hwCount} subjects`} has been assigned today—please help your child complete it this evening.`
                 : 'Daily attendance and homework details are available below.'
             }`
-          : `Assalamualaikum, Respected Parent! हमें यह बताते हुए खुशी हो रही है कि आज ${sName} स्कूल में उपस्थित रहे${
+          : `${greetingBase}! हमें यह बताते हुए खुशी हो रही है कि आज ${sName} स्कूल में उपस्थित रहे${
               hasManualBehavior ? ' और अनुशासन व लगन के साथ पढ़ाई की' : ''
             }। ${
               hasManualBehavior && remark && !remark.toLowerCase().includes('fault')
@@ -5534,14 +5624,14 @@ export default function App() {
     } else {
       localGreeting =
         currentLang === 'en'
-          ? `Assalamualaikum, Respected Parent! ${sName}'s daily school activities, attendance, homework, and fee details are available below.`
-          : `Assalamualaikum, Respected Parent! ${sName} की दैनिक स्कूल गतिविधियां, उपस्थिति, गृहकार्य व शुल्क विवरण नीचे उपलब्ध हैं।`;
+          ? `${greetingBase}! ${sName}'s daily school activities, attendance, homework, and fee details are available below.`
+          : `${greetingBase}! ${sName} की दैनिक स्कूल गतिविधियां, उपस्थिति, गृहकार्य व शुल्क विवरण नीचे उपलब्ध हैं।`;
     }
 
     setAiGreeting(localGreeting);
     setIsAiGenerated(false);
     setAiGreetingLoading(false);
-  }, [selectedStudent?.Student_ID, selectedStudent?.Student_Name, parentLoggedIn, latestBehaviorRecord?.Date, latestBehaviorRecord?.Is_Present, latestBehaviorRecord?.Remark, parentHomework.length, currentLang]);
+  }, [selectedStudent?.Student_ID, selectedStudent?.Student_Name, parentLoggedIn, latestBehaviorRecord?.Date, latestBehaviorRecord?.Is_Present, latestBehaviorRecord?.Remark, parentHomework.length, currentLang, schoolCfg.parentGreeting]);
 
   // Filtered Behavior Records by date (STRICTLY manual behavior entered by teacher for active student)
   const filteredBehaviorRecords = useMemo(() => {
@@ -5882,7 +5972,7 @@ export default function App() {
       message =
         `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `*${getParentGreeting(schoolCfg)},*\n\n` +
         `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
         `📅 *Date:* ${rec.Date}\n` +
         `📍 *Attendance:* ❌ Absent\n` +
@@ -5905,7 +5995,7 @@ export default function App() {
       message =
         `*${schoolCfg.schoolName} — Daily Behavior & Hygiene Report*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `*${getParentGreeting(schoolCfg)},*\n\n` +
         `Please find today's conduct and hygiene update for your ward:\n\n` +
         `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
         `📅 *Date:* ${rec.Date}\n` +
@@ -7317,6 +7407,175 @@ export default function App() {
     setTimeout(() => setSyncToastMessage(null), 3500);
   };
 
+  const openAddStaffModal = () => {
+    setStaffFormMode('add');
+    setStaffFormState({
+      User_ID: `USR-${Date.now().toString().slice(-6)}`,
+      Name: '',
+      Username: '',
+      Mobile_number: '',
+      Designation: 'Teacher',
+      Password: '',
+      Assigned_Class: '',
+      Department: '',
+    });
+    setStaffFormError(null);
+    setShowStaffFormPassword(false);
+    setStaffFormModalOpen(true);
+  };
+
+  const openEditStaffModal = (u: SchoolUser) => {
+    setStaffFormMode('edit');
+    setStaffFormState({
+      User_ID: String(u.User_ID || u.Username || '').trim(),
+      Name: String(u.Name || '').trim(),
+      Username: String(u.Username || '').trim(),
+      Mobile_number: String(u.Mobile_number || '').trim(),
+      Designation: String(u.Designation || 'Teacher').trim(),
+      Password: '',
+      Assigned_Class: String(u.Assigned_Class || '').trim(),
+      Department: String(u.Department || '').trim(),
+    });
+    setStaffFormError(null);
+    setShowStaffFormPassword(false);
+    setStaffFormModalOpen(true);
+  };
+
+  const handleSaveStaffUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = staffFormState.Name.trim();
+    const username = staffFormState.Username.trim();
+    const mobile = staffFormState.Mobile_number.trim();
+    const password = staffFormState.Password.trim();
+    const designation = staffFormState.Designation.trim() || 'Teacher';
+    const userId = staffFormState.User_ID.trim() || `USR-${Date.now().toString().slice(-6)}`;
+
+    if (!name) {
+      setStaffFormError('कृपया स्टाफ का नाम दर्ज करें।');
+      return;
+    }
+    if (!username && !mobile) {
+      setStaffFormError('कृपया लॉगिन यूजरनेम या मोबाइल नंबर दर्ज करें।');
+      return;
+    }
+    if (staffFormMode === 'add' && !password) {
+      setStaffFormError('नए स्टाफ के लिए लॉगिन पासवर्ड डालना ज़रूरी है।');
+      return;
+    }
+
+    setStaffFormSaving(true);
+    setStaffFormError(null);
+    const activeUrl = getEffectiveApiUrl();
+    const payloadUser = {
+      User_ID: userId,
+      Name: name,
+      Username: username || mobile.replace(/\D/g, '').slice(-10),
+      Mobile_number: mobile,
+      Designation: designation,
+      Password: password,
+      Assigned_Class: staffFormState.Assigned_Class.trim(),
+      Department: staffFormState.Department.trim(),
+      isNew: staffFormMode === 'add',
+    };
+
+    try {
+      const authHeaders = getStaffAuthHeaders(false);
+      const res = await dualSyncWriteToSheet({
+        apiPath: '/api/users/save',
+        apiBody: {
+          isNew: staffFormMode === 'add',
+          user: payloadUser,
+          appsScriptUrl: activeUrl,
+        },
+        directPayload: {
+          action: 'saveUser',
+          isNew: staffFormMode === 'add',
+          ...payloadUser,
+        },
+        overrideUrl: activeUrl,
+        extraHeaders: authHeaders,
+      });
+
+      if (!res.serverOk && !res.sheetSynced) {
+        setStaffFormError(res.sheetError || 'स्टाफ सेव करने में त्रुटि आई। कृपया पुनः प्रयास करें।');
+        setStaffFormSaving(false);
+        return;
+      }
+
+      setUsersList((prev) => {
+        const existsIdx = prev.findIndex(
+          (u) =>
+            (userId && String(u.User_ID || '').trim().toLowerCase() === userId.toLowerCase()) ||
+            (payloadUser.Username && String(u.Username || '').trim().toLowerCase() === payloadUser.Username.toLowerCase())
+        );
+        const safeObj: SchoolUser = {
+          ...(existsIdx >= 0 ? prev[existsIdx] : {}),
+          User_ID: payloadUser.User_ID,
+          Name: payloadUser.Name,
+          Username: payloadUser.Username,
+          Mobile_number: payloadUser.Mobile_number,
+          Designation: payloadUser.Designation,
+          Assigned_Class: payloadUser.Assigned_Class,
+          Department: payloadUser.Department,
+          Password: '',
+        };
+        const updated =
+          existsIdx >= 0
+            ? prev.map((u, i) => (i === existsIdx ? safeObj : u))
+            : [safeObj, ...prev];
+        saveToPhoneMemory(CACHE_KEY_USERS, updated);
+        return updated;
+      });
+
+      realtimeSync.broadcastUpdate('users', 'saveUser', { userId: payloadUser.User_ID, name: payloadUser.Name });
+      setStaffFormModalOpen(false);
+      setSyncToastMessage(
+        staffFormMode === 'add'
+          ? `✅ नया स्टाफ "${payloadUser.Name}" जोड़ दिया गया${res.sheetSynced ? ' (Google Sheet सेव पूर्ण)' : ''}!`
+          : `✅ "${payloadUser.Name}" का विवरण${password ? ' व नया पासवर्ड' : ''} अपडेट हो गया${res.sheetSynced ? ' (Google Sheet सेव पूर्ण)' : ''}!`
+      );
+      setTimeout(() => setSyncToastMessage(null), 4000);
+    } catch (err: any) {
+      setStaffFormError(err?.message || 'सर्वर से कनेक्ट नहीं हो सका।');
+    } finally {
+      setStaffFormSaving(false);
+    }
+  };
+
+  const handleDeleteStaffUser = async (target: SchoolUser) => {
+    const uid = String(target.User_ID || '').trim();
+    const uname = String(target.Username || '').trim();
+    if (!uid && !uname) {
+      setConfirmDeleteStaffUser(null);
+      return;
+    }
+    const activeUrl = getEffectiveApiUrl();
+    const authHeaders = getStaffAuthHeaders(false);
+    const res = await dualSyncWriteToSheet({
+      apiPath: '/api/users/delete',
+      apiBody: { user_id: uid, username: uname, appsScriptUrl: activeUrl },
+      directPayload: { action: 'deleteUser', user_id: uid, username: uname },
+      overrideUrl: activeUrl,
+      extraHeaders: authHeaders,
+    });
+
+    setUsersList((prev) => {
+      const updated = prev.filter((u) => {
+        const uIdL = String(u.User_ID || '').trim().toLowerCase();
+        const uUnL = String(u.Username || '').trim().toLowerCase();
+        return !(uid && uIdL === uid.toLowerCase()) && !(uname && uUnL === uname.toLowerCase());
+      });
+      saveToPhoneMemory(CACHE_KEY_USERS, updated);
+      return updated;
+    });
+    realtimeSync.broadcastUpdate('users', 'deleteUser', { userId: uid, username: uname });
+    setConfirmDeleteStaffUser(null);
+    setSyncToastMessage(
+      `🗑️ स्टाफ "${target.Name}" हटाया गया${res.sheetSynced ? ' (Google Sheet से भी हटा)' : ''}।`
+    );
+    setTimeout(() => setSyncToastMessage(null), 3500);
+  };
+
   // Dedicated Handler for Student Homework QR Tracker Modal (Complete/Incomplete)
   const handleUpdateHomeworkStatusModal = (
     recordId: string,
@@ -7768,7 +8027,7 @@ export default function App() {
       const text =
         `*${schoolCfg.schoolName} — Official Fee Receipt*\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `*Assalamualaikum, Respected Parent,*\n\n` +
+        `*${getParentGreeting(schoolCfg)},*\n\n` +
         `Thank you for your school fee payment. Receipt details are below:\n\n` +
         `🧾 *Receipt No:* ${newRec.Receipt_Number}\n` +
         `📅 *Date:* ${newRec.Date}\n` +
@@ -9155,16 +9414,26 @@ export default function App() {
                             <label className="block text-xs font-bold text-slate-700 mb-1">
                               {t.teacherPasswordLabel}
                             </label>
-                            <input
-                              type="password"
-                              value={teacherPasswordInput}
-                              onChange={(e) => {
-                                setTeacherPasswordInput(e.target.value);
-                                if (teacherLoginError) setTeacherLoginError(null);
-                              }}
-                              placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                              className="w-full px-3.5 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-blue-700 outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={showTeacherPassword ? 'text' : 'password'}
+                                value={teacherPasswordInput}
+                                onChange={(e) => {
+                                  setTeacherPasswordInput(e.target.value);
+                                  if (teacherLoginError) setTeacherLoginError(null);
+                                }}
+                                placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
+                                className="w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-blue-700 outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowTeacherPassword((v) => !v)}
+                                aria-label={showTeacherPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                              >
+                                <i className={`fa-solid ${showTeacherPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -9208,16 +9477,26 @@ export default function App() {
                             <label className="block text-xs font-bold text-slate-700 mb-1">
                               {t.teacherPasswordLabel}
                             </label>
-                            <input
-                              type="password"
-                              value={managerPasswordInput}
-                              onChange={(e) => {
-                                setManagerPasswordInput(e.target.value);
-                                if (managerLoginError) setManagerLoginError(null);
-                              }}
-                              placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                              className="w-full px-3.5 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-emerald-600 outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={showManagerPassword ? 'text' : 'password'}
+                                value={managerPasswordInput}
+                                onChange={(e) => {
+                                  setManagerPasswordInput(e.target.value);
+                                  if (managerLoginError) setManagerLoginError(null);
+                                }}
+                                placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
+                                className="w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-emerald-600 outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowManagerPassword((v) => !v)}
+                                aria-label={showManagerPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                              >
+                                <i className={`fa-solid ${showManagerPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -9307,16 +9586,26 @@ export default function App() {
                             <label className="block text-xs font-bold text-slate-700 mb-1">
                               {t.teacherPasswordLabel}
                             </label>
-                            <input
-                              type="password"
-                              value={guardPasswordInput}
-                              onChange={(e) => {
-                                setGuardPasswordInput(e.target.value);
-                                if (guardLoginError) setGuardLoginError(null);
-                              }}
-                              placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                              className="w-full px-3.5 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none"
-                            />
+                            <div className="relative">
+                              <input
+                                type={showGuardPassword ? 'text' : 'password'}
+                                value={guardPasswordInput}
+                                onChange={(e) => {
+                                  setGuardPasswordInput(e.target.value);
+                                  if (guardLoginError) setGuardLoginError(null);
+                                }}
+                                placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
+                                className="w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowGuardPassword((v) => !v)}
+                                aria-label={showGuardPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                              >
+                                <i className={`fa-solid ${showGuardPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                              </button>
+                            </div>
                           </div>
                         </div>
                         {guardLoginError && (
@@ -10321,27 +10610,60 @@ export default function App() {
                         <div className="absolute top-0 right-0 w-48 h-48 bg-amber-400/10 rounded-full blur-2xl pointer-events-none -mr-10 -mt-10"></div>
 
                         <div className="relative z-10 space-y-3">
-                          <div className="flex items-center gap-3 pb-3 border-b border-white/10">
-                            <div className="relative shrink-0">
-                              <StudentAvatar
-                                student={selectedStudent}
-                                photoUrl={getStudentPhoto(selectedStudent)}
-                                size="md"
-                                showUploadBtn={true}
-                                onUpload={() => handleTriggerPhotoUpload(selectedStudent.Student_ID)}
-                              />
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative shrink-0">
+                                <StudentAvatar
+                                  student={selectedStudent}
+                                  photoUrl={getStudentPhoto(selectedStudent)}
+                                  size="md"
+                                  showUploadBtn={true}
+                                  onUpload={() => handleTriggerPhotoUpload(selectedStudent.Student_ID)}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <h3 className="text-base sm:text-lg font-black text-amber-300 truncate">
+                                  {(() => {
+                                    const greetFirst = (schoolCfg.parentGreeting || 'Assalamualaikum').split(',')[0].trim() || 'Assalamualaikum';
+                                    return currentLang === 'en'
+                                      ? `${greetFirst}, Respected Parent of ${selectedStudent.Student_Name}! 🌸`
+                                      : `${greetFirst}, ${selectedStudent.Student_Name} के सम्माननीय अभिभावक! 🌸`;
+                                  })()}
+                                </h3>
+                                <p className="text-[11px] text-slate-300 mt-0.5">
+                                  {schoolCfg.schoolDisplayName} • {currentLang === 'en' ? 'Roll No' : 'रोल नंबर'}:{' '}
+                                  {selectedStudent.Roll_Number || '1'} •{' '}
+                                  {currentLang === 'en' ? 'Daily Progress Summary' : 'दैनिक प्रगति सार'}
+                                </p>
+                              </div>
                             </div>
-                            <div>
-                              <h3 className="text-base sm:text-lg font-black text-amber-300">
-                                {currentLang === 'en'
-                                  ? `Assalamualaikum, Respected Parent of ${selectedStudent.Student_Name}! 🌸`
-                                  : `Assalamualaikum, ${selectedStudent.Student_Name} के सम्माननीय अभिभावक! 🌸`}
-                              </h3>
-                              <p className="text-[11px] text-slate-300 mt-0.5">
-                                {schoolCfg.schoolDisplayName} • {currentLang === 'en' ? 'Roll No' : 'रोल नंबर'}:{' '}
-                                {selectedStudent.Roll_Number || '1'} •{' '}
-                                {currentLang === 'en' ? 'Daily Progress Summary' : 'दैनिक प्रगति सार'}
-                              </p>
+
+                            {/* 1-Tap Quick Shortcuts for Notices, Report Card & Timetable */}
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectParentSection('notices')}
+                                className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-white/15 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                              >
+                                <i className="fa-solid fa-bullhorn text-[10px]"></i>
+                                <span>{currentLang === 'en' ? `Notices (${schoolNotices.length})` : `सूचनाएं (${schoolNotices.length})`}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectParentSection('reportCard')}
+                                className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white hover:text-slate-950 text-white border border-white/15 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                              >
+                                <i className="fa-solid fa-graduation-cap text-[10px]"></i>
+                                <span>{currentLang === 'en' ? 'Report Card' : 'रिपोर्ट कार्ड'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectParentSection('timetable')}
+                                className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white hover:text-slate-950 text-white border border-white/15 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                              >
+                                <i className="fa-solid fa-calendar-week text-[10px]"></i>
+                                <span>{currentLang === 'en' ? 'Timetable' : 'टाइमटेबल'}</span>
+                              </button>
                             </div>
                           </div>
 
@@ -14104,14 +14426,78 @@ export default function App() {
 
                       {/* Homework Details */}
                       <div>
-                        <div className="flex justify-between items-center mb-1.5">
+                        <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
                           <label className="block text-xs font-bold text-slate-700">
                             Homework Details / Questions <span className="text-rose-500">*</span>
                           </label>
-                          <span className="text-[11px] text-slate-400">
-                            {hwDetail.length} characters
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const subjLower = String(hwSubject || '').trim().toLowerCase();
+                                const clsLower = String(hwClass || '').trim().toLowerCase();
+                                const match =
+                                  homeworkList.find(
+                                    (h) =>
+                                      String(h.Class || '').trim().toLowerCase() === clsLower &&
+                                      (!subjLower || String(h.Subject || '').trim().toLowerCase() === subjLower) &&
+                                      h.Homework_Detail
+                                  ) ||
+                                  homeworkList.find(
+                                    (h) => String(h.Class || '').trim().toLowerCase() === clsLower && h.Homework_Detail
+                                  ) ||
+                                  homeworkList.find((h) => h.Homework_Detail);
+                                if (match) {
+                                  if (!hwSubject.trim() && match.Subject) setHwSubject(match.Subject);
+                                  setHwDetail(match.Homework_Detail || '');
+                                }
+                              }}
+                              disabled={homeworkList.length === 0}
+                              className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1"
+                              title="इस कक्षा/विषय का पिछला भेजा हुआ होमवर्क कॉपी करें"
+                            >
+                              <i className="fa-solid fa-copy text-[10px]"></i>
+                              <span>📋 पिछला होमवर्क कॉपी करें</span>
+                            </button>
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                              {hwDetail.length} chars
+                            </span>
+                          </div>
                         </div>
+
+                        {/* Quick 1-Tap Homework Templates */}
+                        <div className="flex flex-wrap gap-1.5 mb-2">
+                          {[
+                            {
+                              label: '✍️ लेखन व अभ्यास',
+                              text: 'आज पढ़ाए गए पाठ के प्रश्न-उत्तर सुंदर लिखावट में कॉपी में लिखकर लाएं।',
+                            },
+                            {
+                              label: '📖 पाठ याद करें',
+                              text: 'आज पढ़ाया गया अध्याय ध्यानपूर्वक पढ़ें और मुख्य शब्द-अर्थ याद करके आएं।',
+                            },
+                            {
+                              label: '📝 कल क्लास टेस्ट',
+                              text: 'कल कक्षा में इस अध्याय का टेस्ट लिया जाएगा — सभी छात्र पूरी तैयारी करके आएं।',
+                            },
+                            {
+                              label: '📐 गणित अभ्यास',
+                              text: 'अभ्यास प्रश्नावली के प्रश्न रफ व फेयर कॉपी में हल करके लाएं।',
+                            },
+                          ].map((tpl) => (
+                            <button
+                              key={tpl.label}
+                              type="button"
+                              onClick={() =>
+                                setHwDetail((prev) => (prev.trim() ? `${prev.trim()}\n${tpl.text}` : tpl.text))
+                              }
+                              className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors cursor-pointer"
+                            >
+                              {tpl.label}
+                            </button>
+                          ))}
+                        </div>
+
                         <textarea
                           rows={5}
                           value={hwDetail}
@@ -14125,8 +14511,8 @@ export default function App() {
                       {/* Submit Button */}
                       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                         <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                          <i className="fa-solid fa-cloud-arrow-up text-blue-900"></i>
-                          Will submit to Google Apps Script Web App API
+                          <i className="fa-solid fa-check-circle text-emerald-600"></i>
+                          सीधे कक्षा पोर्टल और अभिभावकों के ऐप पर तुरंत प्रकाशित होगा
                         </div>
                         <button
                           type="submit"
@@ -14187,12 +14573,24 @@ export default function App() {
                           key={hw.Homework_ID || idx}
                           className="p-3 bg-slate-50 rounded-lg border border-slate-200/60 text-xs hover:border-slate-300 transition-all"
                         >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-blue-950">
+                          <div className="flex items-center justify-between mb-1 gap-2">
+                            <span className="font-bold text-blue-950 truncate">
                               {hw.Subject} • Class {getClassName(hw.Class)}
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <span className="text-[10px] text-slate-400">{formatDate(hw.Date)}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (hw.Class) setHwClass(hw.Class);
+                                  if (hw.Subject) setHwSubject(hw.Subject);
+                                  setHwDetail(hw.Homework_Detail || '');
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                                title="इस होमवर्क को फॉर्म में कॉपी करें"
+                              >
+                                कॉपी
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => setHomeworkToDelete(hw)}
@@ -14540,7 +14938,7 @@ export default function App() {
                                     const msg =
                                       `*${schoolCfg.schoolName} — Daily Homework Update*\n` +
                                       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                      `*Assalamualaikum, Respected Parent,*\n\n` +
+                                      `*${getParentGreeting(schoolCfg)},*\n\n` +
                                       `This is to inform you that your ward *${studentName}* (ID: ${rec.Student_ID}) has the following homework status for *${rec.Date}*:\n\n` +
                                       `📘 *Subject:* ${rec.Subject}\n` +
                                       `📌 *Status:* *${statusText}*\n\n` +
@@ -15764,7 +16162,10 @@ export default function App() {
               }}
               onOpenSheetSync={() => setSheetSyncModalOpen(true)}
               onOpenParentAppQr={() => setParentAppQrModalOpen(true)}
-              onOpenSchoolProfile={() => setSchoolProfileModalOpen(true)}
+              onOpenSchoolProfile={() => {
+                setSettingsHubSection('profile');
+                setSettingsHubOpen(true);
+              }}
               license={license}
               counts={{
                 students: filteredStudents.length,
@@ -15838,18 +16239,16 @@ export default function App() {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setSchoolProfileModalOpen(true)}
+                  onClick={() => {
+                    setSettingsHubSection('profile');
+                    setSettingsHubOpen(true);
+                  }}
                   className="px-2.5 sm:px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-[#0c2340] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  title={
-                    isOwnerToolsEnabled(schoolCfg)
-                      ? 'स्कूल का नाम, पता, GPS व नए स्कूल के लिए Clone सेटअप'
-                      : 'स्कूल का नाम, पता, फ़ोन व कैंपस GPS प्रोफ़ाइल सेटिंग्स'
-                  }
+                  title="स्कूल प्रोफ़ाइल, समय, GPS, फ़ीस रेट, अधिकार व सिंक — सभी सेटिंग्स एक ही जगह"
                 >
-                  <i className="fa-solid fa-school-flag text-xs" aria-hidden="true"></i>
-                  <span className="hidden md:inline">
-                    {isOwnerToolsEnabled(schoolCfg) ? 'स्कूल सेटिंग्स / Clone' : 'स्कूल प्रोफ़ाइल'}
-                  </span>
+                  <i className="fa-solid fa-sliders text-xs" aria-hidden="true"></i>
+                  <span className="inline sm:hidden">सेटिंग्स</span>
+                  <span className="hidden sm:inline">स्कूल सेटिंग्स</span>
                 </button>
 
                 <button
@@ -15939,6 +16338,18 @@ export default function App() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsHubSection('profile');
+                          setSettingsHubOpen(true);
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0c2340] text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                        title="स्कूल प्रोफ़ाइल, समय, GPS, फ़ीस, स्टाफ़, परीक्षा, वैन व बैकअप — पूरी ऐप की सेटिंग्स एक जगह"
+                      >
+                        <i className="fa-solid fa-sliders text-[#0c2340]" aria-hidden="true"></i>
+                        <span>⚙️ पूरी ऐप सेटिंग्स</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setParentAppQrModalOpen(true)}
@@ -16087,7 +16498,7 @@ export default function App() {
                       )}
                     </div>
 
-                    {/* Add Student Button for Manager */}
+                    {/* Add Student & Batch Tools for Manager */}
                     <button
                       id="btn-add-student-manager"
                       type="button"
@@ -16098,28 +16509,43 @@ export default function App() {
                       <i className="fa-solid fa-user-plus"></i>
                       <span>नया छात्र जोड़ें</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setBulkCsvImportModalOpen(true)}
+                      className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                      title="CSV या Excel से एकसाथ कई छात्र जोड़ें"
+                    >
+                      <i className="fa-solid fa-file-csv"></i>
+                      <span>CSV से जोड़ें</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setBatchIdCardPrintOpen(true)}
+                      className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                      title="चयनित कक्षा के सभी छात्रों के QR व ID कार्ड A4 पर प्रिंट करें"
+                    >
+                      <i className="fa-solid fa-id-card"></i>
+                      <span>ID कार्ड प्रिंट</span>
+                    </button>
                   </div>
                 </div>
 
-                {/* Fee Status 3-Color Aging Alert Bar & Quick Monitor Filter */}
+                {/* Clean Fee Filter Bar + 1-Click Collapsible Advanced Filter Drawer */}
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
-                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 mr-1">
-                        <i className="fa-solid fa-traffic-light text-slate-500"></i>
-                        <span>Fee Status:</span>
-                      </span>
-
                       <button
                         type="button"
                         onClick={() => setStudentFeeFilter('all')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
                           studentFeeFilter === 'all'
                             ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        <span>All</span>
+                        <span>सभी छात्र (All)</span>
                         <span className="px-1.5 py-0.2 rounded bg-white/15 text-[10px] tabular-nums">
                           {studentListFeeMonitoring.items.length}
                         </span>
@@ -16128,13 +16554,13 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setStudentFeeFilter('unpaid')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
                           studentFeeFilter === 'unpaid'
                             ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
                             : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                         }`}
                       >
-                        <span>All Unpaid</span>
+                        <span>बकाया (Due)</span>
                         <span
                           className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${
                             studentFeeFilter === 'unpaid'
@@ -16148,73 +16574,14 @@ export default function App() {
 
                       <button
                         type="button"
-                        onClick={() => setStudentFeeFilter('overdue_1')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                          studentFeeFilter === 'overdue_1'
-                            ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
-                            : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                        }`}
-                        title="1 माह या आंशिक बकाया (1 Month / Partial Due)"
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            studentFeeFilter === 'overdue_1' ? 'bg-white' : 'bg-amber-500'
-                          }`}
-                        ></span>
-                        <span>1 माह / आंशिक</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${
-                            studentFeeFilter === 'overdue_1'
-                              ? 'bg-white/20 text-white'
-                              : 'bg-amber-200/80 text-amber-950'
-                          }`}
-                        >
-                          {studentListFeeMonitoring.overdue1Count}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setStudentFeeFilter('overdue_2plus')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
-                          studentFeeFilter === 'overdue_2plus'
-                            ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                            : 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
-                        }`}
-                        title="2 या अधिक महीनों से बकाया (2+ Months Overdue)"
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            studentFeeFilter === 'overdue_2plus' ? 'bg-white' : 'bg-rose-600'
-                          }`}
-                        ></span>
-                        <span>2+ माह बकाया</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${
-                            studentFeeFilter === 'overdue_2plus'
-                              ? 'bg-white/20 text-white'
-                              : 'bg-rose-200/80 text-rose-950'
-                          }`}
-                        >
-                          {studentListFeeMonitoring.overdue2PlusCount}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => setStudentFeeFilter('paid')}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
                           studentFeeFilter === 'paid'
                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                             : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                         }`}
                       >
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            studentFeeFilter === 'paid' ? 'bg-white' : 'bg-emerald-600'
-                          }`}
-                        ></span>
-                        <span>Paid (जमा)</span>
+                        <span>जमा (Paid)</span>
                         <span
                           className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${
                             studentFeeFilter === 'paid'
@@ -16225,106 +16592,170 @@ export default function App() {
                           {studentListFeeMonitoring.paidCount}
                         </span>
                       </button>
-                    </div>
 
-                    {studentListFeeMonitoring.totalDueAmount > 0 && (
-                      <div className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 font-extrabold text-[11px] tabular-nums self-start xl:self-auto">
-                        कुल बकाया: ₹{studentListFeeMonitoring.totalDueAmount.toLocaleString('en-IN')}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Smart Sorting & Recovery Filters Row */}
-                  <div className="pt-2 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 items-center">
-                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
-                      <i className="fa-solid fa-arrow-down-wide-short text-blue-900 text-xs shrink-0"></i>
-                      <select
-                        value={studentSortBy}
-                        onChange={(e) => setStudentSortBy(e.target.value as any)}
-                        className="w-full text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
-                        aria-label="Sort students by fee or details"
+                      <button
+                        type="button"
+                        onClick={() => setShowStudentAdvancedFilters((v) => !v)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                          showStudentAdvancedFilters ||
+                          studentFeeFilter === 'overdue_1' ||
+                          studentFeeFilter === 'overdue_2plus' ||
+                          studentSortBy !== 'default' ||
+                          studentVillageFilter !== 'all' ||
+                          studentFeeHeadFilter !== 'all' ||
+                          studentAmountBracketFilter !== 'all'
+                            ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
+                            : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-50'
+                        }`}
+                        title="गाँव/रूट, 1 व 2+ माह बकाया, फ़ीस टाइप, बकाया रेंज और सॉर्टिंग खोलें"
                       >
-                        <option value="default">Sort: डिफ़ॉल्ट क्रम</option>
-                        <option value="due_desc">💰 सबसे ज़्यादा बकाया पहले (Highest Due)</option>
-                        <option value="overdue_desc">⏳ सबसे ज़्यादा माह बकाया (Most Overdue)</option>
-                        <option value="latest_paid">🕒 हाल ही में जमा रसीद (Latest Paid)</option>
-                        <option value="name_asc">🔤 नाम अनुसार (Name A–Z)</option>
-                        <option value="roll_asc">🔢 रोल नंबर (Roll No.)</option>
-                      </select>
+                        <i className="fa-solid fa-sliders text-[11px]"></i>
+                        <span>एडवांस फ़िल्टर (गाँव / माह / फ़ीस टाइप / रेंज)</span>
+                        <i
+                          className={`fa-solid ${
+                            showStudentAdvancedFilters ? 'fa-chevron-up' : 'fa-chevron-down'
+                          } text-[10px]`}
+                        ></i>
+                      </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
-                      <i className="fa-solid fa-location-dot text-emerald-700 text-xs shrink-0"></i>
-                      <select
-                        value={studentVillageFilter}
-                        onChange={(e) => setStudentVillageFilter(e.target.value)}
-                        className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
-                        aria-label="Filter by village or van route"
-                      >
-                        <option value="all">गाँव / रूट: सभी ({filteredStudents.length})</option>
-                        {studentListFeeMonitoring.villageOptions.map((v) => (
-                          <option key={v.key} value={v.key}>
-                            {v.label} ({v.count})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
-                      <i className="fa-solid fa-layer-group text-indigo-700 text-xs shrink-0"></i>
-                      <select
-                        value={studentFeeHeadFilter}
-                        onChange={(e) => setStudentFeeHeadFilter(e.target.value as any)}
-                        className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
-                        aria-label="Filter by unpaid fee head"
-                      >
-                        <option value="all">फीस टाइप: सभी हेड</option>
-                        <option value="tuition">📘 Monthly Tuition बकाया</option>
-                        <option value="exam">📝 Exam Fee बकाया / अपूर्ण</option>
-                        <option value="transport">🚐 Van / Transport बकाया</option>
-                        <option value="admission">🎓 Admission Fee बकाया</option>
-                        <option value="books">📚 Books / Stationery बकाया</option>
-                      </select>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
-                      <i className="fa-solid fa-indian-rupee-sign text-rose-700 text-xs shrink-0"></i>
-                      <select
-                        value={studentAmountBracketFilter}
-                        onChange={(e) => setStudentAmountBracketFilter(e.target.value as any)}
-                        className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
-                        aria-label="Filter by due amount range"
-                      >
-                        <option value="all">बकाया रेंज: सभी राशियाँ</option>
-                        <option value="1_1000">₹1 – ₹1,000 (कम बकाया)</option>
-                        <option value="1001_3000">₹1,001 – ₹3,000 (मध्यम)</option>
-                        <option value="3000_plus">₹3,000+ (अधिक / Priority)</option>
-                      </select>
-                    </div>
-
-                    <div className="flex items-center justify-between sm:justify-end gap-2">
-                      <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                    <div className="flex items-center gap-2 self-start lg:self-auto">
+                      {studentListFeeMonitoring.totalDueAmount > 0 && (
+                        <div className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 font-extrabold text-[11px] tabular-nums">
+                          कुल बकाया: ₹{studentListFeeMonitoring.totalDueAmount.toLocaleString('en-IN')}
+                        </div>
+                      )}
+                      <span className="text-[11px] font-bold text-slate-600 tabular-nums">
                         दिख रहे: <span className="text-slate-900">{studentListFeeMonitoring.displayed.length}</span>
                       </span>
-                      {studentListFeeMonitoring.hasActiveSmartFilters && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setStudentFeeFilter('all');
-                            setStudentSortBy('default');
-                            setStudentVillageFilter('all');
-                            setStudentFeeHeadFilter('all');
-                            setStudentAmountBracketFilter('all');
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
-                          title="सभी सॉर्ट व फ़िल्टर रीसेट करें"
-                        >
-                          <i className="fa-solid fa-rotate-left text-[10px]"></i>
-                          <span>रीसेट</span>
-                        </button>
-                      )}
                     </div>
                   </div>
+
+                  {/* Collapsible Advanced Filters & Aging Tiers */}
+                  {showStudentAdvancedFilters && (
+                    <div className="pt-2.5 border-t border-slate-200/90 space-y-2.5 animate-fadeIn">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-slate-600 mr-1">माह बकाया अवधि:</span>
+                        <button
+                          type="button"
+                          onClick={() => setStudentFeeFilter('overdue_1')}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                            studentFeeFilter === 'overdue_1'
+                              ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                              : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                          }`}
+                        >
+                          <span>1 माह / आंशिक</span>
+                          <span className="px-1.5 rounded bg-black/10 text-[10px] font-black tabular-nums">
+                            {studentListFeeMonitoring.overdue1Count}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setStudentFeeFilter('overdue_2plus')}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                            studentFeeFilter === 'overdue_2plus'
+                              ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                              : 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                          }`}
+                        >
+                          <span>2+ माह बकाया</span>
+                          <span className="px-1.5 rounded bg-black/10 text-[10px] font-black tabular-nums">
+                            {studentListFeeMonitoring.overdue2PlusCount}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 items-center">
+                        <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
+                          <i className="fa-solid fa-arrow-down-wide-short text-blue-900 text-xs shrink-0"></i>
+                          <select
+                            value={studentSortBy}
+                            onChange={(e) => setStudentSortBy(e.target.value as any)}
+                            className="w-full text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
+                            aria-label="Sort students by fee or details"
+                          >
+                            <option value="default">Sort: डिफ़ॉल्ट क्रम</option>
+                            <option value="due_desc">💰 सबसे ज़्यादा बकाया पहले (Highest Due)</option>
+                            <option value="overdue_desc">⏳ सबसे ज़्यादा माह बकाया (Most Overdue)</option>
+                            <option value="latest_paid">🕒 हाल ही में जमा रसीद (Latest Paid)</option>
+                            <option value="name_asc">🔤 नाम अनुसार (Name A–Z)</option>
+                            <option value="roll_asc">🔢 रोल नंबर (Roll No.)</option>
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
+                          <i className="fa-solid fa-location-dot text-emerald-700 text-xs shrink-0"></i>
+                          <select
+                            value={studentVillageFilter}
+                            onChange={(e) => setStudentVillageFilter(e.target.value)}
+                            className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
+                            aria-label="Filter by village or van route"
+                          >
+                            <option value="all">गाँव / रूट: सभी ({filteredStudents.length})</option>
+                            {studentListFeeMonitoring.villageOptions.map((v) => (
+                              <option key={v.key} value={v.key}>
+                                {v.label} ({v.count})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
+                          <i className="fa-solid fa-layer-group text-indigo-700 text-xs shrink-0"></i>
+                          <select
+                            value={studentFeeHeadFilter}
+                            onChange={(e) => setStudentFeeHeadFilter(e.target.value as any)}
+                            className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
+                            aria-label="Filter by unpaid fee head"
+                          >
+                            <option value="all">फीस टाइप: सभी हेड</option>
+                            <option value="tuition">📘 Monthly Tuition बकाया</option>
+                            <option value="exam">📝 Exam Fee बकाया / अपूर्ण</option>
+                            <option value="transport">🚐 Van / Transport बकाया</option>
+                            <option value="admission">🎓 Admission Fee बकाया</option>
+                            <option value="books">📚 Books / Stationery बकाया</option>
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5">
+                          <i className="fa-solid fa-indian-rupee-sign text-rose-700 text-xs shrink-0"></i>
+                          <select
+                            value={studentAmountBracketFilter}
+                            onChange={(e) => setStudentAmountBracketFilter(e.target.value as any)}
+                            className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
+                            aria-label="Filter by due amount range"
+                          >
+                            <option value="all">बकाया रेंज: सभी राशियाँ</option>
+                            <option value="1_1000">₹1 – ₹1,000 (कम बकाया)</option>
+                            <option value="1001_3000">₹1,001 – ₹3,000 (मध्यम)</option>
+                            <option value="3000_plus">₹3,000+ (अधिक / Priority)</option>
+                          </select>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2">
+                          {studentListFeeMonitoring.hasActiveSmartFilters && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStudentFeeFilter('all');
+                                setStudentSortBy('default');
+                                setStudentVillageFilter('all');
+                                setStudentFeeHeadFilter('all');
+                                setStudentAmountBracketFilter('all');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                              title="सभी सॉर्ट व फ़िल्टर रीसेट करें"
+                            >
+                              <i className="fa-solid fa-rotate-left text-[10px]"></i>
+                              <span>रीसेट</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Table */}
@@ -16397,18 +16828,6 @@ export default function App() {
                                       }
                                     ></span>
                                     <span>{s.Student_Name || 'Unknown'}</span>
-                                    {(s as any)._isCustom && (
-                                      <span
-                                        className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase tracking-wider ${
-                                          (s as any)._sheetSynced
-                                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                            : 'bg-amber-100 text-amber-800 border border-amber-300'
-                                        }`}
-                                        title={(s as any)._sheetSynced ? 'Google Sheet में सिंक हो चुका है' : 'पोर्टल में सुरक्षित है - Google Sheet सिंक लंबित'}
-                                      >
-                                        {(s as any)._sheetSynced ? '✓ Sheet Synced' : '⚡ Local Saved'}
-                                      </span>
-                                    )}
                                   </div>
                                   <div className="text-[10px] text-slate-400 font-mono pl-3.5">{s.Student_ID}</div>
                                 </td>
@@ -16467,72 +16886,102 @@ export default function App() {
                                     )}
                                   </div>
                                 </td>
-                              <td className="px-4 py-3 text-center">
-                                <div className="flex items-center justify-center gap-1.5">
-                                  <button
-                                    onClick={() => {
-                                      setSelectedStudentDetail(s);
-                                      setHideModalPass(false);
-                                      setHideModalFeeStatus(false);
-                                    }}
-                                    className="px-2 py-1 bg-slate-100 hover:bg-[#0c2340] hover:text-amber-300 text-slate-700 rounded text-[11px] font-semibold transition-colors cursor-pointer"
-                                    title="View student profile & card"
-                                  >
-                                    View
-                                  </button>
-                                  <button
-                                    onClick={() => {
-                                      setStudentToEdit(s);
-                                      setAddStudentModalOpen(true);
-                                    }}
-                                    className="px-2 py-1 bg-amber-50 hover:bg-amber-400 hover:text-slate-950 text-amber-900 border border-amber-300 rounded text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
-                                    title="छात्र विवरण व सत्र प्रारंभ माह संपादित करें"
-                                  >
-                                    <i className="fa-solid fa-pen-to-square text-[10px]"></i>
-                                    <span>Edit</span>
-                                  </button>
-                                  <button
-                                    onClick={() => {
-                                      setAddFeeInitialStudentId(s.Student_ID);
-                                      setAddFeeModalOpen(true);
-                                    }}
-                                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-300 rounded text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
-                                    title="Add fee payment for this student"
-                                  >
-                                    <i className="fa-solid fa-plus text-[10px]"></i>
-                                    <span>Fee</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedStudent(s);
-                                      setAttendanceCalendarMode('calendar');
-                                      setIsAttendanceCalendarOpen(true);
-                                    }}
-                                    className="px-2 py-1 bg-purple-50 hover:bg-[#0c2340] hover:text-amber-300 text-purple-900 border border-purple-200 rounded text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
-                                    title="इस छात्र का मासिक हाजिरी कैलेंडर देखें"
-                                  >
-                                    <i className="fa-solid fa-calendar-check text-[10px] text-purple-600"></i>
-                                    <span>हाजिरी</span>
-                                  </button>
-                                  <button
-                                    onClick={() => setPreviewQRStudent(s)}
-                                    className="p-1 px-2 bg-blue-50 hover:bg-[#0c2340] hover:text-amber-300 text-blue-900 border border-blue-200 rounded text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
-                                    title="View QR Code"
-                                  >
-                                    <i className="fa-solid fa-qrcode text-amber-500"></i>
-                                    <span className="hidden sm:inline text-[10px]">QR</span>
-                                  </button>
-                                  <button
-                                    onClick={() => setStudentToDelete(s)}
-                                    className="p-1 px-2 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 border border-rose-200 rounded text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
-                                    title="छात्र हटाएं (Delete Student)"
-                                  >
-                                    <i className="fa-solid fa-trash-can text-[10px]"></i>
-                                    <span className="hidden sm:inline text-[10px]">Delete</span>
-                                  </button>
-                                </div>
-                              </td>
+                                <td className="px-4 py-3 text-center relative">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedStudentDetail(s);
+                                        setHideModalPass(false);
+                                        setHideModalFeeStatus(false);
+                                        setOpenStudentRowMenuId(null);
+                                      }}
+                                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-[#0c2340] hover:text-amber-300 text-slate-800 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                                      title="छात्र का पूरा रिकॉर्ड देखें"
+                                    >
+                                      देखें
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAddFeeInitialStudentId(s.Student_ID);
+                                        setAddFeeModalOpen(true);
+                                        setOpenStudentRowMenuId(null);
+                                      }}
+                                      className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
+                                      title="इस छात्र की फ़ीस जमा करें"
+                                    >
+                                      <i className="fa-solid fa-indian-rupee-sign text-[10px]"></i>
+                                      <span>फ़ीस</span>
+                                    </button>
+                                    <div className="relative">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setOpenStudentRowMenuId((prev) =>
+                                            prev === (s.Student_ID || String(idx)) ? null : s.Student_ID || String(idx)
+                                          )
+                                        }
+                                        className="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 flex items-center justify-center text-xs font-black cursor-pointer"
+                                        title="अन्य विकल्प (Edit, हाजिरी, QR, Delete)"
+                                        aria-label="अन्य विकल्प"
+                                      >
+                                        ⋮
+                                      </button>
+                                      {openStudentRowMenuId === (s.Student_ID || String(idx)) && (
+                                        <div className="absolute right-0 top-full mt-1 w-36 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left animate-fadeIn">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setStudentToEdit(s);
+                                              setAddStudentModalOpen(true);
+                                              setOpenStudentRowMenuId(null);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <i className="fa-solid fa-pen-to-square w-3.5 text-amber-600"></i>
+                                            <span>संपादित करें (Edit)</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedStudent(s);
+                                              setAttendanceCalendarMode('calendar');
+                                              setIsAttendanceCalendarOpen(true);
+                                              setOpenStudentRowMenuId(null);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-[11px] font-bold text-purple-900 hover:bg-purple-50 flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <i className="fa-solid fa-calendar-check w-3.5 text-purple-600"></i>
+                                            <span>हाजिरी कैलेंडर</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setPreviewQRStudent(s);
+                                              setOpenStudentRowMenuId(null);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-[11px] font-bold text-blue-900 hover:bg-blue-50 flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <i className="fa-solid fa-qrcode w-3.5 text-blue-600"></i>
+                                            <span>QR कोड कार्ड</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setStudentToDelete(s);
+                                              setOpenStudentRowMenuId(null);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100"
+                                          >
+                                            <i className="fa-solid fa-trash-can w-3.5 text-rose-600"></i>
+                                            <span>हटाएं (Delete)</span>
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </td>
                             </tr>
                           );
                         })
@@ -17008,7 +17457,7 @@ export default function App() {
                                       msg =
                                         `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `*Assalamualaikum, Respected Parent,*\n\n` +
+                                        `*${getParentGreeting(schoolCfg)},*\n\n` +
                                         `Please be informed that your ward *${studentName}* (ID: ${rec.Student_ID}) has been marked *Absent* on *${rec.Date}*.\n\n` +
                                         `• *Status:* ❌ Absent (Conduct assessment is not applicable today.)\n` +
                                         (rec.Remark ? `• *Note:* ${rec.Remark}\n` : '') +
@@ -17027,7 +17476,7 @@ export default function App() {
                                       msg =
                                         `*${schoolCfg.schoolName} — Daily Behavior & Hygiene Report*\n` +
                                         `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `*Assalamualaikum, Respected Parent,*\n\n` +
+                                        `*${getParentGreeting(schoolCfg)},*\n\n` +
                                         `Please find today's conduct and hygiene report for your ward:\n\n` +
                                         `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
                                         `📅 *Date:* ${rec.Date}\n` +
@@ -17133,6 +17582,11 @@ export default function App() {
                   feeRecoverySnapshot={feeRecoverySnapshot}
                   onFeeRecoverySnapshotUpdated={setFeeRecoverySnapshot}
                   onReverseFee={handleReverseFeeReceipt}
+                  externalJumpTarget={feeDashboardJumpTarget}
+                  onOpenSettingsHub={(sec) => {
+                    setSettingsHubSection(sec || 'fees_setup');
+                    setSettingsHubOpen(true);
+                  }}
                 />
               </Suspense>
             )}
@@ -17145,21 +17599,29 @@ export default function App() {
                   <div>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
                       <i className="fa-solid fa-id-card-clip text-amber-600"></i>
-                      <span>स्कूल स्टाफ एवं यूजर रिकॉर्ड्स (Users Sheet Directory)</span>
+                      <span>स्कूल स्टाफ व पासवर्ड प्रबंधन (Staff Directory)</span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Google Sheet ('Users') से सत्यापित प्रबंधक, शिक्षक व कर्मचारियों की सूची
+                      नया स्टाफ जोड़ें, पासवर्ड बदलें और कक्षा/विषय व फीस वसूली अधिकार व्यवस्थित करें
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={openAddStaffModal}
+                      className="px-3.5 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <i className="fa-solid fa-user-plus"></i>
+                      <span>➕ नया स्टाफ जोड़ें</span>
+                    </button>
                     <button
                       onClick={fetchUsers}
                       disabled={loadingUsers}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <i className={`fa-solid fa-rotate-right ${loadingUsers ? 'fa-spin' : ''}`}></i>
-                      <span>Refresh Users</span>
+                      <span>रिफ्रेश</span>
                     </button>
                   </div>
                 </div>
@@ -17167,24 +17629,24 @@ export default function App() {
                 {/* Staff Summary Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[11px] text-slate-500 font-medium block">कुल स्टाफ (Total Users)</span>
-                    <span className="text-lg font-bold text-slate-900">{usersList.length}</span>
+                    <span className="text-[11px] text-slate-500 font-medium block">कुल स्टाफ (Total)</span>
+                    <span className="text-lg font-bold text-slate-900 tabular-nums">{usersList.length}</span>
                   </div>
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                    <span className="text-[11px] text-amber-800 font-medium block">प्रबंधक / एडमिन (Managers)</span>
-                    <span className="text-lg font-bold text-amber-900">
+                    <span className="text-[11px] text-amber-800 font-medium block">प्रबंधक / एडमिन</span>
+                    <span className="text-lg font-bold text-amber-900 tabular-nums">
                       {usersList.filter((u) => /manager|admin|principal|director|head/i.test(String(u.Designation || ''))).length}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
                     <span className="text-[11px] text-blue-800 font-medium block">अध्यापक (Teachers)</span>
-                    <span className="text-lg font-bold text-blue-900">
+                    <span className="text-lg font-bold text-blue-900 tabular-nums">
                       {usersList.filter((u) => /teacher|faculty|instructor/i.test(String(u.Designation || ''))).length}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <span className="text-[11px] text-emerald-800 font-medium block">अन्य स्टाफ (Support)</span>
-                    <span className="text-lg font-bold text-emerald-900">
+                    <span className="text-[11px] text-emerald-800 font-medium block">ड्राइवर / गार्ड / अन्य</span>
+                    <span className="text-lg font-bold text-emerald-900 tabular-nums">
                       {usersList.filter((u) => !/manager|admin|principal|director|head|teacher|faculty/i.test(String(u.Designation || ''))).length}
                     </span>
                   </div>
@@ -17200,7 +17662,7 @@ export default function App() {
                       type="text"
                       value={staffSearchTerm}
                       onChange={(e) => setStaffSearchTerm(e.target.value)}
-                      placeholder="Search staff by Name, Username, Mobile, or User ID..."
+                      placeholder="नाम, यूजरनेम, मोबाइल या ID से स्टाफ खोजें..."
                       className="w-full pl-8 pr-3.5 py-2 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
                     />
                     {staffSearchTerm && (
@@ -17219,7 +17681,7 @@ export default function App() {
                       onChange={(e) => setStaffRoleFilter(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm bg-white"
                     >
-                      <option value="all">All Designations ({usersList.length})</option>
+                      <option value="all">सभी पद ({usersList.length})</option>
                       {staffRoleOptions.map((role) => (
                         <option key={role} value={role}>
                           {role}
@@ -17229,30 +17691,54 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Staff Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {/* Compact Staff Cards Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
                   {filteredUsers.length === 0 ? (
                     <div className="col-span-full text-center py-12 text-slate-400">
                       <i className="fa-solid fa-user-xmark text-4xl mb-2 text-slate-300 block"></i>
-                      कोई स्टाफ यूजर नहीं मिला (No staff user records found)
+                      कोई स्टाफ यूजर नहीं मिला
                     </div>
                   ) : (
                     filteredUsers.map((user) => {
+                      const cardKey = String(user.User_ID || user.Username || user.Name || '');
+                      const isExpanded = editingStaffAccessUserId === cardKey;
                       const isManagerRole = /manager|admin|principal|director|head/i.test(String(user.Designation || ''));
                       const isTeacherRole = /teacher|faculty/i.test(String(user.Designation || ''));
                       const cleanPhone = String(user.Mobile_number || '').replace(/\D/g, '');
+                      const userClasses = parseAssignedClasses(user.Assigned_Class);
+                      const userSubjects = parseAssignedSubjects(user.Assigned_Subjects);
+                      const currentStaffRole = !isManagerRole && !isAdminDesignation(user.Designation)
+                        ? getStaffConfiguredRole(user, feeRecoverySnapshot.config)
+                        : null;
+
+                      const handleToggleClass = (cls: string) => {
+                        const exists = userClasses.some((c) => c.toLowerCase() === cls.toLowerCase());
+                        const next = exists
+                          ? userClasses.filter((c) => c.toLowerCase() !== cls.toLowerCase())
+                          : [...userClasses, cls];
+                        handleAssignClassToUser(user.User_ID || user.Username, next, user.Name);
+                      };
+
+                      const handleToggleSubject = (subj: string) => {
+                        const exists = userSubjects.some((s) => s.toLowerCase() === subj.toLowerCase());
+                        const next = exists
+                          ? userSubjects.filter((s) => s.toLowerCase() !== subj.toLowerCase())
+                          : [...userSubjects, subj];
+                        handleSaveTeacherProfile(user, { assigned_subjects: next.join(', ') });
+                      };
 
                       return (
                         <div
-                          key={user.User_ID || user.Username || user.Name}
+                          key={cardKey}
                           className={`p-4 rounded-2xl border transition-all ${
                             isManagerRole
                               ? 'bg-gradient-to-br from-amber-50/70 via-white to-amber-50/40 border-amber-300 shadow-xs'
                               : 'bg-white border-slate-200 hover:shadow-xs'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2 mb-3">
-                            <div className="flex items-center gap-3">
+                          {/* Top Profile Row */}
+                          <div className="flex items-start justify-between gap-2 mb-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               {user.Teacher_Photo ? (
                                 <img
                                   src={user.Teacher_Photo}
@@ -17279,273 +17765,248 @@ export default function App() {
                                   )}
                                 </div>
                               )}
-                              <div>
-                                <h4 className="font-bold text-slate-900 text-sm leading-tight">
+                              <div className="min-w-0">
+                                <h4 className="font-bold text-slate-900 text-sm leading-tight truncate">
                                   {user.Name || 'Unnamed Staff'}
                                 </h4>
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  ID: {user.User_ID || 'N/A'}
-                                </span>
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                                      isManagerRole
+                                        ? 'bg-amber-400 text-slate-950'
+                                        : isTeacherRole
+                                        ? 'bg-blue-100 text-blue-800'
+                                        : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {user.Designation || 'Staff'}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 font-mono">
+                                    {user.User_ID || 'N/A'}
+                                  </span>
+                                </div>
                               </div>
                             </div>
 
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                isManagerRole
-                                  ? 'bg-amber-400 text-slate-950 border border-amber-500/30'
-                                  : isTeacherRole
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {user.Designation || 'Staff'}
-                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openEditStaffModal(user)}
+                                title="एडिट करें / पासवर्ड बदलें"
+                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 flex items-center justify-center text-xs cursor-pointer transition-colors"
+                              >
+                                <i className="fa-solid fa-pen-to-square"></i>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteStaffUser(user)}
+                                title="स्टाफ हटाएं"
+                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 flex items-center justify-center text-xs cursor-pointer transition-colors"
+                              >
+                                <i className="fa-solid fa-trash"></i>
+                              </button>
+                            </div>
                           </div>
 
+                          {/* Compact Info Rows */}
                           <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                            {user.Username && (
-                              <div className="flex items-center justify-between">
-                                <span className="text-slate-400 text-[11px]">Username:</span>
-                                <span className="font-mono font-medium text-slate-800">{user.Username}</span>
-                              </div>
-                            )}
-
-                            {user.Mobile_number && (
-                              <div className="flex items-center justify-between">
-                                <span className="text-slate-400 text-[11px]">Mobile:</span>
-                                <div className="flex items-center gap-1.5">
-                                  <a
-                                    href={`tel:${user.Mobile_number}`}
-                                    className="font-medium text-blue-700 hover:underline"
-                                  >
-                                    {user.Mobile_number}
-                                  </a>
-                                  {cleanPhone.length >= 10 && (
-                                    <a
-                                      href={`https://wa.me/91${cleanPhone.slice(-10)}`}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="text-emerald-600 hover:text-emerald-700"
-                                      title="Chat on WhatsApp"
-                                    >
-                                      <i className="fa-brands fa-whatsapp text-xs"></i>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-400 text-[11px]">यूजरनेम / मोबाइल:</span>
+                              <div className="flex items-center gap-2 font-medium text-slate-800 min-w-0">
+                                {user.Username && (
+                                  <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-[11px] truncate max-w-[110px]">
+                                    {user.Username}
+                                  </span>
+                                )}
+                                {user.Mobile_number && (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <a href={`tel:${user.Mobile_number}`} className="text-blue-700 hover:underline font-semibold">
+                                      {user.Mobile_number}
                                     </a>
-                                  )}
-                                </div>
+                                    {cleanPhone.length >= 10 && (
+                                      <a
+                                        href={`https://wa.me/91${cleanPhone.slice(-10)}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-emerald-600 hover:text-emerald-700"
+                                        title="WhatsApp"
+                                      >
+                                        <i className="fa-brands fa-whatsapp"></i>
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                            )}
+                            </div>
 
-                            {/* Manager Class Assignment Control (Supports 1, 2, 3 or more classes) */}
-                            {(() => {
-                              const userClasses = parseAssignedClasses(user.Assigned_Class);
-                              const handleToggleClass = (cls: string) => {
-                                const exists = userClasses.some((c) => c.toLowerCase() === cls.toLowerCase());
-                                const next = exists
-                                  ? userClasses.filter((c) => c.toLowerCase() !== cls.toLowerCase())
-                                  : [...userClasses, cls];
-                                handleAssignClassToUser(user.User_ID || user.Username, next, user.Name);
-                              };
-                              const handleClearAll = () => {
-                                handleAssignClassToUser(user.User_ID || user.Username, [], user.Name);
-                              };
+                            {/* Compact Assignment Summary */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold">
+                                🏫 {userClasses.length > 0 ? userClasses.map((c) => getClassName(c)).join(', ') : 'कोई कक्षा नहीं'}
+                              </span>
+                              {userSubjects.length > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-900 text-[11px] font-bold">
+                                  📘 {userSubjects.length} विषय
+                                </span>
+                              )}
+                              {currentStaffRole && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                    currentStaffRole === 'fee_incharge'
+                                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                      : currentStaffRole === 'class_teacher'
+                                      ? 'bg-blue-50 text-blue-900 border-blue-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {currentStaffRole === 'fee_incharge'
+                                    ? '💼 Fee Incharge'
+                                    : currentStaffRole === 'class_teacher'
+                                    ? '💵 क्लास फीस'
+                                    : '🚫 फीस बंद'}
+                                </span>
+                              )}
+                            </div>
 
-                              return (
-                                <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                            {/* 1-Click Toggle for Class, Subject & Recovery Drawer */}
+                            <button
+                              type="button"
+                              onClick={() => setEditingStaffAccessUserId(isExpanded ? null : cardKey)}
+                              className={`w-full mt-2 py-1.5 px-3 rounded-xl text-[11px] font-bold border flex items-center justify-between cursor-pointer transition-colors ${
+                                isExpanded
+                                  ? 'bg-blue-900 text-amber-300 border-blue-950'
+                                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              <span className="flex items-center gap-1.5">
+                                <i className="fa-solid fa-sliders"></i>
+                                <span>कक्षा, विषय, फोटो व फीस रोल बदलें</span>
+                              </span>
+                              <i className={`fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-[10px]`}></i>
+                            </button>
+
+                            {/* Expandable Assignment & Permissions Drawer */}
+                            {isExpanded && (
+                              <div className="pt-2.5 mt-1 border-t border-slate-200 space-y-3 animate-fadeIn">
+                                {/* Class Assignment */}
+                                <div className="space-y-1.5">
                                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                                    <span className="flex items-center gap-1.5">
-                                      <i className="fa-solid fa-graduation-cap text-amber-500"></i>
-                                      <span>असाइन कक्षाएं ({userClasses.length}):</span>
-                                    </span>
+                                    <span>असाइन कक्षाएं ({userClasses.length}):</span>
                                     {userClasses.length > 0 && (
                                       <button
                                         type="button"
-                                        onClick={handleClearAll}
-                                        className="text-[10px] text-rose-600 hover:text-rose-800 font-semibold cursor-pointer underline"
-                                        title="सभी असाइन कक्षाएं हटाएं"
+                                        onClick={() => handleAssignClassToUser(user.User_ID || user.Username, [], user.Name)}
+                                        className="text-[10px] text-rose-600 hover:underline font-semibold cursor-pointer"
                                       >
                                         सब हटाएं
                                       </button>
                                     )}
                                   </div>
-
-                                  {/* Badges of assigned classes with remove buttons */}
-                                  {userClasses.length > 0 ? (
-                                    <div className="flex flex-wrap gap-1.5">
-                                      {userClasses.map((cls) => (
-                                        <span
-                                          key={cls}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold shadow-2xs"
+                                  <div className="flex flex-wrap gap-1">
+                                    {classOptions.map((c) => {
+                                      const isAssigned = userClasses.some((uc) => uc.toLowerCase() === c.toLowerCase());
+                                      return (
+                                        <button
+                                          key={c}
+                                          type="button"
+                                          onClick={() => handleToggleClass(c)}
+                                          className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
+                                            isAssigned
+                                              ? 'bg-emerald-600 text-white'
+                                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                                          }`}
                                         >
-                                          <span>Class {getClassName(cls)}</span>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleToggleClass(cls)}
-                                            className="w-3.5 h-3.5 rounded-full hover:bg-rose-500 hover:text-white flex items-center justify-center text-[9px] text-emerald-700 transition-colors cursor-pointer"
-                                            title={`Class ${getClassName(cls)} हटाएं`}
-                                          >
-                                            ✕
-                                          </button>
-                                        </span>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <p className="text-[11px] text-slate-400 italic">कोई कक्षा असाइन नहीं है (1 या अधिक जोड़ें)</p>
-                                  )}
-
-                                  {/* Quick Click-to-Assign / Toggle Chips */}
-                                  <div className="space-y-1">
-                                    <span className="text-[10px] text-slate-500 font-semibold block">
-                                      क्लिक करके कक्षा जोड़ें या हटाएं (1, 2, 3 या अधिक):
-                                    </span>
-                                    <div className="flex flex-wrap gap-1">
-                                      {classOptions.map((c) => {
-                                        const isAssigned = userClasses.some((uc) => uc.toLowerCase() === c.toLowerCase());
-                                        return (
-                                          <button
-                                            key={c}
-                                            type="button"
-                                            onClick={() => handleToggleClass(c)}
-                                            className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
-                                              isAssigned
-                                                ? 'bg-emerald-600 text-white shadow-xs'
-                                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                                            }`}
-                                            title={isAssigned ? `Class ${getClassName(c)} (क्लिक करके हटाएं)` : `Class ${getClassName(c)} (क्लिक करके जोड़ें)`}
-                                          >
-                                            {isAssigned ? '✓ ' : '+ '}Class {getClassName(c)}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-
-                                  {/* Dropdown to add from all class options */}
-                                  <select
-                                    value=""
-                                    onChange={(e) => {
-                                      if (e.target.value) {
-                                        handleToggleClass(e.target.value);
-                                        e.target.value = '';
-                                      }
-                                    }}
-                                    className="w-full px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-medium bg-white text-slate-700 outline-none cursor-pointer"
-                                  >
-                                    <option value="">➕ अन्य कक्षा सूची से जोड़ें...</option>
-                                    {classOptions
-                                      .filter((c) => !userClasses.some((uc) => uc.toLowerCase() === c.toLowerCase()))
-                                      .map((c) => (
-                                        <option key={c} value={c}>
-                                          + Class {getClassName(c)}
-                                        </option>
-                                      ))}
-                                  </select>
-                                </div>
-                              );
-                            })()}
-
-                            {/* Dynamic Fee Recovery Role Control (Manager can toggle OFF / Class Teacher / Fee Incharge per staff) */}
-                            {!isManagerRole && !isAdminDesignation(user.Designation) && (() => {
-                              const roleKey = getPrimaryStaffRoleKey(user);
-                              const currentStaffRole = getStaffConfiguredRole(user, feeRecoverySnapshot.config);
-                              const isSavingThis = savingStaffRecoveryKey === roleKey;
-                              const applyRole = async (nextRole: 'off' | 'class_teacher' | 'fee_incharge') => {
-                                if (!roleKey || isSavingThis) return;
-                                setSavingStaffRecoveryKey(roleKey);
-                                const res = await saveFeeRecoveryConfigOnServer({
-                                  targetUserKey: roleKey,
-                                  targetUserName: user.Name,
-                                  role: nextRole,
-                                  updatedBy: managerUser?.Name || 'Manager',
-                                });
-                                setFeeRecoverySnapshot(res.snapshot);
-                                setSavingStaffRecoveryKey(null);
-                                if (!res.ok && res.error) {
-                                  setSyncToastMessage(res.error);
-                                  setTimeout(() => setSyncToastMessage(null), 4000);
-                                }
-                              };
-
-                              return (
-                                <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                                  <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                                    <span className="flex items-center gap-1.5">
-                                      <i className="fa-solid fa-hand-holding-dollar text-emerald-600"></i>
-                                      <span>फीस वसूली रोल (ON / OFF):</span>
-                                    </span>
-                                    {isSavingThis && (
-                                      <i className="fa-solid fa-circle-notch fa-spin text-blue-700 text-[11px]"></i>
-                                    )}
-                                  </div>
-                                  <div className="grid grid-cols-3 gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={isSavingThis}
-                                      onClick={() => applyRole('off')}
-                                      className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
-                                        currentStaffRole === 'off'
-                                          ? 'bg-rose-600 text-white border-rose-700'
-                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                    >
-                                      🚫 बंद
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isSavingThis}
-                                      onClick={() => applyRole('class_teacher')}
-                                      className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
-                                        currentStaffRole === 'class_teacher'
-                                          ? 'bg-blue-900 text-amber-300 border-blue-950'
-                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                    >
-                                      🏫 क्लास
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isSavingThis}
-                                      onClick={() => applyRole('fee_incharge')}
-                                      className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-all ${
-                                        currentStaffRole === 'fee_incharge'
-                                          ? 'bg-emerald-700 text-white border-emerald-800'
-                                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                      }`}
-                                    >
-                                      💼 Incharge
-                                    </button>
+                                          {isAssigned ? '✓ ' : '+ '}
+                                          {getClassName(c)}
+                                        </button>
+                                      );
+                                    })}
                                   </div>
                                 </div>
-                              );
-                            })()}
 
-                            {/* Manager Assigned Subjects, Department & Teacher Photo Controls */}
-                            {(() => {
-                              const userSubjects = parseAssignedSubjects(user.Assigned_Subjects);
-                              const handleToggleSubject = (subj: string) => {
-                                const exists = userSubjects.some((s) => s.toLowerCase() === subj.toLowerCase());
-                                const next = exists
-                                  ? userSubjects.filter((s) => s.toLowerCase() !== subj.toLowerCase())
-                                  : [...userSubjects, subj];
-                                handleSaveTeacherProfile(user, { assigned_subjects: next.join(', ') });
-                              };
-                              return (
-                                <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                                {/* Fee Recovery Role */}
+                                {!isManagerRole && !isAdminDesignation(user.Designation) && (() => {
+                                  const roleKey = getPrimaryStaffRoleKey(user);
+                                  const isSavingThis = savingStaffRecoveryKey === roleKey;
+                                  const applyRole = async (nextRole: 'off' | 'class_teacher' | 'fee_incharge') => {
+                                    if (!roleKey || isSavingThis) return;
+                                    setSavingStaffRecoveryKey(roleKey);
+                                    const res = await saveFeeRecoveryConfigOnServer({
+                                      targetUserKey: roleKey,
+                                      targetUserName: user.Name,
+                                      role: nextRole,
+                                      updatedBy: managerUser?.Name || 'Manager',
+                                    });
+                                    setFeeRecoverySnapshot(res.snapshot);
+                                    setSavingStaffRecoveryKey(null);
+                                    if (!res.ok && res.error) {
+                                      setSyncToastMessage(res.error);
+                                      setTimeout(() => setSyncToastMessage(null), 4000);
+                                    }
+                                  };
+
+                                  return (
+                                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                                      <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                                        <span>फीस वसूली रोल (ON / OFF):</span>
+                                        {isSavingThis && <i className="fa-solid fa-circle-notch fa-spin text-blue-700 text-[11px]"></i>}
+                                      </div>
+                                      <div className="grid grid-cols-3 gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={isSavingThis}
+                                          onClick={() => applyRole('off')}
+                                          className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                            currentStaffRole === 'off'
+                                              ? 'bg-rose-600 text-white border-rose-700'
+                                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                        >
+                                          🚫 बंद
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isSavingThis}
+                                          onClick={() => applyRole('class_teacher')}
+                                          className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                            currentStaffRole === 'class_teacher'
+                                              ? 'bg-blue-900 text-amber-300 border-blue-950'
+                                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                        >
+                                          🏫 क्लास
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isSavingThis}
+                                          onClick={() => applyRole('fee_incharge')}
+                                          className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                            currentStaffRole === 'fee_incharge'
+                                              ? 'bg-emerald-700 text-white border-emerald-800'
+                                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                        >
+                                          💼 Incharge
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+
+                                {/* Subjects, Department & Photo */}
+                                <div className="pt-2 border-t border-slate-100 space-y-2">
                                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                                    <span className="flex items-center gap-1.5">
-                                      <i className="fa-solid fa-book-open text-violet-600"></i>
-                                      <span>असाइन विषय ({userSubjects.length}):</span>
-                                    </span>
+                                    <span>असाइन विषय ({userSubjects.length}):</span>
                                     {userSubjects.length > 0 && (
                                       <button
                                         type="button"
                                         onClick={() => handleSaveTeacherProfile(user, { assigned_subjects: '' })}
-                                        className="text-[10px] text-rose-600 hover:text-rose-800 font-semibold cursor-pointer underline"
+                                        className="text-[10px] text-rose-600 hover:underline font-semibold cursor-pointer"
                                       >
                                         सब हटाएं
                                       </button>
                                     )}
                                   </div>
-
                                   <div className="flex flex-wrap gap-1">
                                     {TEACHER_SUBJECT_OPTIONS.map((subj) => {
                                       const active = userSubjects.some((s) => s.toLowerCase() === subj.toLowerCase());
@@ -17554,7 +18015,7 @@ export default function App() {
                                           key={subj}
                                           type="button"
                                           onClick={() => handleToggleSubject(subj)}
-                                          className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer ${
+                                          className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
                                             active
                                               ? 'bg-violet-700 text-white'
                                               : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
@@ -17573,7 +18034,7 @@ export default function App() {
                                       onChange={(e) => handleSaveTeacherProfile(user, { department: e.target.value })}
                                       className="px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-medium bg-white text-slate-700 outline-none cursor-pointer"
                                     >
-                                      <option value="">🏢 विभाग (Department) चुनें...</option>
+                                      <option value="">🏢 विभाग चुनें...</option>
                                       {TEACHER_DEPARTMENT_OPTIONS.map((dept) => (
                                         <option key={dept} value={dept}>
                                           {dept}
@@ -17582,7 +18043,7 @@ export default function App() {
                                     </select>
 
                                     <div className="flex items-center gap-1.5">
-                                      <label className="flex-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 text-[11px] font-bold text-center cursor-pointer transition-colors">
+                                      <label className="flex-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 text-[11px] font-bold text-center cursor-pointer">
                                         <i className="fa-solid fa-camera mr-1"></i>
                                         {user.Teacher_Photo ? 'फोटो बदलें' : 'फोटो अपलोड'}
                                         <input
@@ -17616,31 +18077,191 @@ export default function App() {
                                     </div>
                                   </div>
                                 </div>
-                              );
-                            })()}
-
-                            {user.Last_AI_Run && (
-                              <div className="flex items-center justify-between">
-                                <span className="text-slate-400 text-[11px]">Last AI Run:</span>
-                                <span className="text-[10px] text-slate-500">
-                                  {user.Last_AI_Run}
-                                </span>
                               </div>
                             )}
-
-                            <div className="flex items-center justify-between pt-1">
-                              <span className="text-slate-400 text-[11px]">Password:</span>
-                              <span className="text-[11px] font-mono text-emerald-700 flex items-center gap-1">
-                                <i className="fa-solid fa-lock text-[10px]"></i>
-                                Configured in Sheet
-                              </span>
-                            </div>
                           </div>
                         </div>
                       );
                     })
                   )}
                 </div>
+
+                {/* Add / Edit Staff & Password Reset Modal */}
+                {staffFormModalOpen && (
+                  <div className="fixed inset-0 z-[115] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn">
+                      <div className="bg-[#0c2340] px-5 py-4 text-white flex items-center justify-between border-b-2 border-amber-400">
+                        <div>
+                          <h4 className="font-extrabold text-sm sm:text-base flex items-center gap-2">
+                            <i className={`fa-solid ${staffFormMode === 'add' ? 'fa-user-plus' : 'fa-user-pen'} text-amber-300`}></i>
+                            <span>{staffFormMode === 'add' ? 'नया स्टाफ जोड़ें (Add Staff)' : 'स्टाफ विवरण व पासवर्ड बदलें'}</span>
+                          </h4>
+                          <p className="text-[11px] text-blue-100/80">सीधे ऐप व Google Sheet (Users) में सेव होगा</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setStaffFormModalOpen(false)}
+                          className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleSaveStaffUser} className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">स्टाफ का पूरा नाम *</label>
+                            <input
+                              type="text"
+                              value={staffFormState.Name}
+                              onChange={(e) => setStaffFormState((p) => ({ ...p, Name: e.target.value }))}
+                              placeholder="जैसे: Mohammad Salik"
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm outline-none"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">पद / भूमिका (Designation) *</label>
+                            <select
+                              value={staffFormState.Designation}
+                              onChange={(e) => setStaffFormState((p) => ({ ...p, Designation: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm bg-white outline-none"
+                            >
+                              <option value="Teacher">Teacher (अध्यापक)</option>
+                              <option value="Principal">Principal (प्रधानाचार्य)</option>
+                              <option value="Manager">Manager (प्रबंधक)</option>
+                              <option value="Driver">Driver (वैन ड्राइवर)</option>
+                              <option value="Guard">Guard (गेटकीपर)</option>
+                              <option value="Accountant">Accountant / Clerk</option>
+                              <option value="Admin">Admin</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">मोबाइल नंबर *</label>
+                            <input
+                              type="tel"
+                              value={staffFormState.Mobile_number}
+                              onChange={(e) => setStaffFormState((p) => ({ ...p, Mobile_number: e.target.value }))}
+                              placeholder="10-अंकीय मोबाइल नंबर"
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">लॉगिन यूजरनेम (Username) *</label>
+                            <input
+                              type="text"
+                              value={staffFormState.Username}
+                              onChange={(e) => setStaffFormState((p) => ({ ...p, Username: e.target.value }))}
+                              placeholder="जैसे: salik या guard1"
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm font-mono outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              {staffFormMode === 'add' ? 'लॉगिन पासवर्ड *' : 'नया पासवर्ड (खाली छोड़ें तो पुराना रहेगा)'}
+                            </label>
+                            <div className="relative">
+                              <input
+                                type={showStaffFormPassword ? 'text' : 'password'}
+                                value={staffFormState.Password}
+                                onChange={(e) => setStaffFormState((p) => ({ ...p, Password: e.target.value }))}
+                                placeholder={staffFormMode === 'add' ? 'पासवर्ड बनाएं' : 'बदलने हेतु नया पासवर्ड लिखें'}
+                                className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowStaffFormPassword((v) => !v)}
+                                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                              >
+                                <i className={`fa-solid ${showStaffFormPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                              </button>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">विभाग (Department)</label>
+                            <select
+                              value={staffFormState.Department}
+                              onChange={(e) => setStaffFormState((p) => ({ ...p, Department: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm bg-white outline-none"
+                            >
+                              <option value="">चुनें...</option>
+                              {TEACHER_DEPARTMENT_OPTIONS.map((dept) => (
+                                <option key={dept} value={dept}>
+                                  {dept}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {staffFormError && (
+                          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+                            {staffFormError}
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => setStaffFormModalOpen(false)}
+                            className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            रद्द करें
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={staffFormSaving}
+                            className="px-5 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-amber-300 text-xs font-extrabold cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                          >
+                            {staffFormSaving && <i className="fa-solid fa-spinner fa-spin"></i>}
+                            <span>{staffFormMode === 'add' ? 'स्टाफ जोड़ें व सेव करें' : 'बदलाव सेव करें'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
+
+                {/* Confirm Delete Staff Modal */}
+                {confirmDeleteStaffUser && (
+                  <div className="fixed inset-0 z-[116] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4">
+                      <div className="flex items-center gap-3 text-rose-700">
+                        <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
+                          <i className="fa-solid fa-triangle-exclamation"></i>
+                        </div>
+                        <div>
+                          <h4 className="font-extrabold text-sm text-slate-900">स्टाफ रिकॉर्ड हटाएं?</h4>
+                          <p className="text-xs text-slate-500">
+                            "{confirmDeleteStaffUser.Name}" ({confirmDeleteStaffUser.Designation}) को लॉगिन सूची से हटाया जाएगा।
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteStaffUser(null)}
+                          className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          नहीं, रहने दें
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteStaffUser(confirmDeleteStaffUser)}
+                          className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          हाँ, हटाएं
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -17748,55 +18369,33 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Manager Permission Control: Enable/Disable Teacher QR Attendance (All Classes) */}
-                <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start sm:items-center gap-3">
-                    <span
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 ${
-                        teacherQrAttendanceAllowed
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-slate-100 text-slate-500'
+                {/* Compact 1-Line Teacher QR Attendance Permission Control */}
+                <div className="bg-white px-4 py-2.5 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <i
+                      className={`fa-solid ${
+                        teacherQrAttendanceAllowed ? 'fa-unlock-keyhole text-emerald-600' : 'fa-lock text-slate-400'
                       }`}
-                    >
-                      <i className={`fa-solid ${teacherQrAttendanceAllowed ? 'fa-unlock-keyhole' : 'fa-lock'}`}></i>
+                    ></i>
+                    <span className="font-bold text-slate-800">
+                      टीचर QR हाजिरी अनुमति:
                     </span>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="font-black text-xs sm:text-sm text-slate-900">
-                          टीचर डैशबोर्ड QR हाजिरी अनुमति (सभी कक्षाओं के लिए खुला)
-                        </h4>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                            teacherQrAttendanceAllowed
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : 'bg-rose-50 text-rose-700 border border-rose-200'
-                          }`}
-                        >
-                          {teacherQrAttendanceAllowed ? '🟢 चालू (ON)' : '🔒 बंद (OFF)'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        {teacherQrAttendanceAllowed
-                          ? 'अभी सभी टीचर्स अपने पोर्टल से किसी भी कक्षा के छात्र का QR कोड स्कैन करके तुरंत हाजिरी लगा सकते हैं।'
-                          : 'अभी टीचर्स के लिए QR हाजिरी स्कैनर बंद है। चालू करते ही टीचर्स के पोर्टल पर लाइव दिखने लगेगा।'}
-                      </p>
-                    </div>
+                    <span className={`font-black ${teacherQrAttendanceAllowed ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {teacherQrAttendanceAllowed ? 'चालू (सभी कक्षाओं के लिए खुला)' : 'बंद'}
+                    </span>
                   </div>
-
                   <button
                     type="button"
                     disabled={teacherQrAttendanceToggleBusy}
                     onClick={() => handleToggleTeacherQrAttendance()}
-                    className={`px-4 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-all shadow-xs active:scale-95 ${
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
                       teacherQrAttendanceAllowed
-                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     } ${teacherQrAttendanceToggleBusy ? 'opacity-60 cursor-wait' : ''}`}
                   >
-                    <i className={`fa-solid ${teacherQrAttendanceAllowed ? 'fa-toggle-on' : 'fa-toggle-off'} text-sm`}></i>
-                    <span>
-                      {teacherQrAttendanceAllowed ? 'टीचर QR हाजिरी बंद करें (Turn OFF)' : 'टीचर QR हाजिरी चालू करें (Turn ON)'}
-                    </span>
+                    <i className={`fa-solid ${teacherQrAttendanceAllowed ? 'fa-toggle-on' : 'fa-toggle-off'}`}></i>
+                    <span>{teacherQrAttendanceAllowed ? 'बंद करें (Turn OFF)' : 'चालू करें (Turn ON)'}</span>
                   </button>
                 </div>
 
@@ -18162,16 +18761,26 @@ export default function App() {
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
                     {t.teacherPasswordLabel}
                   </label>
-                  <input
-                    type="password"
-                    value={guardPasswordInput}
-                    onChange={(e) => {
-                      setGuardPasswordInput(e.target.value);
-                      if (guardLoginError) setGuardLoginError(null);
-                    }}
-                    placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                    className="w-full min-h-[46px] px-4 py-2.5 bg-slate-50 focus:bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showGuardPassword ? 'text' : 'password'}
+                      value={guardPasswordInput}
+                      onChange={(e) => {
+                        setGuardPasswordInput(e.target.value);
+                        if (guardLoginError) setGuardLoginError(null);
+                      }}
+                      placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
+                      className="w-full min-h-[46px] pl-4 pr-10 py-2.5 bg-slate-50 focus:bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGuardPassword((v) => !v)}
+                      aria-label={showGuardPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
+                    >
+                      <i className={`fa-solid ${showGuardPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                    </button>
+                  </div>
                 </div>
                 {guardLoginError && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-bold">
@@ -18655,6 +19264,23 @@ export default function App() {
           getClassName={getClassName}
           disabledClassKeys={academicsConfig.disabledClassKeys || []}
           onOpenSyncSettings={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
+        />
+
+        <BulkCsvStudentImportModal
+          isOpen={bulkCsvImportModalOpen}
+          onClose={() => setBulkCsvImportModalOpen(false)}
+          existingStudents={students}
+          classMap={classMap}
+          getClassName={getClassName}
+          onBatchImportStudents={handleBatchImportStudents}
+        />
+
+        <BatchStudentIdCardPrintModal
+          isOpen={batchIdCardPrintOpen}
+          onClose={() => setBatchIdCardPrintOpen(false)}
+          students={filteredStudents}
+          selectedClassFilter={studentClassFilter}
+          getClassName={getClassName}
         />
 
         {/* Google Sheets & Apps Script Sync Diagnostics Modal (Owner Mode only) */}
@@ -19348,7 +19974,7 @@ export default function App() {
 
             {/* Footer */}
             <div className="px-4 py-2.5 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-              <span>ई.वी.एस. पब्लिक स्कूल • गृहकार्य संलग्नक दर्शक (Homework Attachment Viewer)</span>
+              <span>{schoolCfg.schoolDisplayName} • गृहकार्य संलग्नक दर्शक (Homework Attachment Viewer)</span>
               <button
                 type="button"
                 onClick={() => setActiveMediaModal(null)}
@@ -19413,11 +20039,89 @@ export default function App() {
 
         {/* School Profile & White-Label Clone Settings Modal (Manager Only) */}
         {managerUser && (
-          <SchoolProfileSettingsModal
-            isOpen={schoolProfileModalOpen}
-            onClose={() => setSchoolProfileModalOpen(false)}
-            managerName={managerUser.Name}
-          />
+          <>
+            <SchoolProfileSettingsModal
+              isOpen={schoolProfileModalOpen}
+              onClose={() => setSchoolProfileModalOpen(false)}
+              managerName={managerUser.Name}
+            />
+            <SchoolSettingsHubModal
+              isOpen={settingsHubOpen}
+              initialSection={settingsHubSection}
+              onClose={() => setSettingsHubOpen(false)}
+              managerName={managerUser.Name}
+              onOpenSchoolProfile={() => setSchoolProfileModalOpen(true)}
+              onOpenShiftSettings={() => setShiftSettingsModalOpen(true)}
+              onOpenLocationSettings={() => setSchoolLocationModalOpen(true)}
+              onOpenSheetSync={() => setSheetSyncModalOpen(true)}
+              onOpenParentAppQr={() => setParentAppQrModalOpen(true)}
+              onOpenSchoolQr={() => setIsSchoolQrModalOpen(true)}
+              onJumpToFeeMaster={() => {
+                setActiveTab('manager');
+                setManagerTab('fees');
+                setFeeDashboardJumpTarget({ action: 'open_fee_master', epoch: Date.now() });
+              }}
+              onJumpToUpiSettings={() => {
+                setActiveTab('manager');
+                setManagerTab('fees');
+                setFeeDashboardJumpTarget({ view: 'upiQueue', action: 'open_upi_settings', epoch: Date.now() });
+              }}
+              onJumpToVillageRoutes={() => {
+                setActiveTab('manager');
+                setManagerTab('autoTransport');
+              }}
+              onJumpToAcademicsSetup={() => {
+                setAcademicsInitialSubTab('master');
+                setActiveTab('manager');
+                setManagerTab('academics');
+              }}
+              onJumpToReportCardRules={() => {
+                fetchReportCardAllData(false);
+                setActiveTab('manager');
+                setManagerTab('reportCards');
+              }}
+              onJumpToHallPass={() => {
+                ensureHallPassConfigLoaded(false);
+                setActiveTab('manager');
+                setManagerTab('hallPass');
+              }}
+              onJumpToUsersDirectory={() => {
+                setActiveTab('manager');
+                setManagerTab('users');
+              }}
+              onJumpToRecoveryControls={() => {
+                setActiveTab('manager');
+                setManagerTab('fees');
+                setFeeDashboardJumpTarget({ view: 'recovery', action: 'open_recovery_controls', epoch: Date.now() });
+              }}
+              onJumpToGatePassOtp={() => {
+                refreshGatePasses(true).catch(() => {});
+                setActiveTab('manager');
+                setManagerTab('gatePass');
+              }}
+              onJumpToVanTracker={() => {
+                setActiveTab('manager');
+                setManagerTab('vanTracking');
+              }}
+              onJumpToNotices={() => {
+                setActiveTab('manager');
+                setManagerTab('notices');
+              }}
+              onJumpToParentReviews={() => {
+                setActiveTab('manager');
+                setManagerTab('parentReviews');
+              }}
+            />
+            <SchoolShiftSettingsModal
+              isOpen={shiftSettingsModalOpen}
+              onClose={() => setShiftSettingsModalOpen(false)}
+            />
+            <SchoolLocationModal
+              isOpen={schoolLocationModalOpen}
+              onClose={() => setSchoolLocationModalOpen(false)}
+              isManager={true}
+            />
+          </>
         )}
 
         {/* Staff QR Attendance Scanner Modal */}

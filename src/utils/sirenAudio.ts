@@ -3,6 +3,8 @@
 // Uses a single shared AudioContext + DynamicsCompressorNode to prevent browser AudioContext exhaustion
 // and deliver loud, clear audio without clipping across unlimited scans.
 
+import { getSchoolConfig } from '../config/schoolConfig';
+
 let activeAudioCtx: AudioContext | null = null;
 let sharedCompressor: DynamicsCompressorNode | null = null;
 let activeChimeGain: GainNode | null = null;
@@ -283,17 +285,17 @@ export const speakAnnouncement = (
         textToSpeak = options.englishFallback;
       } else if (customText) {
         const cleanTitle = customText.replace(/[\u{1F300}-\u{1F9FF}]/gu, '').trim();
-        textToSpeak = `Attention please. Important school announcement from E.V.S. Public School: ${cleanTitle}`;
+        textToSpeak = `Attention please. Important school announcement from ${getSchoolConfig().schoolName}: ${cleanTitle}`;
       } else {
         textToSpeak =
-          'Attention please. Important school notice from E.V.S. Public School.';
+          `Attention please. Important school notice from ${getSchoolConfig().schoolName}.`;
       }
     } else {
       targetVoice = hiVoice || inVoice || defaultVoice;
       targetLang = hiVoice ? hiVoice.lang : inVoice ? inVoice.lang : 'hi-IN';
       textToSpeak =
         customText?.trim() ||
-        'कृपया ध्यान दें, ई.वी.एस. पब्लिक स्कूल की ओर से महत्वपूर्ण सूचना।';
+        `कृपया ध्यान दें, ${getSchoolConfig().schoolDisplayName} की ओर से महत्वपूर्ण सूचना।`;
     }
 
     if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -552,10 +554,10 @@ export const startAnnouncementAlert = (
     if (includeVoice) {
       const spokenText = noticeTitle
         ? `कृपया ध्यान दें। स्कूल आवश्यक सूचना: ${noticeTitle}`
-        : 'कृपया ध्यान दें, ई.वी.एस. पब्लिक स्कूल की ओर से महत्वपूर्ण सूचना।';
+        : `कृपया ध्यान दें, ${getSchoolConfig().schoolDisplayName} की ओर से महत्वपूर्ण सूचना।`;
       const englishText = noticeTitle
         ? `Attention please. Important school announcement: ${noticeTitle}`
-        : 'Attention please. Important announcement from EVS Public School.';
+        : `Attention please. Important announcement from ${getSchoolConfig().schoolName}.`;
 
       const delayMs = isIOSDevice() ? 300 : 700;
       setTimeout(() => {
@@ -620,10 +622,10 @@ export const playAnnouncementPreview = (
   if (withVoice) {
     const hindiText = title
       ? `कृपया ध्यान दें। स्कूल सूचना: ${title}`
-      : 'कृपया ध्यान दें, ई.वी.एस. पब्लिक स्कूल की ओर से आवश्यक सूचना।';
+      : `कृपया ध्यान दें, ${getSchoolConfig().schoolDisplayName} की ओर से आवश्यक सूचना।`;
     const englishText = title
       ? `Attention please. Important school notice: ${title}`
-      : 'Attention please. Important school notice from EVS Public School.';
+      : `Attention please. Important school notice from ${getSchoolConfig().schoolName}.`;
 
     const delay = isIOSDevice() ? 350 : 650;
     setTimeout(() => {

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { SchoolUser, Student, Homework, HomeworkTrackerRecord } from '../types';
-import { getSchoolConfig } from '../config/schoolConfig';
+import { getParentGreeting, getSchoolConfig } from '../config/schoolConfig';
 
 interface TeacherHomeworkCheckerProps {
   currentUser: SchoolUser;
@@ -947,7 +947,7 @@ export const TeacherHomeworkChecker: React.FC<TeacherHomeworkCheckerProps> = ({
                               href={`https://wa.me/91${parentPhone}?text=${encodeURIComponent(
                                 `*${getSchoolConfig().schoolName} — Pending Homework Notice*\n` +
                                   `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                  `*Assalamualaikum, Respected Parent,*\n\n` +
+                                  `*${getParentGreeting()},*\n\n` +
                                   `Please be informed that your ward *${student.Student_Name}* (ID: ${student.Student_ID}) has not yet completed the following homework assigned on *${activeHomework.Date}*:\n\n` +
                                   `📘 *Subject:* ${activeHomework.Subject}\n` +
                                   `📝 *Homework:* ${activeHomework.Homework_Detail}\n\n` +

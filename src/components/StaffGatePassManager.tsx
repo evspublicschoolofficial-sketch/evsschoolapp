@@ -591,7 +591,8 @@ export const StaffGatePassManager: React.FC<StaffGatePassManagerProps> = ({
                   ? getStudentPhoto(findStudentObject(previewPass.studentId)!)
                   : '')
               }
-              size="lg"
+              size="xl"
+              className="ring-2 ring-amber-400 shadow-sm shrink-0"
               altText={previewPass.studentName}
             />
             <div className="min-w-0">
@@ -1123,15 +1124,31 @@ export const StaffGatePassManager: React.FC<StaffGatePassManagerProps> = ({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => onRefresh()}
-          disabled={isRefreshing}
-          className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
-        >
-          <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>{isEn ? 'Refresh' : 'रिफ्रेश करें'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isGuard && isManager && (
+            <button
+              type="button"
+              onClick={() => setStaffTab(staffTab === 'settings' ? 'pending' : 'settings')}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border transition-colors ${
+                staffTab === 'settings'
+                  ? 'bg-amber-400 border-amber-300 text-[#0c2340] font-extrabold'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-amber-200'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+              <span>{isEn ? 'OTP & Guard Settings' : 'OTP व गार्ड सेटिंग'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onRefresh()}
+            disabled={isRefreshing}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isEn ? 'Refresh' : 'रिफ्रेश करें'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Navigation Tabs */}
@@ -1230,20 +1247,6 @@ export const StaffGatePassManager: React.FC<StaffGatePassManagerProps> = ({
             <FileSpreadsheet className="w-4 h-4" />
             <span>{isEn ? 'Exit Register' : 'रजिस्टर'}</span>
           </button>
-          {isManager && (
-            <button
-              type="button"
-              onClick={() => setStaffTab('settings')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer ${
-                staffTab === 'settings'
-                  ? 'bg-[#0c2340] border-[#0c2340] text-amber-300'
-                  : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
-              }`}
-            >
-              <Settings className="w-4 h-4" />
-              <span>{isEn ? 'OTP & Guard Settings' : 'OTP व गार्ड सेटिंग्स'}</span>
-            </button>
-          )}
         </div>
       )}
 

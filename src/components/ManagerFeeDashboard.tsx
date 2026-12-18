@@ -321,6 +321,12 @@ interface ManagerFeeDashboardProps {
   feeRecoverySnapshot?: FeeRecoverySnapshot;
   onFeeRecoverySnapshotUpdated?: (next: FeeRecoverySnapshot) => void;
   onReverseFee?: (fee: FeeCollectionRecord, reason: string) => Promise<boolean | void> | void;
+  externalJumpTarget?: {
+    view?: 'trends' | 'student' | 'family' | 'allLedger' | 'classRegister' | 'upiQueue' | 'feeWaivers' | 'promises' | 'recovery';
+    action?: 'open_fee_master' | 'open_upi_settings' | 'open_recovery_controls';
+    epoch: number;
+  } | null;
+  onOpenSettingsHub?: (section?: 'fees_setup' | 'permissions') => void;
 }
 
 export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
@@ -349,6 +355,8 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   feeRecoverySnapshot,
   onFeeRecoverySnapshotUpdated,
   onReverseFee,
+  externalJumpTarget = null,
+  onOpenSettingsHub,
 }) => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [classFilter, setClassFilter] = useState<string>('all');
@@ -460,6 +468,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   const [appsScriptCopied, setAppsScriptCopied] = useState<boolean>(false);
   const [isFeeMasterModalOpen, setIsFeeMasterModalOpen] = useState<boolean>(false);
   const [showFeeSettingsMenu, setShowFeeSettingsMenu] = useState<boolean>(false);
+  const [recoverySubTabJump, setRecoverySubTabJump] = useState<{
+    subTab: 'queue' | 'classes' | 'installments' | 'targets' | 'controls';
+    epoch: number;
+  } | null>(null);
 
   // School Ledger section ref for auto-scrolling
   const ledgerSectionRef = useRef<HTMLDivElement | null>(null);
@@ -471,6 +483,23 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       setActiveViewMode('student');
     }
   }, [initialSelectedStudent]);
+
+  // Handle jump actions from centralized Settings Hub
+  React.useEffect(() => {
+    if (!externalJumpTarget) return;
+    if (externalJumpTarget.view) {
+      setActiveViewMode(externalJumpTarget.view);
+    }
+    if (externalJumpTarget.action === 'open_fee_master') {
+      setIsFeeMasterModalOpen(true);
+    } else if (externalJumpTarget.action === 'open_upi_settings') {
+      setUpiSettingsForm(upiSettings);
+      setShowUpiSettingsModal(true);
+    } else if (externalJumpTarget.action === 'open_recovery_controls') {
+      setActiveViewMode('recovery');
+      setRecoverySubTabJump({ subTab: 'controls', epoch: externalJumpTarget.epoch });
+    }
+  }, [externalJumpTarget?.epoch]);
 
   // Load & subscribe to UPI Settings and Parent Online Fee Proofs
   React.useEffect(() => {
@@ -1394,7 +1423,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     const className = getClassName(selectedStudent.Class);
 
     const message =
-      `*ई.वी.एस. पब्लिक स्कूल - छात्र फीस स्टेटमेंट*\n` +
+      `*${getSchoolConfig().schoolDisplayName} - छात्र फीस स्टेटमेंट*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `👤 *विद्यार्थी:* ${studentName}\n` +
       `🆔 *छात्र ID:* ${selectedStudent.Student_ID || 'N/A'}\n` +
@@ -1413,7 +1442,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             )}) जमा कराना सुनिश्चित करें।`
           : `🎉 *धन्यवाद:* आपके बच्चे का समस्त शुल्क पूर्ण रूप से चुकता है।`
       }\n` +
-      `_ई.वी.एस. पब्लिक स्कूल कार्यालय_`;
+      `_${getSchoolConfig().schoolDisplayName} कार्यालय_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl =
@@ -1530,62 +1559,74 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <span>मासिक ट्रेंड्स</span>
             </button>
 
-            {/* Single Consolidated Settings Dropdown */}
-            <div className="relative">
+            {/* Single Settings Hub Button (with fallback dropdown if standalone) */}
+            {onOpenSettingsHub ? (
               <button
                 type="button"
-                onClick={() => setShowFeeSettingsMenu((v) => !v)}
-                className={`px-3.5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all border ${
-                  showFeeSettingsMenu
-                    ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
-                    : 'bg-white/10 hover:bg-white/20 text-amber-200 border-white/20'
-                }`}
-                title="फीस मास्टर, UPI QR और Apps Script सेटिंग्स"
+                onClick={() => onOpenSettingsHub('fees_setup')}
+                className="px-3.5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all border bg-white/10 hover:bg-white/20 text-amber-200 border-white/20"
+                title="फ़ीस मास्टर, UPI QR, गाँव रूट और स्कूल सेटिंग्स खोलें"
               >
-                <i className="fa-solid fa-gear"></i>
-                <span>फीस सेटिंग्स</span>
-                <i className={`fa-solid fa-chevron-${showFeeSettingsMenu ? 'up' : 'down'} text-[10px]`}></i>
+                <i className="fa-solid fa-sliders"></i>
+                <span>फ़ीस व स्कूल सेटिंग्स</span>
               </button>
+            ) : (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowFeeSettingsMenu((v) => !v)}
+                  className={`px-3.5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all border ${
+                    showFeeSettingsMenu
+                      ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
+                      : 'bg-white/10 hover:bg-white/20 text-amber-200 border-white/20'
+                  }`}
+                  title="फीस मास्टर, UPI QR और Apps Script सेटिंग्स"
+                >
+                  <i className="fa-solid fa-gear"></i>
+                  <span>फीस सेटिंग्स</span>
+                  <i className={`fa-solid fa-chevron-${showFeeSettingsMenu ? 'up' : 'down'} text-[10px]`}></i>
+                </button>
 
-              {showFeeSettingsMenu && (
-                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white text-slate-900 shadow-2xl border border-slate-200 p-2 z-50 space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFeeSettingsMenu(false);
-                      setIsFeeMasterModalOpen(true);
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl hover:bg-amber-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <i className="fa-solid fa-sliders text-amber-600 w-4 text-center"></i>
-                    <span>फीस मास्टर सेटिंग्स (Class Fees)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFeeSettingsMenu(false);
-                      setUpiSettingsForm(upiSettings);
-                      setShowUpiSettingsModal(true);
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl hover:bg-emerald-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <i className="fa-solid fa-qrcode text-emerald-600 w-4 text-center"></i>
-                    <span>UPI QR पेमेंट सेटिंग्स</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFeeSettingsMenu(false);
-                      setShowAppsScriptModal(true);
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl hover:bg-indigo-50 text-left text-xs font-bold text-slate-800 flex items-center gap-2.5 cursor-pointer border-t border-slate-100 pt-2.5"
-                  >
-                    <i className="fa-solid fa-code text-indigo-600 w-4 text-center"></i>
-                    <span>ऑटो मासिक फीस (Apps Script)</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                {showFeeSettingsMenu && (
+                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white text-slate-900 shadow-2xl border border-slate-200 p-2 z-50 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFeeSettingsMenu(false);
+                        setIsFeeMasterModalOpen(true);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-amber-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-sliders text-amber-600 w-4 text-center"></i>
+                      <span>फीस मास्टर सेटिंग्स (Class Fees)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFeeSettingsMenu(false);
+                        setUpiSettingsForm(upiSettings);
+                        setShowUpiSettingsModal(true);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-emerald-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <i className="fa-solid fa-qrcode text-emerald-600 w-4 text-center"></i>
+                      <span>UPI QR पेमेंट सेटिंग्स</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFeeSettingsMenu(false);
+                        setShowAppsScriptModal(true);
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl hover:bg-indigo-50 text-left text-xs font-bold text-slate-800 flex items-center gap-2.5 cursor-pointer border-t border-slate-100 pt-2.5"
+                    >
+                      <i className="fa-solid fa-code text-indigo-600 w-4 text-center"></i>
+                      <span>ऑटो मासिक फीस (Apps Script)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <button
               type="button"
@@ -1768,60 +1809,25 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <span>QR कोड स्कैन</span>
           </button>
 
-          {/* View Mode Toggle: Trends Summary | Student Profile | School Ledger */}
+          {/* Clean 5-Tab Main Navigation Bar (Class Register & All School Ledger stay front-and-center) */}
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl shrink-0 overflow-x-auto">
             <button
               type="button"
-              onClick={() => setActiveViewMode('trends')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'trends'
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <i className="fa-solid fa-chart-line text-xs"></i>
-              <span>मासिक ट्रेंड्स सारांश</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setActiveViewMode('student')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'student'
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                activeViewMode === 'student' || activeViewMode === 'family'
                   ? 'bg-[#0c2340] text-amber-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
             >
               <i className="fa-solid fa-user-graduate text-xs"></i>
-              <span>छात्र फीस इतिहास</span>
+              <span>💵 फ़ीस जमा व खाता</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewMode('family')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'family'
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <i className="fa-solid fa-people-roof text-xs"></i>
-              <span>👨‍👧‍👦 परिवार / मोबाइल फीस</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewMode('allLedger')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'allLedger'
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <i className="fa-solid fa-book text-xs"></i>
-              <span>समस्त स्कूल लेजर</span>
-            </button>
+
             <button
               type="button"
               onClick={() => setActiveViewMode('classRegister')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeViewMode === 'classRegister'
                   ? 'bg-[#0c2340] text-amber-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -1830,63 +1836,54 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <i className="fa-solid fa-table-list text-xs"></i>
               <span>📒 क्लास रजिस्टर (लेजर मिलान)</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveViewMode('allLedger')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                activeViewMode === 'allLedger'
+                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <i className="fa-solid fa-book text-xs"></i>
+              <span>📚 समस्त स्कूल लेजर</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveViewMode('recovery')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                activeViewMode === 'recovery' || activeViewMode === 'promises' || activeViewMode === 'feeWaivers'
+                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <i className="fa-solid fa-headset text-xs"></i>
+              <span>📞 बकाया वसूली, वादे व छूट</span>
+              {urgentPromisesCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
+                  {urgentPromisesCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveViewMode('upiQueue')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 activeViewMode === 'upiQueue'
                   ? 'bg-[#0c2340] text-amber-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
               }`}
             >
               <i className="fa-solid fa-mobile-screen-button text-xs"></i>
-              <span>💳 UPI सत्यापन</span>
+              <span>📱 UPI सत्यापन</span>
               {pendingUpiCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
                   {pendingUpiCount}
                 </span>
               )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewMode('feeWaivers')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'feeWaivers'
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <i className="fa-solid fa-hand-holding-heart text-xs"></i>
-              <span>🎁 माफी / छूट ({waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewMode('promises')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'promises'
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <i className="fa-solid fa-handshake text-xs"></i>
-              <span>🤝 फीस वादे</span>
-              {urgentPromisesCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">
-                  {urgentPromisesCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewMode('recovery')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                activeViewMode === 'recovery'
-                  ? 'bg-[#0c2340] text-amber-300 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <i className="fa-solid fa-headset text-xs"></i>
-              <span>🎯 वसूली CRM व रोल्स</span>
             </button>
           </div>
         </div>
@@ -1982,6 +1979,78 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           </div>
         )}
       </div>
+
+      {/* Sub-navigation Strip for Unified Fee Account (Student / Family) */}
+      {(activeViewMode === 'student' || activeViewMode === 'family') && (
+        <div className="px-6 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveViewMode('student')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeViewMode === 'student'
+                ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <i className="fa-solid fa-user-graduate"></i>
+            <span>👤 एक छात्र फ़ीस इतिहास</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveViewMode('family')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeViewMode === 'family'
+                ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <i className="fa-solid fa-people-roof"></i>
+            <span>👨‍👧‍👦 पूरा परिवार / मोबाइल फ़ीस</span>
+          </button>
+        </div>
+      )}
+
+      {/* Sub-navigation Strip for Unified Recovery, Promises & Waivers */}
+      {(activeViewMode === 'recovery' || activeViewMode === 'promises' || activeViewMode === 'feeWaivers') && (
+        <div className="px-6 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveViewMode('recovery')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeViewMode === 'recovery'
+                ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <i className="fa-solid fa-headset"></i>
+            <span>📞 कॉल व बकाया वसूली कतार</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveViewMode('promises')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeViewMode === 'promises'
+                ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <i className="fa-solid fa-handshake"></i>
+            <span>🤝 फ़ीस वादे ({feePromises.filter((p) => p.status === 'Pending').length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveViewMode('feeWaivers')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeViewMode === 'feeWaivers'
+                ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <i className="fa-solid fa-hand-holding-heart"></i>
+            <span>🎁 माफ़ी व मासिक छूट ({waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents})</span>
+          </button>
+        </div>
+      )}
 
       {/* 2.5 VIEW MODE: MONTHLY FEE COLLECTION TRENDS & SUMMARY (RECHARTS) */}
       {activeViewMode === 'trends' && (
@@ -3184,10 +3253,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       type="button"
                                       onClick={() => handleStartReverseFee(fee)}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                      title="ऑडिट रिकॉर्ड के साथ रसीद रिवर्स करें (Safe Reverse)"
+                                      title="कारण लिखकर रसीद रद्द / रिवर्स करें (Cancel / Safe Reverse)"
                                     >
                                       <i className="fa-solid fa-rotate-left text-xs"></i>
-                                      <span>रिवर्स</span>
+                                      <span>रद्द / रिवर्स</span>
                                     </button>
                                   )}
                                   {onDeleteFee && !isReversed && (
@@ -3504,10 +3573,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 type="button"
                                 onClick={() => handleStartReverseFee(fee)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                title="ऑडिट रिकॉर्ड के साथ रसीद रिवर्स करें (Safe Reverse)"
+                                title="कारण लिखकर रसीद रद्द / रिवर्स करें (Cancel / Safe Reverse)"
                               >
                                 <i className="fa-solid fa-rotate-left text-xs"></i>
-                                <span>रिवर्स</span>
+                                <span>रद्द / रिवर्स</span>
                               </button>
                             )}
                             {onDeleteFee && !isReversed && (
@@ -4353,6 +4422,8 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 setActiveViewMode('student');
               }}
               onRefreshFees={onRefreshFees}
+              initialSubTab={recoverySubTabJump?.subTab}
+              subTabEpoch={recoverySubTabJump?.epoch}
             />
           </React.Suspense>
         </div>
@@ -5339,8 +5410,29 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  रिवर्स करने का कारण (अनिवार्य / Audit Reason) *
+                  रद्द / रिवर्स करने का कारण (अनिवार्य / Audit Reason) *
                 </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    'गलत छात्र के खाते में दर्ज',
+                    'डुप्लीकेट रसीद',
+                    'गलत राशि दर्ज हो गई',
+                    'चेक / UPI भुगतान विफल',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setReverseReason(preset)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition-colors ${
+                        reverseReason === preset
+                          ? 'bg-orange-600 text-white border-orange-700'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   rows={3}
                   value={reverseReason}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildWhatsappUrl } from '../utils/whatsappReminders';
-import { getSchoolConfig, getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
+import { getParentGreeting, getSchoolConfig, getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
 interface ParentAppQRModalProps {
@@ -96,7 +96,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
     const msg =
       `*${effectiveSchoolName} — Official Parent Mobile App*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `*${getParentGreeting(schoolCfg)},*\n\n` +
       `You can now check daily attendance, homework, school notices, live van tracking, and fee receipts directly on your phone using the official *${schoolCfg.schoolDisplayName} App*.\n\n` +
       `🔗 *Open & Install School App:*\n${effectiveUrl}\n\n` +
       `📲 *How to Install (2 Easy Steps):*\n` +

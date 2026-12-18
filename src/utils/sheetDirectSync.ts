@@ -187,6 +187,14 @@ export async function directPostToSheet(
       });
       const candidate = `${targetUrl}?${params.toString()}`;
       if (candidate.length < 7500) getUrl = candidate;
+    } else if (action === 'deleteUser') {
+      const params = new URLSearchParams({
+        action: 'deleteUser',
+        user_id: String(payload.user_id || payload.userId || ''),
+        username: String(payload.username || ''),
+      });
+      const candidate = `${targetUrl}?${params.toString()}`;
+      if (candidate.length < 7500) getUrl = candidate;
     }
 
     if (getUrl) {

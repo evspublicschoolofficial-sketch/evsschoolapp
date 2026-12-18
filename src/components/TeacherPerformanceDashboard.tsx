@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { getLocalDateYMD, getLocalTimestamp } from '../utils/localTime';
-import { getSchoolConfig } from '../config/schoolConfig';
+import { getSchoolConfig, isOwnerToolsEnabled } from '../config/schoolConfig';
 import {
   AcademicsConfigSnapshot,
   ExamMarkRecord,
@@ -976,22 +976,10 @@ function handleDeleteRowById(ss, sheetName, id) {
             <i className="fa-solid fa-file-pen text-emerald-500"></i>
             <span>वीकली विषय टेस्ट (25 Pts)</span>
           </button>
-
-          <button
-            onClick={() => setActiveTab('setup')}
-            className={`px-3 py-2 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === 'setup'
-                ? 'bg-[#0c2340] text-amber-400 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <i className="fa-solid fa-file-code"></i>
-            <span>शीट कोड (Apps Script)</span>
-          </button>
         </div>
 
-        {/* Month Selector Dropdown */}
-        <div className="flex items-center gap-2">
+        {/* Month Selector + Optional Owner Sheet Code */}
+        <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs font-bold text-slate-500 whitespace-nowrap">
             <i className="fa-regular fa-calendar-check mr-1.5 text-blue-900"></i>
             मूल्यांकन माह:
@@ -1007,6 +995,21 @@ function handleDeleteRowById(ss, sheetName, id) {
               </option>
             ))}
           </select>
+          {isOwnerToolsEnabled() && !isTeacherView && (
+            <button
+              type="button"
+              onClick={() => setActiveTab(activeTab === 'setup' ? 'leaderboard' : 'setup')}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                activeTab === 'setup'
+                  ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-300'
+              }`}
+              title="Google Sheet व Apps Script सेटअप कोड"
+            >
+              <i className="fa-solid fa-sliders"></i>
+              <span>शीट कोड</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -2181,7 +2184,7 @@ function handleDeleteRowById(ss, sheetName, id) {
               <div className="text-right">
                 <div className="h-8 border-b border-slate-400 w-32 mb-1 mx-auto"></div>
                 <span className="font-bold text-slate-800 block">प्रधानाचार्य / प्रबंधक</span>
-                <span className="text-[10px] text-slate-400 block">ई.वी.एस. पब्लिक स्कूल</span>
+                <span className="text-[10px] text-slate-400 block">{getSchoolConfig().schoolDisplayName}</span>
               </div>
             </div>
 

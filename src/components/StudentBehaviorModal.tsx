@@ -3,6 +3,7 @@ import { getLocalDateYMD } from '../utils/localTime';
 import { StudentRecordForScan } from './StudentQRScannerModal';
 import type { StudentBehaviorRecord } from '../types';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { getParentGreeting } from '../config/schoolConfig';
 
 export interface StudentBehaviorInput {
   Behavior_ID?: string;
@@ -183,7 +184,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
         msg =
           `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `*Assalamualaikum, Respected Parent,*\n\n` +
+          `*${getParentGreeting(schoolCfg)},*\n\n` +
           `Please be informed that your ward *${student.Student_Name}* (ID: ${student.Student_ID || '—'}) has been marked *Absent* on *${date}*.\n\n` +
           `• *Status:* ❌ Absent (Conduct & hygiene assessment is not applicable today.)\n` +
           (remark.trim() ? `• *Note:* ${remark.trim()}\n` : '') +
@@ -198,7 +199,7 @@ export const StudentBehaviorModal: React.FC<StudentBehaviorModalProps> = ({
         msg =
           `*${schoolCfg.schoolName} — Daily Conduct & Hygiene Report*\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `*Assalamualaikum, Respected Parent,*\n\n` +
+          `*${getParentGreeting(schoolCfg)},*\n\n` +
           `Please find today's conduct and hygiene update for your ward:\n\n` +
           `👤 *Student:* *${student.Student_Name}* (ID: ${student.Student_ID || '—'})\n` +
           `📅 *Date:* ${date}\n` +

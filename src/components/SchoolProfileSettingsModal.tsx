@@ -236,7 +236,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
 
   return (
     <div
-      className="fixed inset-0 z-[110] bg-slate-950/75 backdrop-blur-xs flex items-start justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn"
+      className="fixed inset-0 z-[125] bg-slate-950/75 backdrop-blur-xs flex items-start justify-center p-3 sm:p-5 overflow-y-auto animate-fadeIn"
       onClick={onClose}
     >
       <div
@@ -447,7 +447,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block font-bold text-slate-700 mb-1">
                     डिफ़ॉल्ट पोर्टल भाषा (Default Language on First Open)
                   </label>
@@ -458,6 +458,21 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                   >
                     <option value="en">English (Default for English Medium Schools)</option>
                     <option value="hi">हिंदी (Hindi Default)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    अभिभावक अभिवादन (Parent Greeting Style)
+                  </label>
+                  <select
+                    value={form.parentGreeting || 'Assalamualaikum, Respected Parent'}
+                    onChange={(e) => handleField('parentGreeting', e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold outline-none focus:border-blue-900"
+                  >
+                    <option value="Assalamualaikum, Respected Parent">Assalamualaikum, Respected Parent</option>
+                    <option value="Namaste, Respected Parent">Namaste, Respected Parent (नमस्ते)</option>
+                    <option value="Good Morning, Respected Parent">Good Morning, Respected Parent</option>
+                    <option value="Respected Parent">Respected Parent (सामान्य)</option>
                   </select>
                 </div>
               </div>

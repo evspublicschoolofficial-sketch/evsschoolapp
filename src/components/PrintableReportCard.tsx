@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { getParentGreeting } from '../config/schoolConfig';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   ClassRankInfo,
@@ -165,7 +166,7 @@ export const PrintableReportCard: React.FC<PrintableReportCardProps> = ({
   const waSummaryText = encodeURIComponent(
     `*${schoolCfg.schoolName} — Academic Progress Report (${data.session})*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `*${getParentGreeting(schoolCfg)},*\n\n` +
       `Please find the academic progress summary for your ward:\n\n` +
       `👤 *Student:* *${data.student.Student_Name}* (ID: ${data.student.Student_ID})\n` +
       `• *Weekly Tests:* ${data.weeklySummary.testsCount > 0 ? `${data.weeklySummary.obtained}/${data.weeklySummary.max} (${data.weeklySummary.pct}%)` : 'Pending'}\n` +

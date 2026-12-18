@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExamTermType, FeeCollectionRecord, HallPassCardLayout, HallPassConfig, HallPassDatesheetRow, SchoolUser, Student } from '../types';
-import { getSchoolConfig } from '../config/schoolConfig';
+import { getParentGreeting, getSchoolConfig } from '../config/schoolConfig';
 import {
   chunkIntoPages,
   computeStudentHallPassEligibility,
@@ -71,6 +71,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
   const [showClassOnCard, setShowClassOnCard] = useState<boolean>(false);
   const [activeSideView, setActiveSideView] = useState<'front' | 'back' | 'duplex'>('front');
   const [showDatesheetEditor, setShowDatesheetEditor] = useState<boolean>(false);
+  const [showHallPassSettings, setShowHallPassSettings] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [hasInitializedSelection, setHasInitializedSelection] = useState<boolean>(false);
   const [savingConfig, setSavingConfig] = useState<boolean>(false);
@@ -397,7 +398,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
     const msg =
       `*${schoolCfg.schoolName} — Admit Card / Hall Pass Notice*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `*Assalamualaikum, Respected Parent,*\n\n` +
+      `*${getParentGreeting(schoolCfg)},*\n\n` +
       `The Hall Pass / Admit Card for *${examTitle}* is scheduled to be issued for your ward *${item.student.Student_Name}*${rollText} (ID: ${item.student.Student_ID}).\n\n` +
       `⚠️ *Pending School Fee:* *₹${item.dueAmount.toLocaleString('en-IN')}*\n\n` +
       `Kindly clear the pending fee before the examination so that the Hall Pass can be issued smoothly on time.\n\n` +
@@ -534,21 +535,27 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleImportDatesheetFromSheet}
-              disabled={importingSheetDatesheet}
-              className="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5"
-              title="Google Sheet के Exam_Datesheet टैब से ताज़ा Datesheet सीधे ऐप में लाएं"
+              onClick={() => setShowHallPassSettings((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                showHallPassSettings
+                  ? 'bg-[#0c2340] border-[#0c2340] text-amber-300'
+                  : 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800'
+              }`}
             >
-              <i className={`fa-solid fa-arrows-rotate ${importingSheetDatesheet ? 'fa-spin' : ''}`}></i>
-              <span>{importingSheetDatesheet ? 'Import हो रही है...' : 'शीट से Datesheet Import'}</span>
+              <i className="fa-solid fa-sliders"></i>
+              <span>{showHallPassSettings ? 'सेटिंग्स बंद करें ▲' : '⚙️ हॉल पास व लेआउट सेटिंग'}</span>
             </button>
             <button
               type="button"
-              onClick={() => handleSaveSettings()}
-              disabled={savingConfig}
-              className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer transition-colors"
+              onClick={() => setShowDatesheetEditor((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                showDatesheetEditor
+                  ? 'bg-indigo-900 border-indigo-900 text-amber-200'
+                  : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
+              }`}
             >
-              {savingConfig ? 'सेव हो रहा है...' : 'सेटिंग्स सेव'}
+              <i className={`fa-solid ${showDatesheetEditor ? 'fa-chevron-up' : 'fa-pen-to-square'}`}></i>
+              <span>{showDatesheetEditor ? 'Datesheet बंद करें' : '📅 Datesheet संपादित करें'}</span>
             </button>
             <button
               type="button"
@@ -560,7 +567,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               <span className="tabular-nums">
                 {downloadingPdf === 'front'
                   ? 'PDF बन रही है...'
-                  : `Step 1: आगे PDF (${a4Pages.length})`}
+                  : `केवल आगे (Hall Pass · ${a4Pages.length})`}
               </span>
             </button>
             <button
@@ -573,7 +580,7 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               <span className="tabular-nums">
                 {downloadingPdf === 'back'
                   ? 'PDF बन रही है...'
-                  : `Step 2: पीछे PDF (${a4Pages.length})`}
+                  : `केवल पीछे (Datesheet · ${a4Pages.length})`}
               </span>
             </button>
             <button
@@ -584,40 +591,28 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
               title="आगे और पीछे दोनों पेज एक ही PDF फ़ाइल में डाउनलोड करें"
             >
               <i className="fa-solid fa-file-pdf"></i>
-              <span>{downloadingPdf === 'duplex' ? 'बन रही है...' : 'दोनों साथ PDF'}</span>
+              <span>{downloadingPdf === 'duplex' ? 'बन रही है...' : 'आगे + पीछे एकसाथ PDF'}</span>
             </button>
           </div>
         </div>
 
-        {/* Compact Backside Flip Mode Bar */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-            <i className="fa-solid fa-print text-[#0c2340]"></i>
-            <span>Step 1 प्रिंट कर कागज़ पलटें, फिर Step 2 प्रिंट करें (बैकसाइड दिशा):</span>
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => handleSaveSettings({ backsideFlipMode: 'book_flip' })}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
-                flipMode === 'book_flip'
-                  ? 'bg-[#0c2340] text-amber-300'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              बायाँ ↔ दायाँ (किताब जैसा)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSaveSettings({ backsideFlipMode: 'row_flip' })}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
-                flipMode === 'row_flip'
-                  ? 'bg-[#0c2340] text-amber-300'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              ऊपर ↕ नीचे पलटें
-            </button>
+        {/* Compact Status & Quick Summary Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 font-semibold">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>लेआउट: <strong className="text-slate-900">{resolveHallPassLayout(config.cardLayout).labelHi}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>दिशा: <strong className="text-slate-900">{flipMode === 'book_flip' ? 'किताब जैसा (बायाँ↔दायाँ)' : 'ऊपर↕नीचे'}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>फ़ीस रोक: <strong className={config.enforceFeeHold !== false ? 'text-amber-700' : 'text-emerald-700'}>{config.enforceFeeHold !== false ? 'चालू' : 'बंद (सबके लिए खुला)'}</strong></span>
+          </div>
+          <div className="tabular-nums flex items-center gap-2">
+            <span>कुल: {summaryCounts.total}</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-700">Eligible: {summaryCounts.eligible}</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-rose-700">फ़ीस Hold: {summaryCounts.hold}</span>
+            <span aria-hidden="true">·</span>
+            <span>फीस माफी: {summaryCounts.waived}</span>
           </div>
         </div>
 
@@ -630,150 +625,212 @@ export const HallPassManagerView: React.FC<HallPassManagerViewProps> = ({
         {sheetSyncWarning && (
           <div className="px-3 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold">{sheetSyncWarning}</span>
-            <button
-              type="button"
-              onClick={() => setShowSheetSetupModal(true)}
-              className="px-3 py-1 rounded-lg bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-[11px] font-bold cursor-pointer"
-            >
-              शीट सेटअप कोड देखें
-            </button>
+            {isOwnerToolsEnabled() && (
+              <button
+                type="button"
+                onClick={() => setShowSheetSetupModal(true)}
+                className="px-3 py-1 rounded-lg bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-[11px] font-bold cursor-pointer"
+              >
+                शीट सेटअप कोड देखें
+              </button>
+            )}
           </div>
         )}
 
-        {/* EXAM CONFIGURATION CONTROLS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">परीक्षा प्रकार (Exam)</label>
-            <select
-              value={config.examType}
-              onChange={(e) => handleSaveSettings({ examType: e.target.value as ExamTermType })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
-            >
-              <option value="Quarterly">Quarterly Examination (तिमाही)</option>
-              <option value="Half-Yearly">Half-Yearly Examination (छमाही)</option>
-              <option value="Annual">Annual Examination (सालाना)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">सत्र (Session)</label>
-            <input
-              type="text"
-              value={config.session}
-              onChange={(e) => onConfigChange({ ...config, session: e.target.value })}
-              placeholder="2026-27"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 tabular-nums"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">तारीख / समय लाइन (Schedule)</label>
-            <input
-              type="text"
-              value={config.examScheduleLine}
-              onChange={(e) => onConfigChange({ ...config, examScheduleLine: e.target.value })}
-              placeholder="Exam: 09:30 AM - 12:00 PM (2.5 Hrs)"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">निर्देश (Instruction Line)</label>
-            <input
-              type="text"
-              value={config.instructionLine}
-              onChange={(e) => onConfigChange({ ...config, instructionLine: e.target.value })}
-              placeholder="Bring Hall Pass & School ID daily."
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
-            />
-          </div>
-        </div>
-
-        {/* POLYPACK / CARD ORIENTATION & SIZE SELECTOR */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-[#0c2340]">
-              पॉलीपैक / कार्ड दिशा व साइज (Polypack Fit)
-            </span>
-            <span className="text-[11px] text-slate-600 font-semibold">
-              {resolveHallPassLayout(config.cardLayout).shortNoteHi}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {(Object.keys(HALL_PASS_LAYOUT_SPECS) as HallPassCardLayout[]).map((layoutKey) => {
-              const spec = HALL_PASS_LAYOUT_SPECS[layoutKey];
-              const isSelected = (config.cardLayout || 'portrait_67x96') === layoutKey;
-              return (
+        {/* COLLAPSIBLE HALL PASS & LAYOUT SETTINGS DRAWER */}
+        {showHallPassSettings && (
+          <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-3.5 animate-fadeIn">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <span className="text-xs font-black text-[#0c2340]">
+                ⚙️ परीक्षा हॉल पास, प्रिंट लेआउट व नियम सेटिंग्स
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  key={layoutKey}
                   type="button"
-                  onClick={() => handleSaveSettings({ cardLayout: layoutKey })}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    isSelected
-                      ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
-                      : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
+                  onClick={handleImportDatesheetFromSheet}
+                  disabled={importingSheetDatesheet}
+                  className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                >
+                  <i className={`fa-solid fa-arrows-rotate ${importingSheetDatesheet ? 'fa-spin' : ''}`}></i>
+                  <span>{importingSheetDatesheet ? 'Import हो रही...' : 'शीट से Datesheet लाएं'}</span>
+                </button>
+                {isOwnerToolsEnabled() && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSheetSetupModal(true)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer"
+                  >
+                    शीट सेटअप कोड
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleSaveSettings()}
+                  disabled={savingConfig}
+                  className="px-3 py-1.5 rounded-lg bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-[11px] font-black cursor-pointer"
+                >
+                  {savingConfig ? 'सेव हो रहा...' : '💾 सेटिंग्स सेव करें'}
+                </button>
+              </div>
+            </div>
+
+            {/* EXAM CONFIGURATION CONTROLS */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">परीक्षा प्रकार (Exam)</label>
+                <select
+                  value={config.examType}
+                  onChange={(e) => handleSaveSettings({ examType: e.target.value as ExamTermType })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                >
+                  <option value="Quarterly">Quarterly Examination (तिमाही)</option>
+                  <option value="Half-Yearly">Half-Yearly Examination (छमाही)</option>
+                  <option value="Annual">Annual Examination (सालाना)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">सत्र (Session)</label>
+                <input
+                  type="text"
+                  value={config.session}
+                  onChange={(e) => onConfigChange({ ...config, session: e.target.value })}
+                  placeholder="2026-27"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">तारीख / समय लाइन (Schedule)</label>
+                <input
+                  type="text"
+                  value={config.examScheduleLine}
+                  onChange={(e) => onConfigChange({ ...config, examScheduleLine: e.target.value })}
+                  placeholder="Exam: 09:30 AM - 12:00 PM (2.5 Hrs)"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">निर्देश (Instruction Line)</label>
+                <input
+                  type="text"
+                  value={config.instructionLine}
+                  onChange={(e) => onConfigChange({ ...config, instructionLine: e.target.value })}
+                  placeholder="Bring Hall Pass & School ID daily."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                />
+              </div>
+            </div>
+
+            {/* POLYPACK / CARD ORIENTATION & SIZE SELECTOR */}
+            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#0c2340]">
+                  पॉलीपैक / कार्ड दिशा व साइज (Polypack Fit)
+                </span>
+                <span className="text-[11px] text-slate-600 font-semibold">
+                  {resolveHallPassLayout(config.cardLayout).shortNoteHi}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(HALL_PASS_LAYOUT_SPECS) as HallPassCardLayout[]).map((layoutKey) => {
+                  const spec = HALL_PASS_LAYOUT_SPECS[layoutKey];
+                  const isSelected = (config.cardLayout || 'portrait_67x96') === layoutKey;
+                  return (
+                    <button
+                      key={layoutKey}
+                      type="button"
+                      onClick={() => handleSaveSettings({ cardLayout: layoutKey })}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isSelected
+                          ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                          : 'bg-slate-50 text-slate-800 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {spec.labelHi}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Compact Backside Flip Mode Bar */}
+            <div className="bg-white border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                <i className="fa-solid fa-print text-[#0c2340]"></i>
+                <span>आगे प्रिंट कर कागज़ पलटें, फिर पीछे प्रिंट करें (बैकसाइड दिशा):</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => handleSaveSettings({ backsideFlipMode: 'book_flip' })}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                    flipMode === 'book_flip'
+                      ? 'bg-[#0c2340] text-amber-300'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {spec.labelHi}
+                  बायाँ ↔ दायाँ (किताब जैसा)
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => handleSaveSettings({ backsideFlipMode: 'row_flip' })}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                    flipMode === 'row_flip'
+                      ? 'bg-[#0c2340] text-amber-300'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  ऊपर ↕ नीचे पलटें
+                </button>
+              </div>
+            </div>
+
+            {/* TOGGLES ROW */}
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs">
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={config.publishedToParent}
+                  onChange={(e) => handleSaveSettings({ publishedToParent: e.target.checked })}
+                  className="w-4 h-4 accent-[#0c2340] rounded"
+                />
+                <span>पेरेंट पोर्टल में हॉल पास + Datesheet दिखाएं</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={config.enforceFeeHold !== false}
+                  onChange={(e) => handleSaveSettings({ enforceFeeHold: e.target.checked })}
+                  className="w-4 h-4 accent-[#0c2340] rounded"
+                />
+                <span>फ़ीस बकाया पर हॉल पास रोकें (Fee Hold नियम)</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={showCutBorder}
+                  onChange={(e) => setShowCutBorder(e.target.checked)}
+                  className="w-4 h-4 accent-[#0c2340] rounded"
+                />
+                <span>काटने की डॉटेड लाइन दिखाएं</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={showClassOnCard}
+                  onChange={(e) => setShowClassOnCard(e.target.checked)}
+                  className="w-4 h-4 accent-[#0c2340] rounded"
+                />
+                <span>आगे क्लास दिखाएं</span>
+              </label>
+            </div>
           </div>
-        </div>
-
-        {/* TOGGLES ROW + DATESHEET EDITOR EXPANDER */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={config.publishedToParent}
-                onChange={(e) => handleSaveSettings({ publishedToParent: e.target.checked })}
-                className="w-4 h-4 accent-[#0c2340] rounded"
-              />
-              <span>पेरेंट पोर्टल में हॉल पास + Datesheet दिखाएं</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={showCutBorder}
-                onChange={(e) => setShowCutBorder(e.target.checked)}
-                className="w-4 h-4 accent-[#0c2340] rounded"
-              />
-              <span>काटने की डॉटेड लाइन दिखाएं</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={showClassOnCard}
-                onChange={(e) => setShowClassOnCard(e.target.checked)}
-                className="w-4 h-4 accent-[#0c2340] rounded"
-              />
-              <span>आगे क्लास दिखाएं</span>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => setShowDatesheetEditor((prev) => !prev)}
-              className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <i className={`fa-solid ${showDatesheetEditor ? 'fa-chevron-up' : 'fa-pen-to-square'}`}></i>
-              <span>{showDatesheetEditor ? 'Datesheet संपादन बंद करें' : 'Datesheet / विषय संपादित करें'}</span>
-            </button>
-          </div>
-
-          <div className="text-xs text-slate-600 font-semibold tabular-nums flex items-center gap-2">
-            <span>कुल: {summaryCounts.total}</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-emerald-700">Eligible: {summaryCounts.eligible}</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-rose-700">फ़ीस Hold: {summaryCounts.hold}</span>
-            <span aria-hidden="true">·</span>
-            <span>फीस माफी: {summaryCounts.waived}</span>
-          </div>
-        </div>
+        )}
 
         {/* COLLAPSIBLE BACKSIDE DATESHEET EDITOR */}
         {showDatesheetEditor && (

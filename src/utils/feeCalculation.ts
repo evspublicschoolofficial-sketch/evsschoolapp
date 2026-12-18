@@ -1,4 +1,5 @@
 import { Student, FeeCollectionRecord } from '../types';
+import { getSchoolConfig, getScopedStorageKey } from '../config/schoolConfig';
 import {
   DEFAULT_FEE_CONFIG,
   getActiveFeeMasterConfig,
@@ -462,10 +463,51 @@ export const calculateStudentSummary = (
     }
   });
 
+  // 4c. Optional Auto / Transport Monthly Fee Integration (when toggled ON in Transport Manager)
+  let autoTransportBilled = 0;
+  let autoTransportMonthlyRate = 0;
+  try {
+    const cfg = getSchoolConfig();
+    const includeKey =
+      cfg.schoolCode === 'EVS'
+        ? 'evs_transport_auto_include_in_fee'
+        : getScopedStorageKey('transport_auto_include_in_fee', cfg);
+    const shouldIncludeTransport = localStorage.getItem(includeKey) === 'true';
+    const hasExplicitTransportBilling = itemizedOtherFees.some((it) => /(transport|वाहन|auto|bus)/i.test(it.type));
+    if (shouldIncludeTransport && !hasExplicitTransportBilling && elapsedMonths > 0) {
+      const stuMapKey =
+        cfg.schoolCode === 'EVS' ? 'evs_auto_students_map' : getScopedStorageKey('auto_students_map', cfg);
+      const villMapKey =
+        cfg.schoolCode === 'EVS' ? 'evs_village_auto_config' : getScopedStorageKey('village_auto_config', cfg);
+      const rawStuMap = localStorage.getItem(stuMapKey);
+      const stuMap = rawStuMap ? JSON.parse(rawStuMap) : {};
+      if (stuMap && stuMap[normId]) {
+        const rawVillMap = localStorage.getItem(villMapKey);
+        const villMap = rawVillMap ? JSON.parse(rawVillMap) : {};
+        const vName = String(
+          studentProfile?.['Village/rRoute'] || studentProfile?.Village || studentProfile?.village || studentProfile?.Route || ''
+        )
+          .trim()
+          .toLowerCase();
+        autoTransportMonthlyRate = Number(villMap?.[vName]?.monthlyAutoFee ?? 400) || 0;
+        if (autoTransportMonthlyRate > 0) {
+          autoTransportBilled = autoTransportMonthlyRate * elapsedMonths;
+          otherBilledFees += autoTransportBilled;
+          itemizedOtherFees.push({
+            type: `Auto / Transport Fee (₹${autoTransportMonthlyRate}/माह × ${elapsedMonths})`,
+            amount: autoTransportBilled,
+            paid: 0,
+            balance: autoTransportBilled,
+          });
+        }
+      }
+    }
+  } catch {}
+
   // 5. Total Billed Session Fee = (Monthly Tuition Fee * Elapsed Months) + Admission Fee + Other Billed Fees
   const totalBilledSessionFee = (monthlyTuition * elapsedMonths) + admissionFee + otherBilledFees;
   // Full 12-month annual fee
-  const fullYearFee = (monthlyTuition * 12) + admissionFee + otherBilledFees;
+  const fullYearFee = (monthlyTuition * 12) + admissionFee + (otherBilledFees - autoTransportBilled) + (autoTransportMonthlyRate * 12);
 
   // 6. Total Fees Paid = Sum of Amount_Paid across all valid payment receipts
   const totalPaid = reconciled.reduce((sum, r) => sum + (Number(r.Amount_Paid) || 0), 0);

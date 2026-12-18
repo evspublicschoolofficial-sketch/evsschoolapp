@@ -1396,13 +1396,9 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           </div>
         </div>
 
-        {/* Compact Google Sheet Sync Status & Refresh */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="font-bold text-slate-600 flex items-center gap-1.5">
-              <i className="fa-solid fa-cloud-arrow-up text-emerald-600"></i>
-              <span>Google Sheet 2-Way Sync</span>
-            </span>
+        {/* Compact Session & Sheet Sync Footer Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
             {lastSheetSyncState === 'queued' && (
               <span className="inline-flex items-center gap-2 text-indigo-800 font-black">
                 <span>⏳ Sheet बैकग्राउंड में सेव हो रहा है...</span>
@@ -1417,13 +1413,14 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               </span>
             )}
             {lastSheetSyncState === 'synced' && (
-              <span className="text-emerald-800 font-black">
-                ✓ Sheet सिंक सक्रिय
+              <span className="text-emerald-800 font-bold flex items-center gap-1">
+                <i className="fa-solid fa-cloud-arrow-up text-emerald-600"></i>
+                <span>✓ ऑटो-सिंक चालू</span>
               </span>
             )}
             {lastSheetSyncState === 'local_only' && (
-              <span className="text-amber-800 font-black">
-                ⚠️ Sheet सिंक के लिए Left Menu → Sheet &amp; Script Setup जांचें
+              <span className="text-amber-800 font-bold">
+                ⚠️ Sheet सिंक के लिए Left Menu → स्कूल सेटिंग जांचें
               </span>
             )}
           </div>
@@ -1433,13 +1430,13 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               type="button"
               onClick={handleManualSheetRefresh}
               disabled={isSheetSyncing}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+              className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-900 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <i
                 className={`fa-solid ${isSheetSyncing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
                 aria-hidden="true"
               ></i>
-              <span>{isSheetSyncing ? 'सिंक हो रहा...' : '🔄 Sheet से सिंक करें'}</span>
+              <span>{isSheetSyncing ? 'सिंक...' : 'Sheet रीफ्रेश'}</span>
             </button>
           )}
         </div>
@@ -1471,7 +1468,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               {
                 id: 'workload',
                 match: subTab === 'workload' || subTab === 'periods' || subTab === 'sessions',
-                label: '⚙️ बदली, टाइमिंग व सत्र',
+                label: '⚙️ स्कूल सेटअप, बदली व सत्र',
                 badge: 0,
               },
             ] as Array<{ id: AcademicsSubTab; match: boolean; label: string; badge: number }>
@@ -1538,6 +1535,120 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           ))}
         </div>
       )}
+
+      {/* TODAY ABSENT TEACHER -> AUTO SUBSTITUTION SUGGESTION STRIP */}
+      {subTab === 'master' && absentOrLeaveToday.length > 0 && (() => {
+        const todayDate = getTodayDateString();
+        const todayWd = getTodayWeekdayKey();
+        const absentTeacherIds = new Set(absentOrLeaveToday.map((r) => String(r.userId || '').trim().toLowerCase()));
+        const absentNames = new Set(absentOrLeaveToday.map((r) => String(r.userName || '').trim().toLowerCase()));
+        const affectedPeriods = config.timetable.filter((e) => {
+          if (e.sessionId !== config.activeSessionId || e.day !== todayWd) return false;
+          const tId = String(e.teacherId || '').trim().toLowerCase();
+          const tNm = String(e.teacherName || '').trim().toLowerCase();
+          return (tId && absentTeacherIds.has(tId)) || (tNm && absentNames.has(tNm));
+        });
+        return (
+          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 space-y-2.5 no-print">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-black text-amber-950 flex items-center gap-2">
+                <i className="fa-solid fa-user-clock text-rose-600"></i>
+                <span>
+                  आज छुट्टी / अनुपस्थित टीचर ({absentOrLeaveToday.map((r) => r.userName).join(', ')}) —{' '}
+                  {affectedPeriods.length > 0
+                    ? `${affectedPeriods.length} पीरियड में बदली की ज़रूरत`
+                    : 'कोई प्रभावित पीरियड नहीं'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('workload')}
+                className="px-2.5 py-1 rounded-lg bg-[#0c2340] text-amber-300 text-[11px] font-bold cursor-pointer"
+              >
+                पूरा बदली रजिस्टर →
+              </button>
+            </div>
+            {affectedPeriods.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                {affectedPeriods.slice(0, 6).map((entry) => {
+                  const alreadySub = config.substitutions.find(
+                    (s) =>
+                      s.date === todayDate &&
+                      s.periodId === entry.periodId &&
+                      s.classKey === entry.classKey &&
+                      s.sectionName === entry.sectionName
+                  );
+                  const slotObj = masterPeriodSet.slots.find((sl) => sl.id === entry.periodId);
+                  const fb = findFreeAndBusyTeachersAtSlot(
+                    config.timetable,
+                    config.substitutions,
+                    config.activeSessionId,
+                    todayWd,
+                    entry.periodId,
+                    todayDate,
+                    teachers
+                  );
+                  const eligibleFree = fb.freeTeachers.filter(
+                    (ft) => !absentTeacherIds.has(String(ft.User_ID || '').trim().toLowerCase())
+                  );
+                  return (
+                    <div key={entry.id} className="bg-white rounded-xl border border-amber-200 p-2.5 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-1 font-bold text-slate-900">
+                        <span>{getClassName(entry.classKey)}-{entry.sectionName} · {entry.subjectName}</span>
+                        <span className="text-[11px] text-slate-500">{slotObj?.label || entry.periodId}</span>
+                      </div>
+                      <div className="text-[11px] text-rose-700">अनुपस्थित: {entry.teacherName}</div>
+                      {alreadySub ? (
+                        <div className="text-[11px] font-bold text-emerald-700">
+                          ✓ बदली तय: {alreadySub.substituteTeacherName}
+                        </div>
+                      ) : eligibleFree.length > 0 ? (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {eligibleFree.slice(0, 3).map((ft) => (
+                            <button
+                              key={ft.User_ID || ft.Name}
+                              type="button"
+                              disabled={saving}
+                              onClick={async () => {
+                                const newSub: TeacherSubstitution = {
+                                  id: `sub_${Date.now().toString(36)}`,
+                                  sessionId: config.activeSessionId,
+                                  date: todayDate,
+                                  day: todayWd,
+                                  periodId: entry.periodId,
+                                  periodLabel: slotObj?.label || entry.periodId,
+                                  classKey: entry.classKey,
+                                  sectionName: entry.sectionName,
+                                  subjectName: entry.subjectName,
+                                  originalTeacherId: entry.teacherId || '',
+                                  originalTeacherName: entry.teacherName || '',
+                                  substituteTeacherId: ft.User_ID,
+                                  substituteTeacherName: ft.Name,
+                                  reason: 'Auto Substitution (Staff Absent)',
+                                  createdAt: new Date().toISOString(),
+                                };
+                                await commitConfig(
+                                  { ...config, substitutions: [newSub, ...config.substitutions] },
+                                  `✅ ${ft.Name} को ${getClassName(entry.classKey)}-${entry.sectionName} की बदली दी गई`
+                                );
+                              }}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              + {ft.Name.split(' ')[0]} को दें
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-amber-800">इस पीरियड में कोई खाली शिक्षक नहीं</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ================================================================= */}
       {/* SUB-TAB 1M: MASTER SCHOOL TIMETABLE (ALL CLASSES + ALL PERIODS)   */}

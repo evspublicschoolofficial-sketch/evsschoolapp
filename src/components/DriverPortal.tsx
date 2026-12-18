@@ -84,6 +84,7 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
   // Login credentials state
   const [loginInput, setLoginInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Sheet Bus_Tracking records
@@ -1213,16 +1214,24 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                     <i className="fa-solid fa-lock"></i>
                   </span>
                   <input
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     value={passwordInput}
                     onChange={(e) => {
                       setPasswordInput(e.target.value);
                       if (loginError) setLoginError(null);
                     }}
                     placeholder="पासवर्ड दर्ज करें"
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                    className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
                     required
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                  >
+                    <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                  </button>
                 </div>
               </div>
 
@@ -1485,30 +1494,17 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                 )}
               </div>
 
-              {/* Action Buttons: 15-sec loop start/stop & manual send */}
+              {/* Quick single-tap manual ping button (Start/Stop is handled cleanly by the top card) */}
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => captureCurrentGps(undefined, true)}
                   disabled={fetchingGps}
-                  className="px-4 py-3 rounded-2xl bg-blue-900 hover:bg-blue-950 text-white text-xs font-black flex items-center gap-1.5 shadow-md cursor-pointer transition-all active:scale-95"
+                  className="px-4 py-2.5 rounded-2xl bg-blue-900 hover:bg-blue-950 text-white text-xs font-black flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95"
                   title="अभी तुरंत GPS लोकेशन भेजें"
                 >
                   <i className={`fa-solid fa-paper-plane ${fetchingGps ? 'animate-spin' : ''}`}></i>
-                  <span>{fetchingGps ? 'लोकेशन भेज रहे हैं...' : 'अभी लोकेशन भेजें'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={toggleTracking}
-                  className={`px-6 py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer ${
-                    isTracking
-                      ? 'bg-red-600 hover:bg-red-700 text-white ring-4 ring-red-400/30'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white ring-4 ring-emerald-400/30'
-                  }`}
-                >
-                  <i className={`fa-solid ${isTracking ? 'fa-stop' : 'fa-play'}`}></i>
-                  <span>{isTracking ? 'ट्रैकिंग रोकें (Stop)' : 'लाइव ट्रैकिंग शुरू करें (Start)'}</span>
+                  <span>{fetchingGps ? 'लोकेशन भेज रहे हैं...' : 'अभी लोकेशन टेस्ट / भेजें'}</span>
                 </button>
               </div>
             </div>

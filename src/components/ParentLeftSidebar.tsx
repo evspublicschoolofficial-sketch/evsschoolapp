@@ -146,8 +146,8 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
   },
   {
     id: 'timetable',
-    titleEn: '10. Class Timetable',
-    titleHi: '10. कक्षा टाइमटेबल व शिक्षक',
+    titleEn: '11. Class Timetable',
+    titleHi: '11. कक्षा टाइमटेबल व शिक्षक',
     subtitleEn: "Today's classes, periods & subject teachers",
     subtitleHi: 'आज की कक्षाएं, पीरियड व विषय-अध्यापक',
     iconClass: 'fa-solid fa-calendar-week',
@@ -157,8 +157,8 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
   },
   {
     id: 'reviews',
-    titleEn: '11. School Review',
-    titleHi: '11. स्कूल रिव्यू दें',
+    titleEn: '12. School Review',
+    titleHi: '12. स्कूल रिव्यू दें',
     subtitleEn: 'Share your feedback about our school',
     subtitleHi: 'विद्यालय के बारे में अपना अनुभव लिखें',
     iconClass: 'fa-solid fa-comment-dots',

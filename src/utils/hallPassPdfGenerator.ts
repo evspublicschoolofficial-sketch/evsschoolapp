@@ -684,11 +684,12 @@ const drawFrontLandscapeSlot = (
   doc.setFontSize(isCompactH ? 6.5 : 7.4);
   doc.text('HALL PASS', badgeX + badgeW / 2, badgeY + (isCompactH ? 2.8 : 3.2), { align: 'center' });
 
+  const schoolCfg = getSchoolConfig();
   doc.setTextColor(...WHITE);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isCompactH ? 11.0 : 13.4);
   doc.text(
-    fitText(doc, 'E.V.S. PUBLIC SCHOOL', cw - badgeW - 5.2),
+    fitText(doc, schoolCfg.schoolName, cw - badgeW - 5.2),
     cx + 2.0,
     cy + (isCompactH ? 4.9 : 6.0)
   );
@@ -696,7 +697,7 @@ const drawFrontLandscapeSlot = (
   doc.setTextColor(...LIGHT_BLUE_TEXT);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isCompactH ? 6.5 : 7.6);
-  doc.text('Chilkana Sultanpur, Saharanpur (U.P.)', cx + 2.0, cy + (isCompactH ? 8.1 : 9.7));
+  doc.text(fitText(doc, schoolCfg.schoolAddress || '', cw - 4.0), cx + 2.0, cy + (isCompactH ? 8.1 : 9.7));
 
   doc.setDrawColor(90, 115, 145);
   doc.setLineWidth(0.2);
@@ -1265,7 +1266,7 @@ export async function generateParentSingleStudentPdf(opts: {
   doc.setTextColor(...NAVY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('E.V.S. PUBLIC SCHOOL — EXAM HALL PASS & DATESHEET', 105, 20, { align: 'center' });
+  doc.text(`${getSchoolConfig().schoolName} — EXAM HALL PASS & DATESHEET`, 105, 20, { align: 'center' });
 
   doc.setTextColor(...SLATE_500);
   doc.setFont('helvetica', 'normal');

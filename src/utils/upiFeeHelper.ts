@@ -2,6 +2,7 @@ import { UpiSettings, UpiPaymentRequest } from '../types';
 import { getAppsScriptUrl } from './busTrackingService';
 import { dualSyncWriteToSheet } from './sheetDirectSync';
 import { getLocalTimestamp } from './localTime';
+import { getSchoolConfig } from '../config/schoolConfig';
 
 const UPI_SETTINGS_KEY = 'evs_upi_settings_v1';
 const UPI_PAYMENTS_KEY = 'evs_upi_payments_v1';
@@ -9,19 +10,25 @@ const UPI_UPDATED_EVENT = 'evs-upi-data-updated';
 
 export const DEFAULT_UPI_SETTINGS: UpiSettings = {
   upiId: '',
-  payeeName: 'E.V.S. Public School',
+  payeeName: '',
   bankName: '',
   instructions: 'QR स्कैन या UPI ऐप से भुगतान करने के बाद 12 अंकों का UTR / Reference No नीचे दर्ज करें।',
 };
 
 export const loadLocalUpiSettings = (): UpiSettings => {
+  const defaultPayee = getSchoolConfig().schoolDisplayName || 'School Account';
   try {
     const raw = localStorage.getItem(UPI_SETTINGS_KEY);
     if (raw) {
-      return { ...DEFAULT_UPI_SETTINGS, ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      return {
+        ...DEFAULT_UPI_SETTINGS,
+        ...parsed,
+        payeeName: String(parsed?.payeeName || defaultPayee).trim(),
+      };
     }
   } catch {}
-  return { ...DEFAULT_UPI_SETTINGS };
+  return { ...DEFAULT_UPI_SETTINGS, payeeName: defaultPayee };
 };
 
 export const saveLocalUpiSettings = (settings: UpiSettings) => {
@@ -75,7 +82,7 @@ export const saveUpiSettingsToServer = async (
     ...DEFAULT_UPI_SETTINGS,
     ...settings,
     upiId: String(settings.upiId || '').trim(),
-    payeeName: String(settings.payeeName || 'E.V.S. Public School').trim(),
+    payeeName: String(settings.payeeName || getSchoolConfig().schoolDisplayName || 'School Account').trim(),
     bankName: String(settings.bankName || '').trim(),
     instructions: String(settings.instructions || DEFAULT_UPI_SETTINGS.instructions).trim(),
     updatedAt: getLocalTimestamp(),

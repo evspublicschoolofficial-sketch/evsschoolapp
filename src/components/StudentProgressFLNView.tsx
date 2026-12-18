@@ -157,7 +157,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [levelFilter, setLevelFilter] = useState<'all' | FlnSupportLevel>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [showRubricGuide, setShowRubricGuide] = useState<boolean>(true);
+  const [showRubricGuide, setShowRubricGuide] = useState<boolean>(false);
   const [unlockBaseline, setUnlockBaseline] = useState<boolean>(false);
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
 
@@ -1350,7 +1350,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
               }`}
             >
               <i className="fa-solid fa-clipboard-check" aria-hidden="true"></i>
-              <span>आकलन व समूह (15-दिन जाँच)</span>
+              <span>1. जांच व ग्रुप भरें</span>
             </button>
             <button
               type="button"
@@ -1362,7 +1362,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
               }`}
             >
               <i className="fa-solid fa-layer-group" aria-hidden="true"></i>
-              <span>पूरा स्कूल (समूह-वार सूची)</span>
+              <span>2. पूरे स्कूल की ग्रुप सूची</span>
               {schoolLevelSummaryCounts.group_3 > 0 && (
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
@@ -1385,7 +1385,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
               }`}
             >
               <i className="fa-solid fa-chart-line" aria-hidden="true"></i>
-              <span>15-दिन तुलना, अलर्ट व कारण</span>
+              <span>3. सुधार तुलना (15-दिन)</span>
               {stagnantAlertRows.length > 0 && (
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
@@ -1408,7 +1408,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
               }`}
             >
               <i className="fa-solid fa-calendar-week" aria-hidden="true"></i>
-              <span>दैनिक अभ्यास व 5 नियम</span>
+              <span>4. नियम व अभ्यास</span>
             </button>
             {isManager && (
               <button
@@ -1421,7 +1421,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-user-shield" aria-hidden="true"></i>
-                <span>Manager निरीक्षण (Spot Check)</span>
+                <span>5. निरीक्षण (Spot Check)</span>
               </button>
             )}
           </div>
@@ -1903,7 +1903,7 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 no-print">
+              <div className="flex flex-wrap items-center gap-2 no-print">
                 <label className="text-xs font-semibold text-slate-600 whitespace-nowrap">क्रम (Sort):</label>
                 <select
                   value={schoolSortBy}
@@ -1916,6 +1916,14 @@ export const StudentProgressFLNView: React.FC<StudentProgressFLNViewProps> = ({
                   <option value="low_attendance">कम हाज़िरी पहले</option>
                   <option value="name_az">नाम (A–Z)</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={handlePrintComparisonReport}
+                  className="px-3 py-1.5 rounded-lg bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <i className="fa-solid fa-print"></i>
+                  <span>प्रिंट PDF</span>
+                </button>
               </div>
             </div>
 

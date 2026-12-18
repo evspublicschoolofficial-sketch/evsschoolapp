@@ -483,6 +483,8 @@ export function computeStudentHallPassEligibility(
     isExamFeePaid = headStatus.exam.term2Paid || hasExplicitHalfYearlyReceipt;
   }
 
+  const enforceFeeHold = config?.enforceFeeHold !== false;
+
   let status: HallPassEligibilityStatus = 'FEE_HOLD';
   let statusLabel = `Due ₹${dueAmount.toLocaleString('en-IN')}`;
 
@@ -497,12 +499,15 @@ export function computeStudentHallPassEligibility(
   } else if (isManagerAllowed) {
     status = 'OVERRIDE_ALLOWED';
     statusLabel = 'PROVISIONAL';
+  } else if (!enforceFeeHold) {
+    status = 'OVERRIDE_ALLOWED';
+    statusLabel = 'OPEN PASS';
   }
 
   return {
     student,
     status,
-    isEligible: dueAmount <= 0 || isManagerAllowed,
+    isEligible: !enforceFeeHold || dueAmount <= 0 || isManagerAllowed,
     isFeeWaived,
     isManagerAllowed,
     dueAmount,

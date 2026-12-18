@@ -283,7 +283,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
           ? '🎉 शाबाश! छात्र ने अपना गृहकार्य पूर्ण और व्यवस्थित रूप से किया है।'
           : '⚠️ कृपया घर पर बच्चे की डायरी व कॉपी देखकर गृहकार्य पूर्ण कराना सुनिश्चित करें।'
       }\n` +
-      `_ई.वी.एस. पब्लिक स्कूल, बड़ौत (बागपत)_`;
+      `_${schoolCfg.schoolName}${schoolCfg.schoolAddress ? `, ${schoolCfg.schoolAddress}` : ''}_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl =

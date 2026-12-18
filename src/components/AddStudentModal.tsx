@@ -748,6 +748,38 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
               <span className="text-[10px] text-slate-400 mt-0.5 block">
                 पेरेंट पोर्टल लॉगिन और WhatsApp सूचना इसी नंबर पर भेजी जाएगी।
               </span>
+              {(() => {
+                const cleanMob = parentMobile.replace(/\D/g, '').slice(-10);
+                const cleanAdm = admissionNumber.trim().toLowerCase();
+                const editId = String(studentToEdit?.Student_ID || '').trim().toLowerCase();
+                const sameMobMatches = cleanMob.length >= 10
+                  ? existingStudents.filter((s) => {
+                      if (editId && String(s.Student_ID || '').trim().toLowerCase() === editId) return false;
+                      return String(s.Parent_Mobile || '').replace(/\D/g, '').slice(-10) === cleanMob;
+                    })
+                  : [];
+                const sameAdmMatch = cleanAdm
+                  ? existingStudents.find((s) => {
+                      if (editId && String(s.Student_ID || '').trim().toLowerCase() === editId) return false;
+                      return String(s.Admission_Number || '').trim().toLowerCase() === cleanAdm;
+                    })
+                  : undefined;
+                if (sameMobMatches.length === 0 && !sameAdmMatch) return null;
+                return (
+                  <div className="mt-1.5 space-y-1">
+                    {sameAdmMatch && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-800">
+                        ⚠️ प्रवेश संख्या "{admissionNumber}" पहले से {sameAdmMatch.Student_Name} ({getClassName(sameAdmMatch.Class)}) के पास दर्ज है।
+                      </div>
+                    )}
+                    {sameMobMatches.length > 0 && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
+                        ⚠️ यह मोबाइल नंबर पहले से {sameMobMatches.map((m) => `${m.Student_Name} (${getClassName(m.Class)})`).slice(0, 2).join(', ')} में दर्ज है (भाई-बहन हैं तो ठीक है)।
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

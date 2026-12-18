@@ -1101,9 +1101,12 @@ function doGet(e) {
   if (action === "getGatePasses") {
     return handleGetGatePasses(ss);
   }
+  if (action === "getTransportAutoConfig") {
+    return handleGetTransportAutoConfig(ss);
+  }
 
   // 10. GET FALLBACK: Delegate write actions when called via GET query parameters
-  if (action === "verifyUserLogin" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit" || action === "saveFlnAssessmentsBatch" || action === "saveFlnPracticeLog" || action === "saveFlnWeeklyBehaviorBatch" || action === "saveFlnSpotCheck" || action === "saveGatePass") {
+  if (action === "verifyUserLogin" || action === "saveUser" || action === "deleteUser" || action === "saveTransportAutoConfig" || action === "saveRouteStops" || action === "addRouteStop" || action === "saveFeeMaster" || action === "addHomework" || action === "deleteHomework" || action === "addBehavior" || action === "updateHomeworkTracker" || action === "addFee" || action === "addStudent" || action === "deleteStudent" || action === "editFee" || action === "deleteFee" || action === "recordStaffAttendance" || action === "addStaffAttendance" || action === "assignTeacherClass" || action === "saveTeacherProfile" || action === "logWhatsappAlert" || action === "saveStaffSalaryConfig" || action === "saveStaffSalaryPayroll" || action === "saveUpiSettings" || action === "saveUpiPayment" || action === "verifyUpiPayment" || action === "syncAllUpiPayments" || action === "saveExamMarksBatch" || action === "deleteExamMark" || action === "saveReportCardMeta" || action === "syncReportCardsBatch" || action === "saveReportCardDraft" || action === "saveReportCardAccess" || action === "saveWeeklyTest" || action === "saveWeeklyTestsBatch" || action === "deleteWeeklyTest" || action === "saveTeacherPerformance" || action === "saveSyllabusTopic" || action === "deleteSyllabusTopic" || action === "saveSchoolHoliday" || action === "deleteSchoolHoliday" || action === "saveHallPassConfig" || action === "saveExamDatesheet" || action === "saveExamSeatingPlan" || action === "saveExamSeatingDraft" || action === "saveExamSeatingRoomDispatch" || action === "deleteExamSeatingHistory" || action === "saveFeeWaiver" || action === "saveFeeWaiversBatch" || action === "saveParentReview" || action === "updateParentReviewStatus" || action === "deleteParentReview" || action === "saveAcademicsConfig" || action === "saveTeacherPeriodProposals" || action === "submitTeacherAssignment" || action === "saveFeePromise" || action === "updateFeePromiseStatus" || action === "deleteFeePromise" || action === "saveStudentSkillTag" || action === "deleteStudentSkillTag" || action === "saveFeeRecoveryConfig" || action === "saveFeeFollowup" || action === "saveFeeInstallmentPlan" || action === "saveRecoveryTarget" || action === "reverseFeeReceipt" || action === "logFeeAudit" || action === "saveFlnAssessmentsBatch" || action === "saveFlnPracticeLog" || action === "saveFlnWeeklyBehaviorBatch" || action === "saveFlnSpotCheck" || action === "saveGatePass") {
     return doPost(e);
   }
 
@@ -1445,6 +1448,14 @@ function doPost(e) {
     // 3I. SAVE EXTENDED TEACHER PROFILE (Assigned_Subjects, Department, Teacher_Photo)
     if (action === "saveTeacherProfile") {
       return handleSaveTeacherProfile(ss, data);
+    }
+
+    // 3J. ADD / UPDATE / DELETE STAFF USER RECORD IN 'Users' TAB
+    if (action === "saveUser") {
+      return handleSaveUser(ss, data);
+    }
+    if (action === "deleteUser") {
+      return handleDeleteUser(ss, data);
     }
 
     // 4. ADD / BATCH ADD BEHAVIOR & ATTENDANCE
@@ -1990,6 +2001,9 @@ function doPost(e) {
     }
     if (action === "submitTeacherAssignment") {
       return handleSubmitTeacherAssignment(ss, data);
+    }
+    if (action === "saveTransportAutoConfig") {
+      return handleSaveTransportAutoConfig(ss, data);
     }
 
     // 20. FEE PROMISES & COMMITMENTS (2-Way Sync)
@@ -5259,6 +5273,142 @@ function handleSaveTeacherProfile(ss, data) {
     status: "success",
     message: "Teacher profile updated successfully!"
   })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleGetTransportAutoConfig(ss) {
+  var cfg = getAppWorkflowJson_(ss, "EVS_TRANSPORT_AUTO_CONFIG") || {
+    villageConfigs: {},
+    studentAutoMap: {},
+    includeTransportInFeeBilling: false
+  };
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    config: cfg
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveTransportAutoConfig(ss, data) {
+  var cfg = data.config || data || {};
+  if (typeof cfg === "string") {
+    try { cfg = JSON.parse(cfg); } catch (e) { cfg = {}; }
+  }
+  var cleanCfg = {
+    villageConfigs: (cfg && typeof cfg.villageConfigs === "object") ? cfg.villageConfigs : {},
+    studentAutoMap: (cfg && typeof cfg.studentAutoMap === "object") ? cfg.studentAutoMap : {},
+    includeTransportInFeeBilling: Boolean(cfg && cfg.includeTransportInFeeBilling),
+    updatedAt: Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss")
+  };
+  saveAppWorkflowJson_(ss, "EVS_TRANSPORT_AUTO_CONFIG", cleanCfg);
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    config: cleanCfg,
+    message: "Transport auto config saved to Google Sheet!"
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleSaveUser(ss, data) {
+  var uObj = data.user || data || {};
+  var userId = String(uObj.User_ID || uObj.user_id || uObj.userId || "").trim();
+  var mobile = String(uObj.Mobile_number || uObj.mobile_number || uObj.mobile || "").trim();
+  var username = String(uObj.Username || uObj.username || "").trim();
+  var password = String(uObj.Password || uObj.password || "").trim();
+  var name = String(uObj.Name || uObj.name || "").trim();
+  var designation = String(uObj.Designation || uObj.designation || "Teacher").trim();
+  var assignedClass = String(uObj.Assigned_Class || uObj.assigned_class || "").trim();
+  var assignedSubjects = String(uObj.Assigned_Subjects || uObj.assigned_subjects || "").trim();
+  var department = String(uObj.Department || uObj.department || "").trim();
+  var isNew = uObj.isNew === true || String(uObj.isNew || "").toLowerCase() === "true";
+
+  if (!name || (!username && !mobile)) {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "error",
+      message: "Name and Username/Mobile are required."
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  var sheet = findExistingSheet_(ss, ["Users", "Staff"]);
+  if (!sheet) {
+    sheet = ss.insertSheet("Users");
+    sheet.appendRow([
+      "User_ID", "Mobile_number", "Username", "Password", "Name",
+      "Designation", "Assigned_Class", "Last_AI_Run", "Assigned_Subjects", "Department", "Teacher_Photo"
+    ]);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([
+      "User_ID", "Mobile_number", "Username", "Password", "Name",
+      "Designation", "Assigned_Class", "Last_AI_Run", "Assigned_Subjects", "Department", "Teacher_Photo"
+    ]);
+  }
+  if (sheet.getLastColumn() < 11) {
+    sheet.getRange(1, 9).setValue("Assigned_Subjects");
+    sheet.getRange(1, 10).setValue("Department");
+    sheet.getRange(1, 11).setValue("Teacher_Photo");
+  }
+
+  if (!userId) userId = "USR-" + String(new Date().getTime()).slice(-6);
+  var rows = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  if (!isNew) {
+    var uidL = userId.toLowerCase();
+    var unL = username.toLowerCase();
+    for (var r = 1; r < rows.length; r++) {
+      var rId = String(rows[r][0] || "").trim().toLowerCase();
+      var rUn = String(rows[r][2] || "").trim().toLowerCase();
+      if ((uidL && rId === uidL) || (unL && rUn === unL)) {
+        foundRow = r + 1;
+        break;
+      }
+    }
+  }
+
+  if (foundRow > 0) {
+    var prevPass = String(rows[foundRow - 1][3] || "").trim();
+    var prevLastAi = String(rows[foundRow - 1][7] || "").trim();
+    var prevPhoto = String(rows[foundRow - 1][10] || "").trim();
+    sheet.getRange(foundRow, 1, 1, 11).setValues([[
+      userId,
+      mobile,
+      username || rows[foundRow - 1][2],
+      password || prevPass,
+      name,
+      designation,
+      assignedClass,
+      prevLastAi,
+      assignedSubjects || rows[foundRow - 1][8] || "",
+      department,
+      prevPhoto
+    ]]);
+  } else {
+    sheet.appendRow([
+      userId, mobile, username, password, name, designation, assignedClass, "", assignedSubjects, department, ""
+    ]);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "success",
+    user_id: userId,
+    message: foundRow > 0 ? "Staff record updated!" : "New staff added!"
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleDeleteUser(ss, data) {
+  var sheet = findExistingSheet_(ss, ["Users", "Staff"]);
+  if (!sheet) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "success", deleted: false })).setMimeType(ContentService.MimeType.JSON);
+  }
+  var uidL = String(data.user_id || data.userId || "").trim().toLowerCase();
+  var unL = String(data.username || "").trim().toLowerCase();
+  var rows = sheet.getDataRange().getValues();
+  for (var r = rows.length - 1; r >= 1; r--) {
+    var rId = String(rows[r][0] || "").trim().toLowerCase();
+    var rUn = String(rows[r][2] || "").trim().toLowerCase();
+    if ((uidL && rId === uidL) || (unL && rUn === unL)) {
+      sheet.deleteRow(r + 1);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", deleted: true })).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+  return ContentService.createTextOutput(JSON.stringify({ status: "success", deleted: false })).setMimeType(ContentService.MimeType.JSON);
 }
 
 // =========================================================================

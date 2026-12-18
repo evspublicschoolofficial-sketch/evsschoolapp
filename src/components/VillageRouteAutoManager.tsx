@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Student } from '../types';
-import { getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
+import { getParentGreeting, getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { dualSyncWriteToSheet } from '../utils/sheetDirectSync';
 
 export interface VillageRouteConfig {
   villageName: string;
@@ -32,6 +33,11 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
   const villageStorageKey = schoolCfg.schoolCode === 'EVS' ? 'evs_village_auto_config' : getScopedStorageKey('village_auto_config', schoolCfg);
   const studentAutoStorageKey = schoolCfg.schoolCode === 'EVS' ? 'evs_auto_students_map' : getScopedStorageKey('auto_students_map', schoolCfg);
 
+  const includeFeeStorageKey =
+    schoolCfg.schoolCode === 'EVS'
+      ? 'evs_transport_auto_include_in_fee'
+      : getScopedStorageKey('transport_auto_include_in_fee', schoolCfg);
+
   // 1. Village Route configurations (Village Name -> Monthly Rate)
   const [villageConfigs, setVillageConfigs] = useState<Record<string, VillageRouteConfig>>(() => {
     try {
@@ -56,6 +62,16 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
     return {};
   });
 
+  // 3. Optional Fee Billing Integration Switch
+  const [includeTransportInFeeBilling, setIncludeTransportInFeeBilling] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(includeFeeStorageKey) === 'true';
+    } catch {}
+    return false;
+  });
+  const [isSyncingConfig, setIsSyncingConfig] = useState<boolean>(false);
+  const hasLoadedRemoteRef = useRef<boolean>(false);
+
   // Save to localStorage whenever state changes
   useEffect(() => {
     try {
@@ -68,6 +84,70 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
       localStorage.setItem(studentAutoStorageKey, JSON.stringify(studentAutoMap));
     } catch {}
   }, [studentAutoMap, studentAutoStorageKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(includeFeeStorageKey, includeTransportInFeeBilling ? 'true' : 'false');
+    } catch {}
+  }, [includeTransportInFeeBilling, includeFeeStorageKey]);
+
+  // Load initial config from Server / Google Sheet on mount
+  useEffect(() => {
+    let active = true;
+    fetch('/api/transport-auto-config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.config) return;
+        const cfg = data.config;
+        if (cfg.villageConfigs && Object.keys(cfg.villageConfigs).length > 0) {
+          setVillageConfigs((prev) => ({ ...prev, ...cfg.villageConfigs }));
+        }
+        if (cfg.studentAutoMap && Object.keys(cfg.studentAutoMap).length > 0) {
+          setStudentAutoMap((prev) => ({ ...prev, ...cfg.studentAutoMap }));
+        }
+        if (typeof cfg.includeTransportInFeeBilling === 'boolean') {
+          setIncludeTransportInFeeBilling(cfg.includeTransportInFeeBilling);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) hasLoadedRemoteRef.current = true;
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const syncTransportConfigToServerAndSheet = async (
+    nextVillages = villageConfigs,
+    nextStudents = studentAutoMap,
+    nextIncludeFee = includeTransportInFeeBilling,
+    showSuccessToast = true
+  ) => {
+    setIsSyncingConfig(true);
+    try {
+      const configPayload = {
+        villageConfigs: nextVillages,
+        studentAutoMap: nextStudents,
+        includeTransportInFeeBilling: nextIncludeFee,
+      };
+      const res = await dualSyncWriteToSheet({
+        apiPath: '/api/transport-auto-config',
+        apiBody: { config: configPayload },
+        directPayload: { action: 'saveTransportAutoConfig', config: configPayload },
+      });
+      if (showSuccessToast) {
+        setSaveToast(
+          res.sheetSynced
+            ? '✅ गांव-वार ऑटो दरें व सूची सर्वर और Google Sheet में सिंक हो गईं!'
+            : '⚡ ऑटो सेटिंग्स सर्वर में सेव हो गईं (Google Sheet सिंक लंबित)।'
+        );
+        setTimeout(() => setSaveToast(null), 3000);
+      }
+    } finally {
+      setIsSyncingConfig(false);
+    }
+  };
 
   // View state
   const [activeTab, setActiveTab] = useState<'routes' | 'students'>('routes');
@@ -102,18 +182,17 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
 
   // Handle Village Rate Change
   const handleUpdateVillageRate = (vKey: string, newRate: number) => {
-    setVillageConfigs((prev) => {
-      const existing = prev[vKey.toLowerCase()] || { villageName: vKey, monthlyAutoFee: 400 };
-      return {
-        ...prev,
-        [vKey.toLowerCase()]: {
-          ...existing,
-          monthlyAutoFee: Math.max(0, newRate),
-        },
-      };
-    });
+    const next = {
+      ...villageConfigs,
+      [vKey.toLowerCase()]: {
+        ...(villageConfigs[vKey.toLowerCase()] || { villageName: vKey, monthlyAutoFee: 400 }),
+        monthlyAutoFee: Math.max(0, newRate),
+      },
+    };
+    setVillageConfigs(next);
     setSaveToast(`✅ ${vKey} की मासिक दर ₹${newRate} अपडेट हो गई!`);
     setTimeout(() => setSaveToast(null), 2500);
+    syncTransportConfigToServerAndSheet(next, studentAutoMap, includeTransportInFeeBilling, false);
   };
 
   // Add new village
@@ -123,46 +202,46 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
     const rate = Number(newVillageFee) || 0;
     if (!name) return;
     const key = name.toLowerCase();
-    setVillageConfigs((prev) => ({
-      ...prev,
+    const next = {
+      ...villageConfigs,
       [key]: {
         villageName: name,
         monthlyAutoFee: rate,
         driverName: 'School Van',
       },
-    }));
+    };
+    setVillageConfigs(next);
     setNewVillageName('');
     setNewVillageFee('400');
     setSaveToast(`✅ नया गांव '${name}' सफलतापूर्वक जुड़ गया!`);
     setTimeout(() => setSaveToast(null), 2500);
+    syncTransportConfigToServerAndSheet(next, studentAutoMap, includeTransportInFeeBilling, false);
   };
 
   // Toggle single student auto status
   const handleToggleStudentAuto = (studentId: string) => {
     const sId = String(studentId).toLowerCase().trim();
-    setStudentAutoMap((prev) => {
-      const cur = !!prev[sId];
-      return {
-        ...prev,
-        [sId]: !cur,
-      };
-    });
+    const next = {
+      ...studentAutoMap,
+      [sId]: !studentAutoMap[sId],
+    };
+    setStudentAutoMap(next);
+    syncTransportConfigToServerAndSheet(villageConfigs, next, includeTransportInFeeBilling, false);
   };
 
   // Bulk mark all students from a village as Auto Commuters
   const handleBulkVillageAuto = (villageName: string, enable: boolean) => {
-    setStudentAutoMap((prev) => {
-      const updated = { ...prev };
-      students.forEach((s) => {
-        if (getStudentVillage(s).toLowerCase() === villageName.toLowerCase()) {
-          const sId = String(s.Student_ID).toLowerCase().trim();
-          updated[sId] = enable;
-        }
-      });
-      return updated;
+    const updated = { ...studentAutoMap };
+    students.forEach((s) => {
+      if (getStudentVillage(s).toLowerCase() === villageName.toLowerCase()) {
+        const sId = String(s.Student_ID).toLowerCase().trim();
+        updated[sId] = enable;
+      }
     });
+    setStudentAutoMap(updated);
     setSaveToast(`✅ ${villageName} के सभी छात्रों के लिए ऑटो सुविधा ${enable ? 'शुरू' : 'बंद'} कर दी गई!`);
     setTimeout(() => setSaveToast(null), 2500);
+    syncTransportConfigToServerAndSheet(villageConfigs, updated, includeTransportInFeeBilling, false);
   };
 
   // Statistics
@@ -295,6 +374,34 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
           >
             <i className="fa-solid fa-users-line"></i>
             <span>2. ऑटो वाले छात्र सूची ({autoStats.totalAuto} ऑटो / {autoStats.totalSelf} पैदल)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !includeTransportInFeeBilling;
+              setIncludeTransportInFeeBilling(next);
+              syncTransportConfigToServerAndSheet(villageConfigs, studentAutoMap, next, true);
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-all border ${
+              includeTransportInFeeBilling
+                ? 'bg-emerald-500 text-white border-emerald-300 shadow-sm'
+                : 'bg-white/10 text-blue-100 border-white/20 hover:bg-white/20'
+            }`}
+            title="चालू करने पर ऑटो छात्रों की मासिक बकाया फीस में गांव का ऑटो शुल्क अपने आप जुड़ जाएगा"
+          >
+            <i className={`fa-solid ${includeTransportInFeeBilling ? 'fa-toggle-on text-white' : 'fa-toggle-off text-slate-300'}`}></i>
+            <span>फीस बकाया में ऑटो शुल्क जोड़ें: {includeTransportInFeeBilling ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isSyncingConfig}
+            onClick={() => syncTransportConfigToServerAndSheet(villageConfigs, studentAutoMap, includeTransportInFeeBilling, true)}
+            className="ml-auto px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <i className={`fa-solid ${isSyncingConfig ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}`}></i>
+            <span>Sheet में सिंक करें</span>
           </button>
         </div>
       </div>
@@ -590,7 +697,7 @@ export const VillageRouteAutoManager: React.FC<VillageRouteAutoManagerProps> = (
                                 href={`https://wa.me/91${String(s.Parent_Mobile).replace(/\D/g, '')}?text=${encodeURIComponent(
                                   `*${schoolCfg.schoolName} — School Transport Notice*\n` +
                                     `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                    `*Assalamualaikum, Respected Parent,*\n\n` +
+                                    `*${getParentGreeting(schoolCfg)},*\n\n` +
                                     `This is a polite update regarding the school transport / van details for your ward *${s.Student_Name}*${s.Student_ID ? ` (ID: ${s.Student_ID})` : ''} (Route / Village: ${v}).\n\n` +
                                     `_(कृपया वैन/ऑटो शुल्क संबंधी जानकारी के लिए विद्यालय कार्यालय से संपर्क करें।)_\n` +
                                     `━━━━━━━━━━━━━━━━━━━━━━\n` +

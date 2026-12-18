@@ -487,7 +487,10 @@ export function compressReviewPhoto(file: File, maxDim = 360, quality = 0.72): P
   });
 }
 
-import { getSchoolConfig as _getReviewSchoolConfig } from '../config/schoolConfig';
+import {
+  getParentGreeting as _getReviewParentGreeting,
+  getSchoolConfig as _getReviewSchoolConfig,
+} from '../config/schoolConfig';
 
 export function buildWhatsappReviewInviteMessage(
   parentName?: string,
@@ -495,9 +498,11 @@ export function buildWhatsappReviewInviteMessage(
   googleReviewLink?: string
 ): string {
   const cfg = _getReviewSchoolConfig();
+  const baseGreet = _getReviewParentGreeting(cfg);
+  const firstGreetToken = baseGreet.split(',')[0].trim() || baseGreet;
   const greeting = parentName
-    ? `*Assalamualaikum, Respected ${parentName},*`
-    : '*Assalamualaikum, Respected Parent,*';
+    ? `*${firstGreetToken}, Respected ${parentName},*`
+    : `*${baseGreet},*`;
   const childLine = studentName
     ? `Your feedback as the parent of *${studentName}* is truly valuable to us.`
     : `Your feedback as a valued member of the ${cfg.schoolDisplayName} family means a great deal to us.`;

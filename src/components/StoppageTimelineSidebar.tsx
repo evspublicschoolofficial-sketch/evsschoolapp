@@ -1,5 +1,6 @@
 import React from 'react';
 import { RouteStoppage, RouteConfig, RouteShift } from '../types/routeTracking';
+import { getSchoolConfig } from '../config/schoolConfig';
 
 interface StoppageTimelineSidebarProps {
   routeConfig: RouteConfig;
@@ -416,7 +417,7 @@ export const StoppageTimelineSidebar: React.FC<StoppageTimelineSidebarProps> = (
               <span className="text-[11px] font-bold text-slate-500">08:20 AM</span>
             </div>
             <h4 className="text-xs font-black text-slate-900 mt-1">
-              ई.वी.एस. पब्लिक स्कूल वापसी
+              {getSchoolConfig().schoolDisplayName} वापसी
             </h4>
             <p className="text-[11px] text-slate-500 mt-0.5">
               सभी छात्र सुरक्षित विद्यालय पहुंचे।
