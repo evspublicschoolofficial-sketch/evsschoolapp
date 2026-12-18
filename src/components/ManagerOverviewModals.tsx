@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { EVS_CLOSE_OVERLAY_EVENT } from '../utils/backNavigation';
 import { Student, FeeCollectionRecord, StudentBehaviorRecord, FeePromiseRecord } from '../types';
 import { StudentAvatar } from './StudentAvatar';
 import { getSchoolConfig, isCleanTemplateMode } from '../config/schoolConfig';
@@ -208,15 +209,25 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     };
   }, []);
 
-  // Handle ESC key to dismiss modal
+  // Handle ESC key & mobile Back button to dismiss modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && activeModal) {
         setActiveModal(null);
       }
     };
+    const handleBackOverlay = (e: Event) => {
+      if (!e.defaultPrevented && activeModal) {
+        e.preventDefault();
+        setActiveModal(null);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener(EVS_CLOSE_OVERLAY_EVENT, handleBackOverlay);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener(EVS_CLOSE_OVERLAY_EVENT, handleBackOverlay);
+    };
   }, [activeModal]);
 
   // Class options for filtering

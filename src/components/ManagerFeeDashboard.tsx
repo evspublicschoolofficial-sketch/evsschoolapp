@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { getLocalDateYMD } from '../utils/localTime';
 import { getSchoolConfig } from '../config/schoolConfig';
+import { EVS_CLOSE_OVERLAY_EVENT } from '../utils/backNavigation';
 import {
   ResponsiveContainer,
   LineChart,
@@ -524,6 +525,57 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     });
     return unsub;
   }, []);
+
+  // Dismiss topmost open Fee Dashboard modal when mobile Back button is pressed
+  React.useEffect(() => {
+    const handleBackOverlay = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (upiScreenshotPreview) {
+        e.preventDefault();
+        setUpiScreenshotPreview(null);
+      } else if (printingReceiptRecord) {
+        e.preventDefault();
+        setPrintingReceiptRecord(null);
+      } else if (splittingFee) {
+        e.preventDefault();
+        setSplittingFee(null);
+      } else if (reversingFee) {
+        e.preventDefault();
+        setReversingFee(null);
+      } else if (deletingFee) {
+        e.preventDefault();
+        setDeletingFee(null);
+      } else if (editingFee) {
+        e.preventDefault();
+        setEditingFee(null);
+      } else if (familyModalOpen) {
+        e.preventDefault();
+        setFamilyModalOpen(false);
+      } else if (isFeeMasterModalOpen) {
+        e.preventDefault();
+        setIsFeeMasterModalOpen(false);
+      } else if (showUpiSettingsModal) {
+        e.preventDefault();
+        setShowUpiSettingsModal(false);
+      } else if (showAppsScriptModal) {
+        e.preventDefault();
+        setShowAppsScriptModal(false);
+      }
+    };
+    window.addEventListener(EVS_CLOSE_OVERLAY_EVENT, handleBackOverlay);
+    return () => window.removeEventListener(EVS_CLOSE_OVERLAY_EVENT, handleBackOverlay);
+  }, [
+    upiScreenshotPreview,
+    printingReceiptRecord,
+    splittingFee,
+    reversingFee,
+    deletingFee,
+    editingFee,
+    familyModalOpen,
+    isFeeMasterModalOpen,
+    showUpiSettingsModal,
+    showAppsScriptModal,
+  ]);
 
   const pendingUpiCount = useMemo(
     () => upiPayments.filter((p) => p.status === 'Pending').length,

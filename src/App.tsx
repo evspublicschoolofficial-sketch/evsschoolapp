@@ -20,6 +20,7 @@ import {
 import { InstallAppModal } from './components/InstallAppModal';
 import { ParentAppQRModal } from './components/ParentAppQRModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
+import { dispatchCloseActiveOverlay } from './utils/backNavigation';
 import { AcademicsConfigSnapshot, ExamMarkRecord, FeePromiseRecord, FeeRecoverySnapshot, HallPassConfig, ReportCardRemarkRecord, SchoolNotice, StaffAttendanceRecord, WeeklyTestRecord } from './types';
 import {
   ACADEMICS_CONFIG_STORAGE_KEY,
@@ -2554,6 +2555,409 @@ export default function App() {
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [isDeletingStudent, setIsDeletingStudent] = useState<boolean>(false);
   const [previewQRStudent, setPreviewQRStudent] = useState<Student | null>(null);
+
+  // =========================================================================
+  // SMART MOBILE & BROWSER BACK-BUTTON NAVIGATION SYSTEM
+  // (Overlay dismissal -> Step-by-step Tab History -> Double-Back to Exit)
+  // =========================================================================
+  const [showBackExitToast, setShowBackExitToast] = useState<boolean>(false);
+  type NavRouteSnapshot = {
+    activeTab: TabType;
+    parentActiveSection: ParentSectionId;
+    teacherPortalTab: TeacherTabId;
+    managerTab: ManagerTabId;
+  };
+  const navStackRef = useRef<NavRouteSnapshot[]>([]);
+  const prevNavSnapshotRef = useRef<NavRouteSnapshot>({
+    activeTab,
+    parentActiveSection,
+    teacherPortalTab,
+    managerTab,
+  });
+  const latestNavRef = useRef<NavRouteSnapshot>({
+    activeTab,
+    parentActiveSection,
+    teacherPortalTab,
+    managerTab,
+  });
+  latestNavRef.current = {
+    activeTab,
+    parentActiveSection,
+    teacherPortalTab,
+    managerTab,
+  };
+  const authSnapshotRef = useRef({
+    parentLoggedIn,
+    teacherLoggedIn: Boolean(teacherUser),
+    managerLoggedIn: Boolean(managerUser),
+  });
+  authSnapshotRef.current = {
+    parentLoggedIn,
+    teacherLoggedIn: Boolean(teacherUser),
+    managerLoggedIn: Boolean(managerUser),
+  };
+  const isRestoringBackRef = useRef<boolean>(false);
+  const lastRootBackAtRef = useRef<number>(0);
+  const exitingAppRef = useRef<boolean>(false);
+  const backExitToastTimerRef = useRef<number | null>(null);
+  const closeTopOverlayRef = useRef<() => boolean>(() => false);
+
+  closeTopOverlayRef.current = () => {
+    // 1. Nested confirmation / top-most lightboxes & sub-modals
+    if (homeworkToDelete) {
+      if (!isDeletingHomework) setHomeworkToDelete(null);
+      return true;
+    }
+    if (studentToDelete) {
+      if (!isDeletingStudent) setStudentToDelete(null);
+      return true;
+    }
+    if (confirmDeleteStaffUser) {
+      setConfirmDeleteStaffUser(null);
+      return true;
+    }
+    if (confirmClearDueStudentId) {
+      setConfirmClearDueStudentId(null);
+      return true;
+    }
+    if (activeMediaModal) {
+      setActiveMediaModal(null);
+      return true;
+    }
+    if (activeReceiptModalData) {
+      setActiveReceiptModalData(null);
+      return true;
+    }
+    if (previewQRStudent) {
+      setPreviewQRStudent(null);
+      return true;
+    }
+    if (qrScannerOpen) {
+      setQrScannerOpen(false);
+      return true;
+    }
+    if (quickQrAttendanceOpen) {
+      setQuickQrAttendanceOpen(false);
+      return true;
+    }
+    // 2. Settings sub-modals (close these before Settings Hub itself)
+    if (schoolProfileModalOpen) {
+      setSchoolProfileModalOpen(false);
+      return true;
+    }
+    if (shiftSettingsModalOpen) {
+      setShiftSettingsModalOpen(false);
+      return true;
+    }
+    if (schoolLocationModalOpen) {
+      setSchoolLocationModalOpen(false);
+      return true;
+    }
+    if (sheetSyncModalOpen) {
+      setSheetSyncModalOpen(false);
+      return true;
+    }
+    if (parentAppQrModalOpen) {
+      setParentAppQrModalOpen(false);
+      return true;
+    }
+    if (isSchoolQrModalOpen) {
+      setIsSchoolQrModalOpen(false);
+      return true;
+    }
+    if (settingsHubOpen) {
+      setSettingsHubOpen(false);
+      return true;
+    }
+    // 3. Action / workflow modals
+    if (behaviorModalOpen) {
+      setBehaviorModalOpen(false);
+      setSelectedBehaviorStudent(null);
+      return true;
+    }
+    if (hwTrackerModalOpen) {
+      setHwTrackerModalOpen(false);
+      return true;
+    }
+    if (bulkAttendanceModalOpen) {
+      setBulkAttendanceModalOpen(false);
+      return true;
+    }
+    if (addFeeModalOpen) {
+      setAddFeeModalOpen(false);
+      setAddFeeInitialStudentId(undefined);
+      return true;
+    }
+    if (addStudentModalOpen) {
+      setAddStudentModalOpen(false);
+      setStudentToEdit(null);
+      return true;
+    }
+    if (bulkCsvImportModalOpen) {
+      setBulkCsvImportModalOpen(false);
+      return true;
+    }
+    if (batchIdCardPrintOpen) {
+      setBatchIdCardPrintOpen(false);
+      return true;
+    }
+    if (staffFormModalOpen) {
+      setStaffFormModalOpen(false);
+      return true;
+    }
+    if (roleSwitchModal) {
+      setRoleSwitchModal(null);
+      return true;
+    }
+    if (upgradeModalModule) {
+      setUpgradeModalModule(null);
+      return true;
+    }
+    if (showInstallModal) {
+      setShowInstallModal(false);
+      return true;
+    }
+    if (isAttendanceCalendarOpen) {
+      setIsAttendanceCalendarOpen(false);
+      return true;
+    }
+    if (isStaffAttendanceScannerOpen) {
+      setIsStaffAttendanceScannerOpen(false);
+      return true;
+    }
+    if (manualLinkOpen) {
+      setManualLinkOpen(false);
+      return true;
+    }
+    if (managerFamilyFeeTarget) {
+      setManagerFamilyFeeTarget(null);
+      return true;
+    }
+    if (selectedStudentDetail) {
+      setSelectedStudentDetail(null);
+      return true;
+    }
+    if (selectedHomeworkDetail) {
+      setSelectedHomeworkDetail(null);
+      return true;
+    }
+    // 4. Child component modals (ManagerOverviewModals, ManagerFeeDashboard, etc.)
+    if (dispatchCloseActiveOverlay()) {
+      return true;
+    }
+    // 5. Navigation drawers / row menus
+    if (isManagerMenuOpen) {
+      setIsManagerMenuOpen(false);
+      return true;
+    }
+    if (isTeacherMenuOpen) {
+      setIsTeacherMenuOpen(false);
+      return true;
+    }
+    if (isParentMenuOpen) {
+      setIsParentMenuOpen(false);
+      return true;
+    }
+    if (openStudentRowMenuId) {
+      setOpenStudentRowMenuId(null);
+      return true;
+    }
+    return false;
+  };
+
+  // Track forward navigation history across portals & sub-sections
+  useEffect(() => {
+    const current: NavRouteSnapshot = {
+      activeTab,
+      parentActiveSection,
+      teacherPortalTab,
+      managerTab,
+    };
+    const prev = prevNavSnapshotRef.current;
+
+    if (isRestoringBackRef.current) {
+      isRestoringBackRef.current = false;
+      prevNavSnapshotRef.current = current;
+      return;
+    }
+
+    const activePortalChanged = prev.activeTab !== current.activeTab;
+    const subSectionChanged =
+      (current.activeTab === 'parent' && prev.parentActiveSection !== current.parentActiveSection) ||
+      (current.activeTab === 'teacher' && prev.teacherPortalTab !== current.teacherPortalTab) ||
+      (current.activeTab === 'manager' && prev.managerTab !== current.managerTab);
+
+    if (activePortalChanged || subSectionChanged) {
+      const top = navStackRef.current[navStackRef.current.length - 1];
+      const sameAsTop =
+        top &&
+        top.activeTab === prev.activeTab &&
+        top.parentActiveSection === prev.parentActiveSection &&
+        top.teacherPortalTab === prev.teacherPortalTab &&
+        top.managerTab === prev.managerTab;
+
+      if (!sameAsTop) {
+        navStackRef.current.push(prev);
+        if (navStackRef.current.length > 40) {
+          navStackRef.current.shift();
+        }
+      }
+
+      // Clear any lingering exit toast when user navigates elsewhere
+      lastRootBackAtRef.current = 0;
+      setShowBackExitToast(false);
+
+      // Ensure sentinel guard stays armed after navigation
+      try {
+        if (!exitingAppRef.current && !(window.history.state && window.history.state.__evsGuard)) {
+          window.history.pushState({ __evsGuard: true }, '');
+        }
+      } catch {}
+    }
+
+    prevNavSnapshotRef.current = current;
+  }, [activeTab, parentActiveSection, teacherPortalTab, managerTab]);
+
+  // Browser / Android Hardware Back Button Guard
+  useEffect(() => {
+    const ensureHistoryGuard = () => {
+      if (exitingAppRef.current) return;
+      try {
+        const st = window.history.state;
+        if (!st || !st.__evsGuard) {
+          if (!st || !st.__evsRoot) {
+            window.history.replaceState({ __evsRoot: true }, '');
+          }
+          window.history.pushState({ __evsGuard: true }, '');
+        }
+      } catch {}
+    };
+
+    ensureHistoryGuard();
+
+    const handleUserGesture = () => {
+      ensureHistoryGuard();
+    };
+
+    const handlePopState = () => {
+      if (exitingAppRef.current) return;
+
+      // Priority 1: Close topmost open modal or navigation drawer
+      if (closeTopOverlayRef.current()) {
+        try {
+          window.history.pushState({ __evsGuard: true }, '');
+        } catch {}
+        return;
+      }
+
+      const cur = latestNavRef.current;
+      const auth = authSnapshotRef.current;
+
+      // Priority 2: Pop previous route from in-app navigation stack
+      while (navStackRef.current.length > 0) {
+        const prev = navStackRef.current.pop()!;
+        const sameTab = prev.activeTab === cur.activeTab;
+        const meaningfulChange =
+          !sameTab ||
+          (cur.activeTab === 'parent' && auth.parentLoggedIn && prev.parentActiveSection !== cur.parentActiveSection) ||
+          (cur.activeTab === 'teacher' && auth.teacherLoggedIn && prev.teacherPortalTab !== cur.teacherPortalTab) ||
+          (cur.activeTab === 'manager' && auth.managerLoggedIn && prev.managerTab !== cur.managerTab);
+
+        if (meaningfulChange) {
+          isRestoringBackRef.current = true;
+          setActiveTab(prev.activeTab);
+          setParentActiveSection(prev.parentActiveSection);
+          setTeacherPortalTab(prev.teacherPortalTab);
+          setManagerTab(prev.managerTab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          try {
+            window.history.pushState({ __evsGuard: true }, '');
+          } catch {}
+          return;
+        }
+      }
+
+      // Priority 3: Fallback hierarchy when history stack is empty (e.g. opened directly on deep tab)
+      if (cur.activeTab === 'parent' && auth.parentLoggedIn && cur.parentActiveSection !== 'overview') {
+        isRestoringBackRef.current = true;
+        setParentActiveSection('overview');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        try {
+          window.history.pushState({ __evsGuard: true }, '');
+        } catch {}
+        return;
+      }
+      if (cur.activeTab === 'teacher' && auth.teacherLoggedIn && cur.teacherPortalTab !== 'home') {
+        isRestoringBackRef.current = true;
+        setTeacherPortalTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        try {
+          window.history.pushState({ __evsGuard: true }, '');
+        } catch {}
+        return;
+      }
+      if (cur.activeTab === 'manager' && auth.managerLoggedIn && cur.managerTab !== 'home') {
+        isRestoringBackRef.current = true;
+        setManagerTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        try {
+          window.history.pushState({ __evsGuard: true }, '');
+        } catch {}
+        return;
+      }
+      if (cur.activeTab !== 'home') {
+        isRestoringBackRef.current = true;
+        setActiveTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        try {
+          window.history.pushState({ __evsGuard: true }, '');
+        } catch {}
+        return;
+      }
+
+      // Priority 4: At Root Home Screen -> Double-Back-to-Exit Toast Guard
+      const now = Date.now();
+      if (now - lastRootBackAtRef.current < 2200) {
+        exitingAppRef.current = true;
+        setShowBackExitToast(false);
+        if (backExitToastTimerRef.current) {
+          window.clearTimeout(backExitToastTimerRef.current);
+          backExitToastTimerRef.current = null;
+        }
+        window.history.back();
+        window.setTimeout(() => {
+          exitingAppRef.current = false;
+        }, 1000);
+        return;
+      }
+
+      lastRootBackAtRef.current = now;
+      setShowBackExitToast(true);
+      if (backExitToastTimerRef.current) {
+        window.clearTimeout(backExitToastTimerRef.current);
+      }
+      backExitToastTimerRef.current = window.setTimeout(() => {
+        setShowBackExitToast(false);
+        backExitToastTimerRef.current = null;
+      }, 2200);
+      try {
+        window.history.pushState({ __evsGuard: true }, '');
+      } catch {}
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('pointerdown', handleUserGesture, { passive: true });
+    window.addEventListener('keydown', handleUserGesture, { passive: true });
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('pointerdown', handleUserGesture);
+      window.removeEventListener('keydown', handleUserGesture);
+      if (backExitToastTimerRef.current) {
+        window.clearTimeout(backExitToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Helper to parse Google Sheets 2D array output into objects
   const parseSheetData = (rawData: any[]): Record<string, any>[] => {
@@ -20166,6 +20570,22 @@ export default function App() {
           isManager={false}
           spreadsheetId={isCleanTemplateMode(schoolCfg) ? undefined : SPREADSHEET_ID}
         />
+      )}
+
+      {/* Double-Back-to-Exit Floating Toast Pill */}
+      {showBackExitToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-full bg-slate-900/95 text-white text-xs sm:text-sm font-semibold shadow-2xl border border-amber-400/50 flex items-center gap-2 whitespace-nowrap pointer-events-none animate-fadeIn"
+        >
+          <i className="fa-solid fa-arrow-left text-amber-400 text-xs"></i>
+          <span>
+            {currentLang === 'en'
+              ? 'Press Back again to exit app'
+              : 'ऐप से बाहर निकलने के लिए एक बार फिर Back दबाएँ'}
+          </span>
+        </div>
       )}
 
       {/* FOOTER */}
