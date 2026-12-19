@@ -25,7 +25,7 @@ data class ScheduleEvalResult(
 
 object Prefs {
     private const val PREF_NAME = "evs_driver_tracker_prefs"
-    const val DEFAULT_SERVER_URL = "https://ais-pre-v6op3uxec6e47xotkm6sw5-790120593606.asia-southeast1.run.app"
+    const val DEFAULT_SERVER_URL = "https://evsschoolapp.vercel.app"
 
     private const val KEY_SERVER_URL = "server_url"
     private const val KEY_BUS_ID = "bus_id"
@@ -43,9 +43,20 @@ object Prefs {
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
+    private fun isDeadPreviewUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.isEmpty() || lower.contains("ais-pre-") || lower.contains("ais-dev-")
+    }
+
     fun getServerUrl(ctx: Context): String {
-        val raw = sp(ctx).getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
-        return raw.trim().trimEnd('/').ifEmpty { DEFAULT_SERVER_URL }
+        val raw = (sp(ctx).getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL)
+            .trim()
+            .trimEnd('/')
+        if (isDeadPreviewUrl(raw)) {
+            sp(ctx).edit().putString(KEY_SERVER_URL, DEFAULT_SERVER_URL).apply()
+            return DEFAULT_SERVER_URL
+        }
+        return raw
     }
 
     fun getBusId(ctx: Context): String =
@@ -58,8 +69,10 @@ object Prefs {
         (sp(ctx).getString(KEY_DRIVER_PHONE, "9761081818") ?: "").trim()
 
     fun saveDriverConfig(ctx: Context, serverUrl: String, busId: String, name: String, phone: String) {
+        val cleanedUrl = serverUrl.trim().trimEnd('/')
+        val finalUrl = if (isDeadPreviewUrl(cleanedUrl)) DEFAULT_SERVER_URL else cleanedUrl
         sp(ctx).edit()
-            .putString(KEY_SERVER_URL, serverUrl.trim().trimEnd('/').ifEmpty { DEFAULT_SERVER_URL })
+            .putString(KEY_SERVER_URL, finalUrl)
             .putString(KEY_BUS_ID, busId.trim().ifEmpty { "121212" })
             .putString(KEY_DRIVER_NAME, name.trim().ifEmpty { "Driver" })
             .putString(KEY_DRIVER_PHONE, phone.trim())

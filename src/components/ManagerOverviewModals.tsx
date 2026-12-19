@@ -158,6 +158,19 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const [syncingAll, setSyncingAll] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [sentAlertIds, setSentAlertIds] = useState<Record<string, boolean>>({});
+  const [absentSentRecords, setAbsentSentRecords] = useState<
+    Record<string, { time: string; sentBy?: string; source?: 'whatsapp' | 'manual'; unmarked?: boolean }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('evs_sent_absent_wa_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  const [absentSentFilter, setAbsentSentFilter] = useState<'all' | 'pending' | 'sent'>('all');
   const [waiverVersion, setWaiverVersion] = useState<number>(0);
   const [batchSenderOpen, setBatchSenderOpen] = useState<boolean>(false);
   const [batchIndex, setBatchIndex] = useState<number>(0);
@@ -302,9 +315,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
     if (activeModal === 'absentToday') {
       setAbsentSubTab('send');
+      setAbsentSentFilter('all');
+      try {
+        const raw = localStorage.getItem('evs_sent_absent_wa_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') setAbsentSentRecords(parsed);
+        }
+      } catch {}
       setWhatsappLogs(loadLocalWhatsappLogs());
       setLoadingWaLogs(true);
-      fetchWhatsappLogsFromServer(false)
+      fetchWhatsappLogsFromServer(true)
         .then((logs) => {
           if (Array.isArray(logs)) setWhatsappLogs(logs);
         })
@@ -1129,14 +1150,94 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     });
   }, [currentAbsentSource, searchTerm, classFilter, studentMap]);
 
+  const getAbsentCanonicalKey = (studentId?: string | number | null, rawDate?: string | null) => {
+    const cleanId = String(studentId || '').trim().toLowerCase();
+    const normDate = normalizeExamDateKey(rawDate || todayYmd);
+    return `absent_${cleanId}_${normDate}`;
+  };
+
+  const persistAbsentSentRecords = (
+    updater: (
+      prev: Record<string, { time: string; sentBy?: string; source?: 'whatsapp' | 'manual'; unmarked?: boolean }>
+    ) => Record<string, { time: string; sentBy?: string; source?: 'whatsapp' | 'manual'; unmarked?: boolean }>
+  ) => {
+    setAbsentSentRecords((prev) => {
+      const next = updater(prev);
+      try {
+        // Keep only recent entries (approx. 500 keys) so localStorage stays compact
+        const keys = Object.keys(next);
+        const pruned =
+          keys.length > 500
+            ? Object.fromEntries(keys.slice(keys.length - 500).map((k) => [k, next[k]]))
+            : next;
+        localStorage.setItem('evs_sent_absent_wa_v1', JSON.stringify(pruned));
+        return pruned;
+      } catch {
+        return next;
+      }
+    });
+  };
+
+  const markAbsentAlertSent = (
+    studentId: string,
+    rawDate?: string | null,
+    source: 'whatsapp' | 'manual' = 'whatsapp'
+  ) => {
+    const key = getAbsentCanonicalKey(studentId, rawDate);
+    const timeStr = new Date().toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    persistAbsentSentRecords((prev) => ({
+      ...prev,
+      [key]: { time: timeStr, sentBy: 'Manager', source, unmarked: false },
+    }));
+  };
+
+  const unmarkAbsentAlertSent = (studentId: string, rawDate?: string | null) => {
+    const key = getAbsentCanonicalKey(studentId, rawDate);
+    persistAbsentSentRecords((prev) => ({
+      ...prev,
+      [key]: { time: '', unmarked: true },
+    }));
+  };
+
+  const absentLogInfoMap = useMemo(() => {
+    const map = new Map<string, { time: string; sentBy?: string; source: 'whatsapp' }>();
+    whatsappLogs.forEach((log) => {
+      if (log.alertType !== 'Absent Alert') return;
+      const cleanId = String(log.recipientId || '').trim().toLowerCase();
+      if (!cleanId) return;
+      const key = getAbsentCanonicalKey(cleanId, log.date);
+      if (!map.has(key)) {
+        map.set(key, {
+          time: String(log.time || '').trim(),
+          sentBy: String(log.sentBy || 'Manager').trim(),
+          source: 'whatsapp',
+        });
+      }
+    });
+    return map;
+  }, [whatsappLogs]);
+
+  const getAbsentSentInfo = (studentId?: string | number | null, rawDate?: string | null) => {
+    const key = getAbsentCanonicalKey(studentId, rawDate);
+    const localRec = absentSentRecords[key];
+    if (localRec?.unmarked) return null;
+    if (localRec) return localRec;
+    return absentLogInfoMap.get(key) || null;
+  };
+
   const batchQueueItems = useMemo(() => {
     return filteredAbsentees.map((rec) => {
       const st = findStudent(rec.Student_ID);
       const phone = getStudentPhone(st);
       const digits = normalizeWhatsappDigits(phone);
       const hasValidPhone = digits.length >= 12;
-      const absentKey = `absent_${rec.Student_ID}_${rec.Date || todayDmy}`;
-      const isSent = Boolean(sentAlertIds[absentKey]);
+      const absentKey = getAbsentCanonicalKey(rec.Student_ID, rec.Date || todayYmd);
+      const sentInfo = getAbsentSentInfo(rec.Student_ID, rec.Date || todayYmd);
+      const isSent = Boolean(sentInfo);
       const studentName = st?.Student_Name || `Student ${rec.Student_ID}`;
       const rawClass = rec.Class || st?.Class || '';
       const className = getClassName(rawClass);
@@ -1167,6 +1268,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         phone,
         hasValidPhone,
         absentKey,
+        sentInfo,
         isSent,
         studentName,
         className,
@@ -1178,7 +1280,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   }, [
     filteredAbsentees,
     studentMap,
-    sentAlertIds,
+    absentSentRecords,
+    absentLogInfoMap,
     todayDmy,
     todayYmd,
     absentAlertDayType,
@@ -1191,6 +1294,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     [batchQueueItems]
   );
   const batchUnsentCount = batchQueueItems.length - batchSentCount;
+  const visibleAbsentees = useMemo(() => {
+    if (absentSentFilter === 'pending') return batchQueueItems.filter((i) => !i.isSent);
+    if (absentSentFilter === 'sent') return batchQueueItems.filter((i) => i.isSent);
+    return batchQueueItems;
+  }, [batchQueueItems, absentSentFilter]);
   const safeBatchIndex =
     batchQueueItems.length > 0 ? Math.min(batchIndex, batchQueueItems.length - 1) : 0;
   const currentBatchItem = batchQueueItems[safeBatchIndex] || null;
@@ -1898,12 +2006,27 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     )}
 
                     {/* Temporary Notification Alert */}
-                    {syncNotice && (
-                      <div className="p-2 bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-xl text-xs font-bold flex items-center gap-2">
-                        <i className="fa-solid fa-circle-check text-emerald-600"></i>
-                        <span>{syncNotice}</span>
-                      </div>
-                    )}
+                    {syncNotice && (() => {
+                      const isErr = syncNotice.includes('⚠️') || syncNotice.includes('एरर') || syncNotice.includes('नहीं हो सका');
+                      return (
+                        <div
+                          className={`p-2.5 rounded-xl text-xs font-bold flex items-start gap-2 border ${
+                            isErr
+                              ? 'bg-rose-50 border-rose-300 text-rose-900'
+                              : 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                          }`}
+                        >
+                          <i
+                            className={`fa-solid mt-0.5 shrink-0 ${
+                              isErr
+                                ? 'fa-triangle-exclamation text-rose-600'
+                                : 'fa-circle-check text-emerald-600'
+                            }`}
+                          ></i>
+                          <span className="break-words min-w-0">{syncNotice}</span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {filteredAllStudents.length === 0 ? (
@@ -1961,9 +2084,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                         <span>Sheet Synced ✓</span>
                                       </span>
                                     ) : (
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                          <i className="fa-solid fa-clock text-[9px]"></i>
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap">
+                                          <i className="fa-solid fa-clock text-[9px] shrink-0"></i>
                                           <span>Sheet सिंक लंबित</span>
                                         </span>
                                         {onSyncStudent && (
@@ -1977,20 +2100,24 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                                 if (res.success) {
                                                   setSyncNotice(`✅ ${st.Student_Name} Google Sheet ('Students' टैब) में सुरक्षित हो गया!`);
                                                 } else {
-                                                  setSyncNotice(`⚠️ सिंक नहीं हो सका: ${res.error || 'Apps Script URL जाँचें'}`);
+                                                  const errText = String(res.error || 'Apps Script URL जाँचें');
+                                                  const hint = errText.toLowerCase().includes('service error')
+                                                    ? ' (Google Sheet सर्वर की अस्थायी दिक्कत है या फ़ोटो/खाली पंक्तियाँ भारी हैं — 1 मिनट बाद दोबारा प्रयास करें)'
+                                                    : '';
+                                                  setSyncNotice(`⚠️ सिंक नहीं हो सका: ${errText}${hint}`);
                                                 }
                                               } catch (e: any) {
                                                 setSyncNotice(`⚠️ एरर: ${e.message}`);
                                               } finally {
                                                 setSyncingStudentId(null);
-                                                setTimeout(() => setSyncNotice(null), 5000);
+                                                setTimeout(() => setSyncNotice(null), 8000);
                                               }
                                             }}
                                             disabled={isSyncingThis}
-                                            className="text-[10px] font-bold text-blue-900 hover:text-white bg-blue-100 hover:bg-blue-700 border border-blue-300 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                                            className="text-[10px] font-bold text-blue-900 hover:text-white bg-blue-100 hover:bg-blue-700 border border-blue-300 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap"
                                             title="Google Sheet में अभी जोड़ें"
                                           >
-                                            <i className={`fa-solid fa-arrows-rotate text-[9px] ${isSyncingThis ? 'fa-spin' : ''}`}></i>
+                                            <i className={`fa-solid fa-arrows-rotate text-[9px] shrink-0 ${isSyncingThis ? 'fa-spin' : ''}`}></i>
                                             <span>{isSyncingThis ? 'सिंक...' : 'Sheet में जोड़ें'}</span>
                                           </button>
                                         )}
@@ -3353,14 +3480,35 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     </div>
                   ) : (
                     <>
-                  <div className="mb-3 px-3 py-2 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between">
-                    <span>
-                      <strong>अनुपस्थित छात्र (Absentees):</strong>{' '}
-                      {attendanceDateTab === 'today' ? `आज की हाजिरी (${todayDmy})` : `सत्र दिनांक (${latestRecordedDate})`}
-                    </span>
-                    <span className="text-[11px] font-bold">
-                      {filteredAbsentees.length} अनुपस्थित (Absent)
-                    </span>
+                  <div
+                    className={`mb-3 px-3 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                      batchQueueItems.length > 0 && batchUnsentCount === 0
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    <div className="space-y-0.5">
+                      <div>
+                        <strong>अनुपस्थित छात्र (Absentees):</strong>{' '}
+                        {attendanceDateTab === 'today' ? `आज की हाजिरी (${todayDmy})` : `सत्र दिनांक (${latestRecordedDate})`}
+                      </div>
+                      {batchQueueItems.length > 0 && batchUnsentCount === 0 && (
+                        <div className="text-[11px] font-black text-emerald-800">
+                          ✅ सभी {batchQueueItems.length} छात्रों को WhatsApp संदेश जा चुका है — अब दोबारा भेजने की ज़रूरत नहीं!
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
+                      <span className="px-2 py-0.5 rounded-lg bg-white/80 border border-current/20">
+                        कुल: {batchQueueItems.length}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300">
+                        ✅ भेजे गए: {batchSentCount}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300">
+                        ⏳ बाकी: {batchUnsentCount}
+                      </span>
+                    </div>
                   </div>
 
                   {onOpenAttendanceCalendar && (
@@ -3603,8 +3751,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       Class {currentBatchItem.className}
                                     </span>
                                     {currentBatchItem.isSent && (
-                                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black">
-                                        ✓ भेजा गया
+                                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black">
+                                        ✅ भेजा जा चुका है{currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''}
                                       </span>
                                     )}
                                   </div>
@@ -3649,6 +3797,26 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                               </div>
                             </div>
 
+                            {currentBatchItem.isSent && (
+                              <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-black flex items-center justify-between gap-2">
+                                <span>
+                                  ✅ इस छात्र को WhatsApp मैसेज हो चुका है{currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''} — दोबारा भेजने की ज़रूरत नहीं।
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    unmarkAbsentAlertSent(
+                                      currentBatchItem.rec.Student_ID,
+                                      currentBatchItem.rec.Date || todayYmd
+                                    )
+                                  }
+                                  className="text-[10px] font-bold text-slate-600 hover:text-rose-700 underline cursor-pointer shrink-0"
+                                >
+                                  अनमार्क करें
+                                </button>
+                              </div>
+                            )}
+
                             <div className="bg-white border border-slate-200 rounded-xl p-2.5 text-[11px] text-slate-700 whitespace-pre-wrap max-h-28 overflow-y-auto leading-relaxed">
                               {currentBatchItem.message}
                             </div>
@@ -3671,35 +3839,85 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     summary: currentBatchItem.message.replace(/\*/g, '').slice(0, 200),
                                     sentBy: 'Manager',
                                   }).catch(() => {});
-                                  setSentAlertIds((prev) => ({ ...prev, [sentKey]: true }));
+                                  markAbsentAlertSent(
+                                    currentBatchItem.rec.Student_ID,
+                                    currentBatchItem.rec.Date || todayYmd,
+                                    'whatsapp'
+                                  );
                                   setTimeout(() => {
                                     advanceToNextUnsent(safeBatchIndex, sentKey);
                                   }, 250);
                                 }}
-                                className="flex-1 min-w-[210px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+                                className={`flex-1 min-w-[210px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 transition-colors ${
+                                  currentBatchItem.isSent
+                                    ? 'bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300'
+                                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                                }`}
                               >
                                 <i className="fa-brands fa-whatsapp text-base"></i>
                                 <span>
-                                  {currentBatchItem.hasValidPhone
+                                  {currentBatchItem.isSent
+                                    ? `दोबारा भेजें (${currentBatchItem.studentName}) → अगला`
+                                    : currentBatchItem.hasValidPhone
                                     ? `WhatsApp खोलें व भेजें (${currentBatchItem.studentName}) → अगला`
                                     : `WhatsApp खोलें (नंबर चुनें) → अगला`}
                                 </span>
                               </a>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const sentKey = currentBatchItem.absentKey;
-                                  setSentAlertIds((prev) => ({ ...prev, [sentKey]: true }));
-                                  advanceToNextUnsent(safeBatchIndex, sentKey);
-                                }}
-                                className="px-3 py-2.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold cursor-pointer"
-                              >
-                                ✓ भेजा मार्क करें
-                              </button>
+                              {!currentBatchItem.isSent && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const sentKey = currentBatchItem.absentKey;
+                                    markAbsentAlertSent(
+                                      currentBatchItem.rec.Student_ID,
+                                      currentBatchItem.rec.Date || todayYmd,
+                                      'manual'
+                                    );
+                                    advanceToNextUnsent(safeBatchIndex, sentKey);
+                                  }}
+                                  className="px-3 py-2.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold cursor-pointer"
+                                >
+                                  ✓ भेजा मार्क करें
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Status Filter Tabs (All / Pending / Sent) */}
+                  {batchQueueItems.length > 0 && (
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                        {(
+                          [
+                            { id: 'all', label: `सभी (${batchQueueItems.length})` },
+                            { id: 'pending', label: `⏳ बाकी (${batchUnsentCount})` },
+                            { id: 'sent', label: `✅ भेजे गए (${batchSentCount})` },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setAbsentSentFilter(tab.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-colors tabular-nums ${
+                              absentSentFilter === tab.id
+                                ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                                : 'text-slate-700 hover:bg-white'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      {loadingWaLogs && (
+                        <span className="text-[11px] font-bold text-slate-500 inline-flex items-center gap-1.5">
+                          <i className="fa-solid fa-rotate fa-spin text-emerald-600"></i>
+                          भेजे गए संदेश सिंक हो रहे हैं...
+                        </span>
                       )}
                     </div>
                   )}
@@ -3716,143 +3934,176 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           : 'आज सभी छात्र उपस्थित दर्ज हैं।'}
                       </p>
                     </div>
+                  ) : visibleAbsentees.length === 0 ? (
+                    <div className="text-center py-10 px-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2">
+                      <p className="font-black text-sm text-emerald-950">
+                        {absentSentFilter === 'pending'
+                          ? '✅ सभी अनुपस्थित छात्रों को WhatsApp भेजा जा चुका है — अब कोई बाकी नहीं है!'
+                          : 'अभी तक किसी छात्र को WhatsApp संदेश नहीं भेजा गया है।'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAbsentSentFilter(absentSentFilter === 'pending' ? 'sent' : 'all')}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold cursor-pointer hover:bg-emerald-100"
+                      >
+                        {absentSentFilter === 'pending' ? 'भेजे गए छात्र देखें' : 'सभी छात्र देखें'}
+                      </button>
+                    </div>
                   ) : (
                     <div className="space-y-2.5">
-                      {filteredAbsentees.map((rec, idx) => {
-                        const st = findStudent(rec.Student_ID);
-                        const phone = getStudentPhone(st);
-                        const absentKey = `absent_${rec.Student_ID}_${rec.Date || todayDmy}`;
-                        const isSent = Boolean(sentAlertIds[absentKey]);
-                        const rawClass = rec.Class || st?.Class || '';
-                        const classNameLabel = getClassName(rawClass);
-                        const paperInfo =
-                          absentAlertDayType === 'exam'
-                            ? getStudentExamPaperForAndAfterDate(
-                                activeHallPassConfig,
-                                rawClass,
-                                classNameLabel,
-                                rec.Date || todayYmd
-                              )
-                            : null;
+                      {visibleAbsentees.map((item, idx) => {
+                        const {
+                          rec,
+                          student: st,
+                          phone,
+                          isSent,
+                          sentInfo,
+                          className: classNameLabel,
+                          paperInfo,
+                          message: builtMsg,
+                        } = item;
 
                         return (
                           <div
                             key={rec.Behavior_ID || `${rec.Student_ID}-${idx}`}
-                            className="bg-white p-3.5 rounded-2xl border border-rose-200 hover:border-rose-400 hover:shadow-xs transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            className={`p-3.5 rounded-2xl border transition-all flex flex-col gap-2.5 ${
+                              isSent
+                                ? 'bg-emerald-50/50 border-emerald-300 hover:border-emerald-400'
+                                : 'bg-white border-rose-200 hover:border-rose-400 hover:shadow-xs'
+                            }`}
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <StudentAvatar
-                                student={st}
-                                photoUrl={st ? getStudentPhoto(st) : ''}
-                                size="md"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <h4 className="font-extrabold text-sm text-slate-900">
-                                    {st?.Student_Name || `Student ${rec.Student_ID}`}
-                                  </h4>
-                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                    Class {classNameLabel}
+                            {isSent && (
+                              <div className="px-2.5 py-1.5 rounded-xl bg-emerald-100/90 border border-emerald-300 text-emerald-950 text-[11px] font-black flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <i className="fa-solid fa-circle-check text-emerald-700"></i>
+                                  <span>
+                                    WhatsApp हो गया{sentInfo?.time ? ` (${sentInfo.time})` : ''} — दोबारा भेजने की ज़रूरत नहीं
                                   </span>
-                                  <span className="text-[10px] font-bold px-2 py-0.2 bg-rose-100 text-rose-800 rounded-full">
-                                    ❌ अनुपस्थित (Absent)
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1 flex-wrap">
-                                  <span>Roll: {st?.Roll_Number || 'N/A'}</span>
-                                  <span>•</span>
-                                  <span>पिता: {st?.Father_Name || 'N/A'}</span>
-                                  <span>•</span>
-                                  <span>तारीख: {rec.Date || todayDmy}</span>
-                                </div>
-                                {paperInfo && (paperInfo.todayPaper || paperInfo.nextPaperText) && (
-                                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                    {paperInfo.todayPaper && (
-                                      <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-black text-amber-950">
-                                        📘 आज का पेपर: {paperInfo.todayPaper}
-                                      </span>
-                                    )}
-                                    {paperInfo.nextPaperText && (
-                                      <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-black text-blue-950">
-                                        📅 अगला: {paperInfo.nextPaperText}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                                {rec.Remark && rec.Remark !== 'OK' && (
-                                  <div className="text-[11px] text-slate-600 italic mt-0.5">
-                                    टिप्पणी: "{rec.Remark}"
-                                  </div>
-                                )}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    unmarkAbsentAlertSent(rec.Student_ID, rec.Date || todayYmd)
+                                  }
+                                  className="text-[10px] font-bold text-slate-600 hover:text-rose-700 inline-flex items-center gap-1 cursor-pointer"
+                                  title="अगर गलती से मार्क हो गया हो तो वापस बाकी में डालें"
+                                >
+                                  <i className="fa-solid fa-rotate-left text-[9px]"></i>
+                                  <span>अनमार्क</span>
+                                </button>
                               </div>
-                            </div>
+                            )}
 
-                            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap">
-                              {onOpenAttendanceCalendar && (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <StudentAvatar
+                                  student={st}
+                                  photoUrl={st ? getStudentPhoto(st) : ''}
+                                  size="md"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <h4 className="font-extrabold text-sm text-slate-900">
+                                      {st?.Student_Name || `Student ${rec.Student_ID}`}
+                                    </h4>
+                                    <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
+                                      Class {classNameLabel}
+                                    </span>
+                                    <span className="text-[10px] font-bold px-2 py-0.2 bg-rose-100 text-rose-800 rounded-full">
+                                      ❌ अनुपस्थित (Absent)
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1 flex-wrap">
+                                    <span>Roll: {st?.Roll_Number || 'N/A'}</span>
+                                    <span>•</span>
+                                    <span>पिता: {st?.Father_Name || 'N/A'}</span>
+                                    <span>•</span>
+                                    <span>तारीख: {rec.Date || todayDmy}</span>
+                                  </div>
+                                  {paperInfo && (paperInfo.todayPaper || paperInfo.nextPaperText) && (
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                      {paperInfo.todayPaper && (
+                                        <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-black text-amber-950">
+                                          📘 आज का पेपर: {paperInfo.todayPaper}
+                                        </span>
+                                      )}
+                                      {paperInfo.nextPaperText && (
+                                        <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-black text-blue-950">
+                                          📅 अगला: {paperInfo.nextPaperText}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {rec.Remark && rec.Remark !== 'OK' && (
+                                    <div className="text-[11px] text-slate-600 italic mt-0.5">
+                                      टिप्पणी: "{rec.Remark}"
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 flex-wrap">
+                                {onOpenAttendanceCalendar && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onOpenAttendanceCalendar(st || undefined);
+                                      setActiveModal(null);
+                                    }}
+                                    className="px-2.5 py-1.5 bg-blue-50 hover:bg-[#0c2340] hover:text-amber-300 text-blue-900 border border-blue-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    title="इस छात्र का मासिक हाजिरी कैलेंडर खोलें"
+                                  >
+                                    <i className="fa-solid fa-calendar-days text-[10px]"></i>
+                                    <span>कैलेंडर</span>
+                                  </button>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    onOpenAttendanceCalendar(st || undefined);
-                                    setActiveModal(null);
+                                    openWhatsappAlert(phone, builtMsg, {
+                                      alertType: 'Absent Alert',
+                                      recipientType: 'Parent',
+                                      recipientId: rec.Student_ID,
+                                      recipientName: st?.Student_Name || `Student ${rec.Student_ID}`,
+                                      classOrRole: classNameLabel,
+                                      amount: 0,
+                                      sentBy: 'Manager',
+                                    });
+                                    markAbsentAlertSent(rec.Student_ID, rec.Date || todayYmd, 'whatsapp');
                                   }}
-                                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-[#0c2340] hover:text-amber-300 text-blue-900 border border-blue-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                  title="इस छात्र का मासिक हाजिरी कैलेंडर खोलें"
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                    isSent
+                                      ? 'bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                      : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                                  }`}
+                                  title={
+                                    isSent
+                                      ? 'संदेश पहले ही भेजा जा चुका है — ज़रूरत हो तो दोबारा भेजें'
+                                      : phone
+                                      ? `अभिभावक को WhatsApp सूचना भेजें: ${phone}`
+                                      : 'WhatsApp अनुपस्थिति अलर्ट खोलें'
+                                  }
                                 >
-                                  <i className="fa-solid fa-calendar-days text-[10px]"></i>
-                                  <span>कैलेंडर</span>
+                                  <i className="fa-brands fa-whatsapp text-sm"></i>
+                                  <span>{isSent ? 'दोबारा भेजें' : 'WhatsApp सूचना'}</span>
                                 </button>
-                              )}
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const msg = buildAbsentAlertMessage({
-                                    studentName: st?.Student_Name || `Student ${rec.Student_ID}`,
-                                    className: classNameLabel,
-                                    rollNumber: st?.Roll_Number,
-                                    dateStr: rec.Date || todayDmy,
-                                    remark: rec.Remark,
-                                    isExamDay: absentAlertDayType === 'exam',
-                                    examLabel: absentExamLabel,
-                                    todayPaper: paperInfo?.todayPaper,
-                                    nextPaperText: paperInfo?.nextPaperText,
-                                  });
-                                  openWhatsappAlert(phone, msg, {
-                                    alertType: 'Absent Alert',
-                                    recipientType: 'Parent',
-                                    recipientId: rec.Student_ID,
-                                    recipientName: st?.Student_Name || `Student ${rec.Student_ID}`,
-                                    classOrRole: classNameLabel,
-                                    amount: 0,
-                                    sentBy: 'Manager',
-                                  });
-                                  setSentAlertIds((prev) => ({ ...prev, [absentKey]: true }));
-                                }}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
-                                  isSent
-                                    ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                }`}
-                                title={phone ? `अभिभावक को WhatsApp सूचना भेजें: ${phone}` : 'WhatsApp अनुपस्थिति अलर्ट खोलें'}
-                              >
-                                <i className="fa-brands fa-whatsapp text-sm"></i>
-                                <span>{isSent ? 'भेजा गया ✓' : 'WhatsApp सूचना'}</span>
-                              </button>
-
-                              {phone ? (
-                                <a
-                                  href={`tel:${phone}`}
-                                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                  title={`अनुपस्थिति के कारण जानने हेतु कॉल करें: ${phone}`}
-                                >
-                                  <i className="fa-solid fa-phone text-[10px]"></i>
-                                  <span>Call</span>
-                                </a>
-                              ) : (
-                                <span className="text-[10px] text-slate-400 bg-slate-100 px-2.5 py-1 rounded-lg">
-                                  No Phone
-                                </span>
-                              )}
+                                {phone ? (
+                                  <a
+                                    href={`tel:${phone}`}
+                                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
+                                    title={`अनुपस्थिति के कारण जानने हेतु कॉल करें: ${phone}`}
+                                  >
+                                    <i className="fa-solid fa-phone text-[10px]"></i>
+                                    <span>Call</span>
+                                  </a>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400 bg-slate-100 px-2.5 py-1 rounded-lg">
+                                    No Phone
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );

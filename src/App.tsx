@@ -19705,22 +19705,26 @@ export default function App() {
           onOpenSyncSettings={isOwnerToolsEnabled(schoolCfg) ? () => setSheetSyncModalOpen(true) : undefined}
         />
 
-        <BulkCsvStudentImportModal
-          isOpen={bulkCsvImportModalOpen}
-          onClose={() => setBulkCsvImportModalOpen(false)}
-          existingStudents={students}
-          classMap={classMap}
-          getClassName={getClassName}
-          onBatchImportStudents={handleBatchImportStudents}
-        />
+        {bulkCsvImportModalOpen && (
+          <BulkCsvStudentImportModal
+            isOpen={bulkCsvImportModalOpen}
+            onClose={() => setBulkCsvImportModalOpen(false)}
+            existingStudents={students}
+            classMap={classMap}
+            getClassName={getClassName}
+            onBatchImportStudents={handleBatchImportStudents}
+          />
+        )}
 
-        <BatchStudentIdCardPrintModal
-          isOpen={batchIdCardPrintOpen}
-          onClose={() => setBatchIdCardPrintOpen(false)}
-          students={filteredStudents}
-          selectedClassFilter={studentClassFilter}
-          getClassName={getClassName}
-        />
+        {batchIdCardPrintOpen && (
+          <BatchStudentIdCardPrintModal
+            isOpen={batchIdCardPrintOpen}
+            onClose={() => setBatchIdCardPrintOpen(false)}
+            students={filteredStudents}
+            selectedClassFilter={studentClassFilter}
+            getClassName={getClassName}
+          />
+        )}
 
         {/* Google Sheets & Apps Script Sync Diagnostics Modal (Owner Mode only) */}
         {isOwnerToolsEnabled(schoolCfg) && (

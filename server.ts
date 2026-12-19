@@ -2541,13 +2541,13 @@ function getHaversineDistanceMeters(lat1: number, lon1: number, lat2: number, lo
   return R * c;
 }
 
-function processTelemetryPayload(data: any) {
+function processTelemetryPayload(data: any, options?: { skipAsyncSheetForward?: boolean }) {
   const busId = String(data.busId || data.bus_id || 'ecad7ddc').trim();
   const driverName = String(data.driverName || data.driver_name || 'Amjad').trim();
   let lat = typeof data.latitude === 'number' ? data.latitude : parseFloat(data.latitude);
   let lng = typeof data.longitude === 'number' ? data.longitude : parseFloat(data.longitude);
 
-  if (isNaN(lat) || isNaN(lng)) {
+  if (isNaN(lat) || isNaN(lng) || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
     return null;
   }
 
@@ -2626,12 +2626,14 @@ function processTelemetryPayload(data: any) {
   liveTelemetryStore[busId] = telemetry;
   saveTelemetryCache();
 
-  // Forward asynchronously to Google Sheets
-  forwardToGoogleAppsScript(telemetry).then((result) => {
-    if (result.ok && !result.response?.includes('error')) {
-      console.log(`[GoogleSheetSync] Updated bus ${busId} in Google Sheets`);
-    }
-  });
+  // Forward asynchronously to Google Sheets (skipped when caller awaits it directly on Vercel)
+  if (!options?.skipAsyncSheetForward) {
+    forwardToGoogleAppsScript(telemetry).then((result) => {
+      if (result.ok && !result.response?.includes('error')) {
+        console.log(`[GoogleSheetSync] Updated bus ${busId} in Google Sheets`);
+      }
+    });
+  }
 
   return telemetry;
 }
@@ -5894,7 +5896,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const prof = getServerSchoolProfile();
       const host = String(req.get('host') || '').trim();
       const dynamicServerUrl =
-        host && !host.includes('localhost') && !host.includes('127.0.0.1') && !host.includes('ais-dev-')
+        host &&
+        !host.includes('localhost') &&
+        !host.includes('127.0.0.1') &&
+        !host.includes('ais-dev-') &&
+        !host.includes('ais-pre-')
           ? `https://${host}`
           : undefined;
       const qApkName = String(req.query.apkAppName || '').replace(/[\r\n<>]/g, '').trim().slice(0, 32);
@@ -6018,7 +6024,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         } catch {}
       }
 
-      const telemetry = processTelemetryPayload(data);
+      const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+      const telemetry = processTelemetryPayload(data, { skipAsyncSheetForward: isVercel });
       if (!telemetry) {
         return res.status(400).json({ error: 'Valid latitude and longitude required' });
       }
@@ -6031,7 +6038,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         }
       }
 
-      if (process.env.VERCEL || process.env.VERCEL_ENV) {
+      if (isVercel) {
         await Promise.race([
           forwardToGoogleAppsScript(telemetry).catch(() => null),
           new Promise((resolve) => setTimeout(resolve, 4500)),

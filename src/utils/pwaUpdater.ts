@@ -151,27 +151,40 @@ export function initPWAUpdater() {
     });
   }
 
-  // Register Service Worker with updateViaCache: 'none' so mobile browsers always check fresh sw.js
+  // Register Service Worker only in production builds (prevents stale Vite dev module caching)
   if ('serviceWorker' in navigator) {
-    const registerSW = () => {
+    if (!IS_PROD || BUNDLED_BUILD_ID === 'dev') {
       navigator.serviceWorker
-        .register('/sw.js', { updateViaCache: 'none' })
-        .then((reg) => {
-          attachRegistrationListeners(reg);
-          // Defer initial update check so app UI renders instantaneously first
-          setTimeout(() => {
-            checkForAppUpdate(false);
-          }, 8000);
-        })
-        .catch((err) => {
-          console.warn('ServiceWorker registration error:', err);
-        });
-    };
-
-    if (document.readyState === 'complete') {
-      registerSW();
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => {}))))
+        .catch(() => {});
+      if ('caches' in window) {
+        window.caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k).catch(() => {}))))
+          .catch(() => {});
+      }
     } else {
-      window.addEventListener('load', registerSW, { once: true });
+      const registerSW = () => {
+        navigator.serviceWorker
+          .register('/sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            attachRegistrationListeners(reg);
+            // Defer initial update check so app UI renders instantaneously first
+            setTimeout(() => {
+              checkForAppUpdate(false);
+            }, 8000);
+          })
+          .catch((err) => {
+            console.warn('ServiceWorker registration error:', err);
+          });
+      };
+
+      if (document.readyState === 'complete') {
+        registerSW();
+      } else {
+        window.addEventListener('load', registerSW, { once: true });
+      }
     }
   } else {
     setTimeout(() => {

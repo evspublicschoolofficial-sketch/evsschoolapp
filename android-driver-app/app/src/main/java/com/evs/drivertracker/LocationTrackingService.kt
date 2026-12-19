@@ -108,10 +108,17 @@ class LocationTrackingService : Service() {
 
         Prefs.setTracking(this, true)
         val notif = buildNotification("स्कूल वैन लाइव GPS चालू है")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIF_ID, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (_: SecurityException) {
+            Prefs.setTracking(this, false)
+            broadcastStatus(false, lastLat, lastLng, lastAcc, 0, "GPS अनुमति बाकी है — Allow all the time चुनें")
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         acquireWakeLock()
@@ -137,12 +144,17 @@ class LocationTrackingService : Service() {
 
     private fun startGpsUpdates() {
         try {
-            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
-                .setMinUpdateIntervalMillis(2500L)
-                .setMinUpdateDistanceMeters(5f)
+            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
+                .setMinUpdateIntervalMillis(3000L)
+                .setMinUpdateDistanceMeters(0f)
                 .build()
             fusedClient.removeLocationUpdates(locationCallback)
             fusedClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+            fusedClient.lastLocation.addOnSuccessListener { loc ->
+                if (loc != null && lastTimeMs == 0L) {
+                    handleRawLocation(loc)
+                }
+            }
         } catch (_: SecurityException) {
             stopSelfCleanly()
         }
@@ -151,6 +163,9 @@ class LocationTrackingService : Service() {
     private fun handleRawLocation(loc: Location) {
         val rawLat = loc.latitude
         val rawLng = loc.longitude
+        if (!rawLat.isFinite() || !rawLng.isFinite() || (rawLat == 0.0 && rawLng == 0.0)) {
+            return
+        }
         val rawAcc = if (loc.hasAccuracy()) loc.accuracy else 12f
         val nowMs = System.currentTimeMillis()
 
@@ -201,7 +216,7 @@ class LocationTrackingService : Service() {
         val headingDeg = if (loc.hasBearing()) loc.bearing.roundToInt() else 0
 
         ioExecutor.execute {
-            val ok = ApiClient.postTelemetry(
+            val res = ApiClient.postTelemetry(
                 applicationContext,
                 outLat,
                 outLng,
@@ -210,10 +225,10 @@ class LocationTrackingService : Service() {
                 headingDeg,
                 "running"
             )
-            val syncLabel = if (ok) {
+            val syncLabel = if (res.ok) {
                 "भेजा गया: ${SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(Date())}"
             } else {
-                "नेटवर्क प्रतीक्षा (पुनः प्रयास होगा)"
+                res.detail.ifEmpty { "नेटवर्क प्रतीक्षा (पुनः प्रयास होगा)" }
             }
             broadcastStatus(true, outLat, outLng, outAcc, speedKmh, syncLabel)
         }

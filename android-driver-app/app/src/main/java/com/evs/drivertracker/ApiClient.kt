@@ -12,6 +12,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+data class TelemetrySyncResult(
+    val ok: Boolean,
+    val statusCode: Int = 0,
+    val detail: String = ""
+)
+
 object ApiClient {
 
     fun fetchAndSaveSchedule(ctx: Context): ScheduleConfig {
@@ -21,6 +27,7 @@ object ApiClient {
             val url = URL("$baseUrl/api/bus-tracking/schedule?_t=${System.currentTimeMillis()}")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = true
                 connectTimeout = 8000
                 readTimeout = 8000
             }
@@ -58,7 +65,10 @@ object ApiClient {
         speedKmh: Int,
         headingDeg: Int,
         status: String
-    ): Boolean {
+    ): TelemetrySyncResult {
+        if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) {
+            return TelemetrySyncResult(false, 0, "GPS सिग्नल प्रतीक्षा (0,0)")
+        }
         val baseUrl = Prefs.getServerUrl(ctx)
         var conn: HttpURLConnection? = null
         return try {
@@ -84,17 +94,25 @@ object ApiClient {
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 8000
-                readTimeout = 8000
+                instanceFollowRedirects = true
+                connectTimeout = 10000
+                readTimeout = 10000
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("X-Requested-With", "EVSDriverApp")
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use {
                 it.write(payload.toString())
                 it.flush()
             }
-            conn.responseCode in 200..299
-        } catch (_: Exception) {
-            false
+            val code = conn.responseCode
+            if (code in 200..299) {
+                TelemetrySyncResult(true, code, "OK")
+            } else {
+                TelemetrySyncResult(false, code, "सर्वर एरर (HTTP $code) — URL जांचें")
+            }
+        } catch (e: Exception) {
+            val msg = e.localizedMessage?.take(48) ?: "कनेक्शन त्रुटि"
+            TelemetrySyncResult(false, 0, "भेज नहीं पाया: $msg")
         } finally {
             conn?.disconnect()
         }

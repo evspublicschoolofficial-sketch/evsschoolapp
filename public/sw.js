@@ -1,7 +1,7 @@
 // EVS Public School - High-Performance PWA Service Worker with Live Update Support
 // Build version stamped automatically during production build
 
-const CACHE_NAME = 'evs-school-pwa-v10';
+const CACHE_NAME = 'evs-school-pwa-v11';
 
 // Static core assets to pre-cache on install (HTML is always fetched Network-First)
 const PRECACHE_ASSETS = [
@@ -157,10 +157,19 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // Never intercept APIs, WebSockets, manifest branding, version metadata, or the service worker script itself
+  // Never intercept APIs, WebSockets, manifest branding, version metadata, service worker, or Vite dev/source modules
   if (
     url.pathname.startsWith('/api') ||
     url.pathname.startsWith('/ws') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@vite') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/@fs/') ||
+    url.pathname.startsWith('/@id/') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.endsWith('.ts') ||
+    url.pathname.endsWith('.tsx') ||
+    url.pathname.endsWith('.jsx') ||
     url.pathname === '/version.json' ||
     url.pathname === '/sw.js' ||
     url.pathname === '/manifest.webmanifest' ||
