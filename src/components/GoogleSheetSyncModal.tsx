@@ -207,7 +207,7 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
               }`}
             >
               <i className="fa-solid fa-database"></i>
-              <span>Supabase (Phase 2)</span>
+              <span>Supabase (Phase 3)</span>
             </button>
           </div>
 

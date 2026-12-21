@@ -587,9 +587,9 @@ function mapRowForPhase1Table(
       school_id: schoolId,
       record_key: class_name.toLowerCase().trim(),
       class_name,
-      monthly_fee: pickSupabaseNumber(rawRow, ['Monthly_Fee', 'Tuition_Fee', 'monthly_fee', 'Fee', 'Amount']),
-      admission_fee: pickSupabaseNumber(rawRow, ['Admission_Fee', 'admission_fee']),
-      exam_fee: pickSupabaseNumber(rawRow, ['Exam_Fee', 'exam_fee']),
+      monthly_fee: pickSupabaseNumber(rawRow, ['Monthly_Fee', 'Tuition_Fee', 'monthly_fee', 'monthlyTuition', 'Fee', 'Amount']),
+      admission_fee: pickSupabaseNumber(rawRow, ['Admission_Fee', 'admission_fee', 'admissionFee']),
+      exam_fee: pickSupabaseNumber(rawRow, ['Exam_Fee', 'exam_fee', 'examFee']),
       raw_data,
       synced_at,
     };
@@ -673,15 +673,16 @@ function mapRowForPhase1Table(
     const record_id = pickSupabaseString(rawRow, ['Record_ID', 'record_id', 'ID', 'id']);
     const student_id = pickSupabaseString(rawRow, ['Student_ID', 'student_id']);
     const hw_date = pickSupabaseString(rawRow, ['Date', 'date']);
+    const subject = pickSupabaseString(rawRow, ['Subject', 'subject']) || 'General';
     if (!record_id && !student_id) return null;
-    const record_key = (record_id || `trk_${student_id}_${hw_date || index}`).toLowerCase().trim();
+    const record_key = (record_id || `trk_${student_id}_${hw_date || index}_${subject}`).toLowerCase().trim();
     return {
       school_id: schoolId,
       record_key,
       student_id,
       hw_date,
       class_name: pickSupabaseString(rawRow, ['Class', 'class', 'Class_Name']),
-      subject: pickSupabaseString(rawRow, ['Subject', 'subject']) || 'General',
+      subject,
       status: pickSupabaseString(rawRow, ['Status', 'status']) || 'Pending',
       raw_data,
       synced_at,
@@ -710,19 +711,28 @@ function mapRowForPhase1Table(
   if (table === 'exam_datesheet') {
     const exam_name = pickSupabaseString(rawRow, ['Exam_Name', 'Exam', 'exam_name']);
     const class_name = pickSupabaseString(rawRow, ['Class', 'Class_Name', 'class_name']);
-    const subject = pickSupabaseString(rawRow, ['Subject', 'subject']);
-    const exam_date = pickSupabaseString(rawRow, ['Date', 'Exam_Date', 'exam_date']);
-    if (!exam_name && !class_name && !subject) return null;
+    const exam_date = pickSupabaseString(rawRow, ['Date', 'Exam_Date', 'exam_date', 'date']);
+    const dayLabel = pickSupabaseString(rawRow, ['Day', 'day']);
+    const rawSubjectsObj = rawRow.subjects && typeof rawRow.subjects === 'object' ? rawRow.subjects : null;
+    const subject =
+      pickSupabaseString(rawRow, ['Subject', 'subject']) ||
+      (rawSubjectsObj ? Object.keys(rawSubjectsObj).length + ' classes' : '');
+    if (!exam_name && !class_name && !subject && !exam_date) return null;
     const explicitId = pickSupabaseString(rawRow, ['ID', 'id', 'Row_ID']);
-    const record_key = (explicitId || `ex_${exam_name}_${class_name}_${subject}_${exam_date || index}`).toLowerCase().trim();
+    const record_key = (
+      explicitId ||
+      `ex_${exam_date || index}_${dayLabel || exam_name || class_name || subject}`
+    )
+      .toLowerCase()
+      .trim();
     return {
       school_id: schoolId,
       record_key,
-      exam_name,
-      class_name,
+      exam_name: exam_name || 'Datesheet',
+      class_name: class_name || (rawSubjectsObj ? 'All Classes' : ''),
       subject,
       exam_date,
-      exam_time: pickSupabaseString(rawRow, ['Time', 'Exam_Time', 'exam_time', 'Shift']),
+      exam_time: pickSupabaseString(rawRow, ['Time', 'Exam_Time', 'exam_time', 'Shift', 'day', 'Day']),
       raw_data,
       synced_at,
     };
@@ -763,8 +773,8 @@ function mapRowForPhase1Table(
   }
 
   // social_links
-  const platform = pickSupabaseString(rawRow, ['Platform', 'platform', 'Type', 'Name', 'Title']);
-  const url = pickSupabaseString(rawRow, ['URL', 'Url', 'url', 'Link', 'link']);
+  const platform = pickSupabaseString(rawRow, ['Platform', 'platform', 'Col_0', 'Type', 'Name', 'Title']);
+  const url = pickSupabaseString(rawRow, ['URL', 'Url', 'url', 'URL_or_Number', 'Link', 'link', 'Number', 'Value']);
   if (!platform && !url) return null;
   const record_key = (pickSupabaseString(rawRow, ['ID', 'id']) || `soc_${platform}_${index}`).toLowerCase().trim();
   return {
@@ -772,7 +782,7 @@ function mapRowForPhase1Table(
     record_key,
     platform,
     url,
-    label: pickSupabaseString(rawRow, ['Label', 'label', 'Title', 'Name']) || platform,
+    label: pickSupabaseString(rawRow, ['Label', 'label', 'Title_Hindi', 'Title', 'Name']) || platform,
     raw_data,
     synced_at,
   };
@@ -1057,6 +1067,317 @@ function recordDualWriteOutcome(action: string, table: string, ok: boolean, erro
     supabaseDualWriteStats.lastError = String(error || 'Sync failed').slice(0, 180);
   }
 }
+
+// ============================================================================
+// PHASE 3: Unified RLS-Protected JSONB Vault for All 23 Advanced Modules
+// ============================================================================
+type Phase3ModuleGroup = 'finance' | 'academics' | 'operations';
+
+interface Phase3ModuleMeta {
+  key: string;
+  label: string;
+  group: Phase3ModuleGroup;
+  gasAction: string;
+  preferredField?: string;
+}
+
+const PHASE3_MODULES: Phase3ModuleMeta[] = [
+  // Finance & Payments (6)
+  { key: 'staff_salary_config', label: 'Staff Salary Config (वेतन सेटिंग)', group: 'finance', gasAction: 'getStaffSalaryConfig', preferredField: 'configs' },
+  { key: 'staff_salary_payroll', label: 'Staff Salary Payroll (वेतन रिकॉर्ड)', group: 'finance', gasAction: 'getStaffSalaryPayroll', preferredField: 'records' },
+  { key: 'upi_settings', label: 'UPI Settings (UPI सेटिंग)', group: 'finance', gasAction: 'getUpiSettings', preferredField: 'settings' },
+  { key: 'upi_payments', label: 'UPI Payments (ऑनलाइन भुगतान)', group: 'finance', gasAction: 'getUpiPayments', preferredField: 'payments' },
+  { key: 'fee_promises', label: 'Fee Promises (फ़ीस वादा)', group: 'finance', gasAction: 'getFeePromises', preferredField: 'promises' },
+  { key: 'fee_recovery_bundle', label: 'Fee Recovery Data (रिकवरी बंडल)', group: 'finance', gasAction: 'getFeeRecoveryBundle' },
+  // Academics & Exams (11)
+  { key: 'exam_marks', label: 'Exam Marks (परीक्षा अंक)', group: 'academics', gasAction: 'getExamMarks', preferredField: 'marks' },
+  { key: 'report_card_meta', label: 'Report Card Meta (रिपोर्ट कार्ड)', group: 'academics', gasAction: 'getReportCardMeta', preferredField: 'meta' },
+  { key: 'report_card_workflow', label: 'Report Card Workflow (अनुमोदन)', group: 'academics', gasAction: 'getReportCardWorkflow', preferredField: 'workflow' },
+  { key: 'exam_seating_plan', label: 'Exam Seating Plan (सीटिंग प्लान)', group: 'academics', gasAction: 'getExamSeatingPlan' },
+  { key: 'exam_seating_history', label: 'Exam Seating History (सीटिंग इतिहास)', group: 'academics', gasAction: 'getExamSeatingHistory', preferredField: 'history' },
+  { key: 'hall_pass_config', label: 'Hall Pass Config (हॉल पास सेटिंग)', group: 'academics', gasAction: 'getHallPassConfig', preferredField: 'config' },
+  { key: 'weekly_tests', label: 'Weekly Tests (साप्ताहिक टेस्ट)', group: 'academics', gasAction: 'getWeeklyTests', preferredField: 'tests' },
+  { key: 'syllabus_tracker', label: 'Syllabus Tracker (सिलेबस)', group: 'academics', gasAction: 'getSyllabusTracker', preferredField: 'topics' },
+  { key: 'fln_progress', label: 'FLN Progress (FLN प्रगति)', group: 'academics', gasAction: 'getFlnProgressData' },
+  { key: 'student_skill_tags', label: 'Student Skill Tags (स्किल टैग्स)', group: 'academics', gasAction: 'getStudentSkillTags', preferredField: 'tags' },
+  { key: 'academics_config', label: 'Academics Config (शैक्षणिक सेटिंग)', group: 'academics', gasAction: 'getAcademicsConfig', preferredField: 'config' },
+  // School Operations (6)
+  { key: 'gate_passes', label: 'Gate Passes (गेट पास)', group: 'operations', gasAction: 'getGatePasses', preferredField: 'passes' },
+  { key: 'school_holidays', label: 'School Holidays (छुट्टियाँ)', group: 'operations', gasAction: 'getSchoolHolidays', preferredField: 'holidays' },
+  { key: 'teacher_performance', label: 'Teacher Performance (प्रदर्शन)', group: 'operations', gasAction: 'getTeacherPerformance', preferredField: 'records' },
+  { key: 'teacher_profiles', label: 'Teacher Profiles (प्रोफ़ाइल)', group: 'operations', gasAction: 'getTeacherProfiles', preferredField: 'profiles' },
+  { key: 'parent_reviews', label: 'Parent Reviews (अभिभावक फ़ीडबैक)', group: 'operations', gasAction: 'getParentReviews', preferredField: 'reviews' },
+  { key: 'transport_auto_config', label: 'Transport Auto Config (बस सेटिंग)', group: 'operations', gasAction: 'getTransportAutoConfig', preferredField: 'config' },
+];
+
+const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
+
+const PHASE3_SCHEMA_SQL = `-- ============================================================================
+-- EVS School Portal — Supabase Phase 3 Schema (All 23 Remaining Modules Vault)
+-- Single flexible RLS-protected table storing every remaining setting & module.
+-- Safe to re-run multiple times (uses IF NOT EXISTS). Does NOT touch Phase 1 or 2.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.app_module_records (
+  school_id TEXT NOT NULL,
+  module_key TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, module_key, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_module_records_school_mod ON public.app_module_records (school_id, module_key);
+ALTER TABLE public.app_module_records ENABLE ROW LEVEL SECURITY;
+`;
+
+const FULL_PHASE123_SCHEMA_SQL = `${FULL_SUPABASE_SCHEMA_SQL}\n${PHASE3_SCHEMA_SQL}`;
+
+interface Phase3ModuleHealth {
+  key: string;
+  label: string;
+  group: Phase3ModuleGroup;
+  rowCount: number;
+}
+
+async function testPhase3Storage(): Promise<{
+  tableExists: boolean;
+  totalRows: number;
+  modules: Phase3ModuleHealth[];
+  error?: string;
+}> {
+  const cfg = getSupabaseConfig();
+  const emptyModules = PHASE3_MODULES.map((m) => ({
+    key: m.key,
+    label: m.label,
+    group: m.group,
+    rowCount: 0,
+  }));
+  if (!cfg.configured) {
+    return { tableExists: false, totalRows: 0, modules: emptyModules };
+  }
+  try {
+    // Lightweight single query counting rows grouped by module_key
+    const endpoint = `${cfg.url}/rest/v1/app_module_records?select=module_key&school_id=eq.${encodeURIComponent(cfg.schoolId)}&limit=10000`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 404) {
+      return {
+        tableExists: false,
+        totalRows: 0,
+        modules: emptyModules,
+        error: 'Phase 3 टेबल (app_module_records) अभी नहीं बनी — Phase 3 SQL चलाएँ।',
+      };
+    }
+    if (!res.ok) {
+      return {
+        tableExists: false,
+        totalRows: 0,
+        modules: emptyModules,
+        error: `HTTP ${res.status}`,
+      };
+    }
+    const rows = (await res.json().catch(() => [])) as Array<{ module_key?: string }>;
+    const counts = new Map<string, number>();
+    let totalRows = 0;
+    if (Array.isArray(rows)) {
+      for (const r of rows) {
+        const mk = String(r?.module_key || '').trim();
+        if (!mk) continue;
+        counts.set(mk, (counts.get(mk) || 0) + 1);
+        totalRows += 1;
+      }
+    }
+    return {
+      tableExists: true,
+      totalRows,
+      modules: PHASE3_MODULES.map((m) => ({
+        key: m.key,
+        label: m.label,
+        group: m.group,
+        rowCount: counts.get(m.key) || 0,
+      })),
+    };
+  } catch (err: any) {
+    return {
+      tableExists: false,
+      totalRows: 0,
+      modules: emptyModules,
+      error: err?.message || 'Phase 3 स्थिति जाँच त्रुटि',
+    };
+  }
+}
+
+function normalizePhase3Records(
+  moduleKey: string,
+  payload: any
+): Array<{ record_key: string; raw_data: Record<string, any> }> {
+  const out: Array<{ record_key: string; raw_data: Record<string, any> }> = [];
+  if (payload === null || payload === undefined) return out;
+
+  const deriveKey = (item: any, idx: number): string => {
+    if (item && typeof item === 'object') {
+      const k = pickSupabaseString(item, [
+        'id',
+        'ID',
+        'record_id',
+        'Record_ID',
+        'student_id',
+        'Student_ID',
+        'user_id',
+        'User_ID',
+        'passId',
+        'pass_id',
+        'test_session_id',
+        'key',
+        'date',
+        'Date',
+        'month',
+        'receipt_no',
+      ]);
+      if (k) {
+        const secondary = pickSupabaseString(item, ['subject', 'Subject', 'examType', 'exam_type', 'examName', 'class', 'Class', 'date', 'Date']);
+        if (k === pickSupabaseString(item, ['student_id', 'Student_ID']) && secondary) {
+          return `${moduleKey}_${k}_${secondary}_${idx}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '_').slice(0, 160);
+        }
+        return `${k}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '_').slice(0, 160);
+      }
+    }
+    return `row_${idx}`;
+  };
+
+  if (Array.isArray(payload)) {
+    payload.forEach((item, idx) => {
+      if (item === null || item === undefined) return;
+      const rawObj = typeof item === 'object' && !Array.isArray(item) ? item : { value: item };
+      out.push({
+        record_key: deriveKey(rawObj, idx),
+        raw_data: sanitizeSupabaseJsonObject(rawObj),
+      });
+    });
+    return out;
+  }
+
+  if (typeof payload === 'object') {
+    const keys = Object.keys(payload);
+    if (keys.length === 0) return out;
+    // Keyed record maps (e.g. staff_salary_config, report_card_meta, teacher_profiles)
+    const isSingletonConfig =
+      moduleKey === 'upi_settings' ||
+      moduleKey === 'hall_pass_config' ||
+      moduleKey === 'academics_config' ||
+      moduleKey === 'transport_auto_config' ||
+      moduleKey === 'fee_recovery_bundle' ||
+      moduleKey === 'exam_seating_plan' ||
+      moduleKey === 'fln_progress';
+    if (isSingletonConfig) {
+      out.push({
+        record_key: 'default',
+        raw_data: sanitizeSupabaseJsonObject(payload),
+      });
+      return out;
+    }
+    for (const k of keys) {
+      const val = payload[k];
+      if (val === undefined || val === null) continue;
+      const wrapped = typeof val === 'object' && !Array.isArray(val) ? { _key: k, ...val } : { _key: k, value: val };
+      out.push({
+        record_key: String(k).toLowerCase().replace(/[^a-z0-9._-]+/g, '_').slice(0, 160) || 'default',
+        raw_data: sanitizeSupabaseJsonObject(wrapped),
+      });
+    }
+  }
+  return out;
+}
+
+async function upsertPhase3ModuleRows(
+  moduleKey: string,
+  records: Array<{ record_key: string; raw_data: Record<string, any> }>,
+  timeoutMs = 20000
+): Promise<{
+  key: string;
+  label: string;
+  sourceCount: number;
+  importedCount: number;
+  ok: boolean;
+  error?: string;
+}> {
+  const meta = PHASE3_MODULES.find((m) => m.key === moduleKey);
+  const label = meta?.label || moduleKey;
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured || !PHASE3_MODULE_SET.has(moduleKey)) {
+    return {
+      key: moduleKey,
+      label,
+      sourceCount: records.length,
+      importedCount: 0,
+      ok: false,
+      error: cfg.error || 'Supabase सेटअप पूरा नहीं है।',
+    };
+  }
+
+  const deduped = new Map<string, Record<string, any>>();
+  const synced_at = new Date().toISOString();
+  for (const r of records) {
+    if (!r?.record_key) continue;
+    deduped.set(String(r.record_key), {
+      school_id: cfg.schoolId,
+      module_key: moduleKey,
+      record_key: String(r.record_key),
+      raw_data: sanitizeSupabaseJsonObject(r.raw_data),
+      synced_at,
+    });
+  }
+
+  const rowsToUpsert = Array.from(deduped.values());
+  if (rowsToUpsert.length === 0) {
+    return { key: moduleKey, label, sourceCount: 0, importedCount: 0, ok: true };
+  }
+
+  const BATCH_SIZE = 75;
+  let importedCount = 0;
+  const endpoint = `${cfg.url}/rest/v1/app_module_records?on_conflict=school_id,module_key,record_key`;
+
+  for (let i = 0; i < rowsToUpsert.length; i += BATCH_SIZE) {
+    const batch = rowsToUpsert.slice(i, i + BATCH_SIZE);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        }),
+        body: JSON.stringify(batch),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        let friendlyErr = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(errText);
+          friendlyErr = parsed?.message || parsed?.details || friendlyErr;
+        } catch {
+          if (errText) friendlyErr = errText.slice(0, 180);
+        }
+        return { key: moduleKey, label, sourceCount: records.length, importedCount, ok: false, error: friendlyErr };
+      }
+      importedCount += batch.length;
+    } catch (err: any) {
+      return {
+        key: moduleKey,
+        label,
+        sourceCount: records.length,
+        importedCount,
+        ok: false,
+        error: err?.message || 'Supabase Phase 3 अपलोड एरर',
+      };
+    }
+  }
+
+  return { key: moduleKey, label, sourceCount: records.length, importedCount, ok: true };
+}
+
 
 
 
@@ -13503,8 +13824,11 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
   app.get('/api/supabase/status', async (req, res) => {
     if (!requireSupabaseAdmin(req, res)) return;
     try {
-      const result = await testSupabaseConnection();
-      return res.json({ success: true, ...result });
+      const [result, phase3] = await Promise.all([
+        testSupabaseConnection(),
+        testPhase3Storage(),
+      ]);
+      return res.json({ success: true, ...result, phase3 });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Supabase status check failed' });
     }
@@ -13512,10 +13836,12 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.get('/api/supabase/schema-sql', (req, res) => {
     if (!requireSupabaseAdmin(req, res)) return;
-    const scope = String(req.query?.scope || 'phase2').toLowerCase();
+    const scope = String(req.query?.scope || 'phase3').toLowerCase();
     const sql =
       scope === 'full'
-        ? FULL_SUPABASE_SCHEMA_SQL
+        ? FULL_PHASE123_SCHEMA_SQL
+        : scope === 'phase3'
+        ? PHASE3_SCHEMA_SQL
         : scope === 'phase1'
         ? PHASE1_SCHEMA_SQL
         : PHASE2_SCHEMA_SQL;
@@ -13525,7 +13851,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       sql,
       phase1Sql: PHASE1_SCHEMA_SQL,
       phase2Sql: PHASE2_SCHEMA_SQL,
-      fullSql: FULL_SUPABASE_SCHEMA_SQL,
+      phase3Sql: PHASE3_SCHEMA_SQL,
+      fullSql: FULL_PHASE123_SCHEMA_SQL,
     });
   });
 
@@ -13618,7 +13945,27 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     // Phase 2 tables map directly to SHEET_KEY_CONFIG keys
     const sheetDatasetKey = tableKey as string;
     const d = await fetchSheetDatasetServer(sheetDatasetKey, true, targetUrl);
-    return Array.isArray(d?.rows) ? d.rows : [];
+    const rows = Array.isArray(d?.rows) ? d.rows : [];
+    // Apps Script returns fee_master as a single nested class map: [{ play: { monthlyTuition, ... }, ... }]
+    if (
+      tableKey === 'fee_master' &&
+      rows.length === 1 &&
+      rows[0] &&
+      typeof rows[0] === 'object' &&
+      !rows[0].Class &&
+      !rows[0].class &&
+      !rows[0].Class_Name &&
+      !rows[0].class_name
+    ) {
+      const flattened: Record<string, any>[] = [];
+      for (const [clsKey, val] of Object.entries(rows[0])) {
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          flattened.push({ Class: clsKey, ...(val as Record<string, any>) });
+        }
+      }
+      if (flattened.length > 0) return flattened;
+    }
+    return rows;
   }
 
   async function triggerSupabaseDualWrite(
@@ -13784,9 +14131,137 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
           }
         }
       }
+
+      // 4. Phase 3 Advanced Modules Auto-Sync (non-fatal)
+      const phase3ActionMap: Record<string, string> = {
+        saveexammarksbatch: 'exam_marks',
+        saveexammark: 'exam_marks',
+        deleteexammark: 'exam_marks',
+        savereportcardmeta: 'report_card_meta',
+        savereportcardaccess: 'report_card_workflow',
+        savereportcarddraft: 'report_card_workflow',
+        saveexamseatingdraft: 'exam_seating_plan',
+        savehallpassconfig: 'hall_pass_config',
+        saveacademicsconfig: 'academics_config',
+        saveteacherperformance: 'teacher_performance',
+        savesyllabustopic: 'syllabus_tracker',
+        deletesyllabustopic: 'syllabus_tracker',
+        saveschoolholiday: 'school_holidays',
+        deleteschoolholiday: 'school_holidays',
+        saveweeklytest: 'weekly_tests',
+        deleteweeklytest: 'weekly_tests',
+        savefeepromise: 'fee_promises',
+        updatefeepromisestatus: 'fee_promises',
+        deletefeepromise: 'fee_promises',
+        saveparentreview: 'parent_reviews',
+        updateparentreviewstatus: 'parent_reviews',
+        deleteparentreview: 'parent_reviews',
+        savetransportautoconfig: 'transport_auto_config',
+        saveupisettings: 'upi_settings',
+        savestaffsalaryconfig: 'staff_salary_config',
+        savestaffsalarypayroll: 'staff_salary_payroll',
+      };
+      const matchedMod = phase3ActionMap[actLower];
+      if (matchedMod) {
+        const modRecs = await loadPhase3ModuleRows(matchedMod, targetUrl);
+        if (modRecs.length > 0) {
+          const r = await upsertPhase3ModuleRows(matchedMod, modRecs, 5500);
+          recordDualWriteOutcome(action, `p3:${matchedMod}`, r.ok, r.error);
+        }
+      }
     } catch (err: any) {
       recordDualWriteOutcome(action, 'dual-write', false, err?.message || 'Sync error');
     }
+  }
+
+  async function loadPhase3ModuleRows(
+    moduleKey: string,
+    targetUrl: string
+  ): Promise<Array<{ record_key: string; raw_data: Record<string, any> }>> {
+    const meta = PHASE3_MODULES.find((m) => m.key === moduleKey);
+    if (!meta) return [];
+
+    // 1. Try authenticated Google Apps Script endpoint first
+    let gasData: any = null;
+    try {
+      const sep = targetUrl.includes('?') ? '&' : '?';
+      const res = await fetch(attachSecretToGasUrl(`${targetUrl}${sep}action=${encodeURIComponent(meta.gasAction)}&_t=${Date.now()}`), {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(9000),
+      });
+      if (res.ok) {
+        const txt = await res.text();
+        if (txt && !txt.trim().startsWith('<')) {
+          const parsed = JSON.parse(txt);
+          if (parsed && parsed.status !== 'error') {
+            if (meta.preferredField && parsed[meta.preferredField] !== undefined) {
+              gasData = parsed[meta.preferredField];
+            } else {
+              const cleaned = { ...parsed };
+              delete cleaned.status;
+              delete cleaned.success;
+              delete cleaned.message;
+              gasData = cleaned;
+            }
+          }
+        }
+      }
+    } catch {}
+
+    // 2. Fallback / supplement from authoritative server-side in-memory stores
+    const getLocalStore = (): any => {
+      switch (moduleKey) {
+        case 'staff_salary_config': return staffSalaryConfigStore;
+        case 'staff_salary_payroll': return staffPayrollStore;
+        case 'upi_settings': return upiSettingsStore;
+        case 'upi_payments': return upiPaymentsStore;
+        case 'fee_promises': return feePromisesStore;
+        case 'fee_recovery_bundle': return { config: feeRecoveryConfigStore, targets: feeRecoveryTargetsStore };
+        case 'exam_marks': return examMarksStore;
+        case 'report_card_meta': return reportCardMetaStore;
+        case 'report_card_workflow': return reportCardWorkflowStore;
+        case 'hall_pass_config': return hallPassConfigStore;
+        case 'weekly_tests': return weeklyTestsStore;
+        case 'syllabus_tracker': return syllabusTrackerStore;
+        case 'student_skill_tags': return studentSkillTagsStore;
+        case 'academics_config': return academicsConfigStore;
+        case 'school_holidays': return schoolHolidaysStore;
+        case 'teacher_performance': return teacherPerformanceStore;
+        case 'teacher_profiles': return getTeacherProfilesStore();
+        case 'parent_reviews': return parentReviewsStore;
+        default: return null;
+      }
+    };
+
+    const localData = getLocalStore();
+    const isEmptyGas =
+      gasData === null ||
+      gasData === undefined ||
+      (Array.isArray(gasData) && gasData.length === 0) ||
+      (typeof gasData === 'object' && !Array.isArray(gasData) && Object.keys(gasData).length === 0);
+
+    let effectivePayload = isEmptyGas ? localData : gasData;
+    // Merge arrays by id when both local and sheet exist so no unsynced records are missed
+    if (Array.isArray(gasData) && Array.isArray(localData) && localData.length > 0) {
+      const merged = new Map<string, any>();
+      gasData.forEach((row: any, i: number) => merged.set(String(row?.id || row?.ID || `g_${i}`), row));
+      localData.forEach((row: any, i: number) => {
+        const key = String(row?.id || row?.ID || `l_${i}`);
+        if (!merged.has(key)) merged.set(key, row);
+      });
+      effectivePayload = Array.from(merged.values());
+    } else if (
+      gasData &&
+      localData &&
+      typeof gasData === 'object' &&
+      !Array.isArray(gasData) &&
+      typeof localData === 'object' &&
+      !Array.isArray(localData)
+    ) {
+      effectivePayload = { ...gasData, ...localData };
+    }
+
+    return normalizePhase3Records(moduleKey, effectivePayload);
   }
 
   const handleSupabaseImportRequest = async (req: express.Request, res: express.Response) => {
@@ -13835,6 +14310,44 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.post('/api/supabase/import-phase1', handleSupabaseImportRequest);
   app.post('/api/supabase/import', handleSupabaseImportRequest);
+
+  app.post('/api/supabase/import-phase3', async (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    if (!requireSupabaseAdmin(req, res)) return;
+
+    try {
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const requestedSingle = typeof req.body?.module === 'string' ? req.body.module.trim() : '';
+      let modulesToRun: string[] = [];
+      if (requestedSingle) {
+        if (!PHASE3_MODULE_SET.has(requestedSingle)) {
+          return res.status(400).json({ success: false, error: 'अमान्य Phase 3 मॉड्यूल नाम' });
+        }
+        modulesToRun = [requestedSingle];
+      } else {
+        modulesToRun = PHASE3_MODULES.map((m) => m.key);
+      }
+
+      const results = [];
+      for (const modKey of modulesToRun) {
+        const recs = await loadPhase3ModuleRows(modKey, targetUrl);
+        const r = await upsertPhase3ModuleRows(modKey, recs);
+        results.push(r);
+      }
+
+      return res.json({
+        success: results.every((r) => r.ok),
+        results,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Supabase Phase 3 import failed',
+      });
+    }
+  });
 
   // Vite middleware for development vs static build for production
   if (serveStatic) {
