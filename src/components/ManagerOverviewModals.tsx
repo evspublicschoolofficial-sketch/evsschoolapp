@@ -170,7 +170,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     } catch {}
     return {};
   });
-  const [absentSentFilter, setAbsentSentFilter] = useState<'all' | 'pending' | 'sent'>('all');
+  const [absentSentFilter, setAbsentSentFilter] = useState<'all' | 'pending' | 'sent' | 'streak'>('all');
   const [waiverVersion, setWaiverVersion] = useState<number>(0);
   const [batchSenderOpen, setBatchSenderOpen] = useState<boolean>(false);
   const [batchIndex, setBatchIndex] = useState<number>(0);
@@ -1229,8 +1229,109 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     return absentLogInfoMap.get(key) || null;
   };
 
+  const formatShortDmy = (ymd: string): string => {
+    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? `${m[3]}/${m[2]}` : ymd;
+  };
+
+  // Multi-day attendance history lookup per student (newest record per student+date wins)
+  const attendanceHistoryByStudent = useMemo(() => {
+    const byStudent = new Map<string, Map<string, boolean>>();
+    behaviorList.forEach((b) => {
+      const sid = String(b.Student_ID || '').trim().toLowerCase();
+      if (!sid || !b.Date) return;
+      const dateKey = normalizeExamDateKey(b.Date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return;
+      let dateMap = byStudent.get(sid);
+      if (!dateMap) {
+        dateMap = new Map<string, boolean>();
+        byStudent.set(sid, dateMap);
+      }
+      if (!dateMap.has(dateKey)) {
+        dateMap.set(dateKey, isRecordPresentRobust(b));
+      }
+    });
+    return byStudent;
+  }, [behaviorList]);
+
+  const computeStudentAbsenceStreak = (studentId?: string | number | null, refRawDate?: string | null) => {
+    const sid = String(studentId || '').trim().toLowerCase();
+    const refYmd = normalizeExamDateKey(refRawDate || todayYmd);
+    const dateMap = attendanceHistoryByStudent.get(sid);
+    if (!dateMap || dateMap.size === 0) {
+      return {
+        consecutiveDays: 1,
+        absentLast30Days: 1,
+        recordedLast30Days: 1,
+        recentDates: [{ dateYmd: refYmd, shortLabel: formatShortDmy(refYmd), isPresent: false }],
+        consecutiveDateLabels: [formatShortDmy(refYmd)],
+      };
+    }
+
+    const sortedDates: string[] = Array.from(dateMap.keys() as Iterable<string>)
+      .filter((d) => d <= refYmd)
+      .sort((a, b) => b.localeCompare(a)); // newest first
+
+    let consecutiveDays = 0;
+    const consecutiveDateLabels: string[] = [];
+    for (const d of sortedDates) {
+      const present = Boolean(dateMap.get(d));
+      if (!present) {
+        consecutiveDays += 1;
+        consecutiveDateLabels.push(formatShortDmy(d));
+      } else {
+        break;
+      }
+    }
+    if (consecutiveDays === 0) {
+      consecutiveDays = 1;
+      consecutiveDateLabels.push(formatShortDmy(refYmd));
+    }
+
+    const refMs = Date.parse(`${refYmd}T00:00:00Z`);
+    let absentLast30Days = 0;
+    let recordedLast30Days = 0;
+    for (const d of sortedDates) {
+      const dMs = Date.parse(`${d}T00:00:00Z`);
+      if (Number.isFinite(refMs) && Number.isFinite(dMs) && refMs - dMs <= 30 * 86400000) {
+        recordedLast30Days += 1;
+        if (!dateMap.get(d)) absentLast30Days += 1;
+      }
+    }
+
+    const recentDates = sortedDates
+      .slice(0, 7)
+      .reverse()
+      .map((d) => ({
+        dateYmd: d,
+        shortLabel: formatShortDmy(d),
+        isPresent: Boolean(dateMap.get(d)),
+      }));
+
+    return {
+      consecutiveDays,
+      absentLast30Days: Math.max(absentLast30Days, consecutiveDays),
+      recordedLast30Days: Math.max(recordedLast30Days, consecutiveDays),
+      recentDates,
+      consecutiveDateLabels: consecutiveDateLabels.reverse(),
+    };
+  };
+
+  // Summary counts for Dashboard Card 4 (across all current absentees)
+  const continuousAbsentSummary = useMemo(() => {
+    const source = todayAttendanceRecords.length > 0 ? todayAbsentRecords : recentAbsentRecords;
+    let twoPlusCount = 0;
+    let fourPlusCount = 0;
+    source.forEach((rec) => {
+      const stats = computeStudentAbsenceStreak(rec.Student_ID, rec.Date || todayYmd);
+      if (stats.consecutiveDays >= 2) twoPlusCount += 1;
+      if (stats.consecutiveDays >= 4) fourPlusCount += 1;
+    });
+    return { twoPlusCount, fourPlusCount };
+  }, [todayAttendanceRecords.length, todayAbsentRecords, recentAbsentRecords, attendanceHistoryByStudent, todayYmd]);
+
   const batchQueueItems = useMemo(() => {
-    return filteredAbsentees.map((rec) => {
+    const mapped = filteredAbsentees.map((rec) => {
       const st = findStudent(rec.Student_ID);
       const phone = getStudentPhone(st);
       const digits = normalizeWhatsappDigits(phone);
@@ -1238,6 +1339,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       const absentKey = getAbsentCanonicalKey(rec.Student_ID, rec.Date || todayYmd);
       const sentInfo = getAbsentSentInfo(rec.Student_ID, rec.Date || todayYmd);
       const isSent = Boolean(sentInfo);
+      const streakStats = computeStudentAbsenceStreak(rec.Student_ID, rec.Date || todayYmd);
       const studentName = st?.Student_Name || `Student ${rec.Student_ID}`;
       const rawClass = rec.Class || st?.Class || '';
       const className = getClassName(rawClass);
@@ -1260,6 +1362,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         examLabel: absentExamLabel,
         todayPaper: paperInfo?.todayPaper,
         nextPaperText: paperInfo?.nextPaperText,
+        consecutiveAbsentDays: streakStats.consecutiveDays,
+        absentDateLabels: streakStats.consecutiveDateLabels,
       });
       const whatsappUrl = buildWhatsappUrl(phone, message);
       return {
@@ -1270,6 +1374,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         absentKey,
         sentInfo,
         isSent,
+        streakStats,
         studentName,
         className,
         paperInfo,
@@ -1277,11 +1382,19 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         whatsappUrl,
       };
     });
+    // Float longest continuous absentees to the top so Manager/Principal see urgent cases first
+    return mapped.sort((a, b) => {
+      if (b.streakStats.consecutiveDays !== a.streakStats.consecutiveDays) {
+        return b.streakStats.consecutiveDays - a.streakStats.consecutiveDays;
+      }
+      return b.streakStats.absentLast30Days - a.streakStats.absentLast30Days;
+    });
   }, [
     filteredAbsentees,
     studentMap,
     absentSentRecords,
     absentLogInfoMap,
+    attendanceHistoryByStudent,
     todayDmy,
     todayYmd,
     absentAlertDayType,
@@ -1294,9 +1407,20 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     [batchQueueItems]
   );
   const batchUnsentCount = batchQueueItems.length - batchSentCount;
+  const batchStreakCount = useMemo(
+    () => batchQueueItems.filter((item) => item.streakStats.consecutiveDays >= 2).length,
+    [batchQueueItems]
+  );
+  const batchCriticalStreakCount = useMemo(
+    () => batchQueueItems.filter((item) => item.streakStats.consecutiveDays >= 4).length,
+    [batchQueueItems]
+  );
   const visibleAbsentees = useMemo(() => {
     if (absentSentFilter === 'pending') return batchQueueItems.filter((i) => !i.isSent);
     if (absentSentFilter === 'sent') return batchQueueItems.filter((i) => i.isSent);
+    if (absentSentFilter === 'streak') {
+      return batchQueueItems.filter((i) => i.streakStats.consecutiveDays >= 2);
+    }
     return batchQueueItems;
   }, [batchQueueItems, absentSentFilter]);
   const safeBatchIndex =
@@ -1683,6 +1807,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                 {todayAttendanceRecords.length > 0 ? 'Marked Today' : 'Recent'}
               </span>
             </div>
+            {!loadingBehavior && continuousAbsentSummary.twoPlusCount > 0 && (
+              <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-100 text-amber-950 border border-amber-300">
+                <span>
+                  {continuousAbsentSummary.fourPlusCount > 0
+                    ? `🚨 ${continuousAbsentSummary.fourPlusCount} छात्र 4+ दिन से लगातार`
+                    : `⚠️ ${continuousAbsentSummary.twoPlusCount} छात्र 2+ दिन से लगातार`}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="mt-3.5 pt-2.5 border-t border-[#ffe4e6] flex items-center justify-between text-xs text-[#e11d48] font-bold group-hover:text-[#be123c]">
@@ -3497,11 +3630,21 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           ✅ सभी {batchQueueItems.length} छात्रों को WhatsApp संदेश जा चुका है — अब दोबारा भेजने की ज़रूरत नहीं!
                         </div>
                       )}
+                      {batchCriticalStreakCount > 0 && (
+                        <div className="text-[11px] font-black text-rose-900">
+                          🚨 {batchCriticalStreakCount} छात्र 4+ दिन से लगातार अनुपस्थित हैं — सबसे ऊपर दिखाए गए हैं (विशेष नोटिस तैयार है)।
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
                       <span className="px-2 py-0.5 rounded-lg bg-white/80 border border-current/20">
                         कुल: {batchQueueItems.length}
                       </span>
+                      {batchStreakCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300">
+                          🚨 लगातार 2+ दिन: {batchStreakCount}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300">
                         ✅ भेजे गए: {batchSentCount}
                       </span>
@@ -3750,6 +3893,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-bold">
                                       Class {currentBatchItem.className}
                                     </span>
+                                    {currentBatchItem.streakStats.consecutiveDays >= 4 ? (
+                                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                                        🚨 लगातार {currentBatchItem.streakStats.consecutiveDays} दिन (विशेष नोटिस)
+                                      </span>
+                                    ) : currentBatchItem.streakStats.consecutiveDays >= 2 ? (
+                                      <span className="px-2 py-0.5 rounded-full bg-amber-200 border border-amber-400 text-amber-950 text-[10px] font-black">
+                                        ⚠️ लगातार {currentBatchItem.streakStats.consecutiveDays} दिन से अनुपस्थित
+                                      </span>
+                                    ) : null}
                                     {currentBatchItem.isSent && (
                                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black">
                                         ✅ भेजा जा चुका है{currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''}
@@ -3891,21 +4043,24 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   {/* Status Filter Tabs (All / Pending / Sent) */}
                   {batchQueueItems.length > 0 && (
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                      <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
                         {(
                           [
                             { id: 'all', label: `सभी (${batchQueueItems.length})` },
                             { id: 'pending', label: `⏳ बाकी (${batchUnsentCount})` },
                             { id: 'sent', label: `✅ भेजे गए (${batchSentCount})` },
+                            { id: 'streak', label: `⚠️ लगातार 2+ दिन (${batchStreakCount})` },
                           ] as const
                         ).map((tab) => (
                           <button
                             key={tab.id}
                             type="button"
                             onClick={() => setAbsentSentFilter(tab.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-colors tabular-nums ${
+                            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-black cursor-pointer transition-colors tabular-nums ${
                               absentSentFilter === tab.id
-                                ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                                ? tab.id === 'streak'
+                                  ? 'bg-rose-700 text-white shadow-xs'
+                                  : 'bg-[#0c2340] text-amber-300 shadow-xs'
                                 : 'text-slate-700 hover:bg-white'
                             }`}
                           >
@@ -3939,6 +4094,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       <p className="font-black text-sm text-emerald-950">
                         {absentSentFilter === 'pending'
                           ? '✅ सभी अनुपस्थित छात्रों को WhatsApp भेजा जा चुका है — अब कोई बाकी नहीं है!'
+                          : absentSentFilter === 'streak'
+                          ? '✅ आज कोई भी छात्र लगातार 2 या अधिक दिन से अनुपस्थित नहीं है!'
                           : 'अभी तक किसी छात्र को WhatsApp संदेश नहीं भेजा गया है।'}
                       </p>
                       <button
@@ -3958,10 +4115,13 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           phone,
                           isSent,
                           sentInfo,
+                          streakStats,
                           className: classNameLabel,
                           paperInfo,
                           message: builtMsg,
                         } = item;
+                        const isCriticalStreak = streakStats.consecutiveDays >= 4;
+                        const isWarningStreak = streakStats.consecutiveDays >= 2 && !isCriticalStreak;
 
                         return (
                           <div
@@ -3969,9 +4129,36 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             className={`p-3.5 rounded-2xl border transition-all flex flex-col gap-2.5 ${
                               isSent
                                 ? 'bg-emerald-50/50 border-emerald-300 hover:border-emerald-400'
+                                : isCriticalStreak
+                                ? 'bg-rose-50/60 border-rose-400 ring-1 ring-rose-300 hover:shadow-sm'
+                                : isWarningStreak
+                                ? 'bg-amber-50/40 border-amber-300 hover:border-amber-400 hover:shadow-xs'
                                 : 'bg-white border-rose-200 hover:border-rose-400 hover:shadow-xs'
                             }`}
                           >
+                            {isCriticalStreak && (
+                              <div className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <i className="fa-solid fa-triangle-exclamation"></i>
+                                  <span>
+                                    🚨 गंभीर: लगातार {streakStats.consecutiveDays} दिन से अनुपस्थित — प्रधानाचार्य / विशेष नोटिस भेजें!
+                                  </span>
+                                </span>
+                                <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-lg tabular-nums">
+                                  30 दिन में कुल {streakStats.absentLast30Days} दिन A
+                                </span>
+                              </div>
+                            )}
+                            {isWarningStreak && (
+                              <div className="px-2.5 py-1 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  ⚠️ लगातार {streakStats.consecutiveDays} दिन से अनुपस्थित (नियमित फ़ॉलो-अप करें)
+                                </span>
+                                <span className="text-[10px] font-bold text-amber-900 tabular-nums">
+                                  30 दिन में कुल {streakStats.absentLast30Days} दिन A
+                                </span>
+                              </div>
+                            )}
                             {isSent && (
                               <div className="px-2.5 py-1.5 rounded-xl bg-emerald-100/90 border border-emerald-300 text-emerald-950 text-[11px] font-black flex flex-wrap items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-1.5">
@@ -4034,6 +4221,26 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       )}
                                     </div>
                                   )}
+                                  {streakStats.recentDates.length > 1 && (
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-bold text-slate-500 mr-0.5">
+                                        पिछला रिकॉर्ड:
+                                      </span>
+                                      {streakStats.recentDates.map((d) => (
+                                        <span
+                                          key={`${rec.Student_ID}-${d.dateYmd}`}
+                                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums border ${
+                                            d.isPresent
+                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                              : 'bg-rose-100 text-rose-900 border-rose-300'
+                                          }`}
+                                          title={d.isPresent ? `${d.shortLabel}: उपस्थित (Present)` : `${d.shortLabel}: अनुपस्थित (Absent)`}
+                                        >
+                                          {d.shortLabel} {d.isPresent ? 'P' : 'A'}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                   {rec.Remark && rec.Remark !== 'OK' && (
                                     <div className="text-[11px] text-slate-600 italic mt-0.5">
                                       टिप्पणी: "{rec.Remark}"
@@ -4075,18 +4282,30 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                                     isSent
                                       ? 'bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                      : isCriticalStreak
+                                      ? 'bg-rose-700 hover:bg-rose-800 text-white shadow-xs'
                                       : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
                                   }`}
                                   title={
                                     isSent
                                       ? 'संदेश पहले ही भेजा जा चुका है — ज़रूरत हो तो दोबारा भेजें'
+                                      : isCriticalStreak
+                                      ? `लगातार ${streakStats.consecutiveDays} दिन अनुपस्थिति का विशेष प्रधानाचार्य नोटिस भेजें`
                                       : phone
                                       ? `अभिभावक को WhatsApp सूचना भेजें: ${phone}`
                                       : 'WhatsApp अनुपस्थिति अलर्ट खोलें'
                                   }
                                 >
                                   <i className="fa-brands fa-whatsapp text-sm"></i>
-                                  <span>{isSent ? 'दोबारा भेजें' : 'WhatsApp सूचना'}</span>
+                                  <span>
+                                    {isSent
+                                      ? 'दोबारा भेजें'
+                                      : isCriticalStreak
+                                      ? 'विशेष नोटिस भेजें'
+                                      : streakStats.consecutiveDays >= 2
+                                      ? `${streakStats.consecutiveDays} दिन नोटिस`
+                                      : 'WhatsApp सूचना'}
+                                  </span>
                                 </button>
 
                                 {phone ? (

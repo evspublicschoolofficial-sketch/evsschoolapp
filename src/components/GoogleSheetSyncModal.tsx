@@ -8,6 +8,7 @@ import {
   DEFAULT_API_URL,
   SheetSyncDiagnostic,
 } from '../utils/busTrackingService';
+import { SupabasePhase1Panel } from './SupabasePhase1Panel';
 
 interface GoogleSheetSyncModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState<boolean>(false);
+  const [modalTab, setModalTab] = useState<'sheet' | 'supabase'>('sheet');
   const [codeTab, setCodeTab] = useState<'snippet' | 'full'>('snippet');
   const [testing, setTesting] = useState<boolean>(false);
   const [customUrl, setCustomUrl] = useState<string>(getAppsScriptUrl());
@@ -181,6 +183,38 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
 
         {/* Modal Body */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-4 text-slate-800 text-xs sm:text-sm">
+          {/* Top Switcher: Google Sheet Sync vs Supabase Phase 1 */}
+          <div className="inline-flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setModalTab('sheet')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                modalTab === 'sheet'
+                  ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              }`}
+            >
+              <i className="fa-solid fa-table"></i>
+              <span>Google Sheet सिंक</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalTab('supabase')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                modalTab === 'supabase'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white'
+              }`}
+            >
+              <i className="fa-solid fa-database"></i>
+              <span>Supabase (Phase 1)</span>
+            </button>
+          </div>
+
+          {modalTab === 'supabase' ? (
+            <SupabasePhase1Panel />
+          ) : (
+            <>
           {/* Important Explanation Card */}
           <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2">
             <div className="flex items-center gap-2 font-black text-amber-950">
@@ -516,6 +550,8 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
               </pre>
             </div>
           </div>
+            </>
+          )}
         </div>
 
         {/* Modal Footer */}

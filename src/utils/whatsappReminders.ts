@@ -137,6 +137,8 @@ export const buildAbsentAlertMessage = (params: {
   examLabel?: string;
   todayPaper?: string | null;
   nextPaperText?: string | null;
+  consecutiveAbsentDays?: number;
+  absentDateLabels?: string[];
 }): string => {
   const {
     studentName,
@@ -147,6 +149,8 @@ export const buildAbsentAlertMessage = (params: {
     examLabel,
     todayPaper,
     nextPaperText,
+    consecutiveAbsentDays = 1,
+    absentDateLabels = [],
   } = params;
   const rollText = rollNumber ? ` (Roll No: ${rollNumber})` : '';
   const remarkTrimmed = remark ? remark.trim() : '';
@@ -156,6 +160,9 @@ export const buildAbsentAlertMessage = (params: {
     /^student is absent today\.?$/i.test(remarkTrimmed) ||
     /^आज छात्र विद्यालय में अनुपस्थित रहा।?$/i.test(remarkTrimmed);
   const remarkLine = !isGenericAbsentRemark ? `\n📝 *Note:* ${remarkTrimmed}` : '';
+  const missedDatesText =
+    absentDateLabels.length > 1 ? ` (${absentDateLabels.join(', ')})` : '';
+  const streakDays = Math.max(1, Math.floor(Number(consecutiveAbsentDays) || 1));
 
   if (isExamDay) {
     const examText = examLabel && examLabel.trim() ? ` (*${examLabel.trim()}*)` : '';
@@ -164,6 +171,10 @@ export const buildAbsentAlertMessage = (params: {
     const nextPaperLine =
       nextPaperText && nextPaperText.trim()
         ? `\n📅 *Next Scheduled Paper:* *${nextPaperText.trim()}*`
+        : '';
+    const streakLine =
+      streakDays >= 2
+        ? `\n🚨 *Continuous Absence:* *${streakDays} school days*${missedDatesText}`
         : '';
     const followUpLine =
       nextPaperText && nextPaperText.trim()
@@ -175,7 +186,7 @@ export const buildAbsentAlertMessage = (params: {
       `*${cfg.schoolName} — Examination Absence Notice*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
       `*${getParentGreeting()},*\n\n` +
-      `Please be informed that your ward *${studentName}*${rollText} was marked *Absent* during today's examination${examText} on *${dateStr}*.${todayPaperLine}${nextPaperLine}${remarkLine}\n\n` +
+      `Please be informed that your ward *${studentName}*${rollText} was marked *Absent* during today's examination${examText} on *${dateStr}*.${streakLine}${todayPaperLine}${nextPaperLine}${remarkLine}\n\n` +
       `⚠️ *Important:* Absence during examinations directly affects academic assessment. If there is an urgent reason, kindly inform the School Office / Exam Coordinator immediately ${followUpLine}\n\n` +
       `_(परीक्षा में अनुपस्थिति से बच्चे के परिणाम पर प्रभाव पड़ सकता है। किसी विशेष कारण की सूचना कृपया तुरंत विद्यालय कार्यालय को दें।)_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
@@ -185,6 +196,37 @@ export const buildAbsentAlertMessage = (params: {
   }
 
   const cfg = getSchoolConfig();
+
+  // Special Principal/Manager Notice for 4+ consecutive school days absent
+  if (streakDays >= 4) {
+    return (
+      `*${cfg.schoolName} — URGENT: Prolonged Absence Notice*\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `*${getParentGreeting()},*\n\n` +
+      `🚨 This is an *urgent and special notice* from the Principal / Management Office. Your ward *${studentName}*${rollText} has been *continuously Absent for ${streakDays} school days*${missedDatesText}, including today (*${dateStr}*).${remarkLine}\n\n` +
+      `Such prolonged absence without prior leave seriously affects your child's studies and attendance record. Kindly *contact the School Office or meet the Principal immediately* to share the reason and confirm when the student will resume classes.\n\n` +
+      `_(गंभीर सूचना: आपका बच्चा पिछले लगातार *${streakDays} स्कूल दिवसों* से विद्यालय में अनुपस्थित है। कृपया तुरंत विद्यालय कार्यालय / प्रधानाचार्य जी से संपर्क करें या मिलकर कारण स्पष्ट करें ताकि बच्चे की पढ़ाई और उपस्थिति प्रभावित न हो।)_\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `_Regards,_\n` +
+      `*Principal & Management Office — ${cfg.schoolDisplayName}*`
+    );
+  }
+
+  // Continuous Absence Reminder for 2–3 consecutive school days absent
+  if (streakDays >= 2) {
+    return (
+      `*${cfg.schoolName} — Continuous Absence Notice (${streakDays} Days)*\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `*${getParentGreeting()},*\n\n` +
+      `⚠️ Please note that your ward *${studentName}*${rollText} has been *continuously Absent for ${streakDays} school days*${missedDatesText}, including today (*${dateStr}*).${remarkLine}\n\n` +
+      `Kindly inform the School Office about the reason for continuous absence and ensure your child returns to school regularly so classwork does not fall behind.\n\n` +
+      `_(विशेष ध्यान दें: आपका बच्चा पिछले लगातार *${streakDays} स्कूल दिवसों* से अनुपस्थित है। कृपया विद्यालय को कारण की सूचना अवश्य दें और नियमित उपस्थिति सुनिश्चित करें।)_\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `_Warm Regards,_\n` +
+      `*Administration Office — ${cfg.schoolDisplayName}*`
+    );
+  }
+
   return (
     `*${cfg.schoolName} — Daily Attendance Notice*\n` +
     `━━━━━━━━━━━━━━━━━━━━━━\n` +

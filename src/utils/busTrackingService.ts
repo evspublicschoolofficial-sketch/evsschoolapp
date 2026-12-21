@@ -1763,39 +1763,63 @@ function doPost(e) {
       }
 
       var existingRowVals = [];
+      var existingFormulas = [];
       if (targetRow <= currentLastRow && currentLastRow > 1) {
         try {
-          existingRowVals = sheet.getRange(targetRow, 1, 1, headers.length).getValues()[0] || [];
+          var existingRange = sheet.getRange(targetRow, 1, 1, headers.length);
+          existingRowVals = existingRange.getValues()[0] || [];
+          existingFormulas = existingRange.getFormulas()[0] || [];
         } catch (e) {
           existingRowVals = [];
+          existingFormulas = [];
         }
       }
 
+      var safePreserveCell_ = function(idx) {
+        var f = existingFormulas[idx];
+        if (f && String(f).charAt(0) === "=") return String(f);
+        var v = existingRowVals[idx];
+        if (v === null || v === undefined) return "";
+        if (v instanceof Date) return v;
+        var t = typeof v;
+        if (t === "string" || t === "number" || t === "boolean") return v;
+        // CellImage or unsupported object from =IMAGE() must never be passed back to setValues()
+        return "";
+      };
+
       var savedPhotoUrl = "";
       var row = [];
+      var shouldWriteCol = [];
       for (var i = 0; i < headers.length; i++) {
         var h = String(headers[i] || "").trim().toLowerCase();
+        var prevSafe = safePreserveCell_(i);
+        var prevFormula = existingFormulas[i] ? String(existingFormulas[i]) : "";
+        var updated = false;
+        var cellVal = prevSafe;
+
         if (h === "student_id" || h === "student id" || h === "id") {
-          row.push(studentId);
+          cellVal = studentId;
+          updated = true;
         } else if (h === "admission_number" || h === "admission no" || h === "adm_no") {
-          row.push(data.admission_number !== undefined ? data.admission_number : (existingRowVals[i] || ""));
+          if (data.admission_number !== undefined) { cellVal = data.admission_number; updated = true; }
         } else if (h === "roll_number" || h === "roll no" || h === "roll") {
-          row.push(data.roll_number !== undefined ? data.roll_number : (existingRowVals[i] || ""));
+          if (data.roll_number !== undefined) { cellVal = data.roll_number; updated = true; }
         } else if (h === "student_name" || h === "name" || h === "student name") {
-          row.push(data.student_name !== undefined ? data.student_name : (existingRowVals[i] || ""));
+          if (data.student_name !== undefined) { cellVal = data.student_name; updated = true; }
         } else if (h === "class") {
-          row.push(data.class !== undefined ? data.class : (existingRowVals[i] || ""));
+          if (data.class !== undefined) { cellVal = data.class; updated = true; }
         } else if (h === "father_name" || h === "father name") {
-          row.push(data.father_name !== undefined ? data.father_name : (existingRowVals[i] || ""));
+          if (data.father_name !== undefined) { cellVal = data.father_name; updated = true; }
         } else if (h === "mother_name" || h === "mother name") {
-          row.push(data.mother_name !== undefined ? data.mother_name : (existingRowVals[i] || ""));
+          if (data.mother_name !== undefined) { cellVal = data.mother_name; updated = true; }
         } else if (h === "parent_mobile" || h === "mobile" || h === "parent mobile" || h === "phone") {
-          row.push(data.parent_mobile !== undefined ? data.parent_mobile : (existingRowVals[i] || ""));
+          if (data.parent_mobile !== undefined) { cellVal = data.parent_mobile; updated = true; }
         } else if (h === "student_photo" || h === "photo") {
           var shouldClearPhoto = (data.clear_photo === true || data.clear_photo === "true");
           if (shouldClearPhoto) {
             savedPhotoUrl = "";
-            row.push("");
+            cellVal = "";
+            updated = true;
           } else {
             var pVal = (data.student_photo !== undefined && data.student_photo !== null) ? String(data.student_photo).trim() : "";
             if (pVal.indexOf("data:image/") === 0) {
@@ -1810,30 +1834,78 @@ function doPost(e) {
                 }
               }
             }
-            var finalPhotoCell = pVal || (existingRowVals[i] !== undefined ? existingRowVals[i] : "");
-            savedPhotoUrl = String(finalPhotoCell || "");
-            row.push(finalPhotoCell);
+            if (pVal.length > 49000) pVal = "";
+            if (pVal) {
+              cellVal = pVal;
+              savedPhotoUrl = String(pVal);
+              updated = true;
+            } else {
+              savedPhotoUrl = String(prevSafe || "");
+            }
           }
         } else if (h.indexOf("village") !== -1 || h.indexOf("route") !== -1) {
-          row.push(data.village_route !== undefined ? data.village_route : (data.village !== undefined ? data.village : (existingRowVals[i] || "")));
+          if (data.village_route !== undefined || data.village !== undefined) {
+            cellVal = data.village_route !== undefined ? data.village_route : data.village;
+            updated = true;
+          }
         } else if (h.indexOf("balance") !== -1) {
-          row.push(data.balance_amount !== undefined ? Number(data.balance_amount) : (existingRowVals[i] !== undefined ? existingRowVals[i] : 0));
+          if (data.balance_amount !== undefined && !prevFormula) {
+            cellVal = Number(data.balance_amount);
+            updated = true;
+          }
         } else if (h.indexOf("start_month") !== -1 || h.indexOf("session_start") !== -1 || h.indexOf("start month") !== -1 || h.indexOf("fee_start") !== -1) {
-          row.push(data.session_start_month || data.Session_Start_Month || (existingRowVals[i] || "April"));
+          var sm = data.session_start_month || data.Session_Start_Month;
+          if (sm) { cellVal = sm; updated = true; }
+          else if (!prevSafe) { cellVal = "April"; updated = true; }
         } else if (h === "gender" || h === "sex") {
-          row.push(data.gender !== undefined ? data.gender : (data.Gender !== undefined ? data.Gender : (existingRowVals[i] !== undefined ? existingRowVals[i] : "")));
+          if (data.gender !== undefined || data.Gender !== undefined) {
+            cellVal = data.gender !== undefined ? data.gender : data.Gender;
+            updated = true;
+          }
         } else if (h === "fee_waiver" || h === "is_free_student") {
-          row.push(data.fee_waiver !== undefined && data.fee_waiver !== "" ? data.fee_waiver : (existingRowVals[i] !== undefined ? existingRowVals[i] : ""));
+          if (data.fee_waiver !== undefined && data.fee_waiver !== "") {
+            cellVal = data.fee_waiver;
+            updated = true;
+          }
         } else if (h === "discount" || h === "monthly_discount" || h === "fee_discount") {
-          row.push(data[h] !== undefined ? data[h] : (existingRowVals[i] !== undefined ? existingRowVals[i] : ""));
+          if (data[h] !== undefined) {
+            cellVal = data[h];
+            updated = true;
+          }
         } else if (h.indexOf("qr") !== -1) {
-          row.push(existingRowVals[i] || qrFormula);
-        } else {
-          row.push(existingRowVals[i] !== undefined ? existingRowVals[i] : "");
+          // Never rewrite an existing =IMAGE() / CellImage QR cell — only populate when empty
+          if (!prevFormula && !prevSafe) {
+            var existingRawQr = existingRowVals[i];
+            if (existingRawQr === null || existingRawQr === undefined || existingRawQr === "") {
+              cellVal = qrFormula;
+              updated = true;
+            }
+          }
+        }
+
+        row.push(cellVal);
+        shouldWriteCol.push(updated);
+      }
+
+      try {
+        // Prefer writing only modified cells to avoid touching =IMAGE()/CellImage or protected formula columns
+        for (var ci = 0; ci < row.length; ci++) {
+          if (shouldWriteCol[ci]) {
+            sheet.getRange(targetRow, ci + 1).setValue(row[ci]);
+          }
+        }
+      } catch (cellWriteErr) {
+        // Fallback: retry without QR formula column if Google rejects =IMAGE formula
+        for (var fi = 0; fi < row.length; fi++) {
+          if (!shouldWriteCol[fi]) continue;
+          var fh = String(headers[fi] || "").trim().toLowerCase();
+          if (fh.indexOf("qr") !== -1) continue;
+          try {
+            sheet.getRange(targetRow, fi + 1).setValue(row[fi]);
+          } catch (singleErr) {}
         }
       }
 
-      sheet.getRange(targetRow, 1, 1, row.length).setValues([row]);
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
         message: "Student saved successfully to Students sheet!",

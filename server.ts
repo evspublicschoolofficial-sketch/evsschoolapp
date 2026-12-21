@@ -6,6 +6,14 @@ import crypto from 'crypto';
 import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
+import {
+  PHASE1_SCHEMA_SQL,
+  PHASE1_TABLES,
+  PHASE1_TABLE_SET,
+  Phase1TableKey,
+  testSupabaseConnection,
+  upsertPhase1TableRows,
+} from './server/supabasePhase1';
 
 let cachedWebPush: any = null;
 async function getWebPush() {
@@ -12422,6 +12430,145 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         },
       },
     ]);
+  });
+
+  // =========================================================================
+  // SUPABASE PHASE 1 (Admin-only, Read-Only Mirror from Google Sheets)
+  // =========================================================================
+  const requireSupabaseAdmin = (req: express.Request, res: express.Response): boolean => {
+    const staff = verifyStaffSessionToken(req);
+    if (!staff || staff.effectiveRole !== 'admin') {
+      res.status(403).json({
+        success: false,
+        error: 'केवल अधिकृत Manager/Admin ही Supabase सेटअप व डेटा Import कर सकते हैं।',
+      });
+      return false;
+    }
+    return true;
+  };
+
+  app.get('/api/supabase/status', async (req, res) => {
+    if (!requireSupabaseAdmin(req, res)) return;
+    try {
+      const result = await testSupabaseConnection();
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Supabase status check failed' });
+    }
+  });
+
+  app.get('/api/supabase/schema-sql', (req, res) => {
+    if (!requireSupabaseAdmin(req, res)) return;
+    return res.json({ success: true, sql: PHASE1_SCHEMA_SQL });
+  });
+
+  app.post('/api/supabase/test', async (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    if (!requireSupabaseAdmin(req, res)) return;
+    try {
+      const result = await testSupabaseConnection();
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Supabase connection test failed' });
+    }
+  });
+
+  const loadPhase1SourceRows = async (tableKey: Phase1TableKey, targetUrl: string): Promise<Record<string, any>[]> => {
+    const now = Date.now();
+    if (tableKey === 'students') {
+      const d = await fetchSheetDatasetServer('students', true, targetUrl);
+      return Array.isArray(d?.rows) ? d.rows : [];
+    }
+    if (tableKey === 'fee_collection') {
+      const d = await fetchSheetDatasetServer('fee_collection', true, targetUrl);
+      return Array.isArray(d?.rows) ? d.rows : [];
+    }
+    if (tableKey === 'behavior_records') {
+      const d = await fetchSheetDatasetServer('behavior', true, targetUrl);
+      return Array.isArray(d?.rows) ? d.rows : [];
+    }
+    if (tableKey === 'app_users') {
+      // Server-to-server read of Users sheet (preserves user fields inside Supabase without returning them to client)
+      let rawUsers: any[] = [];
+      try {
+        const gvizUrl = `https://docs.google.com/spreadsheets/d/${SERVER_SPREADSHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent('Users')}&_t=${now}`;
+        const gRes = await fetch(gvizUrl, { signal: AbortSignal.timeout(10000) });
+        if (gRes.ok) {
+          const txt = await gRes.text();
+          if (txt && !txt.trim().startsWith('<')) {
+            rawUsers = parseGvizJsonPayload(txt);
+          }
+        }
+      } catch {}
+      if (rawUsers.length === 0) {
+        const safeFallback = await fetchSheetDatasetServer('users_safe', true, targetUrl);
+        rawUsers = Array.isArray(safeFallback?.rows) ? safeFallback.rows : [];
+      }
+      return mergeCustomUsersWithBase(rawUsers, true);
+    }
+    // whatsapp_alert_logs
+    try {
+      const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getWhatsappLogs&_t=${now}`), {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+      });
+      const txt = await sRes.text();
+      if (sRes.ok && txt && !txt.trim().startsWith('<')) {
+        const parsed = JSON.parse(txt);
+        if (Array.isArray(parsed?.logs)) {
+          const byId = new Map<string, any>();
+          for (const row of parsed.logs) {
+            if (row?.id) byId.set(String(row.id), row);
+          }
+          for (const row of whatsappLogsStore) {
+            if (row?.id && !byId.has(String(row.id))) byId.set(String(row.id), row);
+          }
+          return Array.from(byId.values());
+        }
+      }
+    } catch {}
+    return [...whatsappLogsStore];
+  };
+
+  app.post('/api/supabase/import-phase1', async (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    if (!requireSupabaseAdmin(req, res)) return;
+
+    try {
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const requestedSingle = typeof req.body?.table === 'string' ? req.body.table.trim() : '';
+      let tablesToRun: Phase1TableKey[] = [];
+
+      if (requestedSingle) {
+        if (!PHASE1_TABLE_SET.has(requestedSingle)) {
+          return res.status(400).json({ success: false, error: 'अमान्य टेबल नाम' });
+        }
+        tablesToRun = [requestedSingle as Phase1TableKey];
+      } else {
+        tablesToRun = PHASE1_TABLES.map((t) => t.key);
+      }
+
+      const results = [];
+      for (const tbl of tablesToRun) {
+        const sourceRows = await loadPhase1SourceRows(tbl, targetUrl);
+        const resItem = await upsertPhase1TableRows(tbl, sourceRows);
+        results.push(resItem);
+      }
+
+      return res.json({
+        success: results.every((r) => r.ok),
+        results,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Supabase Phase 1 import failed',
+      });
+    }
   });
 
   // Vite middleware for development vs static build for production
