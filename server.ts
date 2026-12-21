@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
-// Server-side Supabase Phase 1 Integration Helper (HTTPS PostgREST — Serverless-safe)
+// Server-side Supabase Phase 1 & Phase 2 Integration Helper (HTTPS PostgREST — Serverless-safe)
 // Inlined directly inside server.ts so Vercel Node ESM (`api/index.ts` -> `../server.js`)
 // loads cleanly with zero relative local imports.
 // Keeps SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY strictly on the server.
@@ -16,23 +16,50 @@ type Phase1TableKey =
   | 'app_users'
   | 'fee_collection'
   | 'behavior_records'
-  | 'whatsapp_alert_logs';
+  | 'whatsapp_alert_logs'
+  | 'fee_master'
+  | 'fee_waivers'
+  | 'classes'
+  | 'staff_attendance'
+  | 'homework'
+  | 'homework_tracker'
+  | 'notices'
+  | 'exam_datesheet'
+  | 'bus_tracking'
+  | 'route_stops'
+  | 'social_links';
 
 interface Phase1TableMeta {
   key: Phase1TableKey;
   label: string;
   sheetTabHint: string;
+  phase: 1 | 2;
 }
 
 const PHASE1_TABLES: Phase1TableMeta[] = [
-  { key: 'students', label: 'Students (छात्र)', sheetTabHint: 'Students' },
-  { key: 'app_users', label: 'Users (स्टाफ लॉगिन)', sheetTabHint: 'Users' },
-  { key: 'fee_collection', label: 'Fee Collection (फ़ीस)', sheetTabHint: 'Fee_Collection' },
-  { key: 'behavior_records', label: 'Behavior & Attendance (हाजिरी)', sheetTabHint: 'Student_Behavior' },
-  { key: 'whatsapp_alert_logs', label: 'WhatsApp Logs (अलर्ट लॉग्स)', sheetTabHint: 'WhatsApp_Alert_Logs' },
+  { key: 'students', label: 'Students (छात्र)', sheetTabHint: 'Students', phase: 1 },
+  { key: 'app_users', label: 'Users (स्टाफ लॉगिन)', sheetTabHint: 'Users', phase: 1 },
+  { key: 'fee_collection', label: 'Fee Collection (फ़ीस)', sheetTabHint: 'Fee_Collection', phase: 1 },
+  { key: 'behavior_records', label: 'Behavior & Attendance (हाजिरी)', sheetTabHint: 'Student_Behavior', phase: 1 },
+  { key: 'whatsapp_alert_logs', label: 'WhatsApp Logs (अलर्ट लॉग्स)', sheetTabHint: 'WhatsApp_Alert_Logs', phase: 1 },
 ];
 
-const PHASE1_TABLE_SET = new Set<string>(PHASE1_TABLES.map((t) => t.key));
+const PHASE2_TABLES: Phase1TableMeta[] = [
+  { key: 'fee_master', label: 'Fee Master (क्लास फ़ीस)', sheetTabHint: 'Fee_Master', phase: 2 },
+  { key: 'fee_waivers', label: 'Fee Waivers (छूट/माफ़ी)', sheetTabHint: 'Fee_Waivers', phase: 2 },
+  { key: 'classes', label: 'Classes (कक्षाएँ)', sheetTabHint: 'Classes', phase: 2 },
+  { key: 'staff_attendance', label: 'Staff Attendance (स्टाफ हाजिरी)', sheetTabHint: 'Staff_Attendance', phase: 2 },
+  { key: 'homework', label: 'Homework (होमवर्क)', sheetTabHint: 'Homework', phase: 2 },
+  { key: 'homework_tracker', label: 'Homework Tracker (ट्रैकर)', sheetTabHint: 'Homework_Tracker', phase: 2 },
+  { key: 'notices', label: 'School Notices (सूचनाएँ)', sheetTabHint: 'School_Notices', phase: 2 },
+  { key: 'exam_datesheet', label: 'Exam Datesheet (परीक्षा)', sheetTabHint: 'Exam_Datesheet', phase: 2 },
+  { key: 'bus_tracking', label: 'Bus Tracking (बस लोकेशन)', sheetTabHint: 'Bus_Tracking', phase: 2 },
+  { key: 'route_stops', label: 'Route Stops (स्टॉपेज)', sheetTabHint: 'Route_Stops', phase: 2 },
+  { key: 'social_links', label: 'Social Links (लिंक्स)', sheetTabHint: 'Social_Links', phase: 2 },
+];
+
+const ALL_SUPABASE_TABLES: Phase1TableMeta[] = [...PHASE1_TABLES, ...PHASE2_TABLES];
+const PHASE1_TABLE_SET = new Set<string>(ALL_SUPABASE_TABLES.map((t) => t.key));
 
 const PHASE1_SCHEMA_SQL = `-- ============================================================================
 -- EVS School Portal — Supabase Phase 1 Schema (5 Core Tables + Multi-School Ready)
@@ -139,6 +166,167 @@ CREATE INDEX IF NOT EXISTS idx_wa_logs_school_lookup ON public.whatsapp_alert_lo
 ALTER TABLE public.whatsapp_alert_logs ENABLE ROW LEVEL SECURITY;
 `;
 
+const PHASE2_SCHEMA_SQL = `-- ============================================================================
+-- EVS School Portal — Supabase Phase 2 Schema (11 Remaining Tables + Multi-School)
+-- Safe to re-run multiple times (uses IF NOT EXISTS). Does NOT touch Phase 1 data.
+-- RLS is ENABLED with default-deny on every table.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.fee_master (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  class_name TEXT,
+  monthly_fee NUMERIC DEFAULT 0,
+  admission_fee NUMERIC DEFAULT 0,
+  exam_fee NUMERIC DEFAULT 0,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.fee_master ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.fee_waivers (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  student_id TEXT,
+  is_free BOOLEAN DEFAULT false,
+  monthly_discount NUMERIC DEFAULT 0,
+  reason TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.fee_waivers ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.classes (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  class_name TEXT,
+  section TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.classes ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.staff_attendance (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  user_id TEXT,
+  staff_name TEXT,
+  record_date TEXT,
+  status TEXT,
+  check_in TEXT,
+  check_out TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_staff_att_school_date ON public.staff_attendance (school_id, record_date);
+ALTER TABLE public.staff_attendance ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.homework (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  homework_id TEXT,
+  hw_date TEXT,
+  class_name TEXT,
+  subject TEXT,
+  teacher TEXT,
+  detail TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_homework_school_date ON public.homework (school_id, hw_date);
+ALTER TABLE public.homework ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.homework_tracker (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  student_id TEXT,
+  hw_date TEXT,
+  class_name TEXT,
+  subject TEXT,
+  status TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_hw_tracker_school_date ON public.homework_tracker (school_id, hw_date);
+ALTER TABLE public.homework_tracker ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.notices (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  notice_id TEXT,
+  notice_date TEXT,
+  title TEXT,
+  target_audience TEXT,
+  message TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+CREATE INDEX IF NOT EXISTS idx_notices_school_date ON public.notices (school_id, notice_date);
+ALTER TABLE public.notices ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.exam_datesheet (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  exam_name TEXT,
+  class_name TEXT,
+  subject TEXT,
+  exam_date TEXT,
+  exam_time TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.exam_datesheet ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.bus_tracking (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  bus_id TEXT,
+  driver_name TEXT,
+  current_location TEXT,
+  last_updated TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.bus_tracking ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.route_stops (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  bus_id TEXT,
+  stop_name TEXT,
+  stop_order NUMERIC DEFAULT 0,
+  latitude NUMERIC,
+  longitude NUMERIC,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.route_stops ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS public.social_links (
+  school_id TEXT NOT NULL,
+  record_key TEXT NOT NULL,
+  platform TEXT,
+  url TEXT,
+  label TEXT,
+  raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (school_id, record_key)
+);
+ALTER TABLE public.social_links ENABLE ROW LEVEL SECURITY;
+`;
+
+const FULL_SUPABASE_SCHEMA_SQL = `${PHASE1_SCHEMA_SQL}\n${PHASE2_SCHEMA_SQL}`;
+
 interface SupabaseConfig {
   configured: boolean;
   url: string;
@@ -237,6 +425,13 @@ function pickSupabaseNumber(row: Record<string, any>, keys: string[]): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function pickSupabaseNullableNumber(row: Record<string, any>, keys: string[]): number | null {
+  const s = pickSupabaseString(row, keys).replace(/[,₹\s]/g, '');
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
 function sanitizeSupabaseJsonObject(row: any): Record<string, any> {
   const clean: Record<string, any> = {};
   if (!row || typeof row !== 'object') return clean;
@@ -303,7 +498,7 @@ function mapRowForPhase1Table(
       full_name,
       designation: pickSupabaseString(rawRow, ['Designation', 'Role', 'designation', 'role']),
       assigned_class: pickSupabaseString(rawRow, ['Assigned_Class', 'Class', 'assigned_class']),
-      mobile: pickSupabaseString(rawRow, ['Mobile', 'Phone', 'mobile', 'phone']),
+      mobile: pickSupabaseString(rawRow, ['Mobile', 'Mobile_number', 'Phone', 'mobile', 'phone']),
       status: pickSupabaseString(rawRow, ['Status', 'status']) || 'Active',
       raw_data,
       synced_at,
@@ -358,28 +553,226 @@ function mapRowForPhase1Table(
     };
   }
 
-  // whatsapp_alert_logs
-  const id = pickSupabaseString(rawRow, ['id', 'ID', 'Log_ID']);
-  const log_date = pickSupabaseString(rawRow, ['date', 'Date']);
-  const recipient_id = pickSupabaseString(rawRow, ['recipientId', 'Recipient_ID', 'Student_ID']);
-  const mobile = pickSupabaseString(rawRow, ['mobile', 'Mobile', 'Phone']);
-  if (!id && !recipient_id && !mobile) return null;
-  const fallbackKey = `wa_${recipient_id}_${log_date}_${pickSupabaseString(rawRow, ['time', 'Time'])}_${index}`;
-  const record_key = (id || fallbackKey).toLowerCase().trim();
+  if (table === 'whatsapp_alert_logs') {
+    const id = pickSupabaseString(rawRow, ['id', 'ID', 'Log_ID']);
+    const log_date = pickSupabaseString(rawRow, ['date', 'Date']);
+    const recipient_id = pickSupabaseString(rawRow, ['recipientId', 'Recipient_ID', 'Student_ID']);
+    const mobile = pickSupabaseString(rawRow, ['mobile', 'Mobile', 'Phone']);
+    if (!id && !recipient_id && !mobile) return null;
+    const fallbackKey = `wa_${recipient_id}_${log_date}_${pickSupabaseString(rawRow, ['time', 'Time'])}_${index}`;
+    const record_key = (id || fallbackKey).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      log_date,
+      log_time: pickSupabaseString(rawRow, ['time', 'Time']),
+      alert_type: pickSupabaseString(rawRow, ['alertType', 'Alert_Type', 'type']),
+      recipient_type: pickSupabaseString(rawRow, ['recipientType', 'Recipient_Type']),
+      recipient_id,
+      recipient_name: pickSupabaseString(rawRow, ['recipientName', 'Recipient_Name']),
+      class_or_role: pickSupabaseString(rawRow, ['classOrRole', 'Class_Or_Role', 'Class']),
+      mobile,
+      amount: pickSupabaseNumber(rawRow, ['amount', 'Amount']),
+      summary: pickSupabaseString(rawRow, ['summary', 'Summary']).slice(0, 1000),
+      sent_by: pickSupabaseString(rawRow, ['sentBy', 'Sent_By']) || 'Manager',
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'fee_master') {
+    const class_name = pickSupabaseString(rawRow, ['Class', 'Class_Name', 'class_name', 'class']);
+    if (!class_name) return null;
+    return {
+      school_id: schoolId,
+      record_key: class_name.toLowerCase().trim(),
+      class_name,
+      monthly_fee: pickSupabaseNumber(rawRow, ['Monthly_Fee', 'Tuition_Fee', 'monthly_fee', 'Fee', 'Amount']),
+      admission_fee: pickSupabaseNumber(rawRow, ['Admission_Fee', 'admission_fee']),
+      exam_fee: pickSupabaseNumber(rawRow, ['Exam_Fee', 'exam_fee']),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'fee_waivers') {
+    const student_id = pickSupabaseString(rawRow, ['Student_ID', 'student_id', 'ID']);
+    if (!student_id) return null;
+    const isFreeVal = rawRow.Is_Free ?? rawRow.isFree ?? rawRow.is_free;
+    const is_free = isFreeVal === true || String(isFreeVal || '').toLowerCase() === 'true' || String(isFreeVal || '').toLowerCase() === 'yes';
+    return {
+      school_id: schoolId,
+      record_key: student_id.toLowerCase().trim(),
+      student_id,
+      is_free,
+      monthly_discount: pickSupabaseNumber(rawRow, ['Monthly_Discount', 'monthlyDiscount', 'monthly_discount', 'Discount']),
+      reason: pickSupabaseString(rawRow, ['Reason', 'reason', 'Remark']),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'classes') {
+    const class_name = pickSupabaseString(rawRow, ['Class', 'Class_Name', 'class_name', 'Name', 'name']);
+    if (!class_name) return null;
+    const section = pickSupabaseString(rawRow, ['Section', 'section']);
+    const record_key = `${class_name}${section ? '_' + section : ''}`.toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      class_name,
+      section,
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'staff_attendance') {
+    const user_id = pickSupabaseString(rawRow, ['User_ID', 'user_id', 'Staff_ID', 'staff_id', 'ID']);
+    const staff_name = pickSupabaseString(rawRow, ['Staff_Name', 'Name', 'staff_name', 'name']);
+    const record_date = pickSupabaseString(rawRow, ['Date', 'date', 'Record_Date']);
+    if (!user_id && !staff_name) return null;
+    const explicitId = pickSupabaseString(rawRow, ['Attendance_ID', 'Record_ID', 'record_id']);
+    const record_key = (explicitId || `sa_${user_id || staff_name}_${record_date || index}`).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      user_id,
+      staff_name,
+      record_date,
+      status: pickSupabaseString(rawRow, ['Status', 'status', 'Attendance']) || 'Present',
+      check_in: pickSupabaseString(rawRow, ['Check_In', 'In_Time', 'check_in', 'Time']),
+      check_out: pickSupabaseString(rawRow, ['Check_Out', 'Out_Time', 'check_out']),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'homework') {
+    const homework_id = pickSupabaseString(rawRow, ['Homework_ID', 'homework_id', 'ID', 'id']);
+    const hw_date = pickSupabaseString(rawRow, ['Date', 'date']);
+    const class_name = pickSupabaseString(rawRow, ['Class', 'Class_Name', 'class_name', 'class']);
+    const subject = pickSupabaseString(rawRow, ['Subject', 'subject']);
+    if (!homework_id && !class_name && !subject) return null;
+    const record_key = (homework_id || `hw_${class_name}_${subject}_${hw_date}_${index}`).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      homework_id,
+      hw_date,
+      class_name,
+      subject,
+      teacher: pickSupabaseString(rawRow, ['Teacher', 'Teacher_Name', 'teacher']),
+      detail: pickSupabaseString(rawRow, ['Homework_Detail', 'Detail', 'detail', 'Description', 'Homework']).slice(0, 4000),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'homework_tracker') {
+    const record_id = pickSupabaseString(rawRow, ['Record_ID', 'record_id', 'ID', 'id']);
+    const student_id = pickSupabaseString(rawRow, ['Student_ID', 'student_id']);
+    const hw_date = pickSupabaseString(rawRow, ['Date', 'date']);
+    if (!record_id && !student_id) return null;
+    const record_key = (record_id || `trk_${student_id}_${hw_date || index}`).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      student_id,
+      hw_date,
+      class_name: pickSupabaseString(rawRow, ['Class', 'class', 'Class_Name']),
+      subject: pickSupabaseString(rawRow, ['Subject', 'subject']) || 'General',
+      status: pickSupabaseString(rawRow, ['Status', 'status']) || 'Pending',
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'notices') {
+    const notice_id = pickSupabaseString(rawRow, ['Notice_ID', 'notice_id', 'ID', 'id']);
+    const title = pickSupabaseString(rawRow, ['Title', 'title', 'Subject', 'Heading']);
+    const notice_date = pickSupabaseString(rawRow, ['Date', 'date']);
+    if (!notice_id && !title && !pickSupabaseString(rawRow, ['Message', 'message', 'Content'])) return null;
+    const record_key = (notice_id || `ntc_${notice_date}_${title.slice(0, 24)}_${index}`).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      notice_id,
+      notice_date,
+      title,
+      target_audience: pickSupabaseString(rawRow, ['Target', 'Target_Audience', 'Audience', 'Class', 'Role']) || 'All',
+      message: pickSupabaseString(rawRow, ['Message', 'message', 'Detail', 'Content', 'Body']).slice(0, 4000),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'exam_datesheet') {
+    const exam_name = pickSupabaseString(rawRow, ['Exam_Name', 'Exam', 'exam_name']);
+    const class_name = pickSupabaseString(rawRow, ['Class', 'Class_Name', 'class_name']);
+    const subject = pickSupabaseString(rawRow, ['Subject', 'subject']);
+    const exam_date = pickSupabaseString(rawRow, ['Date', 'Exam_Date', 'exam_date']);
+    if (!exam_name && !class_name && !subject) return null;
+    const explicitId = pickSupabaseString(rawRow, ['ID', 'id', 'Row_ID']);
+    const record_key = (explicitId || `ex_${exam_name}_${class_name}_${subject}_${exam_date || index}`).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      exam_name,
+      class_name,
+      subject,
+      exam_date,
+      exam_time: pickSupabaseString(rawRow, ['Time', 'Exam_Time', 'exam_time', 'Shift']),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'bus_tracking') {
+    const bus_id = pickSupabaseString(rawRow, ['Bus_ID', 'bus_id', 'Vehicle_No', 'ID', 'id']);
+    if (!bus_id) return null;
+    return {
+      school_id: schoolId,
+      record_key: bus_id.toLowerCase().trim(),
+      bus_id,
+      driver_name: pickSupabaseString(rawRow, ['Driver_Name', 'driver_name', 'Driver']),
+      current_location: pickSupabaseString(rawRow, ['Current_Location', 'current_location', 'Location', 'LatLng']),
+      last_updated: pickSupabaseString(rawRow, ['Last_Updated', 'last_updated', 'Updated_At', 'Timestamp']),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  if (table === 'route_stops') {
+    const stop_name = pickSupabaseString(rawRow, ['Stop_Name', 'Stoppage', 'stop_name', 'Name', 'name']);
+    const bus_id = pickSupabaseString(rawRow, ['Bus_ID', 'bus_id', 'Route', 'route']);
+    const stop_id = pickSupabaseString(rawRow, ['Stop_ID', 'stop_id', 'ID', 'id']);
+    if (!stop_name && !stop_id) return null;
+    const record_key = (stop_id || `stp_${bus_id}_${stop_name}_${index}`).toLowerCase().trim();
+    return {
+      school_id: schoolId,
+      record_key,
+      bus_id,
+      stop_name,
+      stop_order: pickSupabaseNumber(rawRow, ['Order', 'Stop_Order', 'stop_order', 'Seq', 'S_No']),
+      latitude: pickSupabaseNullableNumber(rawRow, ['Lat', 'Latitude', 'latitude', 'lat']),
+      longitude: pickSupabaseNullableNumber(rawRow, ['Lng', 'Lon', 'Longitude', 'longitude', 'lng']),
+      raw_data,
+      synced_at,
+    };
+  }
+
+  // social_links
+  const platform = pickSupabaseString(rawRow, ['Platform', 'platform', 'Type', 'Name', 'Title']);
+  const url = pickSupabaseString(rawRow, ['URL', 'Url', 'url', 'Link', 'link']);
+  if (!platform && !url) return null;
+  const record_key = (pickSupabaseString(rawRow, ['ID', 'id']) || `soc_${platform}_${index}`).toLowerCase().trim();
   return {
     school_id: schoolId,
     record_key,
-    log_date,
-    log_time: pickSupabaseString(rawRow, ['time', 'Time']),
-    alert_type: pickSupabaseString(rawRow, ['alertType', 'Alert_Type', 'type']),
-    recipient_type: pickSupabaseString(rawRow, ['recipientType', 'Recipient_Type']),
-    recipient_id,
-    recipient_name: pickSupabaseString(rawRow, ['recipientName', 'Recipient_Name']),
-    class_or_role: pickSupabaseString(rawRow, ['classOrRole', 'Class_Or_Role', 'Class']),
-    mobile,
-    amount: pickSupabaseNumber(rawRow, ['amount', 'Amount']),
-    summary: pickSupabaseString(rawRow, ['summary', 'Summary']).slice(0, 1000),
-    sent_by: pickSupabaseString(rawRow, ['sentBy', 'Sent_By']) || 'Manager',
+    platform,
+    url,
+    label: pickSupabaseString(rawRow, ['Label', 'label', 'Title', 'Name']) || platform,
     raw_data,
     synced_at,
   };
@@ -389,9 +782,31 @@ interface TableHealthStatus {
   key: Phase1TableKey;
   label: string;
   sheetTabHint: string;
+  phase: 1 | 2;
   exists: boolean;
   rowCount: number;
   error?: string;
+}
+
+// Dual-write runtime control & lightweight observability (Admin-only)
+let supabaseDualWriteOverride: boolean | null = null;
+const supabaseDualWriteStats = {
+  lastSyncAt: '' as string,
+  lastAction: '' as string,
+  lastTable: '' as string,
+  lastStatus: '' as '' | 'ok' | 'error' | 'skipped',
+  successCount: 0,
+  errorCount: 0,
+  lastError: '' as string,
+};
+const busDualWriteLastTs = new Map<string, number>();
+
+function isSupabaseDualWriteEnabled(): boolean {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured) return false;
+  if (supabaseDualWriteOverride !== null) return supabaseDualWriteOverride;
+  if (String(process.env.SUPABASE_DUAL_WRITE || '').toLowerCase() === 'false') return false;
+  return true;
 }
 
 async function testSupabaseConnection(): Promise<{
@@ -399,6 +814,8 @@ async function testSupabaseConnection(): Promise<{
   ok: boolean;
   host: string;
   schoolId: string;
+  dualWriteEnabled: boolean;
+  dualWriteStats: typeof supabaseDualWriteStats;
   tables: TableHealthStatus[];
   error?: string;
 }> {
@@ -409,7 +826,9 @@ async function testSupabaseConnection(): Promise<{
       ok: false,
       host: '',
       schoolId: cfg.schoolId,
-      tables: PHASE1_TABLES.map((t) => ({
+      dualWriteEnabled: false,
+      dualWriteStats: { ...supabaseDualWriteStats },
+      tables: ALL_SUPABASE_TABLES.map((t) => ({
         ...t,
         exists: false,
         rowCount: 0,
@@ -421,68 +840,73 @@ async function testSupabaseConnection(): Promise<{
   const tables: TableHealthStatus[] = [];
   let anyNetworkError = '';
 
-  for (const meta of PHASE1_TABLES) {
-    if (!PHASE1_TABLE_SET.has(meta.key)) continue;
-    try {
-      const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(meta.key)}?select=record_key&school_id=eq.${encodeURIComponent(cfg.schoolId)}`;
-      const res = await fetch(endpoint, {
-        method: 'HEAD',
-        headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
-          Prefer: 'count=exact',
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
+  const checks = await Promise.all(
+    ALL_SUPABASE_TABLES.filter((m) => PHASE1_TABLE_SET.has(m.key)).map(async (meta): Promise<TableHealthStatus> => {
+      try {
+        const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(meta.key)}?select=record_key&school_id=eq.${encodeURIComponent(cfg.schoolId)}`;
+        const res = await fetch(endpoint, {
+          method: 'HEAD',
+          headers: buildSupabaseHeaders(cfg.serviceRoleKey, {
+            Prefer: 'count=exact',
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
 
-      if (res.ok || res.status === 206) {
-        const contentRange = String(res.headers.get('content-range') || '');
-        const match = contentRange.match(/\/(\d+)$/);
-        tables.push({
-          ...meta,
-          exists: true,
-          rowCount: match ? Number(match[1]) : 0,
-        });
-      } else if (res.status === 404) {
-        tables.push({
-          ...meta,
-          exists: false,
-          rowCount: 0,
-          error: 'टेबल अभी नहीं बनी (SQL Schema चलाएँ)',
-        });
-      } else if (res.status === 401 || res.status === 403) {
-        const msg = 'SUPABASE_SERVICE_ROLE_KEY गलत है या अनुमति नहीं है';
-        anyNetworkError = msg;
-        tables.push({
-          ...meta,
-          exists: false,
-          rowCount: 0,
-          error: msg,
-        });
-      } else {
-        tables.push({
+        if (res.ok || res.status === 206) {
+          const contentRange = String(res.headers.get('content-range') || '');
+          const match = contentRange.match(/\/(\d+)$/);
+          return {
+            ...meta,
+            exists: true,
+            rowCount: match ? Number(match[1]) : 0,
+          };
+        }
+        if (res.status === 404) {
+          return {
+            ...meta,
+            exists: false,
+            rowCount: 0,
+            error: 'टेबल अभी नहीं बनी (SQL Schema चलाएँ)',
+          };
+        }
+        if (res.status === 401 || res.status === 403) {
+          const msg = 'SUPABASE_SERVICE_ROLE_KEY गलत है या अनुमति नहीं है';
+          anyNetworkError = msg;
+          return {
+            ...meta,
+            exists: false,
+            rowCount: 0,
+            error: msg,
+          };
+        }
+        return {
           ...meta,
           exists: false,
           rowCount: 0,
           error: `HTTP ${res.status}`,
-        });
+        };
+      } catch (err: any) {
+        const msg = err?.message || 'नेटवर्क त्रुटि';
+        anyNetworkError = msg;
+        return {
+          ...meta,
+          exists: false,
+          rowCount: 0,
+          error: msg,
+        };
       }
-    } catch (err: any) {
-      const msg = err?.message || 'नेटवर्क त्रुटि';
-      anyNetworkError = msg;
-      tables.push({
-        ...meta,
-        exists: false,
-        rowCount: 0,
-        error: msg,
-      });
-    }
-  }
+    })
+  );
+  tables.push(...checks);
 
-  const allExist = tables.length === PHASE1_TABLES.length && tables.every((t) => t.exists);
+  const allExist = tables.length === ALL_SUPABASE_TABLES.length && tables.every((t) => t.exists);
   return {
     configured: true,
     ok: allExist && !anyNetworkError,
     host: cfg.host,
     schoolId: cfg.schoolId,
+    dualWriteEnabled: isSupabaseDualWriteEnabled(),
+    dualWriteStats: { ...supabaseDualWriteStats },
     tables,
     error: anyNetworkError || (!allExist ? 'कुछ टेबल्स अभी Supabase में बननी बाकी हैं — नीचे दिया SQL स्क्रिप्ट चलाएँ।' : undefined),
   };
@@ -500,9 +924,10 @@ interface TableImportResult {
 
 async function upsertPhase1TableRows(
   table: Phase1TableKey,
-  rawRows: Record<string, any>[]
+  rawRows: Record<string, any>[],
+  timeoutMs = 20000
 ): Promise<TableImportResult> {
-  const meta = PHASE1_TABLES.find((t) => t.key === table)!;
+  const meta = ALL_SUPABASE_TABLES.find((t) => t.key === table)!;
   const cfg = getSupabaseConfig();
   if (!cfg.configured) {
     return {
@@ -553,7 +978,7 @@ async function upsertPhase1TableRows(
           Prefer: 'resolution=merge-duplicates,return=minimal',
         }),
         body: JSON.stringify(batch),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
@@ -597,6 +1022,42 @@ async function upsertPhase1TableRows(
     ok: true,
   };
 }
+
+async function deleteSupabaseRowByKey(table: Phase1TableKey, recordKey: string): Promise<{ ok: boolean; error?: string }> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured || !PHASE1_TABLE_SET.has(table)) return { ok: false, error: 'Not configured' };
+  const cleanKey = String(recordKey || '').toLowerCase().trim();
+  if (!cleanKey) return { ok: false, error: 'Empty key' };
+  try {
+    const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(table)}?school_id=eq.${encodeURIComponent(cfg.schoolId)}&record_key=eq.${encodeURIComponent(cleanKey)}`;
+    const res = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, { Prefer: 'return=minimal' }),
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Delete failed' };
+  }
+}
+
+function recordDualWriteOutcome(action: string, table: string, ok: boolean, error?: string) {
+  supabaseDualWriteStats.lastSyncAt = new Date().toISOString();
+  supabaseDualWriteStats.lastAction = action;
+  supabaseDualWriteStats.lastTable = table;
+  supabaseDualWriteStats.lastStatus = ok ? 'ok' : 'error';
+  if (ok) {
+    supabaseDualWriteStats.successCount += 1;
+    supabaseDualWriteStats.lastError = '';
+  } else {
+    supabaseDualWriteStats.errorCount += 1;
+    supabaseDualWriteStats.lastError = String(error || 'Sync failed').slice(0, 180);
+  }
+}
+
 
 
 let cachedWebPush: any = null;
@@ -5112,6 +5573,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         appsScriptUrl: targetUrl,
       });
 
+      await triggerSupabaseDualWrite('saveUser', nextRecord, targetUrl).catch(() => {});
+
       return res.json({
         success: true,
         sheetSynced: gasRes.ok,
@@ -5185,6 +5648,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         username,
         appsScriptUrl: targetUrl,
       });
+
+      await triggerSupabaseDualWrite('deleteUser', { user_id: userId, username }, targetUrl).catch(() => {});
 
       return res.json({
         success: true,
@@ -6212,6 +6677,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         else if (actLower.includes('notice')) invalidateServerSheetCache('notices');
         else if (actLower.includes('routestop')) invalidateServerSheetCache('route_stops');
         else if (actLower.includes('user') || actLower.includes('teacher')) invalidateServerSheetCache('users_safe');
+        // Phase 2 Dual-Write Auto-Sync (non-fatal, scoped by school_id, never blocks Google Sheets success)
+        await triggerSupabaseDualWrite(String(payload?.action || ''), payload, targetUrl, parsedJson).catch(() => {});
       }
 
       // Broadcast real-time update to all connected clients
@@ -6877,6 +7344,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         log: entry,
         appsScriptUrl: targetUrl,
       });
+
+      await triggerSupabaseDualWrite('logWhatsappAlert', entry, targetUrl).catch(() => {});
 
       return res.json({
         success: true,
@@ -13043,7 +13512,37 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
   app.get('/api/supabase/schema-sql', (req, res) => {
     if (!requireSupabaseAdmin(req, res)) return;
-    return res.json({ success: true, sql: PHASE1_SCHEMA_SQL });
+    const scope = String(req.query?.scope || 'phase2').toLowerCase();
+    const sql =
+      scope === 'full'
+        ? FULL_SUPABASE_SCHEMA_SQL
+        : scope === 'phase1'
+        ? PHASE1_SCHEMA_SQL
+        : PHASE2_SCHEMA_SQL;
+    return res.json({
+      success: true,
+      scope,
+      sql,
+      phase1Sql: PHASE1_SCHEMA_SQL,
+      phase2Sql: PHASE2_SCHEMA_SQL,
+      fullSql: FULL_SUPABASE_SCHEMA_SQL,
+    });
+  });
+
+  app.post('/api/supabase/dual-write', (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    if (!requireSupabaseAdmin(req, res)) return;
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ success: false, error: 'enabled (true/false) आवश्यक है' });
+    }
+    supabaseDualWriteOverride = Boolean(req.body.enabled);
+    return res.json({
+      success: true,
+      dualWriteEnabled: isSupabaseDualWriteEnabled(),
+      dualWriteStats: { ...supabaseDualWriteStats },
+    });
   });
 
   app.post('/api/supabase/test', async (req, res) => {
@@ -13059,7 +13558,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     }
   });
 
-  const loadPhase1SourceRows = async (tableKey: Phase1TableKey, targetUrl: string): Promise<Record<string, any>[]> => {
+  async function loadPhase1SourceRows(tableKey: Phase1TableKey, targetUrl: string): Promise<Record<string, any>[]> {
     const now = Date.now();
     if (tableKey === 'students') {
       const d = await fetchSheetDatasetServer('students', true, targetUrl);
@@ -13092,31 +13591,205 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       }
       return mergeCustomUsersWithBase(rawUsers, true);
     }
-    // whatsapp_alert_logs
+    if (tableKey === 'whatsapp_alert_logs') {
+      try {
+        const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getWhatsappLogs&_t=${now}`), {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(10000),
+        });
+        const txt = await sRes.text();
+        if (sRes.ok && txt && !txt.trim().startsWith('<')) {
+          const parsed = JSON.parse(txt);
+          if (Array.isArray(parsed?.logs)) {
+            const byId = new Map<string, any>();
+            for (const row of parsed.logs) {
+              if (row?.id) byId.set(String(row.id), row);
+            }
+            for (const row of whatsappLogsStore) {
+              if (row?.id && !byId.has(String(row.id))) byId.set(String(row.id), row);
+            }
+            return Array.from(byId.values());
+          }
+        }
+      } catch {}
+      return [...whatsappLogsStore];
+    }
+
+    // Phase 2 tables map directly to SHEET_KEY_CONFIG keys
+    const sheetDatasetKey = tableKey as string;
+    const d = await fetchSheetDatasetServer(sheetDatasetKey, true, targetUrl);
+    return Array.isArray(d?.rows) ? d.rows : [];
+  }
+
+  async function triggerSupabaseDualWrite(
+    actionRaw: string,
+    payload: any,
+    targetUrl: string,
+    gasParsed?: any
+  ): Promise<void> {
+    if (!isSupabaseDualWriteEnabled()) return;
+    const action = String(actionRaw || '').trim();
+    if (!action) return;
+    const actLower = action.toLowerCase();
+
     try {
-      const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getWhatsappLogs&_t=${now}`), {
-        redirect: 'follow',
-        signal: AbortSignal.timeout(10000),
-      });
-      const txt = await sRes.text();
-      if (sRes.ok && txt && !txt.trim().startsWith('<')) {
-        const parsed = JSON.parse(txt);
-        if (Array.isArray(parsed?.logs)) {
-          const byId = new Map<string, any>();
-          for (const row of parsed.logs) {
-            if (row?.id) byId.set(String(row.id), row);
+      // 1. Direct fast deletes (scoped by school_id + record_key)
+      if (actLower === 'deletestudent') {
+        const sid = String(payload?.student_id || payload?.studentId || payload?.Student_ID || '').trim();
+        if (sid) {
+          const r = await deleteSupabaseRowByKey('students', sid);
+          recordDualWriteOutcome(action, 'students', r.ok, r.error);
+        }
+        return;
+      }
+      if (actLower === 'deletefee') {
+        const rno = String(payload?.receipt_no || payload?.original_receipt_no || payload?.Receipt_No || '').trim();
+        if (rno) {
+          const r = await deleteSupabaseRowByKey('fee_collection', rno);
+          recordDualWriteOutcome(action, 'fee_collection', r.ok, r.error);
+        }
+        // Refresh student balance after receipt deletion
+        const sRows = await loadPhase1SourceRows('students', targetUrl).catch(() => []);
+        if (sRows.length > 0) await upsertPhase1TableRows('students', sRows, 5000);
+        return;
+      }
+      if (actLower === 'deleteuser') {
+        const key = String(payload?.user_id || payload?.userId || payload?.username || '').trim();
+        if (key) {
+          const r = await deleteSupabaseRowByKey('app_users', key);
+          recordDualWriteOutcome(action, 'app_users', r.ok, r.error);
+        }
+        return;
+      }
+      if (actLower === 'deletehomework') {
+        const hid = String(payload?.homework_id || payload?.Homework_ID || payload?.composite_key || '').trim();
+        if (hid) {
+          const r = await deleteSupabaseRowByKey('homework', hid);
+          recordDualWriteOutcome(action, 'homework', r.ok, r.error);
+        }
+        return;
+      }
+      if (actLower === 'deletenotice') {
+        const nid = String(payload?.notice_id || payload?.Notice_ID || payload?.id || '').trim();
+        if (nid) {
+          const r = await deleteSupabaseRowByKey('notices', nid);
+          recordDualWriteOutcome(action, 'notices', r.ok, r.error);
+        }
+        return;
+      }
+
+      // 2. Direct fast single/batch upserts (no extra Sheet roundtrip!)
+      if (actLower === 'logwhatsappalert') {
+        const r = await upsertPhase1TableRows('whatsapp_alert_logs', [payload?.log || payload], 4500);
+        recordDualWriteOutcome(action, 'whatsapp_alert_logs', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'saveuser') {
+        const r = await upsertPhase1TableRows('app_users', [payload?.user || payload], 4500);
+        recordDualWriteOutcome(action, 'app_users', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'addbehavior') {
+        const r = await upsertPhase1TableRows('behavior_records', [payload], 4500);
+        recordDualWriteOutcome(action, 'behavior_records', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'batchaddbehavior') {
+        const list = Array.isArray(payload?.records)
+          ? payload.records
+          : Array.isArray(payload?.behavior)
+          ? payload.behavior
+          : [];
+        if (list.length > 0) {
+          const r = await upsertPhase1TableRows('behavior_records', list, 6000);
+          recordDualWriteOutcome(action, 'behavior_records', r.ok, r.error);
+        }
+        return;
+      }
+      if (actLower === 'addhomework' || actLower === 'edithomework') {
+        const r = await upsertPhase1TableRows('homework', [payload], 4500);
+        recordDualWriteOutcome(action, 'homework', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'updatehomeworktracker') {
+        const r = await upsertPhase1TableRows('homework_tracker', [payload], 4500);
+        recordDualWriteOutcome(action, 'homework_tracker', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'bulkupdatehomeworktracker' && Array.isArray(payload?.student_ids)) {
+        const cleanDate = payload.date || getLocalDateIST();
+        const rows = payload.student_ids.map((sId: any) => ({
+          record_id: `TRK-${sId}-${cleanDate}`,
+          student_id: sId,
+          date: cleanDate,
+          class: payload.class || '',
+          subject: payload.subject || 'General',
+          status: payload.status || 'Completed',
+        }));
+        const r = await upsertPhase1TableRows('homework_tracker', rows, 6000);
+        recordDualWriteOutcome(action, 'homework_tracker', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'recordstaffattendance' || actLower === 'addstaffattendance') {
+        const r = await upsertPhase1TableRows('staff_attendance', [payload], 4500);
+        recordDualWriteOutcome(action, 'staff_attendance', r.ok, r.error);
+        return;
+      }
+      if (actLower === 'updatebustracking') {
+        const busKey = String(payload?.bus_id || payload?.busId || 'BUS-1').toLowerCase().trim();
+        const now = Date.now();
+        const prev = busDualWriteLastTs.get(busKey) || 0;
+        // Throttle live GPS pings to max 1 Supabase write per 20 seconds per bus
+        if (now - prev < 20000) return;
+        busDualWriteLastTs.set(busKey, now);
+        const r = await upsertPhase1TableRows('bus_tracking', [payload], 4000);
+        recordDualWriteOutcome(action, 'bus_tracking', r.ok, r.error);
+        return;
+      }
+
+      // 3. Authoritative Sheet-refresh syncs (keeps calculated fields, photo URLs & balances 100% matched)
+      const refreshTables: Phase1TableKey[] = [];
+      if (actLower === 'addstudent' || actLower === 'editstudent' || actLower === 'updatestudent') {
+        refreshTables.push('students');
+      } else if (actLower === 'addfee' || actLower === 'editfee' || actLower === 'reversefeereceipt') {
+        refreshTables.push('fee_collection', 'students');
+      } else if (actLower === 'savefeewaiver' || actLower === 'savefeewaiversbatch') {
+        refreshTables.push('fee_waivers');
+      } else if (actLower === 'savefeemaster' || actLower === 'updatefeemaster') {
+        refreshTables.push('fee_master');
+      } else if (actLower === 'addnotice' || actLower === 'editnotice' || actLower === 'savenotice') {
+        refreshTables.push('notices');
+      } else if (actLower === 'saveroutestops') {
+        refreshTables.push('route_stops');
+      } else if (actLower === 'assignteacherclass' || actLower === 'updateuserclass') {
+        refreshTables.push('app_users');
+      } else if (actLower === 'saveclasses') {
+        refreshTables.push('classes');
+      } else if (actLower === 'saveexamdatesheet') {
+        refreshTables.push('exam_datesheet');
+      } else if (actLower === 'savesociallinks') {
+        refreshTables.push('social_links');
+      }
+
+      if (refreshTables.length > 0) {
+        // Also use returned student_id if Sheet created a new one
+        if (actLower === 'addstudent' && gasParsed?.student_id && !payload?.student_id) {
+          payload.student_id = gasParsed.student_id;
+        }
+        for (const tbl of refreshTables) {
+          const rows = await loadPhase1SourceRows(tbl, targetUrl);
+          if (rows.length > 0) {
+            const r = await upsertPhase1TableRows(tbl, rows, 6000);
+            recordDualWriteOutcome(action, tbl, r.ok, r.error);
           }
-          for (const row of whatsappLogsStore) {
-            if (row?.id && !byId.has(String(row.id))) byId.set(String(row.id), row);
-          }
-          return Array.from(byId.values());
         }
       }
-    } catch {}
-    return [...whatsappLogsStore];
-  };
+    } catch (err: any) {
+      recordDualWriteOutcome(action, 'dual-write', false, err?.message || 'Sync error');
+    }
+  }
 
-  app.post('/api/supabase/import-phase1', async (req, res) => {
+  const handleSupabaseImportRequest = async (req: express.Request, res: express.Response) => {
     if (!verifyMutationOriginOrHeader(req)) {
       return res.status(403).json({ success: false, error: 'Forbidden origin' });
     }
@@ -13125,6 +13798,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     try {
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const requestedSingle = typeof req.body?.table === 'string' ? req.body.table.trim() : '';
+      const requestedPhase = String(req.body?.phase || '').trim();
       let tablesToRun: Phase1TableKey[] = [];
 
       if (requestedSingle) {
@@ -13132,6 +13806,10 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
           return res.status(400).json({ success: false, error: 'अमान्य टेबल नाम' });
         }
         tablesToRun = [requestedSingle as Phase1TableKey];
+      } else if (requestedPhase === '2') {
+        tablesToRun = PHASE2_TABLES.map((t) => t.key);
+      } else if (requestedPhase === 'all' || req.body?.tables === 'all_phases') {
+        tablesToRun = ALL_SUPABASE_TABLES.map((t) => t.key);
       } else {
         tablesToRun = PHASE1_TABLES.map((t) => t.key);
       }
@@ -13150,10 +13828,13 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     } catch (err: any) {
       return res.status(500).json({
         success: false,
-        error: err?.message || 'Supabase Phase 1 import failed',
+        error: err?.message || 'Supabase import failed',
       });
     }
-  });
+  };
+
+  app.post('/api/supabase/import-phase1', handleSupabaseImportRequest);
+  app.post('/api/supabase/import', handleSupabaseImportRequest);
 
   // Vite middleware for development vs static build for production
   if (serveStatic) {
