@@ -6,6 +6,7 @@ import {
   evaluateStaffTimeStatus,
   formatMinutesToHuman,
 } from '../utils/staffAttendanceMetrics';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface SchoolShiftSettingsModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
   onClose,
   onSettingsSaved,
 }) => {
+  const { isEn } = useLanguage();
   const [settings, setSettings] = useState<SchoolShiftSettings>(() => getSchoolShiftSettings());
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
@@ -78,7 +80,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
         onClose();
       }, 1200);
     } catch {
-      alert('टाइमिंग सेटिंग्स सेव करने में त्रुटि आई।');
+      alert(isEn ? 'Failed to save timing settings.' : 'टाइमिंग सेटिंग्स सेव करने में त्रुटि आई।');
     } finally {
       setIsSaving(false);
     }
@@ -95,13 +97,15 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
             </div>
             <div>
               <h3 className="font-black text-lg sm:text-xl text-amber-300 flex items-center gap-2">
-                <span>स्कूल टाइमिंग व लेट/ओवरटाइम सेटिंग्स</span>
+                <span>{isEn ? 'School Timings & Overtime Settings' : 'स्कूल टाइमिंग व ओवरटाइम सेटिंग्स'}</span>
                 <span className="text-[10px] uppercase font-black px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40">
-                  मैनेजर नियंत्रण
+                  {isEn ? 'Manager Control' : 'मैनेजर नियंत्रण'}
                 </span>
               </h3>
               <p className="text-xs text-slate-300 mt-0.5">
-                स्कूल खुलने, बंद होने का समय, ग्रेस पीरियड और अतिरिक्त कार्य गणना नियम सेट करें
+                {isEn
+                  ? 'Set school opening/closing times, grace period, and overtime calculation rules'
+                  : 'स्कूल खुलने, बंद होने का समय, ग्रेस पीरियड और अतिरिक्त कार्य गणना नियम सेट करें'}
               </p>
             </div>
           </div>
@@ -120,7 +124,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
           <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl space-y-2">
             <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <i className="fa-solid fa-bolt text-amber-500"></i>
-              <span>त्वरित शिफ्ट प्रीसेट (1-क्लिक में मौसम अनुसार समय चुनें):</span>
+              <span>{isEn ? 'Quick Shift Presets (1-click seasonal timing):' : 'त्वरित शिफ्ट प्रीसेट (1-क्लिक में मौसम अनुसार समय चुनें):'}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
@@ -132,7 +136,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                     : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
-                <span>☀️ ग्रीष्मकालीन (07:30 - 01:30)</span>
+                <span>{isEn ? 'Summer (07:30 - 01:30)' : 'ग्रीष्मकालीन (07:30 - 01:30)'}</span>
               </button>
 
               <button
@@ -144,7 +148,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                     : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
-                <span>🏫 सामान्य (08:00 - 02:00)</span>
+                <span>{isEn ? 'Regular (08:00 - 02:00)' : 'सामान्य (08:00 - 02:00)'}</span>
               </button>
 
               <button
@@ -156,7 +160,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                     : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
-                <span>❄️ शीतकालीन (09:00 - 03:00)</span>
+                <span>{isEn ? 'Winter (09:00 - 03:00)' : 'शीतकालीन (09:00 - 03:00)'}</span>
               </button>
             </div>
           </div>
@@ -168,9 +172,9 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               <label className="font-black text-emerald-950 flex items-center justify-between text-xs sm:text-sm">
                 <span className="flex items-center gap-1.5">
                   <i className="fa-solid fa-door-open text-emerald-600"></i>
-                  <span>स्कूल खुलने / आने का समय:</span>
+                  <span>{isEn ? 'School Opening Time:' : 'स्कूल खुलने / आने का समय:'}</span>
                 </span>
-                <span className="text-[11px] font-mono text-emerald-700 font-bold">Opening</span>
+                <span className="text-[11px] font-mono text-emerald-700 font-bold">{isEn ? 'Opening' : 'खुलना'}</span>
               </label>
 
               <input
@@ -200,7 +204,9 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               </div>
 
               <p className="text-[11px] text-emerald-800 leading-tight">
-                इस समय या इससे पहले आने वाले स्टाफ को <strong>'समय पर / जल्दी आए'</strong> माना जाएगा।
+                {isEn
+                  ? <>Staff arriving at or before this time are marked <strong>On Time / Early</strong>.</>
+                  : <>इस समय या इससे पहले आने वाले स्टाफ को <strong>समय पर / जल्दी आए</strong> माना जाएगा।</>}
               </p>
             </div>
 
@@ -209,9 +215,9 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               <label className="font-black text-amber-950 flex items-center justify-between text-xs sm:text-sm">
                 <span className="flex items-center gap-1.5">
                   <i className="fa-solid fa-hourglass-half text-amber-600"></i>
-                  <span>ग्रेस छूट अवधि (Grace Minutes):</span>
+                  <span>{isEn ? 'Grace Period:' : 'ग्रेस छूट अवधि:'}</span>
                 </span>
-                <span className="text-[11px] font-mono text-amber-700 font-bold">{settings.graceMinutes} min</span>
+                <span className="text-[11px] font-mono text-amber-700 font-bold">{settings.graceMinutes} {isEn ? 'min' : 'मिनट'}</span>
               </label>
 
               <div className="flex items-center gap-2">
@@ -224,7 +230,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                   className="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white font-mono font-black text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-2xs"
                   required
                 />
-                <span className="text-xs font-bold text-slate-600 shrink-0">मिनट</span>
+                <span className="text-xs font-bold text-slate-600 shrink-0">{isEn ? 'min' : 'मिनट'}</span>
               </div>
 
               <div className="flex flex-wrap gap-1.5 pt-1">
@@ -239,13 +245,15 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                         : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100'
                     }`}
                   >
-                    {m} min
+                    {m} {isEn ? 'min' : 'मि.'}
                   </button>
                 ))}
               </div>
 
               <p className="text-[11px] text-amber-900 leading-tight">
-                स्कूल खुलने के बाद {settings.graceMinutes} मिनट तक की छूट रहेगी। इसके बाद चेक-इन पर <strong>'Late (देर से आए)'</strong> गिना जाएगा।
+                {isEn
+                  ? <>Allowance of {settings.graceMinutes} minutes after opening. Check-ins after this count as <strong>Late</strong>.</>
+                  : <>स्कूल खुलने के बाद {settings.graceMinutes} मिनट तक की छूट रहेगी। इसके बाद चेक-इन पर <strong>देर से आए</strong> गिना जाएगा।</>}
               </p>
             </div>
 
@@ -254,9 +262,9 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               <label className="font-black text-blue-950 flex items-center justify-between text-xs sm:text-sm">
                 <span className="flex items-center gap-1.5">
                   <i className="fa-solid fa-door-closed text-blue-600"></i>
-                  <span>स्कूल बंद होने / छुट्टी का समय:</span>
+                  <span>{isEn ? 'School Closing Time:' : 'स्कूल बंद होने / छुट्टी का समय:'}</span>
                 </span>
-                <span className="text-[11px] font-mono text-blue-700 font-bold">Closing</span>
+                <span className="text-[11px] font-mono text-blue-700 font-bold">{isEn ? 'Closing' : 'छुट्टी'}</span>
               </label>
 
               <input
@@ -286,7 +294,9 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               </div>
 
               <p className="text-[11px] text-blue-900 leading-tight">
-                इस समय से पहले चेक-आउट करने पर <strong>'समय से पहले प्रस्थान (Early Departure)'</strong> रिकॉर्ड होगा।
+                {isEn
+                  ? <>Checking out before this time is recorded as <strong>Early Departure</strong>.</>
+                  : <>इस समय से पहले चेक-आउट करने पर <strong>समय से पहले प्रस्थान</strong> रिकॉर्ड होगा।</>}
               </p>
             </div>
 
@@ -295,9 +305,9 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               <label className="font-black text-indigo-950 flex items-center justify-between text-xs sm:text-sm">
                 <span className="flex items-center gap-1.5">
                   <i className="fa-solid fa-bolt text-indigo-600"></i>
-                  <span>ओवरटाइम कट-ऑफ (Overtime Threshold):</span>
+                  <span>{isEn ? 'Overtime Threshold:' : 'ओवरटाइम सीमा:'}</span>
                 </span>
-                <span className="text-[11px] font-mono text-indigo-700 font-bold">{settings.overtimeThresholdMinutes} min</span>
+                <span className="text-[11px] font-mono text-indigo-700 font-bold">{settings.overtimeThresholdMinutes} {isEn ? 'min' : 'मिनट'}</span>
               </label>
 
               <div className="flex items-center gap-2">
@@ -312,7 +322,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                   className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-white font-mono font-black text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                   required
                 />
-                <span className="text-xs font-bold text-slate-600 shrink-0">मिनट</span>
+                <span className="text-xs font-bold text-slate-600 shrink-0">{isEn ? 'min' : 'मिनट'}</span>
               </div>
 
               <div className="flex flex-wrap gap-1.5 pt-1">
@@ -327,13 +337,15 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
                         : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-100'
                     }`}
                   >
-                    +{m} min
+                    +{m} {isEn ? 'min' : 'मि.'}
                   </button>
                 ))}
               </div>
 
               <p className="text-[11px] text-indigo-900 leading-tight">
-                छुट्टी के समय के {settings.overtimeThresholdMinutes} मिनट बाद तक रुकने पर <strong>'Add Extra ओवर-टाइम'</strong> जुड़ेगा।
+                {isEn
+                  ? <>Staying {settings.overtimeThresholdMinutes} minutes past closing counts as <strong>Overtime</strong>.</>
+                  : <>छुट्टी के समय के {settings.overtimeThresholdMinutes} मिनट बाद तक रुकने पर <strong>अतिरिक्त समय</strong> जुड़ेगा।</>}
               </p>
             </div>
           </div>
@@ -343,14 +355,14 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
             <div className="flex items-center justify-between">
               <div className="font-black text-amber-300 text-xs sm:text-sm flex items-center gap-1.5">
                 <i className="fa-solid fa-calculator text-base"></i>
-                <span>लाइव कैलकुलेशन टेस्ट (हाजिरी कैसे कैलकुलेट होगी?):</span>
+                <span>{isEn ? 'Live Calculation Test:' : 'लाइव गणना परीक्षण:'}</span>
               </div>
-              <span className="text-[10px] text-slate-300">तुरंत परिणाम देखें</span>
+              <span className="text-[10px] text-slate-300">{isEn ? 'Instant preview' : 'तुरंत परिणाम देखें'}</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] text-slate-300 block mb-1">परीक्षण चेक-इन समय:</label>
+                <label className="text-[11px] text-slate-300 block mb-1">{isEn ? 'Test Check-In Time:' : 'परीक्षण चेक-इन समय:'}</label>
                 <input
                   type="text"
                   value={testInTime}
@@ -361,7 +373,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-300 block mb-1">परीक्षण चेक-आउट समय:</label>
+                <label className="text-[11px] text-slate-300 block mb-1">{isEn ? 'Test Check-Out Time:' : 'परीक्षण चेक-आउट समय:'}</label>
                 <input
                   type="text"
                   value={testOutTime}
@@ -389,27 +401,41 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               </div>
 
               <div className="text-right text-xs">
-                <span className="text-slate-300">कुल कार्य अवधि: </span>
+                <span className="text-slate-300">{isEn ? 'Total Duration: ' : 'कुल कार्य अवधि: '}</span>
                 <span className="font-black text-amber-300 font-mono">
                   {simulatedEval.formattedDuration}
                 </span>
               </div>
             </div>
 
-            {/* Explanation Rules in Hindi */}
+            {/* Explanation Rules */}
             <div className="text-[11px] text-slate-300 space-y-1 bg-black/20 p-2.5 rounded-xl">
-              <div className="text-amber-200 font-bold">गणना का स्पष्ट नियम:</div>
-              <div>• <strong>जल्दी आए (Early):</strong> {settings.schoolOpeningTime} से पहले चेक-इन करने पर।</div>
-              <div>• <strong>समय पर (On Time):</strong> {settings.schoolOpeningTime} से {settings.graceMinutes} मिनट तक (ग्रेस पीरियड)।</div>
-              <div>• <strong>लेट (Late):</strong> ग्रेस कट-ऑफ के बाद चेक-इन होने पर लेट मिनट स्वतः दर्ज होंगे।</div>
-              <div>• <strong>समय से पहले निकले (Early Exit):</strong> {settings.schoolClosingTime} से पहले चेक-आउट करने पर।</div>
-              <div>• <strong>ओवर-टाइम (Overtime):</strong> {settings.schoolClosingTime} के {settings.overtimeThresholdMinutes} मिनट बाद तक रुकने पर 'Add Extra' अतिरिक्त कार्य गिना जाएगा।</div>
+              <div className="text-amber-200 font-bold">{isEn ? 'Calculation Rules:' : 'गणना का स्पष्ट नियम:'}</div>
+              {isEn ? (
+                <>
+                  <div>• <strong>Early:</strong> Check-in before {settings.schoolOpeningTime}.</div>
+                  <div>• <strong>On Time:</strong> Check-in up to {settings.graceMinutes} min after {settings.schoolOpeningTime}.</div>
+                  <div>• <strong>Late:</strong> Late minutes are logged after the grace cutoff.</div>
+                  <div>• <strong>Early Exit:</strong> Check-out before {settings.schoolClosingTime}.</div>
+                  <div>• <strong>Overtime:</strong> Staying {settings.overtimeThresholdMinutes} min past {settings.schoolClosingTime} counts as extra time.</div>
+                </>
+              ) : (
+                <>
+                  <div>• <strong>जल्दी आए:</strong> {settings.schoolOpeningTime} से पहले चेक-इन करने पर।</div>
+                  <div>• <strong>समय पर:</strong> {settings.schoolOpeningTime} से {settings.graceMinutes} मिनट तक।</div>
+                  <div>• <strong>लेट:</strong> ग्रेस कट-ऑफ के बाद चेक-इन होने पर लेट मिनट स्वतः दर्ज होंगे।</div>
+                  <div>• <strong>समय से पहले निकले:</strong> {settings.schoolClosingTime} से पहले चेक-आउट करने पर।</div>
+                  <div>• <strong>ओवरटाइम:</strong> {settings.schoolClosingTime} के {settings.overtimeThresholdMinutes} मिनट बाद तक रुकने पर अतिरिक्त कार्य गिना जाएगा।</div>
+                </>
+              )}
             </div>
           </div>
 
           {saveSuccess && (
             <div className="p-3 bg-emerald-100 border border-emerald-400 text-emerald-950 rounded-xl font-bold text-center text-xs animate-bounce">
-              ✓ स्कूल टाइमिंग व नियम सफलतापूर्वक सहेज लिए गए हैं! सभी स्टाफ रिकॉर्ड तुरंत अपडेट हो गए।
+              {isEn
+                ? 'School timings and rules saved successfully. All staff records are updated.'
+                : 'स्कूल टाइमिंग व नियम सफलतापूर्वक सहेज लिए गए हैं। सभी स्टाफ रिकॉर्ड तुरंत अपडेट हो गए।'}
             </div>
           )}
 
@@ -420,7 +446,7 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               onClick={onClose}
               className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100 cursor-pointer"
             >
-              रद्द करें
+              {isEn ? 'Cancel' : 'रद्द करें'}
             </button>
 
             <button
@@ -429,7 +455,11 @@ export const SchoolShiftSettingsModal: React.FC<SchoolShiftSettingsModalProps> =
               className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-md flex items-center gap-2 cursor-pointer transition-all transform active:scale-95"
             >
               <i className="fa-solid fa-floppy-disk text-base"></i>
-              <span>{isSaving ? 'सहेजा जा रहा है...' : 'स्कूल टाइमिंग सुरक्षित करें (Save Timings)'}</span>
+              <span>
+                {isSaving
+                  ? (isEn ? 'Saving...' : 'सहेजा जा रहा है...')
+                  : (isEn ? 'Save School Timings' : 'स्कूल टाइमिंग सुरक्षित करें')}
+              </span>
             </button>
           </div>
         </form>

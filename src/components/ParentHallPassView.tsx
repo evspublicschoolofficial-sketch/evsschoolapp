@@ -93,7 +93,7 @@ export const ParentHallPassView: React.FC<ParentHallPassViewProps> = ({
         </div>
         <div className="space-y-1">
           <h4 className="text-base font-black text-rose-950">
-            {bi('Hall Pass Temporarily Held (Fee Pending)', 'हॉल पास अस्थायी रूप से रोका गया है (Fee Pending)')}
+            {bi('Hall Pass Temporarily Held (Fee Pending)', 'हॉल पास अस्थायी रूप से रोका गया है')}
           </h4>
           <p className="text-xs text-rose-800 max-w-md mx-auto leading-relaxed">
             {bi(
@@ -128,10 +128,10 @@ export const ParentHallPassView: React.FC<ParentHallPassViewProps> = ({
         <div>
           <div className="font-bold text-emerald-900">
             {eligibility.status === 'WAIVED'
-              ? bi('Hall Pass Issued Under Fee Waiver ✓', 'फ़ीस माफी के अंतर्गत हॉल पास जारी (Fee Waived ✓)')
+              ? bi('Hall Pass Issued Under Fee Waiver ✓', 'फ़ीस माफी के अंतर्गत हॉल पास जारी ✓')
               : eligibility.status === 'OVERRIDE_ALLOWED'
-              ? bi('Provisional Pass Issued by Manager Approval ✓', 'विद्यालय प्रबंधक की विशेष अनुमति से जारी (Provisional Pass ✓)')
-              : bi('All Due Fees Cleared · Hall Pass Issued ✓', 'सभी देय फ़ीस जमा · हॉल पास जारी (Cleared ✓)')}
+              ? bi('Provisional Pass Issued by Manager Approval ✓', 'विद्यालय प्रबंधक की विशेष अनुमति से जारी ✓')
+              : bi('All Due Fees Cleared · Hall Pass Issued ✓', 'सभी देय फ़ीस जमा · हॉल पास जारी ✓')}
           </div>
           <div className="text-[11px] font-semibold text-emerald-700 tabular-nums mt-0.5">
             {examTitle} · {config.session}
@@ -148,7 +148,7 @@ export const ParentHallPassView: React.FC<ParentHallPassViewProps> = ({
           <span>
             {downloadingPdf
               ? bi('Generating PDF...', 'PDF बन रही है...')
-              : bi('Download PDF (Hall Pass + Datesheet)', 'PDF डाउनलोड करें (Hall Pass + Datesheet)')}
+              : bi('Download PDF (Hall Pass + Datesheet)', 'PDF डाउनलोड करें (हॉल पास + डेटशीट)')}
           </span>
         </button>
       </div>
@@ -156,7 +156,7 @@ export const ParentHallPassView: React.FC<ParentHallPassViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="space-y-1.5">
           <div className="text-center text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
-            {bi('Front · Hall Pass', 'आगे (Front · Hall Pass)')}
+            {bi('Front · Hall Pass', 'आगे · हॉल पास')}
           </div>
           <HallPassCard
             item={eligibility}
@@ -170,7 +170,7 @@ export const ParentHallPassView: React.FC<ParentHallPassViewProps> = ({
 
         <div className="space-y-1.5">
           <div className="text-center text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
-            {bi('Back · Exam Datesheet', 'पीछे (Back · Exam Datesheet)')}
+            {bi('Back · Exam Datesheet', 'पीछे · परीक्षा समय-सारणी')}
           </div>
           <HallPassDatesheetCard
             item={eligibility}

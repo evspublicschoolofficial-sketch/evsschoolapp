@@ -16,6 +16,7 @@ import {
   ReportTermScope,
 } from '../utils/teacherPerformanceReportHelper';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface TeacherPerformanceReportViewProps {
   teachers: SchoolUser[];
@@ -87,6 +88,7 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
   session = CURRENT_ACADEMIC_SESSION,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { isEn } = useLanguage();
   const schoolDisplayName = schoolCfg.schoolDisplayName || schoolCfg.schoolName;
   const getSchoolCfgBadge = () => (schoolCfg.schoolCode || 'SCH').slice(0, 4);
   const [termScope, setTermScope] = useState<ReportTermScope>('all');
@@ -648,7 +650,11 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
               <div className="no-print mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                 <span className="truncate max-w-full sm:max-w-[75%]" title={report.hiddenProfileSubjects.join(', ')}>
                   {report.hiddenProfileSubjects.length > 0
-                    ? `अन्य प्रोफ़ाइल विषय (इन कक्षाओं में लागू/मार्क्स नहीं): ${report.hiddenProfileSubjects.join(', ')}`
+                    ? isEn
+                      ? `Other profile subjects (no marks/not applicable in these classes): ${report.hiddenProfileSubjects.join(', ')}`
+                      : `अन्य प्रोफ़ाइल विषय (इन कक्षाओं में लागू/मार्क्स नहीं): ${report.hiddenProfileSubjects.join(', ')}`
+                    : isEn
+                    ? 'Showing all profile subjects'
                     : 'सभी प्रोफ़ाइल विषय दिखाए जा रहे हैं'}
                 </span>
                 <button
@@ -656,7 +662,13 @@ export const TeacherPerformanceReportView: React.FC<TeacherPerformanceReportView
                   onClick={() => setIncludeEmptyProfileSubjects((prev) => !prev)}
                   className="text-blue-800 hover:text-blue-950 font-bold underline cursor-pointer shrink-0"
                 >
-                  {includeEmptyProfileSubjects ? 'खाली (—) विषय छुपाएं' : 'सब दिखाएं'}
+                  {includeEmptyProfileSubjects
+                    ? isEn
+                      ? 'Hide empty (—) subjects'
+                      : 'खाली (—) विषय छुपाएं'
+                    : isEn
+                    ? 'Show all'
+                    : 'सब दिखाएं'}
                 </button>
               </div>
             )}

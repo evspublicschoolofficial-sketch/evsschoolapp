@@ -11,6 +11,7 @@ import {
   updateFeePromiseStatusOnServer,
 } from '../utils/feePromiseHelper';
 import { buildFeePromiseReminderMessage, openWhatsappAlert } from '../utils/whatsappReminders';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ManagerFeePromisesViewProps {
   promises: FeePromiseRecord[];
@@ -52,6 +53,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
   preselectedStudentId,
   preselectEpoch = 0,
 }) => {
+  const { isEn } = useLanguage();
   const todayYmd = getLocalDateYMD();
   const [filter, setFilter] = useState<PromiseFilter>('all');
   const [search, setSearch] = useState<string>('');
@@ -178,8 +180,12 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
       onPromisesUpdated(res.promises);
       showToast(
         res.sheetSynced
-          ? '🔄 Google Sheet (Fee_Promises) से ताज़ा वादे सिंक हो गए!'
-          : '✅ सर्वर से फीस वादे ताज़ा हो गए!'
+          ? (isEn
+              ? 'Latest fee promises synced from Google Sheet (Fee_Promises).'
+              : 'Google Sheet (Fee_Promises) से ताज़ा वादे सिंक हो गए!')
+          : (isEn
+              ? 'Fee promises refreshed from server.'
+              : 'सर्वर से फीस वादे ताज़ा हो गए!')
       );
     } finally {
       setSyncing(false);
@@ -203,7 +209,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
         totalDueAtPromise: due,
         promisedAmount: amt,
         promisedDate: addDate,
-        notes: addNotes.trim() || 'मैनेजर द्वारा फोन/कार्यालय वार्ता पर दर्ज',
+        notes: addNotes.trim() || (isEn ? 'Recorded by Manager via phone/office discussion' : 'मैनेजर द्वारा फोन/कार्यालय वार्ता पर दर्ज'),
         createdBy: `Manager (${managerName})`,
       });
       onPromisesUpdated(res.promises);
@@ -211,7 +217,11 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
       setAddStudentId('');
       setAddStudentSearch('');
       setAddNotes('');
-      showToast(`🤝 ${targetSt.Student_Name} का वादा (${formatPromiseDateDisplay(addDate)}) सेव हो गया!`);
+      showToast(
+        isEn
+          ? `Promise for ${targetSt.Student_Name} (${formatPromiseDateDisplay(addDate)}) saved.`
+          : `${targetSt.Student_Name} का वादा (${formatPromiseDateDisplay(addDate)}) सेव हो गया!`
+      );
     } finally {
       setSavingAdd(false);
     }
@@ -231,10 +241,18 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
           <div>
             <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
               <i className="fa-solid fa-handshake text-amber-600"></i>
-              <span>अभिभावकों के फीस जमा वादे (Fee Promises · 2-Way Sheet Sync)</span>
+              <span>
+                {isEn
+                  ? 'Parent Fee Payment Promises (2-Way Sheet Sync)'
+                  : 'अभिभावकों के फीस जमा वादे (2-तरफ़ा शीट सिंक)'}
+              </span>
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              जिन अभिभावकों ने बकाया जमा करने की तारीख तय की है — आज देय वादों पर 1-क्लिक में WhatsApp रिमाइंडर भेजें (टैब: <strong>Fee_Promises</strong>)
+              {isEn ? (
+                <>Parents who committed a date to pay dues — send 1-click WhatsApp reminders for promises due today (tab: <strong>Fee_Promises</strong>)</>
+              ) : (
+                <>जिन अभिभावकों ने बकाया जमा करने की तारीख तय की है — आज देय वादों पर 1-क्लिक में WhatsApp रिमाइंडर भेजें (टैब: <strong>Fee_Promises</strong>)</>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
@@ -244,7 +262,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
               className="px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-slate-800 text-amber-300 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <i className="fa-solid fa-plus"></i>
-              <span>+ नया वादा जोड़ें</span>
+              <span>{isEn ? 'Add Promise' : 'नया वादा जोड़ें'}</span>
             </button>
             <button
               type="button"
@@ -253,7 +271,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
               className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
             >
               <i className={`fa-solid ${syncing ? 'fa-spinner fa-spin' : 'fa-arrows-rotate'}`}></i>
-              <span>🔄 Sheet से सिंक</span>
+              <span>{isEn ? 'Sync from Sheet' : 'शीट से सिंक'}</span>
             </button>
           </div>
         </div>
@@ -261,19 +279,27 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
         {/* Summary Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
           <div className="bg-white rounded-xl border border-amber-300 p-3">
-            <div className="text-[10px] font-bold text-amber-700 uppercase">🔔 आज के वादे (Due Today)</div>
+            <div className="text-[10px] font-bold text-amber-700 uppercase">
+              {isEn ? 'Due Today' : 'आज के वादे'}
+            </div>
             <div className="text-xl font-black text-amber-900 mt-0.5">{counts.dueToday}</div>
           </div>
           <div className="bg-white rounded-xl border border-rose-300 p-3">
-            <div className="text-[10px] font-bold text-rose-700 uppercase">⚠️ तारीख बीती (Overdue)</div>
+            <div className="text-[10px] font-bold text-rose-700 uppercase">
+              {isEn ? 'Overdue' : 'तारीख बीती'}
+            </div>
             <div className="text-xl font-black text-rose-800 mt-0.5">{counts.overdue}</div>
           </div>
           <div className="bg-white rounded-xl border border-indigo-200 p-3">
-            <div className="text-[10px] font-bold text-indigo-700 uppercase">📅 आने वाले (Upcoming)</div>
+            <div className="text-[10px] font-bold text-indigo-700 uppercase">
+              {isEn ? 'Upcoming' : 'आने वाले'}
+            </div>
             <div className="text-xl font-black text-indigo-900 mt-0.5">{counts.upcoming}</div>
           </div>
           <div className="bg-white rounded-xl border border-emerald-200 p-3">
-            <div className="text-[10px] font-bold text-emerald-700 uppercase">💰 सक्रिय वादा राशि</div>
+            <div className="text-[10px] font-bold text-emerald-700 uppercase">
+              {isEn ? 'Active Promised Amount' : 'सक्रिय वादा राशि'}
+            </div>
             <div className="text-xl font-black text-emerald-800 mt-0.5">
               ₹{counts.activePromisedTotal.toLocaleString('en-IN')}
             </div>
@@ -289,24 +315,26 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="font-black text-slate-900">
-              🤝 मैनेजर द्वारा अभिभावक का फीस वादा दर्ज करें
+              {isEn ? 'Record Parent Fee Promise (Manager Entry)' : 'मैनेजर द्वारा अभिभावक का फीस वादा दर्ज करें'}
             </span>
             <button
               type="button"
               onClick={() => setShowAddForm(false)}
               className="text-slate-500 hover:text-slate-800 font-bold cursor-pointer"
             >
-              ✕ बंद करें
+              {isEn ? 'Close' : 'बंद करें'}
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div className="sm:col-span-2 space-y-1.5">
-              <label className="block font-bold text-slate-700">छात्र खोजें और चुनें *</label>
+              <label className="block font-bold text-slate-700">
+                {isEn ? 'Search & Select Student *' : 'छात्र खोजें और चुनें *'}
+              </label>
               <input
                 type="text"
                 value={addStudentSearch}
                 onChange={(e) => setAddStudentSearch(e.target.value)}
-                placeholder="नाम, पिता का नाम, मोबाइल या ID लिखकर छांटें..."
+                placeholder={isEn ? 'Filter by name, father name, mobile, or ID...' : 'नाम, पिता का नाम, मोबाइल या ID लिखकर छांटें...'}
                 className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:border-blue-900 focus:bg-white"
               />
               <select
@@ -320,20 +348,26 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold outline-none focus:border-blue-900"
               >
-                <option value="">-- छात्र चुनें ({selectableStudents.length}) --</option>
+                <option value="">
+                  {isEn ? `-- Select Student (${selectableStudents.length}) --` : `-- छात्र चुनें (${selectableStudents.length}) --`}
+                </option>
                 {selectableStudents.map((st) => {
                   const d = getStudentDue(st.Student_ID);
                   return (
                     <option key={st.Student_ID} value={st.Student_ID}>
-                      {st.Student_Name} ({getClassName(st.Class)} · पिता: {st.Father_Name || '—'}) —{' '}
-                      {d > 0 ? `बकाया ₹${d.toLocaleString('en-IN')}` : '₹0 बकाया'}
+                      {st.Student_Name} ({getClassName(st.Class)} · {isEn ? 'Father' : 'पिता'}: {st.Father_Name || '—'}) —{' '}
+                      {d > 0
+                        ? (isEn ? `Due ₹${d.toLocaleString('en-IN')}` : `बकाया ₹${d.toLocaleString('en-IN')}`)
+                        : (isEn ? '₹0 Due' : '₹0 बकाया')}
                     </option>
                   );
                 })}
               </select>
             </div>
             <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700">वादा तारीख *</label>
+              <label className="block font-bold text-slate-700">
+                {isEn ? 'Promised Date *' : 'वादा तारीख *'}
+              </label>
               <input
                 type="date"
                 required
@@ -343,12 +377,12 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
               />
               <div className="flex flex-wrap gap-1">
                 {[
-                  { label: 'आज', ymd: todayYmd },
-                  { label: 'कल', ymd: addDaysYmd(todayYmd, 1) },
-                  { label: '3 दिन', ymd: addDaysYmd(todayYmd, 3) },
-                  { label: '7 दिन', ymd: addDaysYmd(todayYmd, 7) },
-                  { label: '1 ता.', ymd: getNextMonthDayYmd(1) },
-                  { label: '10 ता.', ymd: getNextMonthDayYmd(10) },
+                  { label: isEn ? 'Today' : 'आज', ymd: todayYmd },
+                  { label: isEn ? 'Tomorrow' : 'कल', ymd: addDaysYmd(todayYmd, 1) },
+                  { label: isEn ? '3 Days' : '3 दिन', ymd: addDaysYmd(todayYmd, 3) },
+                  { label: isEn ? '7 Days' : '7 दिन', ymd: addDaysYmd(todayYmd, 7) },
+                  { label: isEn ? '1st' : '1 ता.', ymd: getNextMonthDayYmd(1) },
+                  { label: isEn ? '10th' : '10 ता.', ymd: getNextMonthDayYmd(10) },
                 ].map((dOpt) => (
                   <button
                     key={dOpt.label}
@@ -366,7 +400,9 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="block font-bold text-slate-700">वादा राशि (₹) *</label>
+              <label className="block font-bold text-slate-700">
+                {isEn ? 'Promised Amount (₹) *' : 'वादा राशि (₹) *'}
+              </label>
               <input
                 type="number"
                 min="1"
@@ -383,7 +419,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                       onClick={() => setAddAmount(String(selectedStudentDue))}
                       className="px-2 py-0.5 rounded-md text-[10px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 cursor-pointer"
                     >
-                      पूरा ₹{selectedStudentDue.toLocaleString('en-IN')}
+                      {isEn ? `Full ₹${selectedStudentDue.toLocaleString('en-IN')}` : `पूरा ₹${selectedStudentDue.toLocaleString('en-IN')}`}
                     </button>
                     <button
                       type="button"
@@ -412,7 +448,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
               type="text"
               value={addNotes}
               onChange={(e) => setAddNotes(e.target.value)}
-              placeholder="नोट / विवरण (जैसे: कॉल पर 5 तारीख को देने को कहा)"
+              placeholder={isEn ? 'Note / remark (e.g. Parent promised on phone to pay on the 5th)' : 'नोट / विवरण (जैसे: कॉल पर 5 तारीख को देने को कहा)'}
               className="flex-1 px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
             />
             <button
@@ -420,7 +456,9 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
               disabled={savingAdd}
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer shrink-0"
             >
-              {savingAdd ? 'सेव हो रहा...' : '✓ वादा सेव करें'}
+              {savingAdd
+                ? (isEn ? 'Saving...' : 'सेव हो रहा...')
+                : (isEn ? 'Save Promise' : 'वादा सेव करें')}
             </button>
           </div>
         </form>
@@ -431,11 +469,11 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
         <div className="flex flex-wrap gap-1.5 text-xs">
           {(
             [
-              { id: 'all', label: `सभी (${enriched.length})` },
-              { id: 'due_today', label: `🔔 आज के (${counts.dueToday})` },
-              { id: 'overdue', label: `⚠️ बीते (${counts.overdue})` },
-              { id: 'upcoming', label: `📅 आने वाले (${counts.upcoming})` },
-              { id: 'fulfilled', label: `✅ पूरे हुए (${counts.fulfilled})` },
+              { id: 'all', label: isEn ? `All (${enriched.length})` : `सभी (${enriched.length})` },
+              { id: 'due_today', label: isEn ? `Due Today (${counts.dueToday})` : `आज के (${counts.dueToday})` },
+              { id: 'overdue', label: isEn ? `Overdue (${counts.overdue})` : `बीते (${counts.overdue})` },
+              { id: 'upcoming', label: isEn ? `Upcoming (${counts.upcoming})` : `आने वाले (${counts.upcoming})` },
+              { id: 'fulfilled', label: isEn ? `Fulfilled (${counts.fulfilled})` : `पूरे हुए (${counts.fulfilled})` },
             ] as Array<{ id: PromiseFilter; label: string }>
           ).map((f) => (
             <button
@@ -457,7 +495,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="छात्र नाम, कक्षा या मोबाइल से खोजें..."
+          placeholder={isEn ? 'Search by student name, class, or mobile...' : 'छात्र नाम, कक्षा या मोबाइल से खोजें...'}
           className="px-3 py-2 rounded-xl border border-slate-300 text-xs w-full sm:w-64 outline-none focus:border-blue-900"
         />
       </div>
@@ -466,8 +504,14 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
       {filteredList.length === 0 ? (
         <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-10 text-center text-slate-500 text-xs">
           <i className="fa-solid fa-handshake text-3xl text-slate-300 mb-2"></i>
-          <p className="font-bold text-slate-700">इस श्रेणी में कोई फीस वादा दर्ज नहीं है।</p>
-          <p className="mt-1">अभिभावक Parent Portal से या मैनेजर "+ नया वादा जोड़ें" से तारीख दर्ज कर सकते हैं।</p>
+          <p className="font-bold text-slate-700">
+            {isEn ? 'No fee promises found in this category.' : 'इस श्रेणी में कोई फीस वादा दर्ज नहीं है।'}
+          </p>
+          <p className="mt-1">
+            {isEn
+              ? 'Parents can submit promises from the Parent Portal, or the manager can click "Add Promise".'
+              : 'अभिभावक पेरेंट पोर्टल से या मैनेजर "नया वादा जोड़ें" से तारीख दर्ज कर सकते हैं।'}
+          </p>
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -490,47 +534,47 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-black text-sm text-slate-900">{p.studentName}</span>
                     <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-bold">
-                      {p.className || 'Class'}
+                      {p.className || (isEn ? 'Class' : 'कक्षा')}
                     </span>
                     {effective === 'due_today' && (
                       <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
-                        🔔 आज देय (Due Today)
+                        {isEn ? 'Due Today' : 'आज देय'}
                       </span>
                     )}
                     {effective === 'overdue' && (
                       <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
-                        ⚠️ वादा तारीख निकल गई
+                        {isEn ? 'Overdue' : 'वादा तारीख निकल गई'}
                       </span>
                     )}
                     {effective === 'upcoming' && (
                       <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-                        📅 आगामी वादा
+                        {isEn ? 'Upcoming' : 'आगामी वादा'}
                       </span>
                     )}
                     {effective === 'fulfilled' && (
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
-                        ✓ पूरा हुआ (Fulfilled)
+                        {isEn ? 'Fulfilled' : 'पूरा हुआ'}
                       </span>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
                     <span>
-                      📅 <strong>वादा तारीख:</strong> {formatPromiseDateDisplay(p.promisedDate)}
+                      <strong>{isEn ? 'Promised Date:' : 'वादा तारीख:'}</strong> {formatPromiseDateDisplay(p.promisedDate)}
                     </span>
                     <span className="text-emerald-800 font-black">
-                      🤝 वादा राशि: ₹{p.promisedAmount.toLocaleString('en-IN')}
+                      {isEn ? 'Promised Amount:' : 'वादा राशि:'} ₹{p.promisedAmount.toLocaleString('en-IN')}
                     </span>
                     <span className={liveDue > 0 ? 'text-rose-700 font-bold' : 'text-emerald-700 font-bold'}>
-                      💰 वर्तमान बकाया: ₹{liveDue.toLocaleString('en-IN')}
+                      {isEn ? 'Current Due:' : 'वर्तमान बकाया:'} ₹{liveDue.toLocaleString('en-IN')}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                    {p.fatherName && <span>पिता: {p.fatherName}</span>}
-                    {p.parentMobile && <span>• 📱 {p.parentMobile}</span>}
-                    <span>• दर्ज: {p.createdBy}</span>
-                    {p.notes && <span className="text-slate-700 italic">• 📝 {p.notes}</span>}
+                    {p.fatherName && <span>{isEn ? 'Father:' : 'पिता:'} {p.fatherName}</span>}
+                    {p.parentMobile && <span>• {p.parentMobile}</span>}
+                    <span>• {isEn ? 'Added by:' : 'दर्ज:'} {p.createdBy}</span>
+                    {p.notes && <span className="text-slate-700 italic">• {p.notes}</span>}
                   </div>
                 </div>
 
@@ -567,7 +611,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                       }`}
                     >
                       <i className="fa-brands fa-whatsapp"></i>
-                      <span>{isSent ? 'भेजा गया ✓' : 'WhatsApp रिमाइंडर'}</span>
+                      <span>{isSent ? (isEn ? 'Sent' : 'भेजा गया') : (isEn ? 'WhatsApp Reminder' : 'WhatsApp रिमाइंडर')}</span>
                     </button>
                   )}
 
@@ -577,7 +621,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                       className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-bold flex items-center gap-1"
                     >
                       <i className="fa-solid fa-phone text-[10px]"></i>
-                      <span>कॉल</span>
+                      <span>{isEn ? 'Call' : 'कॉल'}</span>
                     </a>
                   )}
 
@@ -587,7 +631,7 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                       onClick={() => onOpenAddFeeModal(p.studentId)}
                       className="px-2.5 py-1.5 rounded-xl bg-[#0c2340] hover:bg-slate-800 text-amber-300 text-xs font-bold cursor-pointer"
                     >
-                      ₹ जमा करें
+                      {isEn ? 'Collect Fee' : '₹ जमा करें'}
                     </button>
                   )}
 
@@ -597,12 +641,16 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                       onClick={async () => {
                         const res = await updateFeePromiseStatusOnServer(p.id, 'Fulfilled');
                         onPromisesUpdated(res.promises);
-                        showToast(`✓ ${p.studentName} का वादा पूर्ण मार्क हो गया!`);
+                        showToast(
+                          isEn
+                            ? `Promise for ${p.studentName} marked fulfilled.`
+                            : `${p.studentName} का वादा पूर्ण मार्क हो गया!`
+                        );
                       }}
                       className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
-                      title="वादा पूरा (Fulfilled) मार्क करें"
+                      title={isEn ? 'Mark promise as fulfilled' : 'वादा पूरा मार्क करें'}
                     >
-                      ✓ पूर्ण
+                      {isEn ? 'Fulfilled' : 'पूर्ण'}
                     </button>
                   )}
 
@@ -611,10 +659,10 @@ export const ManagerFeePromisesView: React.FC<ManagerFeePromisesViewProps> = ({
                     onClick={async () => {
                       const res = await deleteFeePromiseOnServer(p.id);
                       onPromisesUpdated(res.promises);
-                      showToast('🗑️ वादा रिकॉर्ड हटाया गया');
+                      showToast(isEn ? 'Promise record deleted.' : 'वादा रिकॉर्ड हटाया गया');
                     }}
                     className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                    title="वादा हटाएं"
+                    title={isEn ? 'Delete promise' : 'वादा हटाएं'}
                   >
                     <i className="fa-solid fa-trash-can"></i>
                   </button>

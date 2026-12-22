@@ -35,6 +35,7 @@ import {
   saveRecoveryTargetOnServer,
   triggerRecoveryWhatsappAndLog,
 } from '../utils/feeRecoveryHelper';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface FeeRecoveryWorkspaceProps {
   students: Student[];
@@ -56,21 +57,44 @@ interface FeeRecoveryWorkspaceProps {
 
 type RecoverySubTab = 'queue' | 'classes' | 'installments' | 'targets' | 'controls';
 
-const FOLLOWUP_STATUS_OPTIONS: Array<{ value: FeeFollowUpStatus; label: string; color: string }> = [
-  { value: 'Called', label: '📞 कॉल पर बात हुई (Called)', color: 'bg-blue-100 text-blue-900 border-blue-200' },
-  { value: 'Promised', label: '🤝 भुगतान का वादा (Promised)', color: 'bg-amber-100 text-amber-950 border-amber-300' },
-  { value: 'Partial Paid', label: '💵 आंशिक भुगतान (Partial Paid)', color: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
-  { value: 'WhatsApp Sent', label: '💬 WhatsApp रिमाइंडर भेजा', color: 'bg-teal-100 text-teal-900 border-teal-200' },
-  { value: 'No Answer', label: '📵 कॉल रिसीव नहीं (No Answer)', color: 'bg-slate-100 text-slate-800 border-slate-300' },
-  { value: 'Switched Off', label: '📴 फोन बंद (Switched Off)', color: 'bg-slate-200 text-slate-900 border-slate-300' },
-  { value: 'Visit Scheduled', label: '🏫 ऑफिस विज़िट तय', color: 'bg-indigo-100 text-indigo-900 border-indigo-200' },
-  { value: 'Dispute', label: '⚠️ जांच / विवाद (Dispute)', color: 'bg-rose-100 text-rose-900 border-rose-200' },
-  { value: 'Settled', label: '✅ पूर्ण चुकता (Settled)', color: 'bg-emerald-200 text-emerald-950 border-emerald-300' },
+const FOLLOWUP_STATUS_OPTIONS: Array<{ value: FeeFollowUpStatus; en: string; hi: string; color: string }> = [
+  { value: 'Called', en: '📞 Called', hi: '📞 कॉल पर बात हुई', color: 'bg-blue-100 text-blue-900 border-blue-200' },
+  { value: 'Promised', en: '🤝 Payment Promised', hi: '🤝 भुगतान का वादा', color: 'bg-amber-100 text-amber-950 border-amber-300' },
+  { value: 'Partial Paid', en: '💵 Partial Paid', hi: '💵 आंशिक भुगतान', color: 'bg-emerald-100 text-emerald-900 border-emerald-200' },
+  { value: 'WhatsApp Sent', en: '💬 WhatsApp Sent', hi: '💬 WhatsApp रिमाइंडर भेजा', color: 'bg-teal-100 text-teal-900 border-teal-200' },
+  { value: 'No Answer', en: '📵 No Answer', hi: '📵 कॉल रिसीव नहीं', color: 'bg-slate-100 text-slate-800 border-slate-300' },
+  { value: 'Switched Off', en: '📴 Switched Off', hi: '📴 फोन बंद', color: 'bg-slate-200 text-slate-900 border-slate-300' },
+  { value: 'Visit Scheduled', en: '🏫 Office Visit Scheduled', hi: '🏫 ऑफिस विज़िट तय', color: 'bg-indigo-100 text-indigo-900 border-indigo-200' },
+  { value: 'Dispute', en: '⚠️ Under Review / Dispute', hi: '⚠️ जांच / विवाद', color: 'bg-rose-100 text-rose-900 border-rose-200' },
+  { value: 'Settled', en: '✅ Settled', hi: '✅ पूर्ण चुकता', color: 'bg-emerald-200 text-emerald-950 border-emerald-300' },
 ];
 
 const getStatusBadgeClass = (st?: string): string => {
   const hit = FOLLOWUP_STATUS_OPTIONS.find((o) => o.value === st);
   return hit?.color || 'bg-slate-100 text-slate-800 border-slate-200';
+};
+
+const getFollowupStatusLabel = (st: string | undefined, isEn: boolean): string => {
+  const hit = FOLLOWUP_STATUS_OPTIONS.find((o) => o.value === st);
+  if (!hit) return st || '';
+  return isEn ? hit.en.replace(/^[^\w\s₹]+\s*/, '') : hit.hi.replace(/^[^\u0900-\u097Fa-zA-Z0-9]+\s*/, '');
+};
+
+const getChannelLabel = (ch: FeeFollowUpChannel, isEn: boolean): string => {
+  if (isEn) return ch;
+  if (ch === 'Call') return 'कॉल';
+  if (ch === 'WhatsApp') return 'WhatsApp';
+  if (ch === 'Office Visit') return 'ऑफिस भेंट';
+  return ch;
+};
+
+const getInstallmentStatusLabel = (st: string, isEn: boolean): string => {
+  if (isEn) return st;
+  if (st === 'Paid') return 'जमा';
+  if (st === 'Overdue') return 'अतिदेय';
+  if (st === 'Pending') return 'लंबित';
+  if (st === 'Partial') return 'आंशिक';
+  return st;
 };
 
 export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
@@ -90,6 +114,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
   initialSubTab,
   subTabEpoch = 0,
 }) => {
+  const { isEn } = useLanguage();
   const isAdmin = effectiveRole === 'admin';
   const isFeeIncharge = effectiveRole === 'fee_incharge';
   const isClassTeacher = effectiveRole === 'class_teacher';
@@ -231,7 +256,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
     scopedStudents.forEach((st) => {
       const rawV = String((st as any)['Village/rRoute'] || st.Village || '').trim();
       const key = rawV ? rawV.toLowerCase() : '__local__';
-      const label = rawV || 'स्थानीय / बिना रूट';
+      const label = rawV || (isEn ? 'Local / No Route' : 'स्थानीय / बिना रूट');
       const prev = map.get(key);
       if (prev) prev.count += 1;
       else map.set(key, { label, count: 1 });
@@ -239,7 +264,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
     return Array.from(map.entries())
       .map(([key, info]) => ({ key, ...info }))
       .sort((a, b) => a.label.localeCompare(b.label, 'hi', { sensitivity: 'base' }));
-  }, [scopedStudents]);
+  }, [scopedStudents, isEn]);
 
   const filteredQueueRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -397,9 +422,18 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
       const res = await fetchFeeRecoveryBundle(true);
       onSnapshotUpdated(res.snapshot);
       if (onRefreshFees) onRefreshFees();
-      showToast('success', res.sheetSynced ? '✅ वसूली डेटा व Google Sheet सिंक ताज़ा हो गया!' : '✅ लोकल व सर्वर डेटा अपडेट किया गया।');
+      showToast(
+        'success',
+        res.sheetSynced
+          ? isEn
+            ? '✅ Recovery data & Google Sheet sync refreshed!'
+            : '✅ वसूली डेटा व Google Sheet सिंक ताज़ा हो गया!'
+          : isEn
+          ? '✅ Local and server data updated.'
+          : '✅ लोकल व सर्वर डेटा अपडेट किया गया।'
+      );
     } catch {
-      showToast('error', 'डेटा रिफ्रेश करने में समस्या आई।');
+      showToast('error', isEn ? 'Failed to refresh recovery data.' : 'डेटा रिफ्रेश करने में समस्या आई।');
     } finally {
       setIsSyncingBundle(false);
     }
@@ -443,7 +477,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
       });
 
       if (!res.ok) {
-        showToast('error', res.error || 'फॉलो-अप सेव करने में त्रुटि हुई।');
+        showToast('error', res.error || (isEn ? 'Failed to save follow-up.' : 'फॉलो-अप सेव करने में त्रुटि हुई।'));
         return;
       }
 
@@ -470,7 +504,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
 
       showToast(
         'success',
-        `✅ ${followupTarget.student.Student_Name} का फॉलो-अप दर्ज हो गया${res.sheetSynced ? ' (Google Sheet सिंक ✓)' : ''}!`
+        isEn
+          ? `✅ Follow-up saved for ${followupTarget.student.Student_Name}${res.sheetSynced ? ' (Google Sheet synced ✓)' : ''}!`
+          : `✅ ${followupTarget.student.Student_Name} का फॉलो-अप दर्ज हो गया${res.sheetSynced ? ' (Google Sheet सिंक ✓)' : ''}!`
       );
       setFollowupTarget(null);
     } finally {
@@ -530,7 +566,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
         fatherName: planTarget.student.Father_Name,
         parentMobile: String(planTarget.student.Parent_Mobile || ''),
         totalDueAtPlan: planTarget.dueBalance,
-        planTitle: `${planItems.length}-किस्त योजना (₹${planTarget.dueBalance.toLocaleString('en-IN')})`,
+        planTitle: isEn
+          ? `${planItems.length}-Installment Plan (₹${planTarget.dueBalance.toLocaleString('en-IN')})`
+          : `${planItems.length}-किस्त योजना (₹${planTarget.dueBalance.toLocaleString('en-IN')})`,
         installments: planItems,
         notes: planNotes.trim(),
         status: 'Active',
@@ -538,11 +576,16 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
         createdById: currentUser?.User_ID || currentUser?.Username || '',
       });
       if (!res.ok) {
-        showToast('error', res.error || 'किस्त योजना सेव नहीं हो सकी।');
+        showToast('error', res.error || (isEn ? 'Could not save installment plan.' : 'किस्त योजना सेव नहीं हो सकी।'));
         return;
       }
       onSnapshotUpdated(res.snapshot);
-      showToast('success', `✅ ${planTarget.student.Student_Name} की ${planItems.length}-किस्त योजना सेव हो गई!`);
+      showToast(
+        'success',
+        isEn
+          ? `✅ ${planItems.length}-installment plan saved for ${planTarget.student.Student_Name}!`
+          : `✅ ${planTarget.student.Student_Name} की ${planItems.length}-किस्त योजना सेव हो गई!`
+      );
       setPlanTarget(null);
     } finally {
       setPlanSaving(false);
@@ -559,18 +602,26 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
         globalTeacherRecoveryEnabled: nextVal,
         updatedBy: currentUser?.Name || 'Manager',
         reason: nextVal
-          ? 'सभी Class Teachers के लिए Fee Recovery चालू किया गया'
+          ? isEn
+            ? 'Enabled Fee Recovery for all Class Teachers'
+            : 'सभी Class Teachers के लिए Fee Recovery चालू किया गया'
+          : isEn
+          ? 'Disabled Fee Recovery for all Class Teachers'
           : 'सभी Class Teachers के लिए Fee Recovery बंद किया गया',
       });
       if (!res.ok) {
-        showToast('error', res.error || 'सेटिंग अपडेट नहीं हो सकी।');
+        showToast('error', res.error || (isEn ? 'Could not update setting.' : 'सेटिंग अपडेट नहीं हो सकी।'));
         return;
       }
       onSnapshotUpdated(res.snapshot);
       showToast(
         'success',
         nextVal
-          ? '✅ सभी Class Teachers के लिए Fee Recovery पोर्टल चालू कर दिया गया।'
+          ? isEn
+            ? '✅ Fee Recovery portal enabled for all Class Teachers.'
+            : '✅ सभी Class Teachers के लिए Fee Recovery पोर्टल चालू कर दिया गया।'
+          : isEn
+          ? '🚫 Fee Recovery disabled for regular Class Teachers (Admin/Fee Incharge remain active).'
           : '🚫 सामान्य Class Teachers के लिए Fee Recovery बंद कर दिया गया (केवल Admin/Fee Incharge सक्रिय रहेंगे)।'
       );
     } finally {
@@ -586,23 +637,36 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
     try {
       const label =
         role === 'fee_incharge'
-          ? 'Fee Incharge (पूरे स्कूल की फीस व रसीद)'
+          ? isEn
+            ? 'Fee Incharge (All school fees & receipts)'
+            : 'Fee Incharge (पूरे स्कूल की फीस व रसीद)'
           : role === 'class_teacher'
-          ? 'Class Teacher (केवल अपनी कक्षा)'
-          : 'बंद (Off)';
+          ? isEn
+            ? 'Class Teacher (Own class only)'
+            : 'Class Teacher (केवल अपनी कक्षा)'
+          : isEn
+          ? 'Off'
+          : 'बंद';
       const res = await saveFeeRecoveryConfigOnServer({
         targetUserKey: key,
         targetUserName: staffUser.Name,
         role,
         updatedBy: currentUser?.Name || 'Manager',
-        reason: `${staffUser.Name} (${staffUser.Designation}) का रोल -> ${label}`,
+        reason: isEn
+          ? `${staffUser.Name} (${staffUser.Designation}) role -> ${label}`
+          : `${staffUser.Name} (${staffUser.Designation}) का रोल -> ${label}`,
       });
       if (!res.ok) {
-        showToast('error', res.error || 'स्टाफ रोल अपडेट नहीं हो सका।');
+        showToast('error', res.error || (isEn ? 'Could not update staff role.' : 'स्टाफ रोल अपडेट नहीं हो सका।'));
         return;
       }
       onSnapshotUpdated(res.snapshot);
-      showToast('success', `✅ ${staffUser.Name} को '${label}' रोल सेट कर दिया गया!`);
+      showToast(
+        'success',
+        isEn
+          ? `✅ ${staffUser.Name} set to '${label}'!`
+          : `✅ ${staffUser.Name} को '${label}' रोल सेट कर दिया गया!`
+      );
     } finally {
       setSavingRoleKey(null);
     }
@@ -623,11 +687,16 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
         updatedBy: currentUser?.Name || 'Manager',
       });
       if (!res.ok) {
-        showToast('error', res.error || 'लक्ष्य सेव नहीं हो सका।');
+        showToast('error', res.error || (isEn ? 'Could not save target.' : 'लक्ष्य सेव नहीं हो सका।'));
         return;
       }
       onSnapshotUpdated(res.snapshot);
-      showToast('success', `✅ ${scopeLabel} का मासिक लक्ष्य ₹${amount.toLocaleString('en-IN')} सेव हुआ!`);
+      showToast(
+        'success',
+        isEn
+          ? `✅ Monthly target for ${scopeLabel} saved: ₹${amount.toLocaleString('en-IN')}!`
+          : `✅ ${scopeLabel} का मासिक लक्ष्य ₹${amount.toLocaleString('en-IN')} सेव हुआ!`
+      );
     } finally {
       setSavingTargetKey(null);
     }
@@ -649,11 +718,21 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
   }, [snapshot.installments, scopedStudents, isClassTeacher]);
 
   const roleBadgeInfo = isAdmin
-    ? { title: 'Admin / Manager Full Control', cls: 'bg-amber-400 text-slate-950' }
+    ? {
+        title: isEn ? 'Admin / Manager Full Control' : 'प्रबंधक पूर्ण नियंत्रण',
+        cls: 'bg-amber-400 text-slate-950',
+      }
     : isFeeIncharge
-    ? { title: 'Fee Incharge (All Classes + Collection)', cls: 'bg-emerald-400 text-slate-950' }
+    ? {
+        title: isEn ? 'Fee Incharge (All Classes + Collection)' : 'शुल्क प्रभारी (सभी कक्षाएं + संग्रह)',
+        cls: 'bg-emerald-400 text-slate-950',
+      }
     : {
-        title: `Class Teacher (${parseAssignedClassList(currentUser?.Assigned_Class).map((c) => getClassName(c)).join(', ') || 'No Class'})`,
+        title: `${isEn ? 'Class Teacher' : 'कक्षा शिक्षक'} (${
+          parseAssignedClassList(currentUser?.Assigned_Class)
+            .map((c) => getClassName(c))
+            .join(', ') || (isEn ? 'No Class' : 'कोई कक्षा नहीं')
+        })`,
         cls: 'bg-sky-400 text-slate-950',
       };
 
@@ -666,7 +745,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base sm:text-lg font-black text-amber-300 flex items-center gap-2">
                 <i className="fa-solid fa-hand-holding-dollar"></i>
-                <span>फीस वसूली प्रबंधन (Fee Recovery CRM)</span>
+                <span>{isEn ? 'Fee Recovery CRM' : 'फीस वसूली प्रबंधन'}</span>
               </h2>
               <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${roleBadgeInfo.cls}`}>
                 {roleBadgeInfo.title}
@@ -674,9 +753,15 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             </div>
             <p className="text-xs text-blue-100/90 mt-1">
               {isClassTeacher
-                ? 'आपको केवल आपकी आवंटित कक्षा के बकाया छात्रों पर कॉल, WhatsApp व फॉलो-अप दर्ज करने की अनुमति है।'
+                ? isEn
+                  ? 'You can call, message on WhatsApp, and log follow-ups for due students in your assigned class only.'
+                  : 'आपको केवल आपकी आवंटित कक्षा के बकाया छात्रों पर कॉल, WhatsApp व फॉलो-अप दर्ज करने की अनुमति है।'
                 : isFeeIncharge
-                ? 'आपको पूरे स्कूल की बकाया वसूली, फॉलो-अप, किस्त योजना और फीस रसीद जमा करने का अधिकार प्राप्त है।'
+                ? isEn
+                  ? 'You have full school access for dues recovery, follow-ups, installment plans, and fee receipt collection.'
+                  : 'आपको पूरे स्कूल की बकाया वसूली, फॉलो-अप, किस्त योजना और फीस रसीद जमा करने का अधिकार प्राप्त है।'
+                : isEn
+                ? 'Full management control: daily call queue, installment plans, staff targets, receipt audits, and teacher role access controls.'
                 : 'पूर्ण प्रबंधन नियंत्रण: दैनिक कॉल कतार, किस्त प्लान, स्टाफ लक्ष्य, रसीद ऑडिट और टीचर रोल ऑन/ऑफ कंट्रोल।'}
             </p>
           </div>
@@ -689,7 +774,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <i className={`fa-solid fa-rotate-right ${isSyncingBundle ? 'fa-spin' : ''}`}></i>
-              <span>सिंक / रिफ्रेश</span>
+              <span>{isEn ? 'Sync / Refresh' : 'सिंक / रिफ्रेश'}</span>
             </button>
           </div>
         </div>
@@ -697,27 +782,27 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
         {/* Mobile-friendly KPI Summary */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4">
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/15">
-            <div className="text-[10px] text-blue-100 font-semibold">कुल बकाया छात्र</div>
+            <div className="text-[10px] text-blue-100 font-semibold">{isEn ? 'Total Due Students' : 'कुल बकाया छात्र'}</div>
             <div className="text-base sm:text-lg font-black text-white tabular-nums">
               {queueCounts.allDue} <span className="text-xs font-bold text-amber-300">(₹{queueCounts.totalDueAmt.toLocaleString('en-IN')})</span>
             </div>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/15">
-            <div className="text-[10px] text-amber-200 font-semibold">आज कॉल / ओवरड्यू कतार</div>
+            <div className="text-[10px] text-amber-200 font-semibold">{isEn ? "Today's Call / Overdue Queue" : 'आज कॉल / ओवरड्यू कतार'}</div>
             <div className="text-base sm:text-lg font-black text-amber-300 tabular-nums">
-              {queueCounts.todayQueue} छात्र
+              {queueCounts.todayQueue} {isEn ? 'students' : 'छात्र'}
             </div>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/15">
-            <div className="text-[10px] text-rose-200 font-semibold">₹0 जमा (Never Paid)</div>
+            <div className="text-[10px] text-rose-200 font-semibold">{isEn ? '₹0 Paid (Never Paid)' : '₹0 जमा (कभी भुगतान नहीं)'}</div>
             <div className="text-base sm:text-lg font-black text-rose-300 tabular-nums">
-              {queueCounts.zeroPaid} छात्र
+              {queueCounts.zeroPaid} {isEn ? 'students' : 'छात्र'}
             </div>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/15">
-            <div className="text-[10px] text-emerald-200 font-semibold">पूर्ण चुकता छात्र</div>
+            <div className="text-[10px] text-emerald-200 font-semibold">{isEn ? 'Fully Settled Students' : 'पूर्ण चुकता छात्र'}</div>
             <div className="text-base sm:text-lg font-black text-emerald-300 tabular-nums">
-              {queueCounts.totalPaidStudents} छात्र
+              {queueCounts.totalPaidStudents} {isEn ? 'students' : 'छात्र'}
             </div>
           </div>
         </div>
@@ -754,7 +839,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           }`}
         >
           <i className="fa-solid fa-phone-volume"></i>
-          <span>📋 कॉल व फॉलो-अप कतार ({queueCounts.allDue})</span>
+          <span>{isEn ? `📋 Call & Follow-Up Queue (${queueCounts.allDue})` : `📋 कॉल व फॉलो-अप कतार (${queueCounts.allDue})`}</span>
         </button>
 
         {!isClassTeacher && (
@@ -768,7 +853,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             }`}
           >
             <i className="fa-solid fa-school"></i>
-            <span>🏫 क्लास-वार बकाया ({classBreakdown.length})</span>
+            <span>{isEn ? `🏫 Class-Wise Dues (${classBreakdown.length})` : `🏫 क्लास-वार बकाया (${classBreakdown.length})`}</span>
           </button>
         )}
 
@@ -782,7 +867,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           }`}
         >
           <i className="fa-solid fa-calendar-days"></i>
-          <span>📅 किस्त योजना ({activePlansList.length})</span>
+          <span>{isEn ? `📅 Installment Plans (${activePlansList.length})` : `📅 किस्त योजना (${activePlansList.length})`}</span>
         </button>
 
         {!isClassTeacher && (
@@ -796,7 +881,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             }`}
           >
             <i className="fa-solid fa-bullseye"></i>
-            <span>🎯 लक्ष्य व स्टाफ रिपोर्ट</span>
+            <span>{isEn ? '🎯 Targets & Staff Report' : '🎯 लक्ष्य व स्टाफ रिपोर्ट'}</span>
           </button>
         )}
 
@@ -811,7 +896,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             }`}
           >
             <i className="fa-solid fa-user-shield"></i>
-            <span>🛡️ टीचर रोल कंट्रोल व ऑडिट लॉग</span>
+            <span>{isEn ? '🛡️ Teacher Roles & Audit Log' : '🛡️ टीचर रोल कंट्रोल व ऑडिट लॉग'}</span>
           </button>
         )}
       </div>
@@ -826,14 +911,14 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: 'today_queue', label: `🔥 आज की प्राथमिकता (${queueCounts.todayQueue})` },
-                  { id: 'all', label: `सभी बकाया (${queueCounts.allDue})` },
-                  { id: 'zero_paid', label: `🚨 ₹0 जमा (${queueCounts.zeroPaid})` },
-                  { id: 'overdue_promise', label: `⏰ वादा ओवरड्यू (${queueCounts.overduePromise})` },
-                  { id: 'overdue_installment', label: `📅 किस्त ओवरड्यू (${queueCounts.overdueInstallment})` },
-                  { id: 'high_due', label: `💎 ₹2,500+ बकाया (${queueCounts.highDue})` },
-                  { id: 'dispute', label: `⚠️ विवाद/समीक्षा (${queueCounts.dispute})` },
-                  { id: 'settled', label: `✅ चुकता (${queueCounts.totalPaidStudents})` },
+                  { id: 'today_queue', label: isEn ? `🔥 Today's Priority (${queueCounts.todayQueue})` : `🔥 आज की प्राथमिकता (${queueCounts.todayQueue})` },
+                  { id: 'all', label: isEn ? `All Dues (${queueCounts.allDue})` : `सभी बकाया (${queueCounts.allDue})` },
+                  { id: 'zero_paid', label: isEn ? `🚨 ₹0 Paid (${queueCounts.zeroPaid})` : `🚨 ₹0 जमा (${queueCounts.zeroPaid})` },
+                  { id: 'overdue_promise', label: isEn ? `⏰ Overdue Promise (${queueCounts.overduePromise})` : `⏰ वादा ओवरड्यू (${queueCounts.overduePromise})` },
+                  { id: 'overdue_installment', label: isEn ? `📅 Overdue Installment (${queueCounts.overdueInstallment})` : `📅 किस्त ओवरड्यू (${queueCounts.overdueInstallment})` },
+                  { id: 'high_due', label: isEn ? `💎 ₹2,500+ Due (${queueCounts.highDue})` : `💎 ₹2,500+ बकाया (${queueCounts.highDue})` },
+                  { id: 'dispute', label: isEn ? `⚠️ Dispute/Review (${queueCounts.dispute})` : `⚠️ विवाद/समीक्षा (${queueCounts.dispute})` },
+                  { id: 'settled', label: isEn ? `✅ Settled (${queueCounts.totalPaidStudents})` : `✅ चुकता (${queueCounts.totalPaidStudents})` },
                 ] as Array<{ id: RecoveryFilterMode; label: string }>
               ).map((pill) => (
                 <button
@@ -858,7 +943,11 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="छात्र का नाम, ID, पिता का नाम, गाँव या मोबाइल खोजें..."
+                  placeholder={
+                    isEn
+                      ? 'Search student name, ID, father name, village, or mobile...'
+                      : 'छात्र का नाम, ID, पिता का नाम, गाँव या मोबाइल खोजें...'
+                  }
                   className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs focus:border-[#0c2340] focus:outline-none"
                 />
               </div>
@@ -869,7 +958,13 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white focus:border-[#0c2340] focus:outline-none"
               >
                 <option value="all">
-                  {isClassTeacher ? 'मेरी सभी आवंटित कक्षाएं' : 'सभी कक्षाएं (All Classes)'}
+                  {isClassTeacher
+                    ? isEn
+                      ? 'All My Assigned Classes'
+                      : 'मेरी सभी आवंटित कक्षाएं'
+                    : isEn
+                    ? 'All Classes'
+                    : 'सभी कक्षाएं'}
                 </option>
                 {classOptionsForFilter.map(([k, label]) => (
                   <option key={k} value={k}>
@@ -893,7 +988,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-sliders text-[11px]"></i>
-                <span>गाँव / माह / रेंज फ़िल्टर</span>
+                <span>{isEn ? 'Village / Month / Range Filters' : 'गाँव / माह / रेंज फ़िल्टर'}</span>
               </button>
             </div>
 
@@ -903,9 +998,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   value={villageFilter}
                   onChange={(e) => setVillageFilter(e.target.value)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
-                  aria-label="गाँव या रूट चुनें"
+                  aria-label={isEn ? 'Select village or route' : 'गाँव या रूट चुनें'}
                 >
-                  <option value="all">गाँव / रूट: सभी</option>
+                  <option value="all">{isEn ? 'Village / Route: All' : 'गाँव / रूट: सभी'}</option>
                   {villageOptionsForFilter.map((v) => (
                     <option key={v.key} value={v.key}>
                       {v.label} ({v.count})
@@ -917,37 +1012,37 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   value={agingFilter}
                   onChange={(e) => setAgingFilter(e.target.value as any)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
-                  aria-label="माह बकाया अवधि"
+                  aria-label={isEn ? 'Overdue duration' : 'माह बकाया अवधि'}
                 >
-                  <option value="all">अवधि: 1 व 2+ माह सभी</option>
-                  <option value="overdue_1">🟡 1 माह / आंशिक बकाया</option>
-                  <option value="overdue_2plus">🔴 2+ माह बकाया</option>
+                  <option value="all">{isEn ? 'Overdue: 1 & 2+ Months' : 'अवधि: 1 व 2+ माह सभी'}</option>
+                  <option value="overdue_1">{isEn ? '🟡 1 Month / Partial Due' : '🟡 1 माह / आंशिक बकाया'}</option>
+                  <option value="overdue_2plus">{isEn ? '🔴 2+ Months Overdue' : '🔴 2+ माह बकाया'}</option>
                 </select>
 
                 <select
                   value={feeHeadFilter}
                   onChange={(e) => setFeeHeadFilter(e.target.value as any)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
-                  aria-label="फीस टाइप चुनें"
+                  aria-label={isEn ? 'Select fee head' : 'फीस टाइप चुनें'}
                 >
-                  <option value="all">फ़ीस टाइप: सभी हेड</option>
-                  <option value="tuition">📘 Monthly Tuition बकाया</option>
-                  <option value="exam">📝 Exam Fee बकाया</option>
-                  <option value="transport">🚐 Van / Transport बकाया</option>
-                  <option value="admission">🎓 Admission Fee बकाया</option>
-                  <option value="books">📚 Books बकाया</option>
+                  <option value="all">{isEn ? 'Fee Head: All Heads' : 'फ़ीस टाइप: सभी हेड'}</option>
+                  <option value="tuition">{isEn ? '📘 Monthly Tuition Due' : '📘 मासिक शिक्षण बकाया'}</option>
+                  <option value="exam">{isEn ? '📝 Exam Fee Due' : '📝 परीक्षा शुल्क बकाया'}</option>
+                  <option value="transport">{isEn ? '🚐 Van / Transport Due' : '🚐 वाहन शुल्क बकाया'}</option>
+                  <option value="admission">{isEn ? '🎓 Admission Fee Due' : '🎓 प्रवेश शुल्क बकाया'}</option>
+                  <option value="books">{isEn ? '📚 Books Due' : '📚 पुस्तक शुल्क बकाया'}</option>
                 </select>
 
                 <select
                   value={dueRangeFilter}
                   onChange={(e) => setDueRangeFilter(e.target.value as any)}
                   className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
-                  aria-label="बकाया रेंज"
+                  aria-label={isEn ? 'Due range' : 'बकाया रेंज'}
                 >
-                  <option value="all">बकाया रेंज: सभी राशियाँ</option>
+                  <option value="all">{isEn ? 'Due Range: All Amounts' : 'बकाया रेंज: सभी राशियाँ'}</option>
                   <option value="1_1000">₹1 – ₹1,000</option>
                   <option value="1001_3000">₹1,001 – ₹3,000</option>
-                  <option value="3000_plus">₹3,000+ (Priority)</option>
+                  <option value="3000_plus">{isEn ? '₹3,000+ (Priority)' : '₹3,000+ (प्राथमिकता)'}</option>
                 </select>
 
                 <div className="flex items-center gap-1.5">
@@ -955,12 +1050,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                     value={recoverySortBy}
                     onChange={(e) => setRecoverySortBy(e.target.value as any)}
                     className="flex-1 px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white outline-none"
-                    aria-label="क्रम बदलें"
+                    aria-label={isEn ? 'Sort order' : 'क्रम बदलें'}
                   >
-                    <option value="urgency">Sort: प्राथमिकता अनुसार</option>
-                    <option value="due_desc">💰 सबसे ज़्यादा बकाया पहले</option>
-                    <option value="due_asc">⬇️ कम बकाया पहले</option>
-                    <option value="name_asc">🔤 नाम अनुसार (A–Z)</option>
+                    <option value="urgency">{isEn ? 'Sort: By Urgency' : 'क्रम: प्राथमिकता अनुसार'}</option>
+                    <option value="due_desc">{isEn ? '💰 Highest Due First' : '💰 सबसे ज़्यादा बकाया पहले'}</option>
+                    <option value="due_asc">{isEn ? '⬇️ Lowest Due First' : '⬇️ कम बकाया पहले'}</option>
+                    <option value="name_asc">{isEn ? '🔤 Name (A–Z)' : '🔤 नाम अनुसार (A–Z)'}</option>
                   </select>
                   {(villageFilter !== 'all' ||
                     agingFilter !== 'all' ||
@@ -977,7 +1072,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         setRecoverySortBy('urgency');
                       }}
                       className="px-2.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-                      title="फ़िल्टर रीसेट करें"
+                      title={isEn ? 'Reset filters' : 'फ़िल्टर रीसेट करें'}
                     >
                       <i className="fa-solid fa-rotate-left"></i>
                     </button>
@@ -991,8 +1086,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           {filteredQueueRows.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 text-xs">
               <i className="fa-solid fa-circle-check text-3xl text-emerald-500 mb-2 block"></i>
-              <p className="font-bold text-slate-700 text-sm">इस फ़िल्टर में कोई छात्र बकाया नहीं मिला।</p>
-              <p className="mt-1">अन्य फ़िल्टर चुनकर या खोज साफ करके देखें।</p>
+              <p className="font-bold text-slate-700 text-sm">
+                {isEn ? 'No due students found for this filter.' : 'इस फ़िल्टर में कोई छात्र बकाया नहीं मिला।'}
+              </p>
+              <p className="mt-1">
+                {isEn ? 'Try switching filters or clearing your search.' : 'अन्य फ़िल्टर चुनकर या खोज साफ करके देखें।'}
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1029,7 +1128,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           ID: <span className="font-mono font-semibold text-slate-700">{sid}</span>
-                          {student.Father_Name ? ` · पिता: ${student.Father_Name}` : ''}
+                          {student.Father_Name ? ` · ${isEn ? 'Father' : 'पिता'}: ${student.Father_Name}` : ''}
                         </div>
                         {student.Parent_Mobile && (
                           <div className="text-[11px] text-slate-600 font-semibold mt-0.5">
@@ -1039,7 +1138,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                       </div>
 
                       <div className="text-right shrink-0">
-                        <div className="text-[10px] text-slate-500 font-semibold">कुल बकाया</div>
+                        <div className="text-[10px] text-slate-500 font-semibold">{isEn ? 'Total Due' : 'कुल बकाया'}</div>
                         <div
                           className={`text-base sm:text-lg font-black tabular-nums ${
                             dueBalance > 0 ? 'text-rose-700' : 'text-emerald-700'
@@ -1048,7 +1147,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           ₹{dueBalance.toLocaleString('en-IN')}
                         </div>
                         <div className="text-[10px] text-emerald-700 font-bold tabular-nums">
-                          जमा: ₹{totalPaid.toLocaleString('en-IN')}
+                          {isEn ? 'Paid' : 'जमा'}: ₹{totalPaid.toLocaleString('en-IN')}
                         </div>
                       </div>
                     </div>
@@ -1059,7 +1158,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         {activePromise && promiseState !== 'cancelled' && promiseState !== 'fulfilled' && (
                           <div className="flex flex-wrap items-center justify-between gap-1 text-amber-950 font-semibold">
                             <span>
-                              🤝 वादा: <strong>₹{activePromise.promisedAmount.toLocaleString('en-IN')}</strong> ({formatPromiseDateDisplay(activePromise.promisedDate)})
+                              🤝 {isEn ? 'Promise' : 'वादा'}: <strong>₹{activePromise.promisedAmount.toLocaleString('en-IN')}</strong> ({formatPromiseDateDisplay(activePromise.promisedDate)})
                             </span>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
@@ -1070,7 +1169,17 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                                   : 'bg-blue-100 text-blue-900'
                               }`}
                             >
-                              {promiseState === 'overdue' ? 'Overdue' : promiseState === 'due_today' ? 'आज तय' : 'आगामी'}
+                              {promiseState === 'overdue'
+                                ? isEn
+                                  ? 'Overdue'
+                                  : 'अतिदेय'
+                                : promiseState === 'due_today'
+                                ? isEn
+                                  ? 'Due Today'
+                                  : 'आज तय'
+                                : isEn
+                                ? 'Upcoming'
+                                : 'आगामी'}
                             </span>
                           </div>
                         )}
@@ -1078,7 +1187,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         {nextDueInstallment && (
                           <div className="flex flex-wrap items-center justify-between gap-1 text-indigo-950 font-semibold">
                             <span>
-                              📅 किस्त #{nextDueInstallment.installmentNo}: <strong>₹{nextDueInstallment.amount.toLocaleString('en-IN')}</strong> ({formatPromiseDateDisplay(nextDueInstallment.dueDate)})
+                              📅 {isEn ? 'Installment' : 'किस्त'} #{nextDueInstallment.installmentNo}: <strong>₹{nextDueInstallment.amount.toLocaleString('en-IN')}</strong> ({formatPromiseDateDisplay(nextDueInstallment.dueDate)})
                             </span>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
@@ -1087,7 +1196,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                                   : 'bg-indigo-100 text-indigo-900'
                               }`}
                             >
-                              {nextDueInstallment.status}
+                              {getInstallmentStatusLabel(nextDueInstallment.status, isEn)}
                             </span>
                           </div>
                         )}
@@ -1096,13 +1205,13 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-1 text-slate-700">
                             <span className="truncate">
                               <span className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-bold mr-1 ${getStatusBadgeClass(latestFollowUp.status)}`}>
-                                {latestFollowUp.status}
+                                {getFollowupStatusLabel(latestFollowUp.status, isEn)}
                               </span>
                               {latestFollowUp.outcomeNote}
                             </span>
                             {latestFollowUp.nextFollowUpDate && (
                               <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                                अगला: {formatPromiseDateDisplay(latestFollowUp.nextFollowUpDate)}
+                                {isEn ? 'Next' : 'अगला'}: {formatPromiseDateDisplay(latestFollowUp.nextFollowUpDate)}
                               </span>
                             )}
                           </div>
@@ -1119,7 +1228,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           className="min-h-[40px] px-3 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <i className="fa-solid fa-phone"></i>
-                          <span>📞 कॉल करें</span>
+                          <span>{isEn ? '📞 Call' : '📞 कॉल करें'}</span>
                         </a>
                       )}
 
@@ -1136,7 +1245,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                             getClassName,
                           });
                           if (res.snapshot) onSnapshotUpdated(res.snapshot);
-                          showToast('success', `💬 ${student.Student_Name} को WhatsApp रिमाइंडर खोलकर लॉग दर्ज किया गया!`);
+                          showToast(
+                            'success',
+                            isEn
+                              ? `💬 WhatsApp reminder opened & logged for ${student.Student_Name}!`
+                              : `💬 ${student.Student_Name} को WhatsApp रिमाइंडर खोलकर लॉग दर्ज किया गया!`
+                          );
                         }}
                         className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
@@ -1150,7 +1264,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         className="min-h-[40px] px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <i className="fa-solid fa-note-sticky"></i>
-                        <span>फ़ॉलो-अप दर्ज</span>
+                        <span>{isEn ? 'Log Follow-Up' : 'फ़ॉलो-अप दर्ज'}</span>
                       </button>
 
                       <button
@@ -1159,7 +1273,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <i className="fa-solid fa-calendar-plus"></i>
-                        <span>किस्त प्लान</span>
+                        <span>{isEn ? 'Installments' : 'किस्त प्लान'}</span>
                       </button>
 
                       {canCollectPayments && onOpenAddFeeModal && (
@@ -1169,7 +1283,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <i className="fa-solid fa-indian-rupee-sign"></i>
-                          <span>फीस जमा करें</span>
+                          <span>{isEn ? 'Collect Fee' : 'फीस जमा करें'}</span>
                         </button>
                       )}
 
@@ -1180,7 +1294,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer transition-colors"
                         >
                           <i className="fa-solid fa-receipt"></i>
-                          <span>लेजर</span>
+                          <span>{isEn ? 'Ledger' : 'लेजर'}</span>
                         </button>
                       )}
 
@@ -1191,7 +1305,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           className="min-h-[40px] px-2.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <i className={`fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-clock-rotate-left'}`}></i>
-                          <span>इतिहास ({row.studentFollowUps.length})</span>
+                          <span>{isEn ? `History (${row.studentFollowUps.length})` : `इतिहास (${row.studentFollowUps.length})`}</span>
                         </button>
                       )}
                     </div>
@@ -1199,12 +1313,14 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                     {/* Expandable Contact History Timeline */}
                     {isExpanded && row.studentFollowUps.length > 0 && (
                       <div className="pt-2 border-t border-slate-200 space-y-1.5 max-h-48 overflow-y-auto">
-                        <div className="text-[10px] font-black text-slate-500 uppercase">संपर्क इतिहास (Parent Contact Timeline)</div>
+                        <div className="text-[10px] font-black text-slate-500 uppercase">
+                          {isEn ? 'Parent Contact Timeline' : 'अभिभावक संपर्क इतिहास'}
+                        </div>
                         {row.studentFollowUps.map((f) => (
                           <div key={f.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] space-y-0.5">
                             <div className="flex items-center justify-between gap-2">
                               <span className={`px-1.5 py-0.2 rounded border text-[10px] font-bold ${getStatusBadgeClass(f.status)}`}>
-                                {f.channel} · {f.status}
+                                {getChannelLabel(f.channel, isEn)} · {getFollowupStatusLabel(f.status, isEn)}
                               </span>
                               <span className="text-[10px] text-slate-400">
                                 {formatLocalDateTime(f.createdAt, f.createdAt)}
@@ -1212,8 +1328,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                             </div>
                             <p className="text-slate-700 font-medium">{f.outcomeNote}</p>
                             <div className="text-[10px] text-slate-500 flex flex-wrap justify-between gap-1">
-                              <span>द्वारा: <strong>{f.createdBy}</strong></span>
-                              {f.nextFollowUpDate && <span>अगला कॉल: {formatPromiseDateDisplay(f.nextFollowUpDate)}</span>}
+                              <span>{isEn ? 'By' : 'द्वारा'}: <strong>{f.createdBy}</strong></span>
+                              {f.nextFollowUpDate && (
+                                <span>
+                                  {isEn ? 'Next Call' : 'अगला कॉल'}: {formatPromiseDateDisplay(f.nextFollowUpDate)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -1238,8 +1358,13 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 <div>
                   <h3 className="font-black text-slate-900 text-sm">{cls.classLabel}</h3>
                   <p className="text-[11px] text-slate-500">
-                    कुल {cls.totalStudents} छात्र · बकाया: <strong className="text-rose-700">{cls.dueStudentsCount}</strong>
-                    {cls.zeroPaidCount > 0 && <span className="text-amber-700 font-bold"> · ₹0 जमा: {cls.zeroPaidCount}</span>}
+                    {isEn ? `Total ${cls.totalStudents} students · Due: ` : `कुल ${cls.totalStudents} छात्र · बकाया: `}
+                    <strong className="text-rose-700">{cls.dueStudentsCount}</strong>
+                    {cls.zeroPaidCount > 0 && (
+                      <span className="text-amber-700 font-bold">
+                        {isEn ? ` · ₹0 Paid: ${cls.zeroPaidCount}` : ` · ₹0 जमा: ${cls.zeroPaidCount}`}
+                      </span>
+                    )}
                   </p>
                 </div>
                 <span
@@ -1251,7 +1376,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                       : 'bg-rose-100 text-rose-900'
                   }`}
                 >
-                  {cls.recoveryPct}% वसूली
+                  {isEn ? `${cls.recoveryPct}% recovered` : `${cls.recoveryPct}% वसूली`}
                 </span>
               </div>
 
@@ -1264,11 +1389,11 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <div className="text-[10px] text-emerald-800 font-semibold">कुल जमा</div>
+                  <div className="text-[10px] text-emerald-800 font-semibold">{isEn ? 'Total Collected' : 'कुल जमा'}</div>
                   <div className="font-black text-emerald-900 tabular-nums">₹{cls.totalCollected.toLocaleString('en-IN')}</div>
                 </div>
                 <div className="p-2 rounded-xl bg-rose-50 border border-rose-200">
-                  <div className="text-[10px] text-rose-800 font-semibold">कुल शेष बकाया</div>
+                  <div className="text-[10px] text-rose-800 font-semibold">{isEn ? 'Total Pending Due' : 'कुल शेष बकाया'}</div>
                   <div className="font-black text-rose-900 tabular-nums">₹{cls.totalPending.toLocaleString('en-IN')}</div>
                 </div>
               </div>
@@ -1282,7 +1407,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 }}
                 className="w-full min-h-[38px] rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-xs cursor-pointer transition-colors"
               >
-                इस कक्षा के बकाया छात्र खोलें →
+                {isEn ? 'Open Due Students in This Class →' : 'इस कक्षा के बकाया छात्र खोलें →'}
               </button>
             </div>
           ))}
@@ -1297,8 +1422,14 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           {activePlansList.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 text-xs">
               <i className="fa-solid fa-calendar-check text-3xl text-indigo-400 mb-2 block"></i>
-              <p className="font-bold text-slate-800 text-sm">अभी कोई किस्त योजना (Installment Plan) नहीं बनी है।</p>
-              <p className="mt-1">कॉल कतार में किसी भी छात्र के कार्ड पर "📅 किस्त प्लान" दबाकर 2–4 किस्तों का शेड्यूल बनाएं।</p>
+              <p className="font-bold text-slate-800 text-sm">
+                {isEn ? 'No installment plans created yet.' : 'अभी कोई किस्त योजना नहीं बनी है।'}
+              </p>
+              <p className="mt-1">
+                {isEn
+                  ? 'Tap "📅 Installments" on any student card in the call queue to set up a 2–6 installment schedule.'
+                  : 'कॉल कतार में किसी भी छात्र के कार्ड पर "📅 किस्त प्लान" दबाकर 2–6 किस्तों का शेड्यूल बनाएं।'}
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1315,11 +1446,11 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           {pl.studentName} <span className="text-xs font-bold text-slate-500">({getClassName(pl.className)})</span>
                         </h4>
                         <div className="text-[11px] text-slate-500">
-                          {pl.planTitle} · बनाया: {pl.createdBy}
+                          {pl.planTitle} · {isEn ? 'Created by' : 'बनाया'}: {pl.createdBy}
                         </div>
                       </div>
                       <span className="text-xs font-black text-rose-700 tabular-nums">
-                        शेष: ₹{(matchedRow?.dueBalance ?? pl.totalDueAtPlan).toLocaleString('en-IN')}
+                        {isEn ? 'Due' : 'शेष'}: ₹{(matchedRow?.dueBalance ?? pl.totalDueAtPlan).toLocaleString('en-IN')}
                       </span>
                     </div>
 
@@ -1336,12 +1467,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           }`}
                         >
                           <span className="font-bold">
-                            किस्त #{item.installmentNo} · {formatPromiseDateDisplay(item.dueDate)}
+                            {isEn ? 'Installment' : 'किस्त'} #{item.installmentNo} · {formatPromiseDateDisplay(item.dueDate)}
                           </span>
                           <div className="flex items-center gap-2">
                             <span className="font-black tabular-nums">₹{item.amount.toLocaleString('en-IN')}</span>
                             <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-white/80">
-                              {item.status}
+                              {getInstallmentStatusLabel(item.status, isEn)}
                             </span>
                           </div>
                         </div>
@@ -1355,7 +1486,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           onClick={() => openInstallmentModal(matchedRow)}
                           className="flex-1 min-h-[38px] rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold text-xs border border-indigo-200 cursor-pointer"
                         >
-                          योजना संपादित करें
+                          {isEn ? 'Edit Plan' : 'योजना संपादित करें'}
                         </button>
                         {canCollectPayments && onOpenAddFeeModal && matchedRow.dueBalance > 0 && (
                           <button
@@ -1363,7 +1494,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                             onClick={() => onOpenAddFeeModal(matchedRow.student.Student_ID)}
                             className="flex-1 min-h-[38px] rounded-xl bg-[#0c2340] text-amber-300 font-bold text-xs cursor-pointer"
                           >
-                            किस्त जमा करें
+                            {isEn ? 'Collect Installment' : 'किस्त जमा करें'}
                           </button>
                         )}
                       </div>
@@ -1384,8 +1515,14 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="font-black text-slate-900 text-sm">🎯 मासिक वसूली लक्ष्य (Monthly Recovery Targets)</h3>
-                <p className="text-[11px] text-slate-500">चयनित माह के लिए स्कूल व कक्षा-वार लक्ष्य बनाम वास्तविक वसूली</p>
+                <h3 className="font-black text-slate-900 text-sm">
+                  {isEn ? '🎯 Monthly Recovery Targets' : '🎯 मासिक वसूली लक्ष्य'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {isEn
+                    ? 'School-wide and class-wise recovery target vs actual collection for the selected month'
+                    : 'चयनित माह के लिए स्कूल व कक्षा-वार लक्ष्य बनाम वास्तविक वसूली'}
+                </p>
               </div>
               <input
                 type="month"
@@ -1407,11 +1544,19 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-black text-emerald-950">🏫 संपूर्ण विद्यालय मासिक लक्ष्य ({targetMonth})</div>
+                      <div className="text-xs font-black text-emerald-950">
+                        {isEn
+                          ? `🏫 Whole School Monthly Target (${targetMonth})`
+                          : `🏫 संपूर्ण विद्यालय मासिक लक्ष्य (${targetMonth})`}
+                      </div>
                       <div className="text-xs text-emerald-800 mt-0.5">
-                        वास्तविक संग्रह: <strong className="text-base tabular-nums">₹{actualSchool.toLocaleString('en-IN')}</strong>
+                        {isEn ? 'Actual Collection' : 'वास्तविक संग्रह'}:{' '}
+                        <strong className="text-base tabular-nums">₹{actualSchool.toLocaleString('en-IN')}</strong>
                         {savedSchoolTarget > 0 && (
-                          <span> / लक्ष्य ₹{savedSchoolTarget.toLocaleString('en-IN')} ({pct}%)</span>
+                          <span>
+                            {' '}
+                            / {isEn ? 'Target' : 'लक्ष्य'} ₹{savedSchoolTarget.toLocaleString('en-IN')} ({pct}%)
+                          </span>
                         )}
                       </div>
                     </div>
@@ -1422,7 +1567,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           type="number"
                           min={0}
                           step={500}
-                          placeholder="लक्ष्य ₹"
+                          placeholder={isEn ? 'Target ₹' : 'लक्ष्य ₹'}
                           value={inputVal}
                           onChange={(e) => setEditingTargetInput((p) => ({ ...p, [schoolKey]: e.target.value }))}
                           className="w-32 px-3 py-2 rounded-xl border border-emerald-300 text-xs font-bold bg-white"
@@ -1430,10 +1575,18 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         <button
                           type="button"
                           disabled={savingTargetKey === schoolKey}
-                          onClick={() => handleSaveTarget('School', 'ALL', 'पूरा विद्यालय (School Total)')}
+                          onClick={() =>
+                            handleSaveTarget('School', 'ALL', isEn ? 'School Total' : 'पूरा विद्यालय')
+                          }
                           className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer disabled:opacity-50"
                         >
-                          {savingTargetKey === schoolKey ? 'सेव...' : 'सेव करें'}
+                          {savingTargetKey === schoolKey
+                            ? isEn
+                              ? 'Saving...'
+                              : 'सेव...'
+                            : isEn
+                            ? 'Save'
+                            : 'सेव करें'}
                         </button>
                       </div>
                     )}
@@ -1461,7 +1614,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-black text-slate-900">{cls.classLabel}</span>
                       <span className="font-bold text-emerald-800 tabular-nums">
-                        जमा: ₹{actualAmt.toLocaleString('en-IN')}
+                        {isEn ? 'Paid' : 'जमा'}: ₹{actualAmt.toLocaleString('en-IN')}
                       </span>
                     </div>
                     {savedAmt > 0 && (
@@ -1475,7 +1628,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           type="number"
                           min={0}
                           step={500}
-                          placeholder="लक्ष्य ₹"
+                          placeholder={isEn ? 'Target ₹' : 'लक्ष्य ₹'}
                           value={val}
                           onChange={(e) => setEditingTargetInput((p) => ({ ...p, [mapKey]: e.target.value }))}
                           className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white font-bold"
@@ -1486,12 +1639,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           onClick={() => handleSaveTarget('Class', cls.classKey, cls.classLabel)}
                           className="px-3 py-1.5 rounded-lg bg-[#0c2340] text-amber-300 text-xs font-bold cursor-pointer"
                         >
-                          सेव
+                          {isEn ? 'Save' : 'सेव'}
                         </button>
                       </div>
                     ) : (
                       <div className="text-[11px] text-slate-600">
-                        लक्ष्य: <strong>₹{savedAmt.toLocaleString('en-IN')}</strong> ({pct}%)
+                        {isEn ? 'Target' : 'लक्ष्य'}: <strong>₹{savedAmt.toLocaleString('en-IN')}</strong> ({pct}%)
                       </div>
                     )}
                   </div>
@@ -1502,17 +1655,19 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
 
           {/* Staff Recovery Performance Report */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs">
-            <h3 className="font-black text-slate-900 text-sm">📊 स्टाफ वसूली प्रदर्शन रिपोर्ट ({targetMonth})</h3>
+            <h3 className="font-black text-slate-900 text-sm">
+              {isEn ? `📊 Staff Recovery Performance Report (${targetMonth})` : `📊 स्टाफ वसूली प्रदर्शन रिपोर्ट (${targetMonth})`}
+            </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-100 text-slate-700 uppercase text-[10px]">
                   <tr>
-                    <th className="px-3 py-2.5">स्टाफ नाम</th>
-                    <th className="px-3 py-2.5">भूमिका</th>
-                    <th className="px-3 py-2.5 text-center">कॉल</th>
+                    <th className="px-3 py-2.5">{isEn ? 'Staff Name' : 'स्टाफ नाम'}</th>
+                    <th className="px-3 py-2.5">{isEn ? 'Role' : 'भूमिका'}</th>
+                    <th className="px-3 py-2.5 text-center">{isEn ? 'Calls' : 'कॉल'}</th>
                     <th className="px-3 py-2.5 text-center">WhatsApp</th>
-                    <th className="px-3 py-2.5 text-center">वादे लिए</th>
-                    <th className="px-3 py-2.5 text-right">मासिक संग्रह</th>
+                    <th className="px-3 py-2.5 text-center">{isEn ? 'Promises' : 'वादे लिए'}</th>
+                    <th className="px-3 py-2.5 text-right">{isEn ? 'Monthly Collection' : 'मासिक संग्रह'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -1525,10 +1680,16 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                       <td className="px-3 py-2.5">
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">
                           {sp.effectiveRole === 'admin'
-                            ? 'Admin'
+                            ? isEn
+                              ? 'Admin'
+                              : 'प्रबंधक'
                             : sp.effectiveRole === 'fee_incharge'
-                            ? 'Fee Incharge'
-                            : 'Class Teacher'}
+                            ? isEn
+                              ? 'Fee Incharge'
+                              : 'शुल्क प्रभारी'
+                            : isEn
+                            ? 'Class Teacher'
+                            : 'कक्षा शिक्षक'}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 text-center font-bold tabular-nums">{sp.callsCount}</td>
@@ -1557,10 +1718,22 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               <div>
                 <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
                   <i className="fa-solid fa-toggle-on text-amber-700"></i>
-                  <span>टीचर फीस वसूली मास्टर स्विच (Global Teacher Recovery Access)</span>
+                  <span>
+                    {isEn ? 'Global Teacher Recovery Access' : 'टीचर फीस वसूली मास्टर स्विच'}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-slate-700 mt-0.5">
-                  इसे बंद करने पर सामान्य Class Teachers के पोर्टल से वसूली टैब हट जाएगा (लेकिन जिसे आपने <strong>Fee Incharge</strong> बनाया है वह सक्रिय रहेगा)।
+                  {isEn ? (
+                    <>
+                      Turning this off hides the recovery tab from regular Class Teachers (staff marked as{' '}
+                      <strong>Fee Incharge</strong> remain active).
+                    </>
+                  ) : (
+                    <>
+                      इसे बंद करने पर सामान्य कक्षा शिक्षकों के पोर्टल से वसूली टैब हट जाएगा (जिसे आपने{' '}
+                      <strong>शुल्क प्रभारी</strong> बनाया है वह सक्रिय रहेगा)।
+                    </>
+                  )}
                 </p>
               </div>
               <button
@@ -1574,25 +1747,33 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 }`}
               >
                 {snapshot.config.globalTeacherRecoveryEnabled
-                  ? '✅ सभी Class Teachers: चालू (ON)'
-                  : '🚫 सामान्य Teachers: बंद (OFF)'}
+                  ? isEn
+                    ? '✅ All Class Teachers: ON'
+                    : '✅ सभी कक्षा शिक्षक: चालू'
+                  : isEn
+                  ? '🚫 Regular Teachers: OFF'
+                  : '🚫 सामान्य शिक्षक: बंद'}
               </button>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="font-black text-slate-900 text-sm">
-                  प्रत्येक टीचर / स्टाफ की भूमिका तुरंत बदलें (Role ON / OFF / Fee Incharge)
+                  {isEn
+                    ? 'Switch Any Staff Role Instantly (Off / Class Teacher / Fee Incharge)'
+                    : 'प्रत्येक टीचर / स्टाफ की भूमिका तुरंत बदलें (बंद / कक्षा शिक्षक / शुल्क प्रभारी)'}
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  किसी भी टीचर को जब चाहें 'Fee Incharge' (पूरे स्कूल की फीस व रसीद), 'Class Teacher' (केवल अपनी कक्षा), या 'बंद (Off)' करें — अलग लॉगिन की जरूरत नहीं।
+                  {isEn
+                    ? "Switch any teacher to 'Fee Incharge' (all fees & receipts), 'Class Teacher' (own class only), or 'Off' anytime — no separate login needed."
+                    : "किसी भी टीचर को जब चाहें 'शुल्क प्रभारी' (पूरे स्कूल की फीस व रसीद), 'कक्षा शिक्षक' (केवल अपनी कक्षा), या 'बंद' करें — अलग लॉगिन की जरूरत नहीं।"}
                 </p>
               </div>
               <input
                 type="text"
                 value={staffSearch}
                 onChange={(e) => setStaffSearch(e.target.value)}
-                placeholder="स्टाफ खोजें..."
+                placeholder={isEn ? 'Search staff...' : 'स्टाफ खोजें...'}
                 className="px-3 py-2 rounded-xl border border-slate-300 text-xs w-full sm:w-56"
               />
             </div>
@@ -1623,8 +1804,12 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         <div>
                           <div className="font-black text-slate-900 text-xs sm:text-sm">{staff.Name}</div>
                           <div className="text-[11px] text-slate-500">
-                            {staff.Designation || 'Teacher'}
-                            {classesDisp ? ` · कक्षा: ${classesDisp}` : ' · कोई कक्षा नहीं'}
+                            {staff.Designation || (isEn ? 'Teacher' : 'शिक्षक')}
+                            {classesDisp
+                              ? ` · ${isEn ? 'Class' : 'कक्षा'}: ${classesDisp}`
+                              : isEn
+                              ? ' · No class'
+                              : ' · कोई कक्षा नहीं'}
                           </div>
                         </div>
                         <span
@@ -1637,19 +1822,25 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                           }`}
                         >
                           {effectiveNow === 'fee_incharge'
-                            ? 'Fee Incharge सक्रिय'
+                            ? isEn
+                              ? 'Fee Incharge Active'
+                              : 'शुल्क प्रभारी सक्रिय'
                             : effectiveNow === 'class_teacher'
-                            ? 'Class Teacher सक्रिय'
-                            : 'बंद (OFF)'}
+                            ? isEn
+                              ? 'Class Teacher Active'
+                              : 'कक्षा शिक्षक सक्रिय'
+                            : isEn
+                            ? 'OFF'
+                            : 'बंद'}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-3 gap-1.5">
                         {(
                           [
-                            { id: 'off', label: '🚫 बंद (Off)', activeCls: 'bg-rose-600 text-white border-rose-700' },
-                            { id: 'class_teacher', label: '🏫 अपनी क्लास', activeCls: 'bg-sky-700 text-white border-sky-800' },
-                            { id: 'fee_incharge', label: '💼 Fee Incharge', activeCls: 'bg-emerald-700 text-white border-emerald-800' },
+                            { id: 'off', label: isEn ? '🚫 Off' : '🚫 बंद', activeCls: 'bg-rose-600 text-white border-rose-700' },
+                            { id: 'class_teacher', label: isEn ? '🏫 Own Class' : '🏫 अपनी क्लास', activeCls: 'bg-sky-700 text-white border-sky-800' },
+                            { id: 'fee_incharge', label: isEn ? '💼 Fee Incharge' : '💼 शुल्क प्रभारी', activeCls: 'bg-emerald-700 text-white border-emerald-800' },
                           ] as Array<{ id: StaffFeeRecoveryRole; label: string; activeCls: string }>
                         ).map((opt) => (
                           <button
@@ -1677,20 +1868,28 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="font-black text-slate-900 text-sm">📜 वित्तीय व रोल परिवर्तन ऑडिट लॉग (Audit Logs)</h3>
-                <p className="text-[11px] text-slate-500">रसीद एडिट, रिवर्सल, डिलीट व रोल बदलने का सुरक्षित इतिहास (केवल Admin द्वारा दर्शनीय)</p>
+                <h3 className="font-black text-slate-900 text-sm">
+                  {isEn ? '📜 Financial & Role Change Audit Logs' : '📜 वित्तीय व रोल परिवर्तन ऑडिट लॉग'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {isEn
+                    ? 'Protected history of receipt edits, reversals, deletes, and role changes (Admin-only)'
+                    : 'रसीद एडिट, रिवर्सल, डिलीट व रोल बदलने का सुरक्षित इतिहास (केवल प्रबंधक द्वारा दर्शनीय)'}
+                </p>
               </div>
               <input
                 type="text"
                 value={auditSearch}
                 onChange={(e) => setAuditSearch(e.target.value)}
-                placeholder="रसीद, छात्र या कारण खोजें..."
+                placeholder={isEn ? 'Search receipt, student, or reason...' : 'रसीद, छात्र या कारण खोजें...'}
                 className="px-3 py-2 rounded-xl border border-slate-300 text-xs w-full sm:w-56"
               />
             </div>
 
             {(snapshot.auditLogs || []).length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400">अभी कोई ऑडिट एंट्री दर्ज नहीं हुई है।</div>
+              <div className="p-6 text-center text-xs text-slate-400">
+                {isEn ? 'No audit entries recorded yet.' : 'अभी कोई ऑडिट एंट्री दर्ज नहीं हुई है।'}
+              </div>
             ) : (
               <div className="space-y-2 max-h-96 overflow-y-auto">
                 {(snapshot.auditLogs || [])
@@ -1723,9 +1922,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                       </div>
                       <p className="text-slate-800 font-semibold">{log.reason}</p>
                       <div className="text-[10px] text-slate-500 flex flex-wrap gap-3">
-                        <span>द्वारा: <strong>{log.actorName}</strong></span>
-                        {log.beforeSummary && <span>पहले: {log.beforeSummary}</span>}
-                        {log.afterSummary && <span>बाद में: {log.afterSummary}</span>}
+                        <span>{isEn ? 'By' : 'द्वारा'}: <strong>{log.actorName}</strong></span>
+                        {log.beforeSummary && <span>{isEn ? 'Before' : 'पहले'}: {log.beforeSummary}</span>}
+                        {log.afterSummary && <span>{isEn ? 'After' : 'बाद में'}: {log.afterSummary}</span>}
                       </div>
                     </div>
                   ))}
@@ -1743,9 +1942,11 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col">
             <div className="bg-[#0c2340] px-4 py-3.5 text-white flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-black text-amber-300">फ़ॉलो-अप व संपर्क विवरण दर्ज करें</h3>
+                <h3 className="text-sm font-black text-amber-300">
+                  {isEn ? 'Log Follow-Up & Contact Details' : 'फ़ॉलो-अप व संपर्क विवरण दर्ज करें'}
+                </h3>
                 <p className="text-[11px] text-blue-100">
-                  {followupTarget.student.Student_Name} ({followupTarget.classLabel}) · बकाया: ₹{followupTarget.dueBalance.toLocaleString('en-IN')}
+                  {followupTarget.student.Student_Name} ({followupTarget.classLabel}) · {isEn ? 'Due' : 'बकाया'}: ₹{followupTarget.dueBalance.toLocaleString('en-IN')}
                 </p>
               </div>
               <button
@@ -1770,13 +1971,15 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                         : 'bg-slate-50 text-slate-700 border-slate-200'
                     }`}
                   >
-                    {ch}
+                    {getChannelLabel(ch, isEn)}
                   </button>
                 ))}
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">बातचीत की स्थिति (Status)</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isEn ? 'Outcome Status' : 'बातचीत की स्थिति'}
+                </label>
                 <select
                   value={fStatus}
                   onChange={(e) => setFStatus(e.target.value as FeeFollowUpStatus)}
@@ -1784,7 +1987,7 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                 >
                   {FOLLOWUP_STATUS_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {isEn ? opt.en : opt.hi}
                     </option>
                   ))}
                 </select>
@@ -1793,7 +1996,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               {fStatus === 'Promised' && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-bold text-amber-950 mb-1">वादा राशि (₹)</label>
+                    <label className="block font-bold text-amber-950 mb-1">
+                      {isEn ? 'Promised Amount (₹)' : 'वादा राशि (₹)'}
+                    </label>
                     <input
                       type="number"
                       min={1}
@@ -1804,7 +2009,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-amber-950 mb-1">भुगतान तारीख</label>
+                    <label className="block font-bold text-amber-950 mb-1">
+                      {isEn ? 'Payment Date' : 'भुगतान तारीख'}
+                    </label>
                     <input
                       type="date"
                       value={fPromisedDate}
@@ -1817,19 +2024,27 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               )}
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">अभिभावक ने क्या कहा / नोट (Outcome Note)</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isEn ? 'Parent Response / Outcome Note' : 'अभिभावक ने क्या कहा / नोट'}
+                </label>
                 <textarea
                   rows={3}
                   value={fNote}
                   onChange={(e) => setFNote(e.target.value)}
-                  placeholder="जैसे: पिताजी ने शुक्रवार तक ₹1,500 जमा करने का आश्वासन दिया..."
+                  placeholder={
+                    isEn
+                      ? 'e.g. Father promised to deposit ₹1,500 by Friday...'
+                      : 'जैसे: पिताजी ने शुक्रवार तक ₹1,500 जमा करने का आश्वासन दिया...'
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-[#0c2340] focus:outline-none"
                 />
               </div>
 
               {fStatus !== 'Settled' && (
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">अगला फॉलो-अप तारीख</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Next Follow-Up Date' : 'अगली फॉलो-अप तारीख'}
+                  </label>
                   <input
                     type="date"
                     value={fNextDate}
@@ -1845,14 +2060,14 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   onClick={() => setFollowupTarget(null)}
                   className="flex-1 min-h-[40px] rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
                   disabled={fSaving}
                   className="flex-1 min-h-[40px] rounded-xl bg-[#0c2340] text-amber-300 font-black cursor-pointer disabled:opacity-50"
                 >
-                  {fSaving ? 'सेव हो रहा...' : 'सेव करें'}
+                  {fSaving ? (isEn ? 'Saving...' : 'सेव हो रहा...') : isEn ? 'Save' : 'सेव करें'}
                 </button>
               </div>
             </form>
@@ -1868,9 +2083,11 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
           <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col">
             <div className="bg-indigo-950 px-4 py-3.5 text-white flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-black text-amber-300">किस्त योजना बनाएं (Installment Schedule)</h3>
+                <h3 className="text-sm font-black text-amber-300">
+                  {isEn ? 'Create Installment Schedule' : 'किस्त योजना बनाएं'}
+                </h3>
                 <p className="text-[11px] text-indigo-200">
-                  {planTarget.student.Student_Name} · कुल बकाया: ₹{planTarget.dueBalance.toLocaleString('en-IN')}
+                  {planTarget.student.Student_Name} · {isEn ? 'Total Due' : 'कुल बकाया'}: ₹{planTarget.dueBalance.toLocaleString('en-IN')}
                 </p>
               </div>
               <button
@@ -1885,7 +2102,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
             <form onSubmit={handleSaveInstallmentPlan} className="p-4 space-y-3 overflow-y-auto text-xs">
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">किस्तों की संख्या</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'No. of Installments' : 'किस्तों की संख्या'}
+                  </label>
                   <select
                     value={planCount}
                     onChange={(e) => {
@@ -1897,13 +2116,15 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   >
                     {[2, 3, 4, 5, 6].map((n) => (
                       <option key={n} value={n}>
-                        {n} किस्तें
+                        {isEn ? `${n} Installments` : `${n} किस्तें`}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">पहली किस्त तारीख</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'First Due Date' : 'पहली किस्त तारीख'}
+                  </label>
                   <input
                     type="date"
                     value={planFirstDate}
@@ -1916,7 +2137,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">अंतर (दिन)</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Interval (Days)' : 'अंतर (दिन)'}
+                  </label>
                   <select
                     value={planGapDays}
                     onChange={(e) => {
@@ -1926,9 +2149,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                     }}
                     className="w-full px-2 py-2 rounded-lg border border-slate-300 bg-white font-bold"
                   >
-                    <option value={7}>7 दिन</option>
-                    <option value={15}>15 दिन</option>
-                    <option value={30}>30 दिन (मासिक)</option>
+                    <option value={7}>{isEn ? '7 Days' : '7 दिन'}</option>
+                    <option value={15}>{isEn ? '15 Days' : '15 दिन'}</option>
+                    <option value={30}>{isEn ? '30 Days (Monthly)' : '30 दिन (मासिक)'}</option>
                   </select>
                 </div>
               </div>
@@ -1936,7 +2159,9 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               <div className="space-y-2">
                 {planItems.map((inst, idx) => (
                   <div key={inst.installmentNo} className="grid grid-cols-12 gap-2 items-center p-2 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="col-span-3 font-bold text-slate-700">किस्त #{inst.installmentNo}</span>
+                    <span className="col-span-3 font-bold text-slate-700">
+                      {isEn ? 'Inst.' : 'किस्त'} #{inst.installmentNo}
+                    </span>
                     <input
                       type="date"
                       value={inst.dueDate}
@@ -1963,12 +2188,18 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">टिप्पणी (Optional)</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isEn ? 'Note (Optional)' : 'टिप्पणी (वैकल्पिक)'}
+                </label>
                 <input
                   type="text"
                   value={planNotes}
                   onChange={(e) => setPlanNotes(e.target.value)}
-                  placeholder="जैसे: अभिभावक की सहमति से 3 किस्तों में भुगतान"
+                  placeholder={
+                    isEn
+                      ? 'e.g. Agreed with parent for 3 installments'
+                      : 'जैसे: अभिभावक की सहमति से 3 किस्तों में भुगतान'
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
               </div>
@@ -1979,14 +2210,20 @@ export const FeeRecoveryWorkspace: React.FC<FeeRecoveryWorkspaceProps> = ({
                   onClick={() => setPlanTarget(null)}
                   className="flex-1 min-h-[40px] rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
                   disabled={planSaving}
                   className="flex-1 min-h-[40px] rounded-xl bg-indigo-900 text-amber-300 font-black cursor-pointer disabled:opacity-50"
                 >
-                  {planSaving ? 'सेव हो रहा...' : 'किस्त प्लान सेव करें'}
+                  {planSaving
+                    ? isEn
+                      ? 'Saving...'
+                      : 'सेव हो रहा...'
+                    : isEn
+                    ? 'Save Installment Plan'
+                    : 'किस्त प्लान सेव करें'}
                 </button>
               </div>
             </form>

@@ -36,54 +36,70 @@ const CATEGORY_META: Record<
   TeacherAssignmentCategory,
   {
     labelHi: string;
+    labelEn: string;
     iconClass: string;
     targetTab: TeacherTabId;
     openPeriodSubmission?: boolean;
     actionLabelHi: string;
+    actionLabelEn: string;
   }
 > = {
   timetable_periods: {
     labelHi: 'पीरियड व टाइमटेबल',
+    labelEn: 'Periods & Timetable',
     iconClass: 'fa-solid fa-calendar-week',
     targetTab: 'timetable',
     openPeriodSubmission: true,
     actionLabelHi: 'पीरियड चुनें व भेजें',
+    actionLabelEn: 'Select & Submit Periods',
   },
   exam_marks: {
     labelHi: 'परीक्षा अंक व रिपोर्ट कार्ड',
+    labelEn: 'Exam Marks & Report Card',
     iconClass: 'fa-solid fa-graduation-cap',
     targetTab: 'report_card',
     actionLabelHi: 'अंक दर्ज करें व भेजें',
+    actionLabelEn: 'Enter & Submit Marks',
   },
   exam_seating: {
     labelHi: 'परीक्षा रूम व सीटिंग ड्यूटी',
+    labelEn: 'Exam Room & Seating Duty',
     iconClass: 'fa-solid fa-chair',
     targetTab: 'seating_plan',
     actionLabelHi: 'रूम ड्यूटी संभालें',
+    actionLabelEn: 'Manage Room Duty',
   },
   syllabus: {
     labelHi: 'सिलेबस प्लानर',
+    labelEn: 'Syllabus Planner',
     iconClass: 'fa-solid fa-book-bookmark',
     targetTab: 'syllabus',
     actionLabelHi: 'सिलेबस अपडेट करें',
+    actionLabelEn: 'Update Syllabus',
   },
   weekly_test: {
     labelHi: 'साप्ताहिक टेस्ट',
+    labelEn: 'Weekly Test',
     iconClass: 'fa-solid fa-file-pen',
     targetTab: 'weekly_tests',
     actionLabelHi: 'टेस्ट अंक दर्ज करें',
+    actionLabelEn: 'Enter Test Marks',
   },
   homework: {
-    labelHi: 'गृहकार्य / डायरी',
+    labelHi: 'गृहकार्य व डायरी',
+    labelEn: 'Homework & Diary',
     iconClass: 'fa-solid fa-cloud-arrow-up',
     targetTab: 'upload',
     actionLabelHi: 'होमवर्क डालें',
+    actionLabelEn: 'Post Homework',
   },
   custom: {
     labelHi: 'प्रबंधन कार्य',
+    labelEn: 'Management Task',
     iconClass: 'fa-solid fa-clipboard-list',
     targetTab: 'assignments',
     actionLabelHi: 'विवरण देखें',
+    actionLabelEn: 'View Details',
   },
 };
 
@@ -96,6 +112,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
   onConfigUpdated,
   currentLang = 'hi',
 }) => {
+  const isEn = currentLang === 'en';
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [completionNote, setCompletionNote] = useState<string>('');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -163,13 +180,17 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     if (rejectedProposalsCount > 0) {
       items.push({
         id: 'auto_rejected_periods',
-        title: `मैनेजर ने आपके ${rejectedProposalsCount} पीरियड सुधार के लिए वापस भेजे हैं`,
-        subtitle: 'कृपया सही पीरियड/कक्षा चुनकर तुरंत मैनेजर को पुनः भेजें।',
+        title: isEn
+          ? `Manager returned ${rejectedProposalsCount} period(s) for revision`
+          : `मैनेजर ने आपके ${rejectedProposalsCount} पीरियड सुधार के लिए वापस भेजे हैं`,
+        subtitle: isEn
+          ? 'Please select the correct period/class and resubmit to the manager immediately.'
+          : 'कृपया सही पीरियड/कक्षा चुनकर तुरंत मैनेजर को पुनः भेजें।',
         urgent: true,
-        badge: 'सुधार आवश्यक',
+        badge: isEn ? 'Revision Needed' : 'सुधार आवश्यक',
         targetTab: 'timetable',
         openPeriodSubmission: true,
-        ctaLabel: 'सुधारें व भेजें →',
+        ctaLabel: isEn ? 'Fix & Resubmit →' : 'सुधारें व भेजें →',
       });
     } else {
       const hasManagerTimetableTask = myManagerAssignments.some(
@@ -180,13 +201,17 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
       if (myProposals.length === 0 && !hasManagerTimetableTask) {
         items.push({
           id: 'auto_submit_periods',
-          title: 'अपना पीरियड, कक्षा व विषय मैनेजर को भेजें',
-          subtitle: 'टाइमटेबल तैयार करने हेतु अपने सभी पीरियड (Period 1–8) चुनकर सबमिट करें।',
+          title: isEn
+            ? 'Submit your periods, classes & subjects to Manager'
+            : 'अपना पीरियड, कक्षा व विषय मैनेजर को भेजें',
+          subtitle: isEn
+            ? 'Select and submit all your periods (Period 1–8) for timetable preparation.'
+            : 'टाइमटेबल तैयार करने हेतु अपने सभी पीरियड (पीरियड 1–8) चुनकर सबमिट करें।',
           urgent: false,
-          badge: 'बाकी कार्य',
+          badge: isEn ? 'Pending Task' : 'बाकी कार्य',
           targetTab: 'timetable',
           openPeriodSubmission: true,
-          ctaLabel: 'पीरियड भरकर भेजें →',
+          ctaLabel: isEn ? 'Fill & Submit Periods →' : 'पीरियड भरकर भेजें →',
         });
       }
     }
@@ -198,17 +223,21 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     if (pendingRoomStudents > 0) {
       items.push({
         id: 'auto_exam_room',
-        title: `परीक्षा रूम ड्यूटी: ${teacherAssignedRooms.map((r) => r.roomNumber).join(', ')}`,
-        subtitle: `${pendingRoomStudents} छात्रों को सीटिंग प्लान के अनुसार परीक्षा रूम में भेजना बाकी है।`,
+        title: isEn
+          ? `Exam Room Duty: ${teacherAssignedRooms.map((r) => r.roomNumber).join(', ')}`
+          : `परीक्षा रूम ड्यूटी: ${teacherAssignedRooms.map((r) => r.roomNumber).join(', ')}`,
+        subtitle: isEn
+          ? `${pendingRoomStudents} student(s) remain to be seated in the exam room as per seating plan.`
+          : `${pendingRoomStudents} छात्रों को सीटिंग प्लान के अनुसार परीक्षा रूम में भेजना बाकी है।`,
         urgent: true,
-        badge: 'रूम ड्यूटी',
+        badge: isEn ? 'Room Duty' : 'रूम ड्यूटी',
         targetTab: 'seating_plan',
-        ctaLabel: 'रूम संभालें →',
+        ctaLabel: isEn ? 'Manage Room →' : 'रूम संभालें →',
       });
     }
 
     return items;
-  }, [rejectedProposalsCount, myProposals.length, myManagerAssignments, teacherUser, teacherAssignedRooms]);
+  }, [rejectedProposalsCount, myProposals.length, myManagerAssignments, teacherUser, teacherAssignedRooms, isEn]);
 
   const categorizedManagerTasks = useMemo(() => {
     const actionable: Array<{ task: ManagerTeacherAssignment; subStatus: string; note?: string; feedback?: string }> = [];
@@ -250,7 +279,10 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     try {
       const fresh = await fetchAcademicsConfigFromServer(true);
       onConfigUpdated(fresh);
-      setToastMsg({ type: 'success', text: '🔄 असाइनमेंट सूची ताज़ा हो गई!' });
+      setToastMsg({
+        type: 'success',
+        text: isEn ? '🔄 Assignment list refreshed!' : '🔄 असाइनमेंट सूची ताज़ा हो गई!',
+      });
       setTimeout(() => setToastMsg(null), 2500);
     } finally {
       setRefreshing(false);
@@ -262,7 +294,9 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     if (!canonicalId) {
       setToastMsg({
         type: 'error',
-        text: '⚠️ आपकी टीचर आईडी नहीं मिली — कृपया दोबारा लॉगिन करें।',
+        text: isEn
+          ? '⚠️ Teacher ID not found — please log in again.'
+          : '⚠️ आपकी टीचर आईडी नहीं मिली — कृपया दोबारा लॉगिन करें।',
       });
       return;
     }
@@ -273,7 +307,9 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     ) {
       setToastMsg({
         type: 'error',
-        text: '⚠️ आपने अभी कोई पीरियड सबमिट नहीं किया है — पहले "🚀 पीरियड चुनें व भेजें →" खोलकर अपने पीरियड भरें व सबमिट करें।',
+        text: isEn
+          ? '⚠️ You have not submitted any periods yet — first open "Select & Submit Periods" to enter and submit your periods.'
+          : '⚠️ आपने अभी कोई पीरियड सबमिट नहीं किया है — पहले "🚀 पीरियड चुनें व भेजें →" खोलकर अपने पीरियड भरें व सबमिट करें।',
       });
       return;
     }
@@ -283,7 +319,11 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
         assignmentId: assignment.id,
         teacherId: canonicalId,
         teacherName: teacherUser.Name,
-        note: completionNote.trim() || 'कार्य पूरा करके मैनेजर सर को भेज दिया गया है',
+        note:
+          completionNote.trim() ||
+          (isEn
+            ? 'Task completed and sent to the Manager'
+            : 'कार्य पूरा करके मैनेजर सर को भेज दिया गया है'),
         assignmentMeta: {
           sessionId: assignment.sessionId,
           title: assignment.title,
@@ -300,7 +340,9 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
       if (!res.success) {
         setToastMsg({
           type: 'error',
-          text: `⚠️ भेजा नहीं जा सका: ${res.sheetError || 'इंटरनेट जांचकर दोबारा भेजें'}`,
+          text: isEn
+            ? `⚠️ Could not submit: ${res.sheetError || 'Please check your internet and try again'}`
+            : `⚠️ भेजा नहीं जा सका: ${res.sheetError || 'इंटरनेट जांचकर दोबारा भेजें'}`,
         });
         return;
       }
@@ -310,7 +352,11 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
       setToastMsg({
         type: res.sheetSynced ? 'success' : 'warning',
         text: res.sheetSynced
-          ? `✅ "${assignment.title}" पूरा करके मैनेजर को भेज दिया गया और Google Sheet में सेव हो गया!`
+          ? isEn
+            ? `✅ "${assignment.title}" completed, sent to Manager, and saved to Google Sheet!`
+            : `✅ "${assignment.title}" पूरा करके मैनेजर को भेज दिया गया और Google Sheet में सेव हो गया!`
+          : isEn
+          ? `⚠️ "${assignment.title}" was sent to the server, but could not sync to Google Sheet (${res.sheetError || 'Sheet error'}).`
           : `⚠️ "${assignment.title}" ऐप सर्वर पर भेजा गया, लेकिन Google Sheet में सिंक नहीं हो सका (${res.sheetError || 'Sheet त्रुटि'})।`,
       });
       setTimeout(() => setToastMsg(null), 5000);
@@ -335,22 +381,26 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xs sm:text-sm font-black text-amber-300">
-                  {currentLang === 'en'
-                    ? 'Manager Work Assignments (Action Required)'
-                    : '📌 मैनेजर द्वारा सौंपे गए कार्य (Teacher Assignments)'}
+                  {isEn
+                    ? '📌 Manager Work Assignments'
+                    : '📌 मैनेजर द्वारा सौंपे गए कार्य'}
                 </h3>
                 {totalActionRequired > 0 ? (
                   <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
-                    {totalActionRequired} कार्य तुरंत पूरे करें
+                    {isEn
+                      ? `${totalActionRequired} task(s) need attention`
+                      : `${totalActionRequired} कार्य तुरंत पूरे करें`}
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black">
-                    ✓ सभी कार्य भेजे जा चुके हैं
+                    {isEn ? '✓ All tasks submitted' : '✓ सभी कार्य भेजे जा चुके हैं'}
                   </span>
                 )}
               </div>
               <p className="text-[11px] text-blue-100">
-                नीचे दिए गए कार्य पूरे करके तुरंत मैनेजर सर को भेजें
+                {isEn
+                  ? 'Complete the tasks below and submit them to the Manager'
+                  : 'नीचे दिए गए कार्य पूरे करके तुरंत मैनेजर सर को भेजें'}
               </p>
             </div>
           </div>
@@ -361,7 +411,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
               onClick={handleRefreshTasks}
               disabled={refreshing}
               className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/20 cursor-pointer whitespace-nowrap"
-              title="ताज़ा असाइनमेंट लोड करें"
+              title={isEn ? 'Refresh assignments' : 'ताज़ा असाइनमेंट लोड करें'}
             >
               <i className={`fa-solid fa-rotate-right ${refreshing ? 'fa-spin' : ''}`}></i>
             </button>
@@ -370,7 +420,9 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
               onClick={() => onOpenTargetModule('assignments')}
               className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 text-xs font-bold border border-white/20 cursor-pointer whitespace-nowrap"
             >
-              सभी असाइनमेंट ({myManagerAssignments.length + autoSystemTasks.length}) →
+              {isEn
+                ? `All Assignments (${myManagerAssignments.length + autoSystemTasks.length}) →`
+                : `सभी असाइनमेंट (${myManagerAssignments.length + autoSystemTasks.length}) →`}
             </button>
           </div>
         </div>
@@ -412,24 +464,26 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {isRevision ? (
                         <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black">
-                          ↩️ सुधार कर पुनः भेजें
+                          {isEn ? '↩️ Revise & Resubmit' : '↩️ सुधार कर पुनः भेजें'}
                         </span>
                       ) : task.priority === 'urgent' ? (
                         <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black">
-                          🔴 URGENT ASSIGNMENT
+                          {isEn ? '🔴 URGENT ASSIGNMENT' : '🔴 अत्यावश्यक कार्य'}
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-black">
-                          📌 ASSIGNMENT
+                          {isEn ? '📌 ASSIGNMENT' : '📌 असाइनमेंट'}
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
                         <i className={`${meta.iconClass} mr-1`}></i>
-                        {meta.labelHi}
+                        {isEn ? meta.labelEn : meta.labelHi}
                       </span>
                       {(task.dueLabel || task.dueDate) && (
                         <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-black">
-                          ⏰ अंतिम समय: {task.dueLabel || task.dueDate}
+                          {isEn
+                            ? `⏰ Due: ${task.dueLabel || task.dueDate}`
+                            : `⏰ अंतिम समय: ${task.dueLabel || task.dueDate}`}
                         </span>
                       )}
                     </div>
@@ -440,7 +494,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                     )}
                     {isRevision && feedback && (
                       <div className="p-2 rounded-lg bg-rose-100 border border-rose-300 text-xs text-rose-900 font-bold">
-                        मैनेजर टिप्पणी: {feedback}
+                        {isEn ? `Manager Note: ${feedback}` : `मैनेजर टिप्पणी: ${feedback}`}
                       </div>
                     )}
                   </div>
@@ -452,7 +506,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                         onClick={() => onOpenTargetModule(meta.targetTab, meta.openPeriodSubmission)}
                         className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs"
                       >
-                        🚀 {meta.actionLabelHi} →
+                        🚀 {isEn ? meta.actionLabelEn : meta.actionLabelHi} →
                       </button>
                     )}
                     <button
@@ -463,7 +517,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                       }}
                       className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs"
                     >
-                      ✅ पूरा करके भेजें
+                      {isEn ? '✅ Mark Complete & Send' : '✅ पूरा करके भेजें'}
                     </button>
                   </div>
                 </div>
@@ -474,7 +528,11 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                       type="text"
                       value={completionNote}
                       onChange={(e) => setCompletionNote(e.target.value)}
-                      placeholder="छोटा संदेश लिखें (जैसे: सभी पीरियड/अंक सबमिट कर दिए हैं)"
+                      placeholder={
+                        isEn
+                          ? 'Write a short note (e.g., all periods/marks submitted)'
+                          : 'छोटा संदेश लिखें (जैसे: सभी पीरियड/अंक सबमिट कर दिए हैं)'
+                      }
                       className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
                     />
                     <button
@@ -483,7 +541,13 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                       onClick={() => handleMarkCompleteAndSend(task)}
                       className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-black cursor-pointer shrink-0"
                     >
-                      {submittingId === task.id ? 'भेजा जा रहा है...' : '📤 मैनेजर को भेजें'}
+                      {submittingId === task.id
+                        ? isEn
+                          ? 'Sending...'
+                          : 'भेजा जा रहा है...'
+                        : isEn
+                        ? '📤 Send to Manager'
+                        : '📤 मैनेजर को भेजें'}
                     </button>
                   </div>
                 )}
@@ -528,14 +592,16 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
           {categorizedManagerTasks.submitted.length > 0 && (
             <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-2">
               <span className="font-bold">
-                📤 {categorizedManagerTasks.submitted.length} कार्य आपने पूरा करके भेज दिए हैं (मैनेजर वेरिफिकेशन जारी है)
+                {isEn
+                  ? `📤 ${categorizedManagerTasks.submitted.length} task(s) submitted (awaiting manager verification)`
+                  : `📤 ${categorizedManagerTasks.submitted.length} कार्य आपने पूरा करके भेज दिए हैं (मैनेजर सत्यापन जारी है)`}
               </span>
               <button
                 type="button"
                 onClick={() => onOpenTargetModule('assignments')}
                 className="text-emerald-800 underline font-black cursor-pointer text-[11px]"
               >
-                स्थिति देखें
+                {isEn ? 'View Status' : 'स्थिति देखें'}
               </button>
             </div>
           )}
@@ -545,7 +611,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
   }
 
   // =========================================================================
-  // FULL PAGE MODE ("📌 मेरे असाइनमेंट / Manager Tasks")
+  // FULL PAGE MODE ("📌 मेरे असाइनमेंट / My Assignments")
   // =========================================================================
   const visibleTasks = useMemo(() => {
     if (fullFilter === 'actionable') return categorizedManagerTasks.actionable.map((x) => x.task);
@@ -560,10 +626,12 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-black text-slate-900">
-              📌 मैनेजर द्वारा दिए गए कार्य (My Assignments)
+              {isEn ? '📌 My Assignments' : '📌 मैनेजर द्वारा दिए गए कार्य'}
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              प्रबंधक द्वारा सौंपे गए सभी कार्य यहाँ दिखते हैं। पूरा होते ही "पूरा करके भेजें" दबाएं।
+              {isEn
+                ? 'All tasks assigned by the Manager appear here. Tap "Mark Complete & Send" once finished.'
+                : 'प्रबंधक द्वारा सौंपे गए सभी कार्य यहाँ दिखते हैं। पूरा होते ही "पूरा करके भेजें" दबाएं।'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -571,17 +639,28 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
               [
                 {
                   id: 'actionable',
-                  label: `🔴 बाकी कार्य (${categorizedManagerTasks.actionable.length})`,
+                  label: isEn
+                    ? `🔴 Pending (${categorizedManagerTasks.actionable.length})`
+                    : `🔴 बाकी कार्य (${categorizedManagerTasks.actionable.length})`,
                 },
                 {
                   id: 'submitted',
-                  label: `⏳ भेजे गए (${categorizedManagerTasks.submitted.length})`,
+                  label: isEn
+                    ? `⏳ Submitted (${categorizedManagerTasks.submitted.length})`
+                    : `⏳ भेजे गए (${categorizedManagerTasks.submitted.length})`,
                 },
                 {
                   id: 'verified',
-                  label: `✅ स्वीकृत (${categorizedManagerTasks.verified.length})`,
+                  label: isEn
+                    ? `✅ Approved (${categorizedManagerTasks.verified.length})`
+                    : `✅ स्वीकृत (${categorizedManagerTasks.verified.length})`,
                 },
-                { id: 'all', label: `📋 सभी (${myManagerAssignments.length})` },
+                {
+                  id: 'all',
+                  label: isEn
+                    ? `📋 All (${myManagerAssignments.length})`
+                    : `📋 सभी (${myManagerAssignments.length})`,
+                },
               ] as const
             ).map((f) => (
               <button
@@ -602,10 +681,18 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
               onClick={handleRefreshTasks}
               disabled={refreshing}
               className="px-3 py-1.5 rounded-xl text-xs font-bold border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 cursor-pointer flex items-center gap-1.5"
-              title="ताज़ा असाइनमेंट लोड करें"
+              title={isEn ? 'Refresh assignments' : 'ताज़ा असाइनमेंट लोड करें'}
             >
               <i className={`fa-solid fa-rotate-right ${refreshing ? 'fa-spin' : ''}`}></i>
-              <span>{refreshing ? 'ताज़ा हो रहा है...' : 'ताज़ा करें'}</span>
+              <span>
+                {refreshing
+                  ? isEn
+                    ? 'Refreshing...'
+                    : 'ताज़ा हो रहा है...'
+                  : isEn
+                  ? 'Refresh'
+                  : 'ताज़ा करें'}
+              </span>
             </button>
           </div>
         </div>
@@ -656,7 +743,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <div className="text-2xl">✅</div>
           <div className="text-sm font-black text-slate-800">
-            इस श्रेणी में कोई कार्य नहीं है
+            {isEn ? 'No tasks in this category' : 'इस श्रेणी में कोई कार्य नहीं है'}
           </div>
         </div>
       ) : (
@@ -685,17 +772,17 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {sub.status === 'verified' && (
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
-                          ✅ मैनेजर द्वारा स्वीकृत
+                          {isEn ? '✅ Approved by Manager' : '✅ मैनेजर द्वारा स्वीकृत'}
                         </span>
                       )}
                       {sub.status === 'submitted' && (
                         <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-black">
-                          📤 भेजा गया (वेरिफिकेशन बाकी)
+                          {isEn ? '📤 Submitted (Pending Verification)' : '📤 भेजा गया (सत्यापन बाकी)'}
                         </span>
                       )}
                       {sub.status === 'revision' && (
                         <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black">
-                          ↩️ सुधार कर पुनः भेजें
+                          {isEn ? '↩️ Revise & Resubmit' : '↩️ सुधार कर पुनः भेजें'}
                         </span>
                       )}
                       {sub.status === 'assigned' && (
@@ -706,11 +793,17 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                               : 'bg-amber-100 text-amber-950'
                           }`}
                         >
-                          {task.priority === 'urgent' ? '🔴 URGENT बाकी' : '⏳ कार्य बाकी'}
+                          {task.priority === 'urgent'
+                            ? isEn
+                              ? '🔴 URGENT'
+                              : '🔴 अत्यावश्यक'
+                            : isEn
+                            ? '⏳ Pending'
+                            : '⏳ कार्य बाकी'}
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold">
-                        {meta.labelHi}
+                        {isEn ? meta.labelEn : meta.labelHi}
                       </span>
                       {(task.dueLabel || task.dueDate) && (
                         <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-[11px] font-bold">
@@ -723,12 +816,13 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                     {task.description && <p className="text-xs text-slate-600">{task.description}</p>}
                     {sub.note && (
                       <p className="text-xs text-emerald-800 font-semibold">
-                        आपका नोट: "{sub.note}" {sub.submittedAt ? `(${sub.submittedAt})` : ''}
+                        {isEn ? 'Your Note:' : 'आपका नोट:'} "{sub.note}"{' '}
+                        {sub.submittedAt ? `(${sub.submittedAt})` : ''}
                       </p>
                     )}
                     {sub.managerFeedback && (
                       <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 font-bold">
-                        मैनेजर संदेश: {sub.managerFeedback}
+                        {isEn ? `Manager Message: ${sub.managerFeedback}` : `मैनेजर संदेश: ${sub.managerFeedback}`}
                       </div>
                     )}
                   </div>
@@ -741,7 +835,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                           onClick={() => onOpenTargetModule(meta.targetTab, meta.openPeriodSubmission)}
                           className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer"
                         >
-                          🚀 {meta.actionLabelHi} →
+                          🚀 {isEn ? meta.actionLabelEn : meta.actionLabelHi} →
                         </button>
                       )}
                       <button
@@ -749,7 +843,7 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                         onClick={() => setCompletingId(isCompleting ? null : task.id)}
                         className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
                       >
-                        ✅ पूरा करके भेजें
+                        {isEn ? '✅ Mark Complete & Send' : '✅ पूरा करके भेजें'}
                       </button>
                     </div>
                   )}
@@ -761,7 +855,11 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                       type="text"
                       value={completionNote}
                       onChange={(e) => setCompletionNote(e.target.value)}
-                      placeholder="टिप्पणी लिखें (वैकल्पिक — जैसे: काम पूरा हो गया)"
+                      placeholder={
+                        isEn
+                          ? 'Write a note (optional — e.g., task completed)'
+                          : 'टिप्पणी लिखें (वैकल्पिक — जैसे: काम पूरा हो गया)'
+                      }
                       className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
                     />
                     <button
@@ -770,7 +868,13 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                       onClick={() => handleMarkCompleteAndSend(task)}
                       className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer"
                     >
-                      {submittingId === task.id ? 'भेजा जा रहा है...' : '📤 मैनेजर को भेजें'}
+                      {submittingId === task.id
+                        ? isEn
+                          ? 'Sending...'
+                          : 'भेजा जा रहा है...'
+                        : isEn
+                        ? '📤 Send to Manager'
+                        : '📤 मैनेजर को भेजें'}
                     </button>
                   </div>
                 )}

@@ -23,6 +23,7 @@ import {
   logWhatsappAlertBackup,
 } from '../utils/whatsappReminders';
 import { getLocalTimestamp } from '../utils/localTime';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ManagerTeacherAssignmentsViewProps {
   config: AcademicsConfigSnapshot;
@@ -37,66 +38,81 @@ interface ManagerTeacherAssignmentsViewProps {
   onOpenManagerTeaching?: () => void;
 }
 
-const ASSIGNMENT_PRESETS: Array<{
+const getAssignmentPresets = (isEn: boolean): Array<{
   category: TeacherAssignmentCategory;
   label: string;
   title: string;
   description: string;
   priority: TeacherAssignmentPriority;
   dueLabel: string;
-}> = [
+}> => [
   {
     category: 'timetable_periods',
-    label: '📅 पीरियड व टाइमटेबल भेजें',
-    title: 'अपने सभी पीरियड, कक्षा और विषय चुनकर भेजें',
-    description:
-      'कृपया "मेरा टाइमटेबल व पीरियड भेजें" में जाकर Period 1 से Period 8 तक अपनी कक्षाएं (Combined होने पर दोनों) व विषय चुनकर सबमिट करें।',
+    label: isEn ? 'Send Periods & Timetable' : 'पीरियड व टाइमटेबल भेजें',
+    title: isEn
+      ? 'Select and submit all your periods, classes, and subjects'
+      : 'अपने सभी पीरियड, कक्षा और विषय चुनकर भेजें',
+    description: isEn
+      ? 'Please open "Submit My Timetable & Periods", choose your classes (both if combined) and subjects for Period 1 to Period 8, and submit.'
+      : 'कृपया "मेरा टाइमटेबल व पीरियड भेजें" में जाकर पीरियड 1 से 8 तक अपनी कक्षाएं (संयुक्त होने पर दोनों) व विषय चुनकर सबमिट करें।',
     priority: 'urgent',
-    dueLabel: 'आज शाम 5:00 बजे तक',
+    dueLabel: isEn ? 'Today by 5:00 PM' : 'आज शाम 5:00 बजे तक',
   },
   {
     category: 'exam_marks',
-    label: '📊 परीक्षा अंक (Marks) भरें',
-    title: 'अपनी कक्षा व विषय के परीक्षा अंक (Marks) भरकर भेजें',
-    description:
-      'कृपया मार्कशीट व रिपोर्ट कार्ड पोर्टल में जाकर सभी छात्रों के अंक दर्ज करें और वेरिफिकेशन के लिए भेजें।',
+    label: isEn ? 'Enter Exam Marks' : 'परीक्षा अंक भरें',
+    title: isEn
+      ? 'Enter and submit exam marks for your classes and subjects'
+      : 'अपनी कक्षा व विषय के परीक्षा अंक भरकर भेजें',
+    description: isEn
+      ? 'Please open the Marksheet & Report Card portal, enter marks for all students, and submit for verification.'
+      : 'कृपया मार्कशीट व रिपोर्ट कार्ड पोर्टल में जाकर सभी छात्रों के अंक दर्ज करें और सत्यापन के लिए भेजें।',
     priority: 'urgent',
-    dueLabel: 'कल दोपहर तक',
+    dueLabel: isEn ? 'Tomorrow Afternoon' : 'कल दोपहर तक',
   },
   {
     category: 'syllabus',
-    label: '📚 मासिक सिलेबस अपडेट करें',
-    title: 'इस माह का सिलेबस प्लानर व पूर्ण अध्याय अपडेट करें',
-    description:
-      'कृपया सिलेबस प्लानर में पढ़ाए गए अध्यायों को Completed मार्क करें और अगले सप्ताह की योजना भेजें।',
+    label: isEn ? 'Update Monthly Syllabus' : 'मासिक सिलेबस अपडेट करें',
+    title: isEn
+      ? 'Update this month syllabus planner and completed chapters'
+      : 'इस माह का सिलेबस प्लानर व पूर्ण अध्याय अपडेट करें',
+    description: isEn
+      ? 'Please mark taught chapters as Completed in the syllabus planner and submit next week plan.'
+      : 'कृपया सिलेबस प्लानर में पढ़ाए गए अध्यायों को पूर्ण मार्क करें और अगले सप्ताह की योजना भेजें।',
     priority: 'normal',
-    dueLabel: 'इस शनिवार तक',
+    dueLabel: isEn ? 'By This Saturday' : 'इस शनिवार तक',
   },
   {
     category: 'weekly_test',
-    label: '📝 साप्ताहिक टेस्ट दर्ज करें',
-    title: 'इस सप्ताह के टेस्ट अंक पोर्टल में सेव करें',
-    description:
-      'कृपया Weekly Tests अनुभाग में सभी छात्रों के टेस्ट नंबर दर्ज कर सबमिट करें।',
+    label: isEn ? 'Enter Weekly Test Scores' : 'साप्ताहिक टेस्ट दर्ज करें',
+    title: isEn
+      ? 'Save this week test scores on the portal'
+      : 'इस सप्ताह के टेस्ट अंक पोर्टल में सेव करें',
+    description: isEn
+      ? 'Please enter and submit test marks for all students in the Weekly Tests section.'
+      : 'कृपया साप्ताहिक टेस्ट अनुभाग में सभी छात्रों के टेस्ट नंबर दर्ज कर सबमिट करें।',
     priority: 'normal',
-    dueLabel: 'शनिवार शाम तक',
+    dueLabel: isEn ? 'Saturday Evening' : 'शनिवार शाम तक',
   },
   {
     category: 'exam_seating',
-    label: '🪑 परीक्षा रूम ड्यूटी',
-    title: 'आवंटित परीक्षा रूम व सीटिंग प्लान चेक कर छात्रों को भेजें',
-    description:
-      'कृपया एग्जाम रूम व सीटिंग प्लान खोलकर अपने रूम के सभी छात्रों की उपस्थिति व सीट जांचें।',
+    label: isEn ? 'Exam Room Duty' : 'परीक्षा रूम ड्यूटी',
+    title: isEn
+      ? 'Verify assigned exam room and seating plan'
+      : 'आवंटित परीक्षा रूम व सीटिंग प्लान चेक कर छात्रों को भेजें',
+    description: isEn
+      ? 'Please open Exam Room & Seating Plan to verify student attendance and assigned seats.'
+      : 'कृपया परीक्षा रूम व सीटिंग प्लान खोलकर अपने रूम के सभी छात्रों की उपस्थिति व सीट जांचें।',
     priority: 'urgent',
-    dueLabel: 'परीक्षा शुरू होने से पहले',
+    dueLabel: isEn ? 'Before Exam Starts' : 'परीक्षा शुरू होने से पहले',
   },
   {
     category: 'custom',
-    label: '✍️ कस्टम / अन्य कार्य',
+    label: isEn ? 'Custom / Other Task' : 'कस्टम / अन्य कार्य',
     title: '',
     description: '',
     priority: 'normal',
-    dueLabel: 'आज शाम तक',
+    dueLabel: isEn ? 'Today Evening' : 'आज शाम तक',
   },
 ];
 
@@ -109,13 +125,15 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   onOpenTimetableInbox,
   onOpenManagerTeaching,
 }) => {
+  const { isEn } = useLanguage();
+  const assignmentPresets = useMemo(() => getAssignmentPresets(isEn), [isEn]);
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
 
   const [category, setCategory] = useState<TeacherAssignmentCategory>('timetable_periods');
-  const [title, setTitle] = useState<string>(ASSIGNMENT_PRESETS[0].title);
-  const [description, setDescription] = useState<string>(ASSIGNMENT_PRESETS[0].description);
+  const [title, setTitle] = useState<string>(assignmentPresets[0].title);
+  const [description, setDescription] = useState<string>(assignmentPresets[0].description);
   const [priority, setPriority] = useState<TeacherAssignmentPriority>('urgent');
-  const [dueLabel, setDueLabel] = useState<string>('आज शाम 5:00 बजे तक');
+  const [dueLabel, setDueLabel] = useState<string>(assignmentPresets[0].dueLabel);
   const [targetAll, setTargetAll] = useState<boolean>(true);
   const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -153,17 +171,21 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       setSheetSyncBanner(synced ? 'synced' : 'server_only');
       showToast(
         synced
-          ? '🔄 सभी शिक्षकों के ताज़ा असाइनमेंट व Sheet डेटा अपडेट हो गए!'
-          : '🔄 सर्वर से ताज़ा असाइनमेंट अपडेट हो गए (अन्य डिवाइस से सिंक के लिए Apps Script Deploy जांचें)'
+          ? (isEn
+              ? 'Latest teacher assignments and Sheet data updated.'
+              : 'सभी शिक्षकों के ताज़ा असाइनमेंट व शीट डेटा अपडेट हो गए!')
+          : (isEn
+              ? 'Assignments refreshed from server (check Apps Script deployment for cross-device sync).'
+              : 'सर्वर से ताज़ा असाइनमेंट अपडेट हो गए (अन्य डिवाइस से सिंक के लिए Apps Script डिप्लॉय जांचें)')
       );
     } catch {
-      showToast('⚠️ रिफ्रेश करने में समस्या आई, कृपया पुनः प्रयास करें');
+      showToast(isEn ? 'Could not refresh. Please try again.' : 'रिफ्रेश करने में समस्या आई, कृपया पुनः प्रयास करें');
     } finally {
       setRefreshing(false);
     }
   };
 
-  const applyPreset = (preset: (typeof ASSIGNMENT_PRESETS)[number]) => {
+  const applyPreset = (preset: ReturnType<typeof getAssignmentPresets>[number]) => {
     setCategory(preset.category);
     if (preset.title) setTitle(preset.title);
     if (preset.description) setDescription(preset.description);
@@ -174,11 +196,15 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   const handleCreateAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      showToast('⚠️ कृपया कार्य का शीर्षक (Title) लिखें');
+      showToast(isEn ? 'Please enter an assignment title.' : 'कृपया कार्य का शीर्षक लिखें');
       return;
     }
     if (!targetAll && selectedTeacherIds.length === 0) {
-      showToast('⚠️ कृपया कम से कम 1 शिक्षक चुनें या "सभी शिक्षक" चुनें');
+      showToast(
+        isEn
+          ? 'Please select at least 1 teacher or choose "All Teachers".'
+          : 'कृपया कम से कम 1 शिक्षक चुनें या "सभी शिक्षक" चुनें'
+      );
       return;
     }
 
@@ -213,8 +239,12 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       }
       showToast(
         synced
-          ? '✅ असाइनमेंट सभी चयनित शिक्षकों के पोर्टल पर भेज दिया गया व Sheet में सेव हुआ!'
-          : '✅ असाइनमेंट पोर्टल पर सेव हुआ (2-वे Sheet सिंक के लिए Apps Script New Version Deploy करें)'
+          ? (isEn
+              ? 'Assignment sent to selected teachers and saved to Google Sheet.'
+              : 'असाइनमेंट सभी चयनित शिक्षकों के पोर्टल पर भेज दिया गया व शीट में सेव हुआ!')
+          : (isEn
+              ? 'Assignment saved on portal (deploy new Apps Script version for 2-way Sheet sync).'
+              : 'असाइनमेंट पोर्टल पर सेव हुआ (2-वे शीट सिंक के लिए Apps Script नया वर्ज़न डिप्लॉय करें)')
       );
     } finally {
       setSaving(false);
@@ -262,7 +292,9 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
         status,
         verifiedBy: managerName || 'Manager',
         verifiedAt: nowTs,
-        managerFeedback: status === 'revision' ? feedback || 'कृपया सुधार करके पुनः भेजें' : '',
+        managerFeedback: status === 'revision'
+          ? feedback || (isEn ? 'Please revise and resubmit.' : 'कृपया सुधार करके पुनः भेजें')
+          : '',
       };
       return {
         ...a,
@@ -276,8 +308,8 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
     setRevisionBox(null);
     showToast(
       status === 'verified'
-        ? `✅ ${teacher.Name} का कार्य Verify हो गया!`
-        : `↩️ ${teacher.Name} को सुधार के लिए पुनः भेजा गया`
+        ? (isEn ? `${teacher.Name}'s work has been verified.` : `${teacher.Name} का कार्य सत्यापित हो गया!`)
+        : (isEn ? `Sent back to ${teacher.Name} for revision.` : `${teacher.Name} को सुधार के लिए पुनः भेजा गया`)
     );
   };
 
@@ -322,7 +354,11 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       a.id === task.id ? { ...a, submissions: nextSubs } : a
     );
     await onSaveConfig({ ...config, teacherAssignments: nextList });
-    showToast(`✅ ${count} शिक्षकों के भेजे हुए कार्य Verify हो गए!`);
+    showToast(
+      isEn
+        ? `${count} teacher submission(s) verified.`
+        : `${count} शिक्षकों के भेजे हुए कार्य सत्यापित हो गए!`
+    );
   };
 
   const handleToggleCloseTask = async (taskId: string) => {
@@ -338,7 +374,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       { ...config, teacherAssignments: nextList },
       { deletedAssignmentIds: [taskId] }
     );
-    showToast('🗑️ असाइनमेंट हटाया गया');
+    showToast(isEn ? 'Assignment deleted.' : 'असाइनमेंट हटाया गया');
   };
 
   return (
@@ -358,10 +394,12 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black text-slate-900">
-                📌 शिक्षकों को कार्य सौंपें व ट्रैक करें (Teacher Assignments)
+                {isEn ? 'Assign & Track Teacher Tasks' : 'शिक्षकों को कार्य सौंपें व ट्रैक करें'}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                यहाँ से जो भी कार्य भेजेंगे वह हर शिक्षक के पोर्टल में सबसे ऊपर Urgent Assignment की तरह दिखेगा ताकि वे तुरंत पूरा करके भेजें।
+                {isEn
+                  ? 'Every task sent here appears as an urgent assignment at the top of each teacher portal so they complete and submit it quickly.'
+                  : 'यहाँ से जो भी कार्य भेजेंगे वह हर शिक्षक के पोर्टल में सबसे ऊपर ज़रूरी कार्य की तरह दिखेगा ताकि वे तुरंत पूरा करके भेजें।'}
               </p>
             </div>
           </div>
@@ -376,7 +414,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                 className={`fa-solid ${refreshing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
                 aria-hidden="true"
               ></i>
-              <span>{refreshing ? 'रिफ्रेश हो रहा...' : '🔄 लाइव रिफ्रेश (Sync)'}</span>
+              <span>{refreshing ? (isEn ? 'Refreshing...' : 'रिफ्रेश हो रहा...') : (isEn ? 'Live Sync' : 'लाइव रिफ्रेश')}</span>
             </button>
             {onOpenManagerTeaching && (
               <button
@@ -384,7 +422,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                 onClick={onOpenManagerTeaching}
                 className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs"
               >
-                👨‍🏫 मेरी क्लासेस जोड़ें (Manager Teaching) →
+                {isEn ? 'My Teaching Classes →' : 'मेरी कक्षाएँ जोड़ें →'}
               </button>
             )}
             {onOpenTimetableInbox && (
@@ -393,16 +431,18 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                 onClick={onOpenTimetableInbox}
                 className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-xs font-black cursor-pointer"
               >
-                📅 टीचर पीरियड वेरिफाई इनबॉक्स →
+                {isEn ? 'Teacher Period Verification Inbox →' : 'टीचर पीरियड सत्यापन इनबॉक्स →'}
               </button>
             )}
           </div>
         </div>
         {sheetSyncBanner === 'server_only' && (
           <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950">
-            ⚠️ अन्य मोबाइल या Shared Link से आने वाले असाइनमेंट भी एक साथ दिखने के लिए कृपया{' '}
-            <span className="underline">Sheet Sync → ⚙️ Apps Script कोड</span> को एक बार{' '}
-            <span className="font-black">New Version Deploy</span> करें।
+            {isEn ? (
+              <>To sync assignments submitted from other phones or shared links, please deploy a <span className="font-black">New Version</span> of <span className="underline">Sheet Sync → Apps Script Code</span>.</>
+            ) : (
+              <>अन्य मोबाइल या शेयर लिंक से आने वाले असाइनमेंट भी एक साथ दिखने के लिए कृपया <span className="underline">शीट सिंक → Apps Script कोड</span> का एक बार <span className="font-black">नया वर्ज़न डिप्लॉय</span> करें।</>
+            )}
           </div>
         )}
       </div>
@@ -414,10 +454,10 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       >
         <div>
           <label className="block text-xs font-black text-slate-800 mb-2">
-            1. कार्य का प्रकार चुनें (Quick Presets):
+            {isEn ? '1. Choose Task Type (Quick Presets):' : '1. कार्य का प्रकार चुनें:'}
           </label>
           <div className="flex flex-wrap gap-1.5">
-            {ASSIGNMENT_PRESETS.map((p) => (
+            {assignmentPresets.map((p) => (
               <button
                 key={p.category}
                 type="button"
@@ -437,36 +477,40 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="md:col-span-2">
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              कार्य का शीर्षक (Assignment Title) *
+              {isEn ? 'Assignment Title *' : 'कार्य का शीर्षक *'}
             </label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="जैसे: आज शाम तक सभी टीचर अपने पीरियड चुनकर भेजें"
+              placeholder={isEn ? 'e.g. Submit all your periods by today evening' : 'जैसे: आज शाम तक सभी टीचर अपने पीरियड चुनकर भेजें'}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-900"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">प्राथमिकता</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {isEn ? 'Priority' : 'प्राथमिकता'}
+              </label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TeacherAssignmentPriority)}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
               >
-                <option value="urgent">🔴 Urgent (तुरंत)</option>
-                <option value="normal">🟡 Normal</option>
+                <option value="urgent">{isEn ? 'Urgent' : 'तुरंत (अत्यावश्यक)'}</option>
+                <option value="normal">{isEn ? 'Normal' : 'सामान्य'}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">अंतिम समय</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {isEn ? 'Due Time' : 'अंतिम समय'}
+              </label>
               <input
                 type="text"
                 value={dueLabel}
                 onChange={(e) => setDueLabel(e.target.value)}
-                placeholder="आज शाम 5 बजे तक"
+                placeholder={isEn ? 'Today by 5 PM' : 'आज शाम 5 बजे तक'}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
               />
             </div>
@@ -475,13 +519,13 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
 
         <div>
           <label className="block text-xs font-bold text-slate-700 mb-1">
-            शिक्षकों के लिए निर्देश (Instructions)
+            {isEn ? 'Instructions for Teachers' : 'शिक्षकों के लिए निर्देश'}
           </label>
           <textarea
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="स्पष्ट लिखें कि शिक्षक को क्या पूरा करके भेजना है..."
+            placeholder={isEn ? 'Clearly describe what teachers should complete and submit...' : 'स्पष्ट लिखें कि शिक्षक को क्या पूरा करके भेजना है...'}
             className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium text-slate-800"
           />
         </div>
@@ -489,7 +533,9 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
         {/* Target Teachers */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">किस शिक्षक को भेजना है:</span>
+            <span className="text-xs font-bold text-slate-700">
+              {isEn ? 'Assign To:' : 'किस शिक्षक को भेजना है:'}
+            </span>
             <button
               type="button"
               onClick={() => setTargetAll(true)}
@@ -499,7 +545,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              👥 सभी शिक्षक व टीचिंग मैनेजर ({teachers.length})
+              {isEn ? `All Teachers & Teaching Managers (${teachers.length})` : `सभी शिक्षक व टीचिंग मैनेजर (${teachers.length})`}
             </button>
             <button
               type="button"
@@ -510,7 +556,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   : 'bg-white text-slate-700 border-slate-300'
               }`}
             >
-              🎯 चुनिंदा शिक्षक चुनें
+              {isEn ? 'Select Specific Teachers' : 'चुनिंदा शिक्षक चुनें'}
             </button>
           </div>
 
@@ -537,7 +583,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   >
                     {checked ? '✓ ' : ''}
                     {t.Name}
-                    {isMgr ? ' (Manager)' : ''}
+                    {isMgr ? (isEn ? ' (Manager)' : ' (मैनेजर)') : ''}
                   </button>
                 );
               })}
@@ -551,7 +597,9 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
             disabled={saving}
             className="px-5 py-2.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] disabled:opacity-60 text-amber-300 text-xs sm:text-sm font-black cursor-pointer shadow-sm"
           >
-            {saving ? 'भेजा जा रहा है...' : '📤 शिक्षकों को असाइनमेंट भेजें (Assign Now)'}
+            {saving
+              ? (isEn ? 'Sending...' : 'भेजा जा रहा है...')
+              : (isEn ? 'Send Assignment Now' : 'शिक्षकों को असाइनमेंट भेजें')}
           </button>
         </div>
       </form>
@@ -559,12 +607,16 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       {/* Active & Past Assignments Tracker */}
       <div className="space-y-3">
         <h3 className="text-sm font-black text-slate-900">
-          भेजे गए असाइनमेंट व लाइव प्रगति ({assignments.length})
+          {isEn
+            ? `Sent Assignments & Live Progress (${assignments.length})`
+            : `भेजे गए असाइनमेंट व लाइव प्रगति (${assignments.length})`}
         </h3>
 
         {assignments.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-            अभी तक कोई असाइनमेंट नहीं बनाया गया है। ऊपर से 1-क्लिक में शिक्षकों को कार्य भेजें।
+            {isEn
+              ? 'No assignments created yet. Use the form above to assign tasks to teachers.'
+              : 'अभी तक कोई असाइनमेंट नहीं बनाया गया है। ऊपर से 1-क्लिक में शिक्षकों को कार्य भेजें।'}
           </div>
         ) : (
           assignments.map((task) => {
@@ -643,21 +695,21 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                       <div className="flex flex-wrap items-center gap-1.5">
                         {task.priority === 'urgent' && (
                           <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
-                            🔴 URGENT
+                            {isEn ? 'URGENT' : 'अत्यावश्यक'}
                           </span>
                         )}
                         {task.isClosed ? (
                           <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-black">
-                            बंद (Closed)
+                            {isEn ? 'Closed' : 'बंद'}
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                            सक्रिय (Live)
+                            {isEn ? 'Live' : 'सक्रिय'}
                           </span>
                         )}
                         {task.dueLabel && (
                           <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold">
-                            ⏰ {task.dueLabel}
+                            {task.dueLabel}
                           </span>
                         )}
                         <span className="text-[11px] text-slate-400">{task.createdAt}</span>
@@ -673,7 +725,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                           onClick={() => handleVerifyAllSubmittedForTask(task)}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
                         >
-                          ✅ भेजे गए ({submittedCount}) Verify करें
+                          {isEn ? `Verify Submitted (${submittedCount})` : `भेजे गए (${submittedCount}) सत्यापित करें`}
                         </button>
                       )}
                       {!task.isClosed && pendingCount > 0 && (
@@ -694,25 +746,33 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                               }).catch(() => {})
                             }
                             className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-black flex items-center gap-1.5"
-                            title="सभी Pending टीचर्स के नाम की लिस्ट Staff Group में भेजें"
+                            title={isEn ? 'Send list of pending teachers to Staff Group' : 'सभी बाकी टीचर्स के नाम की लिस्ट स्टाफ ग्रुप में भेजें'}
                           >
                             <i className="fa-brands fa-whatsapp text-emerald-600 text-sm"></i>
-                            <span>ग्रुप रिमाइंडर ({pendingCount})</span>
+                            <span>{isEn ? `Group Reminder (${pendingCount})` : `ग्रुप रिमाइंडर (${pendingCount})`}</span>
                           </a>
                           <button
                             type="button"
                             onClick={async () => {
                               try {
                                 await navigator.clipboard?.writeText(groupWaMsg);
-                                showToast('📋 Pending शिक्षकों की WhatsApp लिस्ट कॉपी हो गई!');
+                                showToast(
+                                  isEn
+                                    ? 'WhatsApp list of pending teachers copied.'
+                                    : 'बाकी शिक्षकों की WhatsApp लिस्ट कॉपी हो गई!'
+                                );
                               } catch {
-                                showToast('⚠️ कॉपी नहीं हो सका — सीधे ग्रुप रिमाइंडर दबाएं');
+                                showToast(
+                                  isEn
+                                    ? 'Could not copy — click Group Reminder directly.'
+                                    : 'कॉपी नहीं हो सका — सीधे ग्रुप रिमाइंडर दबाएं'
+                                );
                               }
                             }}
                             className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                            title="WhatsApp रिमाइंडर संदेश कॉपी करें"
+                            title={isEn ? 'Copy WhatsApp reminder message' : 'WhatsApp रिमाइंडर संदेश कॉपी करें'}
                           >
-                            📋 कॉपी
+                            {isEn ? 'Copy' : 'कॉपी'}
                           </button>
                         </>
                       )}
@@ -721,20 +781,24 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                         onClick={() => setExpandedTaskId(isExpanded ? null : task.id)}
                         className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer border border-indigo-200"
                       >
-                        {isExpanded ? 'सूची छुपाएं ▲' : `शिक्षक स्थिति (${doneTotal}/${totalTargetCount}) ▼`}
+                        {isExpanded
+                          ? (isEn ? 'Hide List ▲' : 'सूची छुपाएं ▲')
+                          : (isEn ? `Teacher Status (${doneTotal}/${totalTargetCount}) ▼` : `शिक्षक स्थिति (${doneTotal}/${totalTargetCount}) ▼`)}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleToggleCloseTask(task.id)}
                         className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                       >
-                        {task.isClosed ? 'पुनः खोलें' : 'बंद करें'}
+                        {task.isClosed
+                          ? (isEn ? 'Reopen' : 'पुनः खोलें')
+                          : (isEn ? 'Close' : 'बंद करें')}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteTask(task.id)}
                         className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
-                        title="हटाएं"
+                        title={isEn ? 'Delete' : 'हटाएं'}
                       >
                         <i className="fa-solid fa-trash"></i>
                       </button>
@@ -745,10 +809,21 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-slate-600">
                       <span>
-                        प्रगति: {doneTotal}/{totalTargetCount} पूर्ण ({pct}%) ·{' '}
-                        <span className="text-amber-700">{pendingCount} बाकी</span> ·{' '}
-                        <span className="text-indigo-700">{submittedCount} वेरिफिकेशन बाकी</span> ·{' '}
-                        <span className="text-emerald-700">{verifiedCount} स्वीकृत</span>
+                        {isEn ? (
+                          <>
+                            Progress: {doneTotal}/{totalTargetCount} done ({pct}%) ·{' '}
+                            <span className="text-amber-700">{pendingCount} pending</span> ·{' '}
+                            <span className="text-indigo-700">{submittedCount} awaiting review</span> ·{' '}
+                            <span className="text-emerald-700">{verifiedCount} verified</span>
+                          </>
+                        ) : (
+                          <>
+                            प्रगति: {doneTotal}/{totalTargetCount} पूर्ण ({pct}%) ·{' '}
+                            <span className="text-amber-700">{pendingCount} बाकी</span> ·{' '}
+                            <span className="text-indigo-700">{submittedCount} सत्यापन बाकी</span> ·{' '}
+                            <span className="text-emerald-700">{verifiedCount} स्वीकृत</span>
+                          </>
+                        )}
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
@@ -777,28 +852,28 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                 <span className="text-xs font-black text-slate-900">{teacher.Name}</span>
                                 {sub.status === 'verified' && (
                                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                                    ✅ स्वीकृत
+                                    {isEn ? 'Verified' : 'स्वीकृत'}
                                   </span>
                                 )}
                                 {sub.status === 'submitted' && (
                                   <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">
-                                    📤 भेजा गया
+                                    {isEn ? 'Submitted' : 'भेजा गया'}
                                   </span>
                                 )}
                                 {sub.status === 'revision' && (
                                   <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black">
-                                    ↩️ सुधार हेतु वापस
+                                    {isEn ? 'Needs Revision' : 'सुधार हेतु वापस'}
                                   </span>
                                 )}
                                 {sub.status === 'assigned' && (
                                   <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
-                                    ⏳ बाकी
+                                    {isEn ? 'Pending' : 'बाकी'}
                                   </span>
                                 )}
                               </div>
                               {sub.note && (
                                 <div className="text-[11px] text-slate-600">
-                                  टीचर नोट: "{sub.note}" {sub.submittedAt ? `(${sub.submittedAt})` : ''}
+                                  {isEn ? 'Teacher Note:' : 'टीचर नोट:'} "{sub.note}" {sub.submittedAt ? `(${sub.submittedAt})` : ''}
                                 </div>
                               )}
                             </div>
@@ -834,12 +909,12 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                     className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-black flex items-center gap-1"
                                     title={
                                       teacher.Mobile_number
-                                        ? `${teacher.Mobile_number} पर WhatsApp रिमाइंडर भेजें`
-                                        : 'WhatsApp पर रिमाइंडर भेजें'
+                                        ? (isEn ? `Send WhatsApp reminder to ${teacher.Mobile_number}` : `${teacher.Mobile_number} पर WhatsApp रिमाइंडर भेजें`)
+                                        : (isEn ? 'Send WhatsApp reminder' : 'WhatsApp पर रिमाइंडर भेजें')
                                     }
                                   >
                                     <i className="fa-brands fa-whatsapp text-emerald-600"></i>
-                                    <span>याद दिलाएं</span>
+                                    <span>{isEn ? 'Remind' : 'याद दिलाएं'}</span>
                                   </a>
                                 );
                               })()}
@@ -849,7 +924,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                   onClick={() => handleUpdateTeacherSubStatus(task.id, teacher, 'verified')}
                                   className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
                                 >
-                                  ✅ Verify करें
+                                  {isEn ? 'Verify' : 'सत्यापित करें'}
                                 </button>
                               )}
                               {sub.status !== 'assigned' && (
@@ -864,7 +939,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                   }
                                   className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold cursor-pointer"
                                 >
-                                  ↩️ फिर से कराएं
+                                  {isEn ? 'Request Revision' : 'फिर से कराएं'}
                                 </button>
                               )}
                             </div>
@@ -878,7 +953,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                 onChange={(e) =>
                                   setRevisionBox({ ...revisionBox, text: e.target.value })
                                 }
-                                placeholder="सुधार संदेश लिखें..."
+                                placeholder={isEn ? 'Write revision message...' : 'सुधार संदेश लिखें...'}
                                 className="flex-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
                               />
                               <button
@@ -888,7 +963,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                 }
                                 className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-black cursor-pointer"
                               >
-                                वापस भेजें
+                                {isEn ? 'Send Back' : 'वापस भेजें'}
                               </button>
                             </div>
                           )}

@@ -31,8 +31,8 @@ export interface ParentGatePassViewProps {
 }
 
 const RELATION_PRESETS = [
-  { en: 'Father', hi: 'पिता (Father)' },
-  { en: 'Mother', hi: 'माता (Mother)' },
+  { en: 'Father', hi: 'पिता' },
+  { en: 'Mother', hi: 'माता' },
   { en: 'Uncle / Chacha', hi: 'चाचा / ताऊ / मामा' },
   { en: 'Aunt / Bua', hi: 'बुआ / मौसी / चाची' },
   { en: 'Grandparent', hi: 'दादा / दादी / नाना' },
@@ -271,7 +271,7 @@ export const ParentGatePassView: React.FC<ParentGatePassViewProps> = ({
                     : 'गेट पर वॉल्क-इन सत्यापन OTP'
                   : isEn
                   ? 'Active Early Gate Pass'
-                  : 'सक्रिय गेट पास (Gate Pass Active)'}
+                  : 'सक्रिय गेट पास'}
               </p>
               <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
                 {isEn ? 'Pass ID:' : 'पास आईडी:'}{' '}

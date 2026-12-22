@@ -173,15 +173,25 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
 
   const handleShareWhatsApp = (notice: SchoolNotice) => {
     const text =
-      `*📢 ${resolvedSchoolName} - आवश्यक स्कूल सूचना प्रसारण (IMPORTANT NOTICE) 📢*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `📌 *शीर्षक:* ${notice.title}\n` +
-      `📅 *दिनांक:* ${notice.date}\n` +
-      `🏫 *कक्षा:* ${notice.targetClass || 'समस्त कक्षाएं (All Classes)'}\n` +
-      `✍️ *जारीकर्ता:* ${notice.issuedBy || 'विद्यालय प्रशासन'}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `*विवरण:*\n${notice.description}\n\n` +
-      `*सभी अभिभावक कृपया संज्ञान लें।*`;
+      lang === 'en'
+        ? `*📢 ${resolvedSchoolName} - IMPORTANT SCHOOL ANNOUNCEMENT 📢*\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `📌 *Title:* ${notice.title}\n` +
+          `📅 *Date:* ${notice.date}\n` +
+          `🏫 *Class:* ${notice.targetClass || 'All Classes'}\n` +
+          `✍️ *Issued By:* ${notice.issuedBy || 'School Administration'}\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `*Details:*\n${notice.description}\n\n` +
+          `*All parents are kindly requested to take note.*`
+        : `*📢 ${resolvedSchoolName} - आवश्यक स्कूल सूचना प्रसारण 📢*\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `📌 *शीर्षक:* ${notice.title}\n` +
+          `📅 *दिनांक:* ${notice.date}\n` +
+          `🏫 *कक्षा:* ${notice.targetClass || 'समस्त कक्षाएं'}\n` +
+          `✍️ *जारीकर्ता:* ${notice.issuedBy || 'विद्यालय प्रशासन'}\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `*विवरण:*\n${notice.description}\n\n` +
+          `*सभी अभिभावक कृपया संज्ञान लें।*`;
 
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -271,7 +281,7 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-blue-900">
-                      IMPORTANT NOTICE
+                      {lang === 'hi' ? 'महत्वपूर्ण सूचना' : 'IMPORTANT NOTICE'}
                     </span>
                     <span className="text-xs text-amber-200 font-bold">{resolvedSchoolName}</span>
                   </div>
@@ -307,7 +317,7 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
                   <span>
                     {isSirenActive
                       ? lang === 'hi'
-                        ? '📢 स्कूल उद्घोषणा चालू है (Playing Voice)'
+                        ? '📢 स्कूल उद्घोषणा चालू है'
                         : '📢 Playing Voice Announcement'
                       : hasHeardOnce
                       ? lang === 'hi'
@@ -331,10 +341,10 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
                         ? 'bg-blue-700 text-white'
                         : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                     }`}
-                    title="हिंदी में घोषणा सुनें"
+                    title={lang === 'hi' ? 'हिन्दी में घोषणा सुनें' : 'Listen announcement in Hindi'}
                   >
                     <i className="fa-solid fa-volume-high"></i>
-                    <span>📢 {lang === 'hi' ? 'सुनें (Hindi)' : 'Listen (Hindi)'}</span>
+                    <span>📢 {lang === 'hi' ? 'हिन्दी में सुनें' : 'Listen (Hindi)'}</span>
                   </button>
 
                   <button
@@ -348,10 +358,10 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
                         ? 'bg-blue-700 text-white'
                         : 'bg-indigo-600 text-white hover:bg-indigo-700'
                     }`}
-                    title="Listen announcement in English"
+                    title={lang === 'hi' ? 'अंग्रेज़ी में घोषणा सुनें' : 'Listen announcement in English'}
                   >
                     <i className="fa-solid fa-language"></i>
-                    <span>Listen (English)</span>
+                    <span>{lang === 'hi' ? 'अंग्रेज़ी में सुनें' : 'Listen (English)'}</span>
                   </button>
 
                   {isSirenActive && (
@@ -397,7 +407,7 @@ export const EmergencyAlertBanner: React.FC<EmergencyAlertBannerProps> = ({
                   <span className="flex items-center gap-1 font-semibold text-blue-900 bg-blue-50 px-2 py-0.5 rounded-md">
                     <i className="fa-solid fa-school"></i>
                     {lang === 'hi' ? 'कक्षा:' : 'Class:'}{' '}
-                    {activeEmergency.targetClass || (lang === 'hi' ? 'सभी कक्षाएं (All)' : 'All Classes')}
+                    {activeEmergency.targetClass || (lang === 'hi' ? 'सभी कक्षाएं' : 'All Classes')}
                   </span>
                   {activeEmergency.issuedBy && (
                     <span className="text-slate-500">

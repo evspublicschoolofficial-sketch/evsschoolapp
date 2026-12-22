@@ -54,9 +54,9 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'assignments',
     category: 'daily',
     titleEn: 'Manager Assignments',
-    titleHi: 'मेरे असाइनमेंट (Manager Tasks)',
+    titleHi: 'मेरे असाइनमेंट',
     subtitleEn: 'View tasks assigned by admin & submit status',
-    subtitleHi: 'मैनेजर द्वारा सौंपे गए कार्य देखें व पूरा कर भेजें',
+    subtitleHi: 'प्रबंधक द्वारा सौंपे गए कार्य देखें व पूरा कर भेजें',
     iconClass: 'fa-solid fa-thumbtack',
     accentBg: 'bg-rose-50',
     accentText: 'text-rose-700',
@@ -90,7 +90,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'tracker',
     category: 'daily',
     titleEn: 'Homework Checker',
-    titleHi: 'होमवर्क चेकर (1-Click)',
+    titleHi: 'होमवर्क चेकर',
     subtitleEn: 'Mark daily student homework complete/incomplete',
     subtitleHi: 'बच्चों का गृहकार्य पूरा/अधूरा मार्क करें',
     iconClass: 'fa-solid fa-list-check',
@@ -114,9 +114,9 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'student_attendance',
     category: 'daily',
     titleEn: 'Student Attendance',
-    titleHi: 'छात्र दैनिक हाजिरी (Attendance)',
+    titleHi: 'छात्र दैनिक हाजिरी',
     subtitleEn: 'Class attendance register (P/A) & quick QR scan',
-    subtitleHi: 'क्लास हाजिरी रजिस्टर (P/A) व तुरंत QR स्कैन',
+    subtitleHi: 'कक्षा हाजिरी रजिस्टर व तुरंत QR स्कैन',
     iconClass: 'fa-solid fa-calendar-check',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -126,9 +126,9 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'behavior',
     category: 'daily',
     titleEn: 'Behavior & Conduct Logs',
-    titleHi: 'छात्र आचरण व अनुशासन (Behavior)',
+    titleHi: 'छात्र आचरण व अनुशासन',
     subtitleEn: 'Uniform, hygiene, discipline & daily remarks',
-    subtitleHi: 'ड्रेस, नाखून, स्वच्छता व विशेष रिमार्क',
+    subtitleHi: 'ड्रेस, नाखून, स्वच्छता व विशेष टिप्पणी',
     iconClass: 'fa-solid fa-star',
     accentBg: 'bg-purple-50',
     accentText: 'text-purple-800',
@@ -174,9 +174,9 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'weekly_tests',
     category: 'exams',
     titleEn: 'Weekly Subject Test',
-    titleHi: 'वीकली विषय टेस्ट',
+    titleHi: 'साप्ताहिक विषय टेस्ट',
     subtitleEn: 'Weekly test schedule & scores (25 Pts)',
-    subtitleHi: 'साप्ताहिक टेस्ट शेड्यूल व अंक (25 Pts)',
+    subtitleHi: 'साप्ताहिक टेस्ट शेड्यूल व अंक (25 अंक)',
     iconClass: 'fa-solid fa-file-pen',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -186,9 +186,9 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'student_progress',
     category: 'exams',
     titleEn: 'Student Progress (FLN 90-Day)',
-    titleHi: 'विद्यार्थी प्रगति (FLN व 90-Day)',
+    titleHi: 'विद्यार्थी प्रगति (FLN 90-दिन)',
     subtitleEn: '4-skill levels, 15-day review & action plan',
-    subtitleHi: '4-कौशल स्तर, 15-दिन समीक्षा व Action Plan',
+    subtitleHi: '4-कौशल स्तर, 15-दिन समीक्षा व कार्य योजना',
     iconClass: 'fa-solid fa-chart-line',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -198,9 +198,9 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'syllabus',
     category: 'exams',
     titleEn: 'Weekly Syllabus Tracker',
-    titleHi: 'वीकली सिलेबस ट्रैकर',
+    titleHi: 'साप्ताहिक सिलेबस ट्रैकर',
     subtitleEn: 'Chapter progress & teaching plan (30 Pts)',
-    subtitleHi: 'अध्याय प्रगति व शिक्षण योजना (30 Pts)',
+    subtitleHi: 'अध्याय प्रगति व शिक्षण योजना (30 अंक)',
     iconClass: 'fa-solid fa-book-open-reader',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-800',
@@ -212,7 +212,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     titleEn: 'Teacher Leaderboard',
     titleHi: 'शिक्षक लीडरबोर्ड',
     subtitleEn: 'My score, rank & 100-pt performance',
-    subtitleHi: 'मेरा स्कोर, रैंक व 100 Pts प्रदर्शन',
+    subtitleHi: 'मेरा स्कोर, रैंक व 100 अंक प्रदर्शन',
     iconClass: 'fa-solid fa-trophy',
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-700',
@@ -236,7 +236,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     titleEn: 'Gate Pass & Exit OTP',
     titleHi: 'गेट पास व OTP सत्यापन',
     subtitleEn: 'Approve early pickup, send OTP & verify gate exit',
-    subtitleHi: 'जल्दी छुट्टी स्वीकृति, OTP व गेट वेरिफिकेशन',
+    subtitleHi: 'जल्दी छुट्टी स्वीकृति, OTP व गेट सत्यापन',
     iconClass: 'fa-solid fa-shield-halved',
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
@@ -246,7 +246,7 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     id: 'fee_recovery',
     category: 'school',
     titleEn: 'Fee Recovery CRM',
-    titleHi: 'फीस वसूली (Fee Recovery)',
+    titleHi: 'फीस वसूली प्रबंधन',
     subtitleEn: 'Dues calls, WhatsApp & parent follow-ups',
     subtitleHi: 'बकाया कॉल, WhatsApp व फॉलो-अप',
     iconClass: 'fa-solid fa-hand-holding-dollar',
@@ -313,44 +313,61 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
   }, [isOpen, onClose]);
 
   const getBadgeLabel = (id: TeacherMenuItemMeta['id']): string => {
+    const isEn = currentLang === 'en';
     switch (id) {
       case 'assignments':
         return (counts.pendingAssignmentsCount || 0) > 0
-          ? `${counts.pendingAssignmentsCount} Pending`
-          : currentLang === 'en'
+          ? isEn
+            ? `${counts.pendingAssignmentsCount} Pending`
+            : `${counts.pendingAssignmentsCount} बाकी`
+          : isEn
           ? 'Clear ✓'
           : 'पूर्ण ✓';
       case 'staff_attendance':
-        return counts.staffPresent ? (currentLang === 'en' ? 'Present' : 'उपस्थित') : (currentLang === 'en' ? 'Pending' : 'बाकी');
+        return counts.staffPresent ? (isEn ? 'Present' : 'उपस्थित') : (isEn ? 'Pending' : 'बाकी');
       case 'submissions':
         return `${counts.homeworkCount}`;
       case 'student_attendance':
         return counts.studentAttendanceCount && counts.studentAttendanceCount > 0
-          ? `${counts.studentAttendanceCount} Today`
-          : 'P / A';
+          ? isEn
+            ? `${counts.studentAttendanceCount} Today`
+            : `आज ${counts.studentAttendanceCount}`
+          : isEn
+          ? 'P / A'
+          : 'उ / अ';
       case 'behavior':
         return `${counts.behaviorCount}`;
       case 'tracker':
-        return '1-Click';
+        return isEn ? 'Quick' : 'त्वरित';
       case 'seating_plan':
-        return counts.assignedRoomsLabel || 'Plan';
+        return counts.assignedRoomsLabel || (isEn ? 'Plan' : 'योजना');
       case 'syllabus':
-        return '30 Pts';
+        return isEn ? '30 Pts' : '30 अंक';
       case 'weekly_tests':
-        return '25 Pts';
+        return isEn ? '25 Pts' : '25 अंक';
       case 'student_progress':
-        return 'FLN 90d';
+        return isEn ? 'FLN 90d' : 'FLN 90-दिन';
       case 'performance':
-        return '100 Pts';
+        return isEn ? '100 Pts' : '100 अंक';
       case 'notices':
         return `${counts.noticesCount}`;
       case 'timetable':
-        return 'Mon–Sat';
+        return isEn ? 'Mon–Sat' : 'सोम–शनि';
       case 'fee_recovery':
-        if (effectiveRecoveryRole === 'fee_incharge') return 'Incharge';
-        return counts.recoveryDueCount !== undefined ? `${counts.recoveryDueCount} Due` : 'Class';
+        if (effectiveRecoveryRole === 'fee_incharge') return isEn ? 'Incharge' : 'प्रभारी';
+        return counts.recoveryDueCount !== undefined
+          ? isEn
+            ? `${counts.recoveryDueCount} Due`
+            : `${counts.recoveryDueCount} बाकी`
+          : isEn
+          ? 'Class'
+          : 'कक्षा';
       case 'gate_pass':
-        return (counts.gatePassPending || 0) > 0 ? `${counts.gatePassPending} Pending` : 'OTP/QR';
+        return (counts.gatePassPending || 0) > 0
+          ? isEn
+            ? `${counts.gatePassPending} Pending`
+            : `${counts.gatePassPending} बाकी`
+          : 'OTP/QR';
       default:
         return '';
     }
@@ -383,7 +400,7 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="टीचर मेन्यू लिस्ट"
+      aria-label={currentLang === 'en' ? 'Teacher menu list' : 'शिक्षक मेन्यू सूची'}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -398,17 +415,17 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
             </span>
             <div className="min-w-0">
               <h2 className="font-black text-sm text-amber-300 truncate">
-                {currentLang === 'en' ? 'Teacher Menu' : 'टीचर मेन्यू (Menu)'}
+                {currentLang === 'en' ? 'Teacher Menu' : 'शिक्षक मेन्यू'}
               </h2>
               <p className="text-[11px] text-blue-100/90 truncate">
-                {teacherName || 'Teacher'} · {schoolCfg.schoolDisplayName}
+                {teacherName || (currentLang === 'en' ? 'Teacher' : 'शिक्षक')} · {schoolCfg.schoolDisplayName}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="मेन्यू बंद करें"
+            aria-label={currentLang === 'en' ? 'Close menu' : 'मेन्यू बंद करें'}
             className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-black cursor-pointer transition-colors shrink-0"
           >
             <i className="fa-solid fa-xmark text-base" aria-hidden="true"></i>
@@ -426,14 +443,14 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={currentLang === 'en' ? 'Search feature...' : 'फंक्शन खोजें (जैसे: Homework, Room)...'}
+              placeholder={currentLang === 'en' ? 'Search feature...' : 'सुविधा खोजें (जैसे: होमवर्क, रूम)...'}
               className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#0c2340] focus:outline-none"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                aria-label="खोज साफ़ करें"
+                aria-label={currentLang === 'en' ? 'Clear search' : 'खोज साफ़ करें'}
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-xs" aria-hidden="true"></i>
@@ -467,7 +484,7 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="font-black text-xs sm:text-[13px] truncate">
-                    {currentLang === 'en' ? 'Home Page (4 Cards)' : 'होम पेज (Teacher Home)'}
+                    {currentLang === 'en' ? 'Home Page (4 Cards)' : 'होम पेज'}
                   </div>
                   <div
                     className={`text-[11px] truncate ${

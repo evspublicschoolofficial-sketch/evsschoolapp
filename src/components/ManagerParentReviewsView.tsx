@@ -16,6 +16,7 @@ import {
   submitParentReviewToServer,
   updateParentReviewOnServer,
 } from '../utils/parentReviewHelper';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ManagerParentReviewsViewProps {
   reviews: ParentReviewRecord[];
@@ -36,6 +37,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
   getClassName,
   getStudentPhoto,
 }) => {
+  const { isEn } = useLanguage();
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -67,9 +69,13 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
   // Marketing Poster Studio Modal
   const [posterReview, setPosterReview] = useState<ParentReviewRecord | null>(null);
   const [posterTheme, setPosterTheme] = useState<PosterThemeId>('royal_navy');
-  const [posterHeadline, setPosterHeadline] = useState<string>('अभिभावक विश्वास संदेश');
+  const [posterHeadline, setPosterHeadline] = useState<string>(
+    isEn ? 'Trusted Parent Message' : 'अभिभावक विश्वास संदेश'
+  );
   const [posterBanner, setPosterBanner] = useState<string>(
-    '🎓 प्रवेश प्रारंभ (Admissions Open 2026–27) · Play Group से 8th तक'
+    isEn
+      ? 'Admissions Open 2026–27 · Play Group to 8th'
+      : 'प्रवेश प्रारंभ 2026–27 · Play Group से 8th तक'
   );
   const [posterSchoolPhone, setPosterSchoolPhone] = useState<string>('');
   const [posterPreviewUrl, setPosterPreviewUrl] = useState<string>('');
@@ -165,7 +171,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
     try {
       const res = await updateParentReviewOnServer(rev, patch);
       onReviewsChange(res.reviews);
-      showToast(feedbackText + (res.sheetSynced ? ' (Sheet Synced ✓)' : ''));
+      showToast(feedbackText + (res.sheetSynced ? (isEn ? ' (Sheet Synced)' : ' (शीट सिंक हो गई)') : ''));
     } finally {
       setBusyId(null);
     }
@@ -176,7 +182,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
     try {
       const res = await deleteParentReviewOnServer(rev.id);
       onReviewsChange(res.reviews);
-      showToast('रिव्यू हटा दिया गया।');
+      showToast(isEn ? 'Review deleted.' : 'रिव्यू हटा दिया गया।');
     } finally {
       setBusyId(null);
     }
@@ -188,7 +194,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
     if (st) {
       setManualStudentName(st.Student_Name || '');
       setManualClassName(getClassName(st.Class));
-      setManualParentName(st.Father_Name ? `श्री ${st.Father_Name}` : '');
+      setManualParentName(st.Father_Name ? (isEn ? `Mr. ${st.Father_Name}` : `श्री ${st.Father_Name}`) : '');
       setManualMobile(String(st.Parent_Mobile || ''));
     }
   };
@@ -226,8 +232,12 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
       setManualPhotoUrl('');
       showToast(
         res.sheetSynced
-          ? 'रिव्यू जोड़ा गया व Google Sheet (Parent_Reviews) में सेव हुआ!'
-          : 'रिव्यू सफलतापूर्वक जोड़ दिया गया!'
+          ? (isEn
+              ? 'Review added and saved to Google Sheet (Parent_Reviews).'
+              : 'रिव्यू जोड़ा गया व Google Sheet (Parent_Reviews) में सेव हुआ!')
+          : (isEn
+              ? 'Review added successfully.'
+              : 'रिव्यू सफलतापूर्वक जोड़ दिया गया!')
       );
     } finally {
       setManualSaving(false);
@@ -262,7 +272,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
 
   const handleOpenWhatsAppInvite = (st?: Student) => {
     const msg = buildWhatsappReviewInviteMessage(
-      st?.Father_Name ? `श्री ${st.Father_Name}` : undefined,
+      st?.Father_Name ? (isEn ? `Mr. ${st.Father_Name}` : `श्री ${st.Father_Name}`) : undefined,
       st?.Student_Name,
       googleReviewLink
     );
@@ -280,10 +290,12 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
         <div>
           <h3 className="text-lg sm:text-xl font-black text-[#0c2340] flex items-center gap-2">
             <i className="fa-solid fa-bullhorn text-amber-500"></i>
-            <span>पैरेंट रिव्यू व एडमिशन मार्केटिंग स्टूडियो</span>
+            <span>{isEn ? 'Parent Reviews & Admission Marketing Studio' : 'पैरेंट रिव्यू व एडमिशन मार्केटिंग स्टूडियो'}</span>
           </h3>
           <p className="text-xs text-slate-600 mt-1">
-            अभिभावकों से प्राप्त अनुभवों को मंज़ूरी दें, WhatsApp/PTM रिव्यू जोड़ें और 1-क्लिक में एडमिशन पोस्टर (PNG) डाउनलोड करें।
+            {isEn
+              ? 'Approve parent feedback, add WhatsApp/PTM reviews, and download admission posters (PNG) in one click.'
+              : 'अभिभावकों से प्राप्त अनुभवों को मंज़ूरी दें, WhatsApp/PTM रिव्यू जोड़ें और 1-क्लिक में एडमिशन पोस्टर (PNG) डाउनलोड करें।'}
           </p>
         </div>
 
@@ -294,13 +306,13 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               setRefreshing(true);
               await onRefreshReviews();
               setRefreshing(false);
-              showToast('Parent_Reviews डेटा सिंक हो गया।');
+              showToast(isEn ? 'Parent_Reviews data synced.' : 'Parent_Reviews डेटा सिंक हो गया।');
             }}
             disabled={refreshing}
             className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <i className={`fa-solid fa-arrows-rotate ${refreshing ? 'fa-spin' : ''}`}></i>
-            <span>सिंक करें</span>
+            <span>{isEn ? 'Sync' : 'सिंक करें'}</span>
           </button>
 
           <button
@@ -309,7 +321,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <i className="fa-brands fa-whatsapp text-sm"></i>
-            <span>WhatsApp पर रिव्यू मांगें</span>
+            <span>{isEn ? 'Request Review on WhatsApp' : 'WhatsApp पर रिव्यू मांगें'}</span>
           </button>
 
           <button
@@ -318,7 +330,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
             className="px-4 py-2 rounded-xl bg-[#0c2340] hover:bg-[#13315c] text-amber-300 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <i className="fa-solid fa-plus"></i>
-            <span>नया रिव्यू जोड़ें (PTM / WhatsApp)</span>
+            <span>{isEn ? 'Add Review (PTM / WhatsApp)' : 'नया रिव्यू जोड़ें (PTM / WhatsApp)'}</span>
           </button>
         </div>
       </div>
@@ -333,30 +345,46 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
       {/* 4-Metric KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">कुल समीक्षाएं</div>
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+            {isEn ? 'Total Reviews' : 'कुल समीक्षाएं'}
+          </div>
           <div className="text-2xl font-black text-[#0c2340] mt-1 tabular-nums">{stats.total}</div>
-          <div className="text-xs text-slate-500 mt-0.5">Parent_Reviews Sheet</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {isEn ? 'Parent_Reviews Sheet' : 'Parent_Reviews शीट'}
+          </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">औसत रेटिंग</div>
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+            {isEn ? 'Average Rating' : 'औसत रेटिंग'}
+          </div>
           <div className="text-2xl font-black text-amber-600 mt-1 tabular-nums">
             {stats.avg} ★
           </div>
           <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
             {stats.avgSatisfaction !== null
-              ? `${stats.avgSatisfaction}% संतुष्ट · ${stats.surveyCount} सर्वे`
-              : '5.0 में से अभिभावक स्कोर'}
+              ? (isEn
+                  ? `${stats.avgSatisfaction}% satisfied · ${stats.surveyCount} surveys`
+                  : `${stats.avgSatisfaction}% संतुष्ट · ${stats.surveyCount} सर्वे`)
+              : (isEn ? 'Parent score out of 5.0' : '5.0 में से अभिभावक स्कोर')}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">मार्केटिंग तैयार</div>
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+            {isEn ? 'Marketing Ready' : 'मार्केटिंग तैयार'}
+          </div>
           <div className="text-2xl font-black text-emerald-700 mt-1 tabular-nums">{stats.marketingReady}</div>
-          <div className="text-xs text-slate-500 mt-0.5">स्वीकृत + प्रचार सहमति</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {isEn ? 'Approved + Consent' : 'स्वीकृत + प्रचार सहमति'}
+          </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">पेंडिंग अप्रूवल</div>
+          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+            {isEn ? 'Pending Approval' : 'लंबित मंज़ूरी'}
+          </div>
           <div className="text-2xl font-black text-rose-700 mt-1 tabular-nums">{stats.pending}</div>
-          <div className="text-xs text-slate-500 mt-0.5">मंज़ूरी की प्रतीक्षा</div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {isEn ? 'Awaiting review' : 'मंज़ूरी की प्रतीक्षा'}
+          </div>
         </div>
       </div>
 
@@ -365,11 +393,11 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: 'all', label: `सभी (${reviews.length})` },
-              { id: 'pending', label: `पेंडिंग (${stats.pending})` },
-              { id: 'approved', label: `स्वीकृत (${stats.approved})` },
-              { id: 'featured', label: 'फीचर्ड' },
-              { id: 'marketing_ready', label: `मार्केटिंग रेडी (${stats.marketingReady})` },
+              { id: 'all', label: isEn ? `All (${reviews.length})` : `सभी (${reviews.length})` },
+              { id: 'pending', label: isEn ? `Pending (${stats.pending})` : `लंबित (${stats.pending})` },
+              { id: 'approved', label: isEn ? `Approved (${stats.approved})` : `स्वीकृत (${stats.approved})` },
+              { id: 'featured', label: isEn ? 'Featured' : 'फ़ीचर्ड' },
+              { id: 'marketing_ready', label: isEn ? `Marketing Ready (${stats.marketingReady})` : `मार्केटिंग रेडी (${stats.marketingReady})` },
             ] as Array<{ id: FilterMode; label: string }>
           ).map((tab) => (
             <button
@@ -393,7 +421,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="अभिभावक, छात्र या शब्द खोजें..."
+            placeholder={isEn ? 'Search parent, student, or keyword...' : 'अभिभावक, छात्र या शब्द खोजें...'}
             className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:border-[#0c2340] focus:outline-none"
           />
         </div>
@@ -405,9 +433,13 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
           <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-2xl mx-auto">
             <i className="fa-solid fa-comments"></i>
           </div>
-          <h4 className="text-base font-black text-slate-900">अभी कोई अभिभावक समीक्षा उपलब्ध नहीं है</h4>
+          <h4 className="text-base font-black text-slate-900">
+            {isEn ? 'No parent reviews available yet' : 'अभी कोई अभिभावक समीक्षा उपलब्ध नहीं है'}
+          </h4>
           <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-            अभिभावकों को WhatsApp पर आमंत्रण भेजें या PTM / WhatsApp चैट पर मिले रिव्यू को सीधे "+ नया रिव्यू जोड़ें" बटन से यहाँ दर्ज करें।
+            {isEn
+              ? 'Send a WhatsApp invite to parents, or record reviews received during PTM / WhatsApp chats using "Add Review".'
+              : 'अभिभावकों को WhatsApp पर आमंत्रण भेजें या PTM / WhatsApp चैट पर मिले रिव्यू को सीधे "नया रिव्यू जोड़ें" बटन से यहाँ दर्ज करें।'}
           </p>
           <div className="flex flex-wrap justify-center gap-2 pt-2">
             <button
@@ -415,14 +447,14 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               onClick={() => setInviteModalOpen(true)}
               className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
             >
-              WhatsApp आमंत्रण भेजें
+              {isEn ? 'Send WhatsApp Invite' : 'WhatsApp आमंत्रण भेजें'}
             </button>
             <button
               type="button"
               onClick={() => setAddModalOpen(true)}
               className="px-4 py-2 rounded-xl bg-[#0c2340] text-amber-300 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
             >
-              + PTM / WhatsApp रिव्यू जोड़ें
+              {isEn ? 'Add PTM / WhatsApp Review' : 'PTM / WhatsApp रिव्यू जोड़ें'}
             </button>
           </div>
         </div>
@@ -438,8 +470,8 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                 : rev.source === 'ptm'
                 ? 'PTM'
                 : rev.source === 'manual'
-                ? 'Manual'
-                : 'Parent App';
+                ? (isEn ? 'Manual' : 'मैन्युअल')
+                : (isEn ? 'Parent App' : 'पेरेंट ऐप');
 
             return (
               <div
@@ -464,7 +496,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                       )}
                       <div className="min-w-0">
                         <h5 className="text-sm font-black text-slate-900 truncate">
-                          {rev.parentName || (rev.fatherName ? `श्री ${rev.fatherName}` : 'अभिभावक')}
+                          {rev.parentName || (rev.fatherName ? (isEn ? `Mr. ${rev.fatherName}` : `श्री ${rev.fatherName}`) : (isEn ? 'Parent' : 'अभिभावक'))}
                         </h5>
                         <p className="text-xs text-slate-500 truncate">
                           {[rev.studentName, rev.className, sourceLabel].filter(Boolean).join(' · ')}
@@ -488,11 +520,11 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                       >
                         {rev.status === 'approved'
                           ? rev.featured
-                            ? '★ फीचर्ड व स्वीकृत'
-                            : '✓ स्वीकृत'
+                            ? (isEn ? '★ Featured & Approved' : '★ फ़ीचर्ड व स्वीकृत')
+                            : (isEn ? 'Approved' : 'स्वीकृत')
                           : rev.status === 'hidden'
-                          ? 'छिपाया गया'
-                          : '⏳ पेंडिंग'}
+                          ? (isEn ? 'Hidden' : 'छिपाया गया')
+                          : (isEn ? 'Pending' : 'लंबित')}
                       </div>
                     </div>
                   </div>
@@ -507,16 +539,23 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                     <div className="border border-slate-200 rounded-xl p-3 bg-white space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="font-bold text-slate-800 tabular-nums">
-                          सर्वे स्कोर: <span className="text-emerald-700">{rev.yesCount ?? 0}/{rev.totalQuestions ?? rev.surveyAnswers.length} हाँ</span>
+                          {isEn ? 'Survey Score:' : 'सर्वे स्कोर:'}{' '}
+                          <span className="text-emerald-700">
+                            {rev.yesCount ?? 0}/{rev.totalQuestions ?? rev.surveyAnswers.length} {isEn ? 'Yes' : 'हाँ'}
+                          </span>
                           <span aria-hidden="true"> · </span>
-                          <span className="text-[#0c2340]">{rev.satisfactionPct ?? 100}% संतुष्ट</span>
+                          <span className="text-[#0c2340]">
+                            {rev.satisfactionPct ?? 100}% {isEn ? 'satisfied' : 'संतुष्ट'}
+                          </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => setExpandedSurveyId(expandedSurveyId === rev.id ? null : rev.id)}
                           className="text-xs font-bold text-blue-800 hover:text-blue-950 cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          {expandedSurveyId === rev.id ? 'विवरण छुपाएं ▲' : 'सवाल-जवाब विवरण देखें ▼'}
+                          {expandedSurveyId === rev.id
+                            ? (isEn ? 'Hide Details ▲' : 'विवरण छुपाएं ▲')
+                            : (isEn ? 'View Q&A Details ▼' : 'सवाल-जवाब विवरण देखें ▼')}
                         </button>
                       </div>
 
@@ -536,7 +575,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                                     ans.yesNo === 'yes' ? 'text-emerald-700' : 'text-rose-700'
                                   }`}
                                 >
-                                  {ans.yesNo === 'yes' ? '✓ हाँ' : '✕ नहीं'}
+                                  {ans.yesNo === 'yes'
+                                    ? (isEn ? 'Yes' : 'हाँ')
+                                    : (isEn ? 'No' : 'नहीं')}
                                 </span>
                                 <span className="text-amber-500 font-black">
                                   {'★'.repeat(Math.min(5, Math.max(1, ans.stars || 5)))}
@@ -552,7 +593,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                   {/* Category & Consent Status */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                     <span>
-                      श्रेणी: <strong className="text-slate-800">{rev.category}</strong>
+                      {isEn ? 'Category:' : 'श्रेणी:'} <strong className="text-slate-800">{rev.category}</strong>
                     </span>
                     <button
                       type="button"
@@ -561,14 +602,18 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                         handleStatusPatch(
                           rev,
                           { marketingConsent: !rev.marketingConsent },
-                          !rev.marketingConsent ? 'मार्केटिंग सहमति चालू की गई' : 'मार्केटिंग सहमति बंद की गई'
+                          !rev.marketingConsent
+                            ? (isEn ? 'Marketing consent enabled' : 'मार्केटिंग सहमति चालू की गई')
+                            : (isEn ? 'Marketing consent turned off' : 'मार्केटिंग सहमति बंद की गई')
                         )
                       }
                       className={`text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                         rev.marketingConsent ? 'text-emerald-700' : 'text-amber-700'
                       }`}
                     >
-                      {rev.marketingConsent ? '✓ प्रचार सहमति प्राप्त' : '⚠ प्रचार सहमति नहीं'}
+                      {rev.marketingConsent
+                        ? (isEn ? 'Marketing Consent Given' : 'प्रचार सहमति प्राप्त')
+                        : (isEn ? 'No Marketing Consent' : 'प्रचार सहमति नहीं')}
                     </button>
                   </div>
                 </div>
@@ -581,11 +626,15 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                         type="button"
                         disabled={isBusy}
                         onClick={() =>
-                          handleStatusPatch(rev, { status: 'approved' }, 'समीक्षा स्वीकृत (Approved) हुई')
+                          handleStatusPatch(
+                            rev,
+                            { status: 'approved' },
+                            isEn ? 'Review approved' : 'समीक्षा स्वीकृत हुई'
+                          )
                         }
                         className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        ✓ स्वीकृत करें
+                        {isEn ? 'Approve' : 'स्वीकृत करें'}
                       </button>
                     )}
 
@@ -596,7 +645,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                         handleStatusPatch(
                           rev,
                           { featured: !rev.featured, status: !rev.featured ? 'approved' : rev.status },
-                          !rev.featured ? 'समीक्षा Featured की गई' : 'Featured से हटाया गया'
+                          !rev.featured
+                            ? (isEn ? 'Review marked Featured' : 'समीक्षा फ़ीचर्ड की गई')
+                            : (isEn ? 'Removed from Featured' : 'फ़ीचर्ड से हटाया गया')
                         )
                       }
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer ${
@@ -605,7 +656,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
-                      {rev.featured ? '★ Featured' : '☆ Feature करें'}
+                      {rev.featured
+                        ? (isEn ? '★ Featured' : '★ फ़ीचर्ड')
+                        : (isEn ? '☆ Feature' : '☆ फ़ीचर करें')}
                     </button>
 
                     {rev.status !== 'hidden' && (
@@ -613,11 +666,15 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                         type="button"
                         disabled={isBusy}
                         onClick={() =>
-                          handleStatusPatch(rev, { status: 'hidden', featured: false }, 'समीक्षा छिपाई गई')
+                          handleStatusPatch(
+                            rev,
+                            { status: 'hidden', featured: false },
+                            isEn ? 'Review hidden' : 'समीक्षा छिपाई गई'
+                          )
                         }
                         className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        छिपाएं
+                        {isEn ? 'Hide' : 'छिपाएं'}
                       </button>
                     )}
 
@@ -626,7 +683,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                       disabled={isBusy}
                       onClick={() => handleDelete(rev)}
                       className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
-                      title="Delete Review"
+                      title={isEn ? 'Delete Review' : 'रिव्यू हटाएं'}
                     >
                       <i className="fa-solid fa-trash-can"></i>
                     </button>
@@ -638,7 +695,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                     className="px-3.5 py-1.5 rounded-xl bg-[#0c2340] hover:bg-[#13315c] text-amber-300 text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <i className="fa-solid fa-image"></i>
-                    <span>पोस्टर बनाएं (PNG)</span>
+                    <span>{isEn ? 'Create Poster (PNG)' : 'पोस्टर बनाएं (PNG)'}</span>
                   </button>
                 </div>
               </div>
@@ -653,12 +710,15 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
           <div className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h4 className="text-base font-black text-[#0c2340]">
-                WhatsApp / PTM से मिला अभिभावक रिव्यू जोड़ें
+                {isEn
+                  ? 'Add Parent Review from WhatsApp / PTM'
+                  : 'WhatsApp / PTM से मिला अभिभावक रिव्यू जोड़ें'}
               </h4>
               <button
                 type="button"
                 onClick={() => setAddModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                aria-label={isEn ? 'Close' : 'बंद करें'}
               >
                 <i className="fa-solid fa-xmark"></i>
               </button>
@@ -667,14 +727,18 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
             <form onSubmit={handleManualSave} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  छात्र चुनें (वैकल्पिक — विवरण अपने-आप भर जाएगा)
+                  {isEn
+                    ? 'Select Student (Optional — auto-fills details)'
+                    : 'छात्र चुनें (वैकल्पिक — विवरण अपने-आप भर जाएगा)'}
                 </label>
                 <select
                   value={selectedStudentId}
                   onChange={(e) => handleStudentPick(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
                 >
-                  <option value="">-- मैन्युअल दर्ज करें या छात्र चुनें --</option>
+                  <option value="">
+                    {isEn ? '-- Enter manually or select a student --' : '-- मैन्युअल दर्ज करें या छात्र चुनें --'}
+                  </option>
                   {students.map((st) => (
                     <option key={st.Student_ID} value={st.Student_ID}>
                       {st.Student_Name} ({getClassName(st.Class)}) — {st.Father_Name || st.Student_ID}
@@ -685,53 +749,63 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">अभिभावक का नाम *</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Parent Name *' : 'अभिभावक का नाम *'}
+                  </label>
                   <input
                     type="text"
                     required
                     value={manualParentName}
                     onChange={(e) => setManualParentName(e.target.value)}
-                    placeholder="उदा. श्री राकेश कुमार"
+                    placeholder={isEn ? 'e.g. Mr. Rakesh Kumar' : 'उदा. श्री राकेश कुमार'}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">छात्र का नाम</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Student Name' : 'छात्र का नाम'}
+                  </label>
                   <input
                     type="text"
                     value={manualStudentName}
                     onChange={(e) => setManualStudentName(e.target.value)}
-                    placeholder="उदा. आरव शर्मा"
+                    placeholder={isEn ? 'e.g. Aarav Sharma' : 'उदा. आरव शर्मा'}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">कक्षा</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Class' : 'कक्षा'}
+                  </label>
                   <input
                     type="text"
                     value={manualClassName}
                     onChange={(e) => setManualClassName(e.target.value)}
-                    placeholder="उदा. Class 4th"
+                    placeholder={isEn ? 'e.g. Class 4th' : 'उदा. कक्षा 4'}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">स्रोत (Source)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Source' : 'स्रोत'}
+                  </label>
                   <select
                     value={manualSource}
                     onChange={(e) => setManualSource(e.target.value as ReviewSource)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
                   >
-                    <option value="whatsapp">WhatsApp संदेश</option>
-                    <option value="ptm">PTM मीटिंग फीडबैक</option>
-                    <option value="manual">ऑफलाइन / लिखित</option>
+                    <option value="whatsapp">{isEn ? 'WhatsApp Message' : 'WhatsApp संदेश'}</option>
+                    <option value="ptm">{isEn ? 'PTM Meeting Feedback' : 'PTM मीटिंग फीडबैक'}</option>
+                    <option value="manual">{isEn ? 'Offline / Written' : 'ऑफलाइन / लिखित'}</option>
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">रेटिंग</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Rating' : 'रेटिंग'}
+                  </label>
                   <div className="flex items-center gap-1">
                     {[1, 2, 3, 4, 5].map((st) => (
                       <button
@@ -746,7 +820,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">मुख्य विषय</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Main Topic' : 'मुख्य विषय'}
+                  </label>
                   <select
                     value={manualCategory}
                     onChange={(e) => setManualCategory(e.target.value)}
@@ -762,13 +838,15 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">अभिभावक का संदेश / रिव्यू *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {isEn ? 'Parent Message / Review *' : 'अभिभावक का संदेश / रिव्यू *'}
+                </label>
                 <textarea
                   rows={3}
                   required
                   value={manualText}
                   onChange={(e) => setManualText(e.target.value)}
-                  placeholder="WhatsApp या PTM में अभिभावक ने स्कूल के बारे में जो कहा वह यहाँ लिखें..."
+                  placeholder={isEn ? 'Write what the parent shared about the school on WhatsApp or during PTM...' : 'WhatsApp या PTM में अभिभावक ने स्कूल के बारे में जो कहा वह यहाँ लिखें...'}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -776,7 +854,11 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <label className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer flex items-center gap-2">
                   <i className="fa-solid fa-camera text-blue-900"></i>
-                  <span>{manualPhotoUrl ? 'फ़ोटो चुनी गई ✓' : 'फ़ोटो जोड़ें (वैकल्पिक)'}</span>
+                  <span>
+                    {manualPhotoUrl
+                      ? (isEn ? 'Photo selected' : 'फ़ोटो चुनी गई')
+                      : (isEn ? 'Add Photo (Optional)' : 'फ़ोटो जोड़ें (वैकल्पिक)')}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
@@ -797,7 +879,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                     onChange={(e) => setManualConsent(e.target.checked)}
                     className="w-4 h-4 accent-[#0c2340]"
                   />
-                  <span>प्रचार सहमति प्राप्त (Marketing Ready)</span>
+                  <span>{isEn ? 'Marketing Consent Obtained' : 'प्रचार सहमति प्राप्त'}</span>
                 </label>
               </div>
 
@@ -807,14 +889,16 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                   onClick={() => setAddModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
                   disabled={manualSaving}
                   className="px-5 py-2 rounded-xl bg-[#0c2340] text-amber-300 text-xs font-black cursor-pointer disabled:opacity-60"
                 >
-                  {manualSaving ? 'सेव हो रहा है...' : 'स्वीकृत कर सेव करें'}
+                  {manualSaving
+                    ? (isEn ? 'Saving...' : 'सेव हो रहा है...')
+                    : (isEn ? 'Approve & Save' : 'स्वीकृत कर सेव करें')}
                 </button>
               </div>
             </form>
@@ -829,16 +913,21 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
             <div className="p-4 sm:p-5 bg-[#0c2340] text-white flex items-center justify-between">
               <div>
                 <h4 className="text-sm sm:text-base font-black text-amber-300">
-                  WhatsApp पर अभिभावकों से रिव्यू आमंत्रित करें
+                  {isEn
+                    ? 'Invite Parents to Leave a Review on WhatsApp'
+                    : 'WhatsApp पर अभिभावकों से रिव्यू आमंत्रित करें'}
                 </h4>
                 <p className="text-[11px] text-blue-100">
-                  3 आसान सवालों वाला तैयार संदेश व Google Maps रिव्यू लिंक 1-क्लिक में भेजें
+                  {isEn
+                    ? 'Send a ready 3-question feedback message and Google Maps review link in one click'
+                    : '3 आसान सवालों वाला तैयार संदेश व Google Maps रिव्यू लिंक 1-क्लिक में भेजें'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setInviteModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                aria-label={isEn ? 'Close' : 'बंद करें'}
               >
                 <i className="fa-solid fa-xmark"></i>
               </button>
@@ -848,7 +937,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               {/* Google Maps Review Link setting */}
               <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-2">
                 <label className="block text-xs font-black text-blue-950">
-                  Google Maps Review लिंक (वैकल्पिक — मैसेज व Parent App में जुड़ जाएगा):
+                  {isEn
+                    ? 'Google Maps Review Link (Optional — included in message & Parent App):'
+                    : 'Google Maps रिव्यू लिंक (वैकल्पिक — मैसेज व पेरेंट ऐप में जुड़ जाएगा):'}
                 </label>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -866,7 +957,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                     onClick={() => handleOpenWhatsAppInvite()}
                     className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    WhatsApp ग्रुप में भेजें →
+                    {isEn ? 'Share to WhatsApp Group →' : 'WhatsApp ग्रुप में भेजें →'}
                   </button>
                 </div>
               </div>
@@ -877,7 +968,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                   type="text"
                   value={inviteSearch}
                   onChange={(e) => setInviteSearch(e.target.value)}
-                  placeholder="छात्र, पिता या मोबाइल से खोजें..."
+                  placeholder={isEn ? 'Search by student, father, or mobile...' : 'छात्र, पिता या मोबाइल से खोजें...'}
                   className="flex-1 min-w-[180px] rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
                 <select
@@ -885,7 +976,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                   onChange={(e) => setInviteClassFilter(e.target.value)}
                   className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold bg-white"
                 >
-                  <option value="all">सभी कक्षाएं</option>
+                  <option value="all">{isEn ? 'All Classes' : 'सभी कक्षाएं'}</option>
                   {classOptions.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -897,7 +988,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl max-h-72 overflow-y-auto">
                 {inviteStudentsList.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500">
-                    मोबाइल नंबर वाला कोई छात्र नहीं मिला।
+                    {isEn ? 'No students with a valid mobile number found.' : 'मोबाइल नंबर वाला कोई छात्र नहीं मिला।'}
                   </div>
                 ) : (
                   inviteStudentsList.map((st) => (
@@ -910,7 +1001,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                           {st.Student_Name} · {getClassName(st.Class)}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">
-                          {st.Father_Name ? `श्री ${st.Father_Name}` : 'अभिभावक'} · {st.Parent_Mobile}
+                          {st.Father_Name ? (isEn ? `Mr. ${st.Father_Name}` : `श्री ${st.Father_Name}`) : (isEn ? 'Parent' : 'अभिभावक')} · {st.Parent_Mobile}
                         </div>
                       </div>
                       <button
@@ -919,7 +1010,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                         className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <i className="fa-brands fa-whatsapp"></i>
-                        <span>आमंत्रण भेजें</span>
+                        <span>{isEn ? 'Send Invite' : 'आमंत्रण भेजें'}</span>
                       </button>
                     </div>
                   ))
@@ -938,16 +1029,23 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               <div>
                 <h4 className="text-sm sm:text-base font-black text-amber-300 flex items-center gap-2">
                   <i className="fa-solid fa-wand-magic-sparkles"></i>
-                  <span>एडमिशन मार्केटिंग पोस्टर स्टूडियो (1080×1080 HD PNG)</span>
+                  <span>
+                    {isEn
+                      ? 'Admission Marketing Poster Studio (1080×1080 HD PNG)'
+                      : 'एडमिशन मार्केटिंग पोस्टर स्टूडियो (1080×1080 HD PNG)'}
+                  </span>
                 </h4>
                 <p className="text-[11px] text-blue-100">
-                  WhatsApp Status, Facebook, Instagram व प्रिंट ब्रोशर के लिए तैयार पोस्टर
+                  {isEn
+                    ? 'Ready poster for WhatsApp Status, Facebook, Instagram, and print brochures'
+                    : 'WhatsApp Status, Facebook, Instagram व प्रिंट ब्रोशर के लिए तैयार पोस्टर'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPosterReview(null)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                aria-label={isEn ? 'Close' : 'बंद करें'}
               >
                 <i className="fa-solid fa-xmark"></i>
               </button>
@@ -959,12 +1057,14 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                 {posterPreviewUrl ? (
                   <img
                     src={posterPreviewUrl}
-                    alt="Testimonial Marketing Poster"
+                    alt={isEn ? 'Testimonial Marketing Poster' : 'अभिभावक संदेश मार्केटिंग पोस्टर'}
                     className="w-full max-w-[380px] aspect-square rounded-xl shadow-lg border border-slate-300"
                   />
                 ) : (
                   <div className="w-full max-w-[380px] aspect-square rounded-xl bg-slate-200 flex items-center justify-center text-xs font-bold text-slate-600">
-                    {generatingPoster ? 'पोस्टर तैयार हो रहा है...' : 'प्रीव्यू उपलब्ध नहीं'}
+                    {generatingPoster
+                      ? (isEn ? 'Generating poster...' : 'पोस्टर तैयार हो रहा है...')
+                      : (isEn ? 'Preview unavailable' : 'प्रीव्यू उपलब्ध नहीं')}
                   </div>
                 )}
               </div>
@@ -972,7 +1072,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
               {/* Studio Controls & Share Actions */}
               <div className="md:col-span-6 space-y-4">
                 <div>
-                  <label className="block text-xs font-black text-slate-800 mb-1.5">पोस्टर थीम चुनें</label>
+                  <label className="block text-xs font-black text-slate-800 mb-1.5">
+                    {isEn ? 'Select Poster Theme' : 'पोस्टर थीम चुनें'}
+                  </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -983,7 +1085,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                           : 'bg-white text-slate-800 border-slate-300'
                       }`}
                     >
-                      Royal Navy & Gold
+                      {isEn ? 'Royal Navy & Gold' : 'रॉयल नेवी व गोल्ड'}
                     </button>
                     <button
                       type="button"
@@ -994,13 +1096,15 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                           : 'bg-white text-slate-800 border-slate-300'
                       }`}
                     >
-                      Warm Cream Editorial
+                      {isEn ? 'Warm Cream Editorial' : 'वॉर्म क्रीम एडिटोरियल'}
                     </button>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">शीर्ष लेबल (Headline)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Top Headline' : 'शीर्ष लेबल'}
+                  </label>
                   <input
                     type="text"
                     value={posterHeadline}
@@ -1010,7 +1114,9 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">नीचे की पट्टी (Admission CTA)</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {isEn ? 'Bottom Banner (Admission CTA)' : 'नीचे की पट्टी (एडमिशन संदेश)'}
+                  </label>
                   <input
                     type="text"
                     value={posterBanner}
@@ -1021,20 +1127,24 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    स्कूल संपर्क नंबर (वैकल्पिक — पोस्टर पर दिखेगा)
+                    {isEn
+                      ? 'School Contact Number (Optional — shown on poster)'
+                      : 'स्कूल संपर्क नंबर (वैकल्पिक — पोस्टर पर दिखेगा)'}
                   </label>
                   <input
                     type="text"
                     value={posterSchoolPhone}
                     onChange={(e) => setPosterSchoolPhone(e.target.value)}
-                    placeholder="उदा. 9897XXXXXX"
+                    placeholder={isEn ? 'e.g. 9897XXXXXX' : 'उदा. 9897XXXXXX'}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
                   />
                 </div>
 
                 {!posterReview.marketingConsent && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
-                    नोट: इस समीक्षा पर अभिभावक की प्रचार सहमति चिह्नित नहीं है। पोस्ट करने से पहले मौखिक/लिखित सहमति सुनिश्चित करें।
+                    {isEn
+                      ? 'Note: Marketing consent is not marked on this review. Please confirm verbal or written permission before posting.'
+                      : 'नोट: इस समीक्षा पर अभिभावक की प्रचार सहमति चिह्नित नहीं है। पोस्ट करने से पहले मौखिक/लिखित सहमति सुनिश्चित करें।'}
                   </div>
                 )}
 
@@ -1053,7 +1163,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                     className="w-full py-2.5 px-4 rounded-xl bg-[#0c2340] hover:bg-[#13315c] text-amber-300 font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <i className="fa-solid fa-download"></i>
-                    <span>HD PNG पोस्टर डाउनलोड करें</span>
+                    <span>{isEn ? 'Download HD PNG Poster' : 'HD PNG पोस्टर डाउनलोड करें'}</span>
                   </button>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -1068,7 +1178,11 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                       className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <i className={`fa-solid ${captionCopied ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
-                      <span>{captionCopied ? 'कैप्शन कॉपी हुआ ✓' : 'सोशल कैप्शन कॉपी'}</span>
+                      <span>
+                        {captionCopied
+                          ? (isEn ? 'Caption Copied' : 'कैप्शन कॉपी हुआ')
+                          : (isEn ? 'Copy Social Caption' : 'सोशल कैप्शन कॉपी')}
+                      </span>
                     </button>
 
                     <button
@@ -1084,7 +1198,7 @@ export const ManagerParentReviewsView: React.FC<ManagerParentReviewsViewProps> =
                       className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <i className="fa-brands fa-whatsapp"></i>
-                      <span>WhatsApp पर शेयर</span>
+                      <span>{isEn ? 'Share on WhatsApp' : 'WhatsApp पर शेयर'}</span>
                     </button>
                   </div>
                 </div>

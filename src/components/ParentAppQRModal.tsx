@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { buildWhatsappUrl } from '../utils/whatsappReminders';
 import { getParentGreeting, getSchoolConfig, getScopedStorageKey, isCleanTemplateMode } from '../config/schoolConfig';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ParentAppQRModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
   schoolAddress,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { bi, isEn } = useLanguage();
   const effectiveSchoolName = schoolName || schoolCfg.schoolName;
   const effectiveSchoolAddress = schoolAddress || schoolCfg.schoolAddress;
   const [appUrl, setAppUrl] = useState<string>(getDefaultAppOrigin);
@@ -173,10 +175,13 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-black text-sm sm:text-base text-amber-300 truncate">
-                Parent App QR Code &amp; Printable Notice Card
+                {bi('Parent App QR Code & Printable Notice Card', 'पेरेंट ऐप QR कोड व प्रिंटेबल नोटिस कार्ड')}
               </h3>
               <p className="text-[11px] text-slate-200 truncate">
-                नोटिस बोर्ड, फीस रसीद डेस्क और PTM मीटिंग के लिए प्रिंटेबल QR पोस्टर
+                {bi(
+                  'Printable QR poster for notice boards, fee desks & PTM meetings',
+                  'नोटिस बोर्ड, फीस रसीद डेस्क और PTM मीटिंग के लिए प्रिंटेबल QR पोस्टर'
+                )}
               </p>
             </div>
           </div>
@@ -185,7 +190,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             type="button"
             onClick={onClose}
             className="w-9 h-9 rounded-full bg-white/10 hover:bg-rose-600 text-white flex items-center justify-center transition cursor-pointer shrink-0"
-            title="Close / बंद करें"
+            title={bi('Close', 'बंद करें')}
           >
             <i className="fa-solid fa-xmark text-base"></i>
           </button>
@@ -255,7 +260,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             <div className="bg-[#0c2340] text-white px-6 py-5 text-center border-b-4 border-amber-400 qr-print-header">
               <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-amber-400 text-[#0c2340] text-[10px] font-black uppercase tracking-widest mb-2">
                 <i className="fa-solid fa-mobile-screen-button"></i>
-                <span>Official Parent Mobile App</span>
+                <span>{bi('Official Parent Mobile App', 'आधिकारिक अभिभावक मोबाइल ऐप')}</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black tracking-wide text-white">
                 {schoolName}
@@ -265,14 +270,11 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
 
             {/* Card Body */}
             <div className="px-6 py-6 sm:px-8 sm:py-7 text-center space-y-5 bg-white qr-print-body">
-              {/* Bilingual Main Headline */}
+              {/* Main Headline */}
               <div className="space-y-1 qr-print-headline">
                 <h2 className="text-lg sm:text-xl font-black text-[#0c2340] leading-tight">
-                  Scan to Open &amp; Install School App
+                  {bi('Scan to Open & Install School App', 'स्कूल ऐप खोलने और इंस्टॉल करने के लिए स्कैन करें')}
                 </h2>
-                <p className="text-sm sm:text-base font-extrabold text-indigo-800">
-                  स्कूल ऐप खोलने और इंस्टॉल करने के लिए स्कैन करें
-                </p>
               </div>
 
               {/* High-Contrast QR Frame */}
@@ -280,17 +282,17 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
-                    alt="Scan to Open & Install School App QR Code"
+                    alt={bi('Scan to Open & Install School App QR Code', 'स्कूल ऐप इंस्टॉल करने हेतु QR कोड')}
                     className="w-56 h-56 sm:w-64 sm:h-64 object-contain"
                   />
                 ) : (
                   <div className="w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center text-slate-400 text-xs font-bold">
-                    Generating High-Contrast QR...
+                    {bi('Generating High-Contrast QR...', 'हाई-कॉन्ट्रास्ट QR बन रहा है...')}
                   </div>
                 )}
               </div>
 
-              {/* Bilingual 2-Step Instructions */}
+              {/* 2-Step Instructions */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left qr-print-steps">
                 <div className="p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 space-y-1">
                   <div className="flex items-center gap-2">
@@ -298,14 +300,14 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
                       1
                     </span>
                     <span className="font-black text-xs sm:text-sm text-slate-900">
-                      Scan QR Code
+                      {bi('Scan QR Code', 'QR कोड स्कैन करें')}
                     </span>
                   </div>
                   <p className="text-xs font-semibold text-slate-800 leading-snug">
-                    Scan QR code with your phone camera or Google Lens.
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-600 leading-snug">
-                    फ़ोन के कैमरे या Google Lens से ऊपर दिया QR कोड स्कैन करें।
+                    {bi(
+                      'Scan QR code with your phone camera or Google Lens.',
+                      'फ़ोन के कैमरे या Google Lens से ऊपर दिया QR कोड स्कैन करें।'
+                    )}
                   </p>
                 </div>
 
@@ -315,14 +317,19 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
                       2
                     </span>
                     <span className="font-black text-xs sm:text-sm text-slate-900">
-                      Install App
+                      {bi('Install App', 'ऐप इंस्टॉल करें')}
                     </span>
                   </div>
                   <p className="text-xs font-semibold text-slate-800 leading-snug">
-                    Tap <strong>&quot;Install School App&quot;</strong> (or on iPhone: <strong>Share → Add to Home Screen</strong>).
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-600 leading-snug">
-                    <strong>&quot;Install School App&quot;</strong> दबाएँ (iPhone में Share → Add to Home Screen चुनें)।
+                    {isEn ? (
+                      <>
+                        Tap <strong>&quot;Install School App&quot;</strong> (or on iPhone: <strong>Share → Add to Home Screen</strong>).
+                      </>
+                    ) : (
+                      <>
+                        <strong>&quot;Install School App&quot;</strong> दबाएँ (iPhone में Share → Add to Home Screen चुनें)।
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -330,7 +337,10 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               {/* Portal Benefits & Link Strip */}
               <div className="pt-3 border-t-2 border-dashed border-slate-300 space-y-1.5 qr-print-footer">
                 <div className="text-[11px] font-bold text-slate-700">
-                  Attendance • Homework • Fee Receipts • Report Cards • Live Van GPS
+                  {bi(
+                    'Attendance • Homework • Fee Receipts • Report Cards • Live Van GPS',
+                    'हाज़िरी • होमवर्क • फीस रसीद • रिपोर्ट कार्ड • लाइव वैन GPS'
+                  )}
                 </div>
                 <div className="text-[11px] font-mono font-bold text-[#0c2340] break-all bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 inline-block qr-print-url">
                   {effectiveUrl}
@@ -349,7 +359,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               className="px-4 py-2.5 rounded-xl bg-[#0c2340] hover:bg-slate-900 text-amber-300 font-black text-xs sm:text-sm flex items-center gap-2 shadow-md cursor-pointer transition active:scale-95"
             >
               <i className="fa-solid fa-print"></i>
-              <span>Print QR Card</span>
+              <span>{bi('Print QR Card', 'QR कार्ड प्रिंट करें')}</span>
             </button>
 
             <button
@@ -358,7 +368,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition"
             >
               <i className={`fa-solid ${copied ? 'fa-check text-emerald-600' : 'fa-copy text-slate-600'}`}></i>
-              <span>{copied ? 'Copied! / कॉपी हो गया' : 'Copy Link'}</span>
+              <span>{copied ? bi('Copied!', 'कॉपी हो गया!') : bi('Copy Link', 'लिंक कॉपी करें')}</span>
             </button>
 
             <a
@@ -368,7 +378,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
               className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition"
             >
               <i className="fa-brands fa-whatsapp text-base"></i>
-              <span>Share on WhatsApp</span>
+              <span>{bi('Share on WhatsApp', 'WhatsApp पर शेयर करें')}</span>
             </a>
 
             {qrDataUrl && (
@@ -376,10 +386,10 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
                 href={qrDataUrl}
                 download={`${schoolCfg.schoolCode || 'School'}-App-QR.png`}
                 className="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs flex items-center gap-1.5 transition"
-                title="Download QR image PNG for fee slips or pamphlets"
+                title={bi('Download QR image PNG', 'QR इमेज डाउनलोड करें')}
               >
                 <i className="fa-solid fa-download"></i>
-                <span className="hidden sm:inline">Save PNG</span>
+                <span className="hidden sm:inline">{bi('Save PNG', 'PNG सेव करें')}</span>
               </a>
             )}
           </div>
@@ -389,7 +399,7 @@ export const ParentAppQRModal: React.FC<ParentAppQRModalProps> = ({
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer transition ml-auto"
           >
-            Close
+            {bi('Close', 'बंद करें')}
           </button>
         </div>
       </div>

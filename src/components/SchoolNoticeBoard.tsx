@@ -347,21 +347,21 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
           `${notice.description}\n\n` +
           `_Sent via ${schoolName} Web Portal_`
       : isEmerg
-        ? `*🚨 ${schoolName} - अत्यंत महत्वपूर्ण व आपातकालीन सूचना (EMERGENCY NOTICE) 🚨*\n` +
+        ? `*🚨 ${schoolName} - अत्यंत महत्वपूर्ण व आपातकालीन सूचना 🚨*\n` +
           `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
           `📌 *${notice.title}*\n` +
           `📅 *दिनांक:* ${notice.date}\n` +
-          `🏫 *कक्षा:* ${notice.targetClass || 'सभी कक्षाएं (All Classes)'}\n` +
+          `🏫 *कक्षा:* ${notice.targetClass || 'सभी कक्षाएं'}\n` +
           `✍️ *जारीकर्ता:* ${notice.issuedBy || 'विद्यालय कार्यालय'}\n` +
           `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
           `${notice.description}\n\n` +
           `⚠️ *सभी अभिभावक कृपया तत्काल संज्ञान लें।*`
         : `*🏛️ ${schoolName}*\n` +
-          `*📢 स्कूल आधिकारिक सूचना (Official Circular)*\n` +
+          `*📢 स्कूल आधिकारिक सूचना*\n` +
           `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
           `📌 *${notice.title}*\n` +
           `📅 *दिनांक:* ${notice.date}\n` +
-          `🏫 *कक्षा:* ${notice.targetClass || 'सभी कक्षाएं (All Classes)'}\n` +
+          `🏫 *कक्षा:* ${notice.targetClass || 'सभी कक्षाएं'}\n` +
           `✍️ *जारीकर्ता:* ${notice.issuedBy || 'विद्यालय कार्यालय'}\n` +
           `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
           `${notice.description}\n\n` +
@@ -375,49 +375,49 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
     { label: string; icon: string; bg: string; text: string; border: string }
   > = {
     emergency: {
-      label: bi('🚨 Emergency Siren', '🚨 आपातकालीन (Emergency Siren)'),
+      label: bi('🚨 Emergency Siren', '🚨 आपातकालीन सायरन'),
       icon: 'fa-triangle-exclamation',
       bg: 'bg-rose-100',
       text: 'text-rose-950 font-black',
       border: 'border-rose-400',
     },
     urgent: {
-      label: bi('Urgent', 'आवश्यक (Urgent)'),
+      label: bi('Urgent', 'आवश्यक'),
       icon: 'fa-bell',
       bg: 'bg-rose-50',
       text: 'text-rose-900',
       border: 'border-rose-200',
     },
     holiday: {
-      label: bi('Holiday', 'अवकाश (Holiday)'),
+      label: bi('Holiday', 'अवकाश'),
       icon: 'fa-umbrella-beach',
       bg: 'bg-emerald-50',
       text: 'text-emerald-800',
       border: 'border-emerald-200',
     },
     exam: {
-      label: bi('Exam', 'परीक्षा (Exam)'),
+      label: bi('Exam', 'परीक्षा'),
       icon: 'fa-file-signature',
       bg: 'bg-blue-50',
       text: 'text-blue-900',
       border: 'border-blue-200',
     },
     ptm: {
-      label: 'PTM',
+      label: bi('PTM', 'पी.टी.एम.'),
       icon: 'fa-users',
       bg: 'bg-purple-50',
       text: 'text-purple-900',
       border: 'border-purple-200',
     },
     event: {
-      label: bi('Event', 'कार्यक्रम (Event)'),
+      label: bi('Event', 'कार्यक्रम'),
       icon: 'fa-trophy',
       bg: 'bg-amber-50',
       text: 'text-amber-900',
       border: 'border-amber-200',
     },
     general: {
-      label: bi('General', 'सामान्य (General)'),
+      label: bi('General', 'सामान्य'),
       icon: 'fa-bullhorn',
       bg: 'bg-slate-100',
       text: 'text-slate-800',
@@ -435,7 +435,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
           </div>
           <div>
             <h3 className="text-base sm:text-lg font-black text-amber-300 flex items-center gap-2">
-              <span>{bi('School Notice Board & Holidays', 'स्कूल सूचना पट्ट एवं अवकाश (Notice Board & Holidays)')}</span>
+              <span>{bi('School Notice Board & Holidays', 'स्कूल सूचना पट्ट एवं अवकाश')}</span>
             </h3>
             <p className="text-xs text-blue-200">
               {bi(
@@ -527,7 +527,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
-            🌴 {bi('Holidays', 'छुट्टियाँ (Holidays)')}
+            🌴 {bi('Holidays', 'छुट्टियाँ')}
           </button>
           <button
             type="button"
@@ -538,7 +538,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
-            📝 {bi('Exams', 'परीक्षा (Exams)')}
+            📝 {bi('Exams', 'परीक्षा')}
           </button>
           <button
             type="button"
@@ -549,7 +549,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
-            👨‍👩‍👧 {bi('PTM', 'पी.टी.एम. (PTM)')}
+            👨‍👩‍👧 {bi('PTM', 'पी.टी.एम.')}
           </button>
         </div>
 
@@ -612,7 +612,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                       <span className="text-[11px] font-bold text-slate-500">
                         {notice.targetClass && notice.targetClass !== 'All'
                           ? `${bi('Class:', 'कक्षा:')} ${notice.targetClass}`
-                          : bi('All Classes', 'सभी कक्षाएं (All)')}
+                          : bi('All Classes', 'सभी कक्षाएं')}
                       </span>
                     </div>
 
@@ -752,7 +752,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                   onClick={confirmDeleteNotice}
                   className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md transition-colors cursor-pointer"
                 >
-                  {bi('Yes, Delete', 'हाँ, हटाएं (Yes, Delete)')}
+                  {bi('Yes, Delete', 'हाँ, हटाएं')}
                 </button>
               </div>
             </div>
@@ -768,7 +768,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
               <div className="flex items-center gap-2">
                 <i className="fa-solid fa-bullhorn text-amber-400"></i>
                 <h4 className="font-extrabold text-sm sm:text-base text-amber-300">
-                  {bi('Issue New School Circular', 'नई स्कूल सूचना जारी करें (Issue New Circular)')}
+                  {bi('Issue New School Circular', 'नई स्कूल सूचना जारी करें')}
                 </h4>
               </div>
               <button
@@ -783,7 +783,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
             <form onSubmit={handleAddNotice} className="p-5 space-y-4 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {bi('Notice Title *', 'सूचना का शीर्षक (Notice Title) *')}
+                  {bi('Notice Title *', 'सूचना का शीर्षक *')}
                 </label>
                 <input
                   type="text"
@@ -798,7 +798,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {bi('Category *', 'श्रेणी (Category) *')}
+                    {bi('Category *', 'श्रेणी *')}
                   </label>
                   <select
                     value={newCategory}
@@ -812,19 +812,19 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-slate-800 focus:outline-hidden"
                   >
-                    <option value="emergency">{bi('🚨 Emergency Siren', '🚨 आपातकालीन (Emergency Siren)')}</option>
-                    <option value="urgent">{bi('⚠️ Urgent', '⚠️ आवश्यक (Urgent)')}</option>
-                    <option value="holiday">{bi('🌴 Holiday', '🌴 अवकाश (Holiday)')}</option>
-                    <option value="exam">{bi('📝 Exam', '📝 परीक्षा (Exam)')}</option>
-                    <option value="ptm">👨‍👩‍👧 PTM</option>
-                    <option value="event">{bi('🏆 Event', '🏆 कार्यक्रम (Event)')}</option>
-                    <option value="general">{bi('📢 General', '📢 सामान्य (General)')}</option>
+                    <option value="emergency">{bi('🚨 Emergency Siren', '🚨 आपातकालीन सायरन')}</option>
+                    <option value="urgent">{bi('⚠️ Urgent', '⚠️ आवश्यक')}</option>
+                    <option value="holiday">{bi('🌴 Holiday', '🌴 अवकाश')}</option>
+                    <option value="exam">{bi('📝 Exam', '📝 परीक्षा')}</option>
+                    <option value="ptm">{bi('👨‍👩‍👧 PTM', '👨‍👩‍👧 पी.टी.एम.')}</option>
+                    <option value="event">{bi('🏆 Event', '🏆 कार्यक्रम')}</option>
+                    <option value="general">{bi('📢 General', '📢 सामान्य')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {bi('Date *', 'दिनांक (Date) *')}
+                    {bi('Date *', 'दिनांक *')}
                   </label>
                   <input
                     type="date"
@@ -838,7 +838,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {bi('Auto-Archive After Date (Optional)', 'इस तारीख के बाद स्वतः पुराना/Archive हो (Optional)')}
+                  {bi('Auto-Archive After Date (Optional)', 'इस तारीख के बाद स्वतः पुरानी श्रेणी में जाए (वैकल्पिक)')}
                 </label>
                 <input
                   type="date"
@@ -863,7 +863,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                   </span>
                   <div>
                     <label htmlFor="emergency-toggle" className="font-black text-slate-900 block text-xs cursor-pointer">
-                      {bi('📢 School Announcement Broadcast Alert', '📢 स्कूल उद्घोषणा व सूचना प्रसारण (School Announcement Alert)')}
+                      {bi('📢 School Announcement Broadcast Alert', '📢 स्कूल उद्घोषणा व सूचना प्रसारण')}
                     </label>
                     <span className="text-[11px] text-slate-500 block mt-0.5">
                       {bi(
@@ -905,11 +905,11 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    {bi('Target Class', 'लक्षित कक्षा (Target Class)')}
+                    {bi('Target Class', 'लक्षित कक्षा')}
                   </label>
                   <input
                     type="text"
-                    placeholder={bi('All or Class 5', 'All अथवा Class 5')}
+                    placeholder={bi('All or Class 5', 'सभी अथवा कक्षा 5')}
                     value={newTargetClass}
                     onChange={(e) => setNewTargetClass(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-slate-900 focus:outline-hidden"
@@ -925,14 +925,14 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                     className="w-4 h-4 rounded text-blue-900 cursor-pointer"
                   />
                   <label htmlFor="pin-notice" className="font-bold text-slate-700 cursor-pointer">
-                    {bi('Pin to Top', 'शीर्ष पर पिन करें (Pin to Top)')}
+                    {bi('Pin to Top', 'शीर्ष पर पिन करें')}
                   </label>
                 </div>
               </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {bi('Description / Message *', 'विस्तृत विवरण (Description / Message) *')}
+                  {bi('Description / Message *', 'विस्तृत विवरण *')}
                 </label>
                 <textarea
                   rows={4}
@@ -956,7 +956,7 @@ export const SchoolNoticeBoard: React.FC<SchoolNoticeBoardProps> = ({
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-amber-300 font-black cursor-pointer shadow-md"
                 >
-                  {bi('Publish Notice', 'सूचना प्रकाशित करें (Publish Notice)')}
+                  {bi('Publish Notice', 'सूचना प्रकाशित करें')}
                 </button>
               </div>
             </form>

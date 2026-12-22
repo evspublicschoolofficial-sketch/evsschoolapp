@@ -10,6 +10,7 @@ import { setAppsScriptUrl } from '../utils/busTrackingService';
 import { updateSchoolLocation } from '../utils/schoolLocationService';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { MASTER_CONTROL_APPS_SCRIPT_CODE } from '../config/licenseConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface SchoolProfileSettingsModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
   onClose,
   managerName = 'Manager',
 }) => {
+  const { isEn } = useLanguage();
   const activeConfig = useSchoolConfig();
   const ownerTools = isOwnerToolsEnabled(activeConfig);
   const [form, setForm] = useState<SchoolProfileConfig>(activeConfig);
@@ -86,7 +88,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
 
   const handleDetectCurrentGps = () => {
     if (!navigator.geolocation) {
-      setStatusMsg({ type: 'error', text: 'इस डिवाइस में ब्राउज़र GPS उपलब्ध नहीं है।' });
+      setStatusMsg({ type: 'error', text: isEn ? 'Browser GPS is not available on this device.' : 'इस डिवाइस में ब्राउज़र GPS उपलब्ध नहीं है।' });
       return;
     }
     setDetectingGps(true);
@@ -104,14 +106,18 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
         setDetectingGps(false);
         setStatusMsg({
           type: 'success',
-          text: `वर्तमान GPS लोकेशन प्राप्त हुई: ${lat}, ${lng} (सेव करने के लिए नीचे "Save Profile" दबाएं)`,
+          text: isEn
+            ? `Current GPS location detected: ${lat}, ${lng} (Click Save Profile below)`
+            : `वर्तमान GPS लोकेशन प्राप्त हुई: ${lat}, ${lng} (नीचे "प्रोफ़ाइल सेव करें" दबाएं)`,
         });
       },
       (err) => {
         setDetectingGps(false);
         setStatusMsg({
           type: 'error',
-          text: `GPS लोकेशन नहीं मिल सकी (${err.message}). कृपया अक्षांश/देशांतर हाथ से दर्ज करें।`,
+          text: isEn
+            ? `Could not detect GPS (${err.message}). Please enter manually.`
+            : `GPS लोकेशन नहीं मिल सकी (${err.message})। कृपया हाथ से दर्ज करें।`,
         });
       },
       { enableHighAccuracy: true, timeout: 12000 }
@@ -121,7 +127,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.schoolName.trim()) {
-      setStatusMsg({ type: 'error', text: 'कृपया स्कूल का मुख्य नाम (School Name) दर्ज करें।' });
+      setStatusMsg({ type: 'error', text: isEn ? 'Please enter the official school name.' : 'कृपया स्कूल का मुख्य नाम दर्ज करें।' });
       return;
     }
 
@@ -178,12 +184,14 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
 
       setStatusMsg({
         type: 'success',
-        text: 'स्कूल प्रोफ़ाइल व ब्रांडिंग सफलतापूर्वक सेव हो गई! पूरे पोर्टल, रसीदों, QR कोड व सूचनाओं पर नया नाम तुरंत लागू हो गया है।',
+        text: isEn
+          ? 'School profile saved successfully. Updates are live across receipts, QR codes, and notices.'
+          : 'स्कूल प्रोफ़ाइल सफलतापूर्वक सेव हो गई। सभी रसीदों, QR कोड व सूचनाओं पर नया नाम तुरंत लागू हो गया है।',
       });
     } catch (err: any) {
       setStatusMsg({
         type: 'error',
-        text: err?.message || 'सेव करने में समस्या आई। कृपया पुनः प्रयास करें।',
+        text: err?.message || (isEn ? 'Failed to save. Please try again.' : 'सेव करने में समस्या आई। कृपया पुनः प्रयास करें।'),
       });
     } finally {
       setSaving(false);
@@ -196,7 +204,9 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
     setForm(resetCfg);
     setStatusMsg({
       type: 'success',
-      text: 'लोकल ओवरराइड साफ़ कर दिया गया है (Environment / Server डिफ़ॉल्ट लागू)।',
+      text: isEn
+        ? 'Local override cleared. Server defaults are applied.'
+        : 'लोकल ओवरराइड साफ़ कर दिया गया है। सर्वर डिफ़ॉल्ट लागू हो गए हैं।',
     });
   };
 
@@ -251,12 +261,18 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
-                {ownerTools ? 'स्कूल प्रोफ़ाइल व व्हाइट-लेबल सेटअप' : 'स्कूल प्रोफ़ाइल सेटिंग्स'}
+                {ownerTools
+                  ? (isEn ? 'School Profile & White-Label Setup' : 'स्कूल प्रोफ़ाइल व व्हाइट-लेबल सेटअप')
+                  : (isEn ? 'School Profile Settings' : 'स्कूल प्रोफ़ाइल सेटिंग्स')}
               </h2>
               <p className="text-xs text-amber-200 truncate">
                 {ownerTools
-                  ? 'स्कूल का नाम, पता, GPS लोकेशन, Google Script और नए स्कूल के लिए Clone गाइड'
-                  : 'विद्यालय का नाम, पता, संपर्क नंबर और कैंपस GPS लोकेशन अपडेट करें'}
+                  ? (isEn
+                      ? 'Update school name, address, GPS location, Google Script, and Clone guide'
+                      : 'स्कूल का नाम, पता, GPS लोकेशन, Google Script और नए स्कूल के लिए क्लोन गाइड')
+                  : (isEn
+                      ? 'Update school name, address, contact number, and campus GPS location'
+                      : 'विद्यालय का नाम, पता, संपर्क नंबर और कैंपस GPS लोकेशन अपडेट करें')}
               </p>
             </div>
           </div>
@@ -264,7 +280,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
             type="button"
             onClick={onClose}
             className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-            aria-label="Close"
+            aria-label={isEn ? 'Close' : 'बंद करें'}
           >
             <i className="fa-solid fa-xmark"></i>
           </button>
@@ -283,7 +299,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               }`}
             >
               <i className="fa-solid fa-sliders"></i>
-              <span>1. स्कूल नाम व लोकेशन (Edit Profile)</span>
+              <span>{isEn ? '1. Edit School Profile' : '1. स्कूल नाम व लोकेशन'}</span>
             </button>
             <button
               type="button"
@@ -295,7 +311,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               }`}
             >
               <i className="fa-solid fa-clone"></i>
-              <span>2. दूसरे स्कूल में Deploy करें (Clone &amp; APK)</span>
+              <span>{isEn ? '2. Deploy for Another School (Clone & APK)' : '2. दूसरे स्कूल में डिप्लॉय करें'}</span>
             </button>
           </div>
         )}
@@ -325,45 +341,45 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    स्कूल का आधिकारिक नाम (Uppercase Header) <span className="text-rose-500">*</span>
+                    {isEn ? 'Official School Name (Uppercase Header)' : 'स्कूल का आधिकारिक नाम'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={form.schoolName}
                     onChange={(e) => handleField('schoolName', e.target.value)}
-                    placeholder="उदा. GREEN VALLEY PUBLIC SCHOOL"
+                    placeholder={isEn ? 'e.g. GREEN VALLEY PUBLIC SCHOOL' : 'उदा. ग्रीन वैली पब्लिक स्कूल'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold outline-none focus:border-blue-900"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    पोर्टल व मैसेज नाम (Display Name)
+                    {isEn ? 'Portal & Message Display Name' : 'पोर्टल व मैसेज नाम'}
                   </label>
                   <input
                     type="text"
                     value={form.schoolDisplayName}
                     onChange={(e) => handleField('schoolDisplayName', e.target.value)}
-                    placeholder="उदा. Green Valley Public School"
+                    placeholder={isEn ? 'e.g. Green Valley Public School' : 'उदा. ग्रीन वैली पब्लिक स्कूल'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold outline-none focus:border-blue-900"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    संक्षिप्त नाम / वॉटरमार्क (Short Name)
+                    {isEn ? 'Short Name / Watermark' : 'संक्षिप्त नाम / वॉटरमार्क'}
                   </label>
                   <input
                     type="text"
                     value={form.schoolShortName}
                     onChange={(e) => handleField('schoolShortName', e.target.value)}
-                    placeholder="उदा. G.V.P.S."
+                    placeholder={isEn ? 'e.g. G.V.P.S.' : 'उदा. जी.वी.पी.एस.'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold outline-none focus:border-blue-900"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    स्कूल कोड (QR व Storage ID के लिए)
+                    {isEn ? 'School Code (For QR & Storage ID)' : 'स्कूल कोड (QR व स्टोरेज ID के लिए)'}
                   </label>
                   <input
                     type="text"
@@ -376,7 +392,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                         e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12)
                       );
                     }}
-                    placeholder="उदा. GVPS (केवल A-Z, 0-9)"
+                    placeholder={isEn ? 'e.g. GVPS (A-Z, 0-9 only)' : 'उदा. GVPS (केवल A-Z, 0-9)'}
                     className={`w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold uppercase outline-none ${
                       ownerTools ? 'focus:border-blue-900' : 'bg-slate-100 text-slate-500 cursor-not-allowed'
                     }`}
@@ -385,25 +401,25 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    कस्बा / शहर (Locality Subtitle)
+                    {isEn ? 'Town / City (Locality Subtitle)' : 'कस्बा / शहर'}
                   </label>
                   <input
                     type="text"
                     value={form.schoolLocality}
                     onChange={(e) => handleField('schoolLocality', e.target.value)}
-                    placeholder="उदा. Saharanpur"
+                    placeholder={isEn ? 'e.g. Saharanpur' : 'उदा. सहारनपुर'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    मोबाइल नंबर (Contact Phone)
+                    {isEn ? 'Contact Phone Number' : 'संपर्क मोबाइल नंबर'}
                   </label>
                   <input
                     type="text"
                     value={form.schoolPhone}
                     onChange={(e) => handleField('schoolPhone', e.target.value)}
-                    placeholder="उदा. 9876543210"
+                    placeholder={isEn ? 'e.g. 9876543210' : 'उदा. 9876543210'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 tabular-nums outline-none focus:border-blue-900"
                   />
                 </div>
@@ -411,13 +427,13 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  पूरा पता (Full School Address)
+                  {isEn ? 'Full School Address' : 'स्कूल का पूरा पता'}
                 </label>
                 <input
                   type="text"
                   value={form.schoolAddress}
                   onChange={(e) => handleField('schoolAddress', e.target.value)}
-                  placeholder="पूरा कैंपस पता दर्ज करें"
+                  placeholder={isEn ? 'Enter complete campus address' : 'पूरा कैंपस पता दर्ज करें'}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                 />
               </div>
@@ -426,7 +442,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-slate-100">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    UPI / रसीद प्राप्तकर्ता नाम (Default Payee)
+                    {isEn ? 'UPI / Receipt Default Payee Name' : 'UPI / रसीद प्राप्तकर्ता नाम'}
                   </label>
                   <input
                     type="text"
@@ -437,42 +453,50 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    मोबाइल होम-स्क्रीन नाम (PWA Short Name)
+                    {isEn ? 'Mobile Home-Screen Name (PWA)' : 'मोबाइल होम-स्क्रीन नाम'}
                   </label>
                   <input
                     type="text"
                     value={form.pwaShortName}
                     onChange={(e) => handleField('pwaShortName', e.target.value)}
-                    placeholder="अधिकतम 14 अक्षर"
+                    placeholder={isEn ? 'Maximum 14 characters' : 'अधिकतम 14 अक्षर'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    डिफ़ॉल्ट पोर्टल भाषा (Default Language on First Open)
+                    {isEn ? 'Default Portal Language (First Open)' : 'डिफ़ॉल्ट पोर्टल भाषा'}
                   </label>
                   <select
                     value={form.defaultLanguage || 'en'}
                     onChange={(e) => handleField('defaultLanguage', e.target.value === 'hi' ? 'hi' : 'en')}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold outline-none focus:border-blue-900"
                   >
-                    <option value="en">English (Default for English Medium Schools)</option>
-                    <option value="hi">हिंदी (Hindi Default)</option>
+                    <option value="en">{isEn ? 'English (Default for English Medium Schools)' : 'अंग्रेज़ी (English)'}</option>
+                    <option value="hi">{isEn ? 'Hindi' : 'हिंदी (डिफ़ॉल्ट)'}</option>
                   </select>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    अभिभावक अभिवादन (Parent Greeting Style)
+                    {isEn ? 'Parent Greeting Style' : 'अभिभावक अभिवादन शैली'}
                   </label>
                   <select
                     value={form.parentGreeting || 'Assalamualaikum, Respected Parent'}
                     onChange={(e) => handleField('parentGreeting', e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold outline-none focus:border-blue-900"
                   >
-                    <option value="Assalamualaikum, Respected Parent">Assalamualaikum, Respected Parent</option>
-                    <option value="Namaste, Respected Parent">Namaste, Respected Parent (नमस्ते)</option>
-                    <option value="Good Morning, Respected Parent">Good Morning, Respected Parent</option>
-                    <option value="Respected Parent">Respected Parent (सामान्य)</option>
+                    <option value="Assalamualaikum, Respected Parent">
+                      {isEn ? 'Assalamualaikum, Respected Parent' : 'अस्सलामुअलैकुम, आदरणीय अभिभावक'}
+                    </option>
+                    <option value="Namaste, Respected Parent">
+                      {isEn ? 'Namaste, Respected Parent' : 'नमस्ते, आदरणीय अभिभावक'}
+                    </option>
+                    <option value="Good Morning, Respected Parent">
+                      {isEn ? 'Good Morning, Respected Parent' : 'सुप्रभात, आदरणीय अभिभावक'}
+                    </option>
+                    <option value="Respected Parent">
+                      {isEn ? 'Respected Parent (Standard)' : 'आदरणीय अभिभावक (सामान्य)'}
+                    </option>
                   </select>
                 </div>
               </div>
@@ -482,7 +506,11 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-bold text-slate-900 flex items-center gap-1.5">
                     <i className="fa-solid fa-location-dot text-rose-600"></i>
-                    <span>कैंपस GPS लोकेशन (वैन ट्रैकिंग व स्टाफ QR हाजिरी के लिए)</span>
+                    <span>
+                      {isEn
+                        ? 'Campus GPS Location (For Van Tracking & Staff QR Attendance)'
+                        : 'कैंपस GPS लोकेशन (वैन ट्रैकिंग व स्टाफ QR हाजिरी के लिए)'}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -491,13 +519,19 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     <i className={`fa-solid ${detectingGps ? 'fa-spinner fa-spin' : 'fa-crosshairs'}`}></i>
-                    <span>{detectingGps ? 'लोकेशन ली जा रही है...' : 'वर्तमान GPS लोकेशन भरें'}</span>
+                    <span>
+                      {detectingGps
+                        ? (isEn ? 'Detecting location...' : 'लोकेशन ली जा रही है...')
+                        : (isEn ? 'Fill Current GPS Location' : 'वर्तमान GPS लोकेशन भरें')}
+                    </span>
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Latitude</label>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isEn ? 'Latitude' : 'अक्षांश (Latitude)'}
+                    </label>
                     <input
                       type="number"
                       step="0.000001"
@@ -507,7 +541,9 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Longitude</label>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isEn ? 'Longitude' : 'देशांतर (Longitude)'}
+                    </label>
                     <input
                       type="number"
                       step="0.000001"
@@ -517,7 +553,9 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Radius (Meters)</label>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isEn ? 'Radius (Meters)' : 'दायरा (मीटर)'}
+                    </label>
                     <input
                       type="number"
                       min={50}
@@ -535,7 +573,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                 <div className="space-y-3 pt-2 border-t border-slate-100">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">
-                      मास्टर Google Apps Script Web App URL
+                      {isEn ? 'Master Google Apps Script Web App URL' : 'मास्टर Google Apps Script Web App URL'}
                     </label>
                     <input
                       type="url"
@@ -555,10 +593,12 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     />
                     <span>
                       <strong className="text-slate-900 block">
-                        Clean Template Mode (नए स्कूल के लिए खाली शुरुआत)
+                        {isEn ? 'Clean Template Mode (Empty Start for New Schools)' : 'क्लीन टेम्पलेट मोड (नए स्कूल के लिए खाली शुरुआत)'}
                       </strong>
                       <span className="text-[11px] text-slate-600">
-                        इसे चालू रखने पर पुराने सैंपल रूट/वैन/बस नंबर (जैसे 121212) अपने आप नहीं दिखेंगे — केवल इसी स्कूल की Google Sheet का असली डेटा दिखेगा।
+                        {isEn
+                          ? 'When enabled, sample route/van/bus numbers (like 121212) stay hidden — only real data from this school Google Sheet is shown.'
+                          : 'इसे चालू रखने पर पुराने सैंपल रूट/वैन/बस नंबर (जैसे 121212) अपने आप नहीं दिखेंगे — केवल इसी स्कूल की Google Sheet का असली डेटा दिखेगा।'}
                       </span>
                     </span>
                   </label>
@@ -570,39 +610,63 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-2">
                 <div className="font-extrabold text-indigo-950 flex items-center gap-2">
                   <i className="fa-solid fa-layer-group text-indigo-600"></i>
-                  <span>नए स्कूल के लिए अलग ऐप व स्टोरेज कैसे सेट करें?</span>
+                  <span>
+                    {isEn
+                      ? 'How to set up a separate app & storage for a new school?'
+                      : 'नए स्कूल के लिए अलग ऐप व स्टोरेज कैसे सेट करें?'}
+                  </span>
                 </div>
                 <ol className="list-decimal list-inside space-y-1 text-[11px] text-indigo-900 leading-relaxed">
-                  <li>
-                    <strong>डेटा स्टोरेज (Google Sheet):</strong> नए स्कूल के Google अकाउंट में एक नई खाली Google Sheet बनाएं, <em>Sheet &amp; Script Setup</em> से पूरा <code>Code.gs</code> कॉपी-पेस्ट करके Deploy करें और नया Web App URL प्राप्त करें।
-                  </li>
-                  <li>
-                    <strong>अलग वेबसाइट (Vercel):</strong> इसी कोड को GitHub से नए Vercel प्रोजेक्ट में Deploy करें और नीचे दिए गए <strong>Environment Variables</strong> पेस्ट करें — इससे नाम, पता, GPS और स्टोरेज अपने आप नए स्कूल के लिए अलग हो जाएंगे।
-                  </li>
-                  <li>
-                    <strong>Driver GPS APK:</strong> GitHub Repository के <em>Actions → Build Driver Background GPS APK</em> में नए स्कूल का नाम, Live Server URL और Package ID डालकर नया APK बनाएं।
-                  </li>
+                  {isEn ? (
+                    <>
+                      <li>
+                        <strong>Data Storage (Google Sheet):</strong> Create a blank Google Sheet in the new school Google account, paste the full <code>Code.gs</code> from <em>Sheet &amp; Script Setup</em>, deploy it, and copy the new Web App URL.
+                      </li>
+                      <li>
+                        <strong>Separate Website (Vercel):</strong> Deploy this repository from GitHub to a new Vercel project and paste the <strong>Environment Variables</strong> below so name, address, GPS, and storage stay isolated for the new school.
+                      </li>
+                      <li>
+                        <strong>Driver GPS APK:</strong> Run <em>Actions → Build Driver Background GPS APK</em> in GitHub with the new school name, live server URL, and Package ID.
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li>
+                        <strong>डेटा स्टोरेज (Google Sheet):</strong> नए स्कूल के Google अकाउंट में एक नई खाली Google Sheet बनाएं, <em>Sheet &amp; Script Setup</em> से पूरा <code>Code.gs</code> कॉपी-पेस्ट करके डिप्लॉय करें और नया Web App URL प्राप्त करें।
+                      </li>
+                      <li>
+                        <strong>अलग वेबसाइट (Vercel):</strong> इसी कोड को GitHub से नए Vercel प्रोजेक्ट में डिप्लॉय करें और नीचे दिए गए <strong>Environment Variables</strong> पेस्ट करें — इससे नाम, पता, GPS और स्टोरेज अपने आप नए स्कूल के लिए अलग हो जाएंगे।
+                      </li>
+                      <li>
+                        <strong>ड्राइवर GPS APK:</strong> GitHub Repository के <em>Actions → Build Driver Background GPS APK</em> में नए स्कूल का नाम, लाइव सर्वर URL और Package ID डालकर नया APK बनाएं।
+                      </li>
+                    </>
+                  )}
                 </ol>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Driver APK App Name</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Driver APK App Name' : 'ड्राइवर APK ऐप नाम'}
+                  </label>
                   <input
                     type="text"
                     value={form.apkAppName}
                     onChange={(e) => handleField('apkAppName', e.target.value)}
-                    placeholder="उदा. GVPS Driver GPS"
+                    placeholder={isEn ? 'e.g. GVPS Driver GPS' : 'उदा. GVPS Driver GPS'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold outline-none focus:border-blue-900"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Android Package ID</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Android Package ID' : 'Android पैकेज ID'}
+                  </label>
                   <input
                     type="text"
                     value={form.apkPackageId}
                     onChange={(e) => handleField('apkPackageId', e.target.value)}
-                    placeholder="उदा. com.school.gvps.driver"
+                    placeholder={isEn ? 'e.g. com.school.gvps.driver' : 'उदा. com.school.gvps.driver'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono outline-none focus:border-blue-900"
                   />
                 </div>
@@ -611,7 +675,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-slate-800">
-                    Vercel / `.env` Variables (1-Click Copy)
+                    {isEn ? 'Vercel / .env Variables (1-Click Copy)' : 'Vercel / .env वेरिएबल्स (1-क्लिक कॉपी)'}
                   </span>
                   <button
                     type="button"
@@ -619,7 +683,11 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     className="px-3 py-1.5 rounded-lg bg-[#0c2340] hover:bg-[#13315c] text-amber-300 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
                   >
                     <i className={`fa-solid ${copiedEnv ? 'fa-check text-emerald-300' : 'fa-copy'}`}></i>
-                    <span>{copiedEnv ? 'कॉपी हो गया! ✓' : 'Environment Variables कॉपी करें'}</span>
+                    <span>
+                      {copiedEnv
+                        ? (isEn ? 'Copied!' : 'कॉपी हो गया!')
+                        : (isEn ? 'Copy Environment Variables' : 'वेरिएबल्स कॉपी करें')}
+                    </span>
                   </button>
                 </div>
                 <pre className="p-3.5 rounded-2xl bg-slate-950 text-emerald-300 font-mono text-[11px] overflow-x-auto leading-relaxed border border-slate-800 select-all">
@@ -633,10 +701,16 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                   <div>
                     <div className="font-extrabold text-slate-900 flex items-center gap-1.5">
                       <i className="fa-solid fa-shield-halved text-amber-600"></i>
-                      <span>Master Control Sheet Setup (केवल App Owner के लिए)</span>
+                      <span>
+                        {isEn
+                          ? 'Master Control Sheet Setup (App Owner Only)'
+                          : 'मास्टर कंट्रोल शीट सेटअप (केवल ऐप ओनर के लिए)'}
+                      </span>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      अपने निजी Google Drive में एक Master Sheet बनाकर किसी भी स्कूल का Trial, Expiry और 5 Pro पैकेज 1-क्लिक से ON/OFF करें।
+                      {isEn
+                        ? 'Create a Master Sheet in your personal Google Drive to toggle Trial, Expiry, and 5 Pro packages for any school in one click.'
+                        : 'अपने निजी Google Drive में एक Master Sheet बनाकर किसी भी स्कूल का ट्रायल, एक्सपायरी और 5 प्रो पैकेज 1-क्लिक से चालू/बंद करें।'}
                     </p>
                   </div>
                   <button
@@ -645,13 +719,27 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                     className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0c2340] font-bold text-[11px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <i className={`fa-solid ${copiedMasterScript ? 'fa-check text-emerald-700' : 'fa-copy'}`}></i>
-                    <span>{copiedMasterScript ? 'Master Script कॉपी हो गया! ✓' : 'Master Control Script कॉपी करें'}</span>
+                    <span>
+                      {copiedMasterScript
+                        ? (isEn ? 'Master Script Copied!' : 'मास्टर स्क्रिप्ट कॉपी हो गई!')
+                        : (isEn ? 'Copy Master Control Script' : 'मास्टर कंट्रोल स्क्रिप्ट कॉपी करें')}
+                    </span>
                   </button>
                 </div>
                 <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-700 leading-relaxed">
-                  <li>अपने Drive में नई खाली Sheet खोलें → <em>Extensions → Apps Script</em> में ऊपर कॉपी किया गया कोड पेस्ट करें।</li>
-                  <li><code>setupMasterControlSheet</code> फ़ंक्शन को 1 बार Run करें (इससे <code>Schools_Control</code> टैब बन जाएगी)।</li>
-                  <li><em>Deploy → New deployment → Web app (Anyone)</em> करके URL को Vercel के <code>MASTER_CONTROL_URL</code> में डालें (और <code>SCHOOL_ID</code> सेट करें)।</li>
+                  {isEn ? (
+                    <>
+                      <li>Open a blank Sheet in your Drive → paste the copied code inside <em>Extensions → Apps Script</em>.</li>
+                      <li>Run <code>setupMasterControlSheet</code> once (this creates the <code>Schools_Control</code> tab).</li>
+                      <li>Click <em>Deploy → New deployment → Web app (Anyone)</em> and set the URL in Vercel <code>MASTER_CONTROL_URL</code> (along with <code>SCHOOL_ID</code>).</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>अपने Drive में नई खाली शीट खोलें → <em>Extensions → Apps Script</em> में ऊपर कॉपी किया गया कोड पेस्ट करें।</li>
+                      <li><code>setupMasterControlSheet</code> फ़ंक्शन को 1 बार रन करें (इससे <code>Schools_Control</code> टैब बन जाएगी)।</li>
+                      <li><em>Deploy → New deployment → Web app (Anyone)</em> करके URL को Vercel के <code>MASTER_CONTROL_URL</code> में डालें (और <code>SCHOOL_ID</code> सेट करें)।</li>
+                    </>
+                  )}
                 </ol>
               </div>
             </div>
@@ -665,7 +753,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
             onClick={handleResetDefaults}
             className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
           >
-            डिफ़ॉल्ट रीसेट करें
+            {isEn ? 'Reset Defaults' : 'डिफ़ॉल्ट रीसेट करें'}
           </button>
 
           <div className="flex items-center gap-2">
@@ -674,7 +762,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
               onClick={onClose}
               className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
             >
-              बंद करें
+              {isEn ? 'Close' : 'बंद करें'}
             </button>
             {(!ownerTools || activeTab === 'profile') && (
               <button
@@ -684,7 +772,11 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
                 className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
               >
                 <i className={`fa-solid ${saving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`}></i>
-                <span>{saving ? 'सेव हो रहा है...' : 'प्रोफ़ाइल सेव करें (Save)'}</span>
+                <span>
+                  {saving
+                    ? (isEn ? 'Saving...' : 'सेव हो रहा है...')
+                    : (isEn ? 'Save Profile' : 'प्रोफ़ाइल सेव करें')}
+                </span>
               </button>
             )}
           </div>

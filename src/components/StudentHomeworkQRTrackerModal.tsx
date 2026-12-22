@@ -3,6 +3,7 @@ import { StudentRecordForScan } from './StudentQRScannerModal';
 import { Homework, HomeworkTrackerRecord } from '../App';
 import { playLoudChime, unlockAudioContext } from '../utils/sirenAudio';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface StudentHomeworkQRTrackerModalProps {
   isOpen: boolean;
@@ -43,6 +44,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
   classMap,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { isEn, bi } = useLanguage();
   const [selectedDateFilter, setSelectedDateFilter] = useState<'yesterday' | 'today' | 'recent'>('yesterday');
   const [customRemark, setCustomRemark] = useState<Record<string, string>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -246,13 +248,21 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
     if (!student) return;
     const sId = String(student.Student_ID || '');
     const { recordId } = getItemTrackerStatus(hw);
-    const remark = customRemark[hw.Homework_ID] || (nextStatus === 'Completed' ? 'कार्य पूर्ण किया' : 'कार्य अधूरा रहा');
+    const remark =
+      customRemark[hw.Homework_ID] ||
+      (nextStatus === 'Completed'
+        ? bi('Work completed', 'कार्य पूर्ण किया')
+        : bi('Work incomplete', 'कार्य अधूरा रहा'));
 
     onUpdateStatus(recordId, nextStatus, sId, hw.Subject, hw.Date, remark);
     playSound(nextStatus === 'Completed' ? 'complete' : 'incomplete');
 
+    const statusLabel =
+      nextStatus === 'Completed' ? bi('Completed', 'पूर्ण') : bi('Incomplete', 'अपूर्ण');
     setToastMessage(
-      `✓ ${student.Student_Name || 'छात्र'}: ${hw.Subject} होमवर्क '${nextStatus === 'Completed' ? 'पूर्ण (Completed)' : 'अपूर्ण (Incompleted)'}' मार्क किया गया!`
+      isEn
+        ? `✓ ${student.Student_Name || 'Student'}: ${hw.Subject} homework marked '${statusLabel}'!`
+        : `✓ ${student.Student_Name || 'छात्र'}: ${hw.Subject} होमवर्क '${statusLabel}' मार्क किया गया!`
     );
     setTimeout(() => setToastMessage(null), 3000);
   };
@@ -261,29 +271,47 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
   const handleSendWhatsAppNotice = (hw: Homework, status: string) => {
     if (!student) return;
     const parentMobile = String(student.Parent_Mobile || student.Mobile_Number || '').replace(/\D/g, '');
-    const studentName = student.Student_Name || 'छात्र';
+    const studentName = student.Student_Name || bi('Student', 'छात्र');
     const className = getClassName(student.Class);
     const isCompleted = status === 'Completed';
 
-    const message =
-      `*${schoolCfg.schoolDisplayName} (${schoolCfg.schoolName})*\n` +
-      `*गृहकार्य जांच रिपोर्ट (Homework Tracking Update)*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `👤 *विद्यार्थी:* ${studentName} (ID: ${student.Student_ID || 'N/A'})\n` +
-      `🏫 *कक्षा:* ${className} | रोल नंबर: ${student.Roll_Number || 'N/A'}\n` +
-      `📅 *तारीख:* ${hw.Date || 'कल'}\n` +
-      `📚 *विषय:* ${hw.Subject}\n` +
-      `📝 *गृहकार्य कार्य:* ${hw.Homework_Detail}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `📊 *जांच स्थिति (Status):* ${isCompleted ? '✅ पूर्ण (Completed)' : '❌ अपूर्ण (Incomplete / कार्य नहीं किया)'}\n` +
-      `👩‍🏫 *चेक किया:* ${teacherName || 'कक्षा अध्यापक'}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `${
-        isCompleted
-          ? '🎉 शाबाश! छात्र ने अपना गृहकार्य पूर्ण और व्यवस्थित रूप से किया है।'
-          : '⚠️ कृपया घर पर बच्चे की डायरी व कॉपी देखकर गृहकार्य पूर्ण कराना सुनिश्चित करें।'
-      }\n` +
-      `_${schoolCfg.schoolName}${schoolCfg.schoolAddress ? `, ${schoolCfg.schoolAddress}` : ''}_`;
+    const message = isEn
+      ? `*${schoolCfg.schoolDisplayName} (${schoolCfg.schoolName})*\n` +
+        `*Homework Tracking Update*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `👤 *Student:* ${studentName} (ID: ${student.Student_ID || 'N/A'})\n` +
+        `🏫 *Class:* ${className} | Roll No: ${student.Roll_Number || 'N/A'}\n` +
+        `📅 *Date:* ${hw.Date || 'Yesterday'}\n` +
+        `📚 *Subject:* ${hw.Subject}\n` +
+        `📝 *Homework:* ${hw.Homework_Detail}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📊 *Status:* ${isCompleted ? '✅ Completed' : '❌ Incomplete'}\n` +
+        `👩‍🏫 *Checked by:* ${teacherName || 'Class Teacher'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `${
+          isCompleted
+            ? '🎉 Well done! The student has completed the homework neatly.'
+            : '⚠️ Please check the student diary and notebook at home and ensure the homework is completed.'
+        }\n` +
+        `_${schoolCfg.schoolName}${schoolCfg.schoolAddress ? `, ${schoolCfg.schoolAddress}` : ''}_`
+      : `*${schoolCfg.schoolDisplayName} (${schoolCfg.schoolName})*\n` +
+        `*गृहकार्य जांच रिपोर्ट*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `👤 *विद्यार्थी:* ${studentName} (आईडी: ${student.Student_ID || 'उपलब्ध नहीं'})\n` +
+        `🏫 *कक्षा:* ${className} | रोल नंबर: ${student.Roll_Number || 'उपलब्ध नहीं'}\n` +
+        `📅 *तारीख:* ${hw.Date || 'कल'}\n` +
+        `📚 *विषय:* ${hw.Subject}\n` +
+        `📝 *गृहकार्य कार्य:* ${hw.Homework_Detail}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📊 *जांच स्थिति:* ${isCompleted ? '✅ पूर्ण' : '❌ अपूर्ण'}\n` +
+        `👩‍🏫 *चेक किया:* ${teacherName || 'कक्षा अध्यापक'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `${
+          isCompleted
+            ? '🎉 शाबाश! छात्र ने अपना गृहकार्य पूर्ण और व्यवस्थित रूप से किया है।'
+            : '⚠️ कृपया घर पर बच्चे की डायरी व कॉपी देखकर गृहकार्य पूर्ण कराना सुनिश्चित करें।'
+        }\n` +
+        `_${schoolCfg.schoolName}${schoolCfg.schoolAddress ? `, ${schoolCfg.schoolAddress}` : ''}_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl =
@@ -322,14 +350,14 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-extrabold tracking-tight">
-                  कल का होमवर्क ट्रैकर (Homework Tracker)
+                  {bi("Yesterday's Homework Tracker", 'कल का होमवर्क ट्रैकर')}
                 </h3>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold">
-                  Live QR Scan
+                  {bi('Live QR Scan', 'लाइव क्यूआर स्कैन')}
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
-                बच्चे का क्यूआर स्कैन करके कल का होमवर्क चेक एवं मार्क करें
+                {bi("Scan a student's QR code to check and mark yesterday's homework", 'बच्चे का क्यूआर स्कैन करके कल का होमवर्क चेक एवं मार्क करें')}
               </p>
             </div>
           </div>
@@ -337,7 +365,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white flex items-center justify-center text-sm font-bold cursor-pointer transition-colors"
-            title="Close"
+            title={bi('Close', 'बंद करें')}
           >
             ✕
           </button>
@@ -365,7 +393,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
               className="text-xs font-bold text-blue-900 hover:text-blue-700 flex items-center gap-1.5 cursor-pointer"
             >
               <i className="fa-solid fa-magnifying-glass text-amber-500"></i>
-              <span>दूसरा छात्र चुनें (Search Another Student)</span>
+              <span>{bi('Search Another Student', 'दूसरा छात्र चुनें')}</span>
             </button>
 
             <button
@@ -373,7 +401,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
               className="px-3 py-1.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
             >
               <i className="fa-solid fa-camera"></i>
-              <span>अगला QR स्कैन करें</span>
+              <span>{bi('Scan Next QR', 'अगला क्यूआर स्कैन करें')}</span>
             </button>
           </div>
 
@@ -385,7 +413,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                   type="text"
                   value={searchStudentInput}
                   onChange={(e) => setSearchStudentInput(e.target.value)}
-                  placeholder="छात्र का नाम, आईडी या रोल नंबर लिखें..."
+                  placeholder={bi('Enter student name, ID or roll number...', 'छात्र का नाम, आईडी या रोल नंबर लिखें...')}
                   className="w-full pl-8 pr-3 py-2 bg-white rounded-xl border border-slate-300 text-xs outline-none focus:border-blue-700"
                   autoFocus
                 />
@@ -445,28 +473,28 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                       {student.Student_Name}
                     </h4>
                     <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 font-bold text-[10px] border border-blue-200">
-                      Class {getClassName(student.Class)}
+                      {bi('Class', 'कक्षा')} {getClassName(student.Class)}
                     </span>
                   </div>
 
                   <div className="text-xs text-slate-600 space-y-0.5 mt-0.5">
                     <div>
-                      <span className="text-slate-400">ID:</span>{' '}
+                      <span className="text-slate-400">{bi('ID:', 'आईडी:')}</span>{' '}
                       <span className="font-mono font-bold text-slate-800">{student.Student_ID}</span>
                       <span className="mx-1.5 text-slate-300">•</span>
-                      <span className="text-slate-400">Roll:</span>{' '}
+                      <span className="text-slate-400">{bi('Roll:', 'रोल:')}</span>{' '}
                       <span className="font-semibold text-slate-800">{student.Roll_Number || '—'}</span>
                       <span className="mx-1.5 text-slate-300">•</span>
-                      <span className="text-slate-400">Adm No:</span>{' '}
+                      <span className="text-slate-400">{bi('Adm No:', 'प्रवेश सं.:')}</span>{' '}
                       <span className="font-semibold text-slate-800">{student.Admission_Number || '—'}</span>
                     </div>
 
                     <div className="text-[11px] text-slate-500">
-                      <span>पिता: {student.Father_Name || '—'}</span>
+                      <span>{bi('Father:', 'पिता:')} {student.Father_Name || '—'}</span>
                       {student.Parent_Mobile && (
                         <>
                           <span className="mx-1.5 text-slate-300">•</span>
-                          <span>मो: {student.Parent_Mobile}</span>
+                          <span>{bi('Mob:', 'मो:')} {student.Parent_Mobile}</span>
                         </>
                       )}
                     </div>
@@ -476,7 +504,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
 
               {/* Status Pills */}
               <div className="flex sm:flex-col items-center sm:items-end gap-1.5 w-full sm:w-auto justify-between border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">कक्षा स्तर</span>
+                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">{bi('Class Level', 'कक्षा स्तर')}</span>
                 <span className="px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-black text-xs shadow-2xs">
                   {getClassName(student.Class)}
                 </span>
@@ -485,7 +513,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
           ) : (
             <div className="p-6 text-center text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
               <i className="fa-solid fa-qrcode text-3xl text-slate-400 mb-2 block"></i>
-              कोई छात्र चयनित नहीं है। कृपया कैमरा से क्यूआर स्कैन करें।
+              {bi('No student selected. Please scan a QR code with the camera.', 'कोई छात्र चयनित नहीं है। कृपया कैमरा से क्यूआर स्कैन करें।')}
             </div>
           )}
 
@@ -502,7 +530,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                 }`}
               >
                 <i className="fa-solid fa-clock-rotate-left text-[11px]"></i>
-                <span>कल का होमवर्क (Yesterday)</span>
+                <span>{bi("Yesterday's Homework", 'कल का होमवर्क')}</span>
               </button>
 
               <button
@@ -515,7 +543,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                 }`}
               >
                 <i className="fa-solid fa-calendar-day text-[11px]"></i>
-                <span>आज का (Today)</span>
+                <span>{bi('Today', 'आज का')}</span>
               </button>
 
               <button
@@ -527,18 +555,18 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span>हालिया समस्त (All Recent)</span>
+                <span>{bi('All Recent', 'हालिया समस्त')}</span>
               </button>
             </div>
 
             <div className="text-[11px] text-slate-500 font-medium hidden sm:block">
               {selectedDateFilter === 'yesterday' && (
                 <span>
-                  दिनांक:{' '}
+                  {bi('Date:', 'दिनांक:')}{' '}
                   <strong className="text-slate-800">
                     {formatDateLabel(dateBenchmarks.targetYesterdayTs)}
                   </strong>
-                  {!dateBenchmarks.hasExactYesterday && ' (पिछली कक्षा)'}
+                  {!dateBenchmarks.hasExactYesterday && bi(' (Previous class)', ' (पिछली कक्षा)')}
                 </span>
               )}
             </div>
@@ -549,10 +577,14 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
             <div className="flex items-center justify-between text-xs font-bold text-slate-700">
               <span className="flex items-center gap-1.5">
                 <i className="fa-solid fa-book-open text-blue-900"></i>
-                <span>दिए गए गृहकार्य (Assigned Homework Tasks) — {targetHomeworkItems.length} विषय</span>
+                <span>
+                  {isEn
+                    ? `Assigned Homework Tasks — ${targetHomeworkItems.length} subjects`
+                    : `दिए गए गृहकार्य — ${targetHomeworkItems.length} विषय`}
+                </span>
               </span>
               <span className="text-[11px] text-slate-400 font-normal">
-                बटन दबाकर तुरंत Complete / Incomplete मार्क करें
+                {bi('Tap to mark Complete or Incomplete', 'बटन दबाकर तुरंत पूर्ण या अपूर्ण मार्क करें')}
               </span>
             </div>
 
@@ -560,11 +592,12 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
               <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-200 text-slate-500 space-y-2">
                 <i className="fa-solid fa-file-circle-check text-3xl text-slate-300 block"></i>
                 <div className="font-bold text-slate-700">
-                  इस तारीख के लिए कोई गृहकार्य दर्ज नहीं है
+                  {bi('No homework recorded for this date', 'इस तारीख के लिए कोई गृहकार्य दर्ज नहीं है')}
                 </div>
                 <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  कक्षा {getClassName(student?.Class)} के लिए इस दिन कोई होमवर्क पोस्ट नहीं किया गया था।
-                  आप ऊपर दिए गए 'हालिया समस्त' टैब पर क्लिक करके पिछले कार्य देख सकते हैं।
+                  {isEn
+                    ? `No homework was posted for Class ${getClassName(student?.Class)} on this day. Switch to the 'All Recent' tab above to view past work.`
+                    : `कक्षा ${getClassName(student?.Class)} के लिए इस दिन कोई होमवर्क पोस्ट नहीं किया गया था। आप ऊपर दिए गए 'हालिया समस्त' टैब पर क्लिक करके पिछले कार्य देख सकते हैं।`}
                 </p>
               </div>
             ) : (
@@ -591,11 +624,11 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                           {hw.Subject}
                         </span>
                         <span className="text-xs font-bold text-slate-700">
-                          Class {getClassName(hw.Class)}
+                          {bi('Class', 'कक्षा')} {getClassName(hw.Class)}
                         </span>
                         <span className="text-[11px] text-slate-400">•</span>
                         <span className="text-[11px] text-slate-500 font-medium">
-                          {hw.Date || 'कल'}
+                          {hw.Date || bi('Yesterday', 'कल')}
                         </span>
                       </div>
 
@@ -604,19 +637,19 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                         {isCompleted && (
                           <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs">
                             <i className="fa-solid fa-check text-xs"></i>
-                            <span>पूर्ण (Complete)</span>
+                            <span>{bi('Complete', 'पूर्ण')}</span>
                           </span>
                         )}
                         {isIncompleted && (
                           <span className="px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-extrabold flex items-center gap-1 shadow-2xs">
                             <i className="fa-solid fa-xmark text-xs"></i>
-                            <span>अपूर्ण (Incomplete)</span>
+                            <span>{bi('Incomplete', 'अपूर्ण')}</span>
                           </span>
                         )}
                         {!isCompleted && !isIncompleted && (
                           <span className="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1">
                             <i className="fa-solid fa-hourglass-start text-xs text-slate-500"></i>
-                            <span>जाँचना शेष (Pending)</span>
+                            <span>{bi('Pending', 'जाँचना शेष')}</span>
                           </span>
                         )}
                       </div>
@@ -624,7 +657,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
 
                     {/* Homework Details / Question text */}
                     <div className="bg-white/90 p-3 rounded-xl border border-slate-200/80 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                      {hw.Homework_Detail || 'कोई विवरण नहीं'}
+                      {hw.Homework_Detail || bi('No details available', 'कोई विवरण नहीं')}
                     </div>
 
                     {/* Quick Toggle Action Buttons (Large Touch Targets) */}
@@ -641,7 +674,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                           }`}
                         >
                           <i className="fa-solid fa-circle-check text-sm"></i>
-                          <span>✓ पूर्ण (Complete)</span>
+                          <span>✓ {bi('Complete', 'पूर्ण')}</span>
                         </button>
 
                         {/* Incomplete Button */}
@@ -655,7 +688,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                           }`}
                         >
                           <i className="fa-solid fa-circle-xmark text-sm"></i>
-                          <span>✗ अपूर्ण (Incomplete)</span>
+                          <span>✗ {bi('Incomplete', 'अपूर्ण')}</span>
                         </button>
                       </div>
 
@@ -664,23 +697,26 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
                         type="button"
                         onClick={() => handleSendWhatsAppNotice(hw, status)}
                         className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors"
-                        title="Send WhatsApp notice to parent"
+                        title={bi('Send WhatsApp notice to parent', 'अभिभावक को व्हाट्सएप सूचना भेजें')}
                       >
                         <i className="fa-brands fa-whatsapp text-sm"></i>
-                        <span>व्हाट्सएप सूचना</span>
+                        <span>{bi('WhatsApp Notice', 'व्हाट्सएप सूचना')}</span>
                       </button>
                     </div>
 
                     {/* Quick Remark Chips */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-slate-500">
-                      <span className="text-[10px] text-slate-400">रिमार्क:</span>
-                      {['शाबाश! पूरा कार्य सही', 'आधा अधूरा कार्य', 'कॉपी नहीं लाए', 'पुनः लिखकर लाएं'].map((rem) => (
+                      <span className="text-[10px] text-slate-400">{bi('Remark:', 'रिमार्क:')}</span>
+                      {(isEn
+                        ? ['Well done! Fully completed', 'Partially completed', 'Notebook not brought', 'Please rewrite & bring']
+                        : ['शाबाश! पूरा कार्य सही', 'आधा अधूरा कार्य', 'कॉपी नहीं लाए', 'पुनः लिखकर लाएं']
+                      ).map((rem) => (
                         <button
                           key={rem}
                           type="button"
                           onClick={() => {
                             setCustomRemark((prev) => ({ ...prev, [hw.Homework_ID]: rem }));
-                            setToastMessage(`रिमार्क '${rem}' चुना गया`);
+                            setToastMessage(isEn ? `Remark '${rem}' selected` : `रिमार्क '${rem}' चुना गया`);
                             setTimeout(() => setToastMessage(null), 2000);
                           }}
                           className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-slate-400 text-[10px] text-slate-600 hover:text-slate-900 cursor-pointer"
@@ -699,8 +735,8 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
         {/* Modal Footer */}
         <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="text-xs text-slate-500">
-            अध्यापक:{' '}
-            <strong className="text-slate-800">{teacherName || 'Faculty'}</strong>
+            {bi('Teacher:', 'अध्यापक:')}{' '}
+            <strong className="text-slate-800">{teacherName || bi('Faculty', 'शिक्षक')}</strong>
           </div>
 
           <div className="flex items-center gap-2">
@@ -709,7 +745,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
               onClick={onClose}
               className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold rounded-xl text-xs border border-slate-300 cursor-pointer transition-colors"
             >
-              बंद करें (Close)
+              {bi('Close', 'बंद करें')}
             </button>
 
             <button
@@ -718,7 +754,7 @@ export const StudentHomeworkQRTrackerModal: React.FC<StudentHomeworkQRTrackerMod
               className="px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all active:scale-95"
             >
               <i className="fa-solid fa-camera"></i>
-              <span>सेव करें और अगला बच्चा स्कैन करें →</span>
+              <span>{bi('Save & Scan Next Student →', 'सेव करें और अगला बच्चा स्कैन करें →')}</span>
             </button>
           </div>
         </div>

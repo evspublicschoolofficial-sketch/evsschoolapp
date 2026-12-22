@@ -236,7 +236,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
           </div>
           <div>
             <h5 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2 flex-wrap">
-              <span>{bi('Fee Payment Promise Date', 'बकाया फीस जमा करने का वादा (Fee Promise Date)')}</span>
+              <span>{bi('Fee Payment Promise Date', 'बकाया फीस जमा करने का वादा')}</span>
               {effectiveState === 'due_today' && (
                 <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
                   {bi('🔔 Promised Date is Today!', '🔔 आज वादे की तारीख है!')}
@@ -407,7 +407,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                {bi('Promised Date *', 'जमा करने की तारीख (Promised Date) *')}
+                {bi('Promised Date *', 'जमा करने की तारीख *')}
               </label>
               <input
                 type="date"
@@ -422,7 +422,7 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                {bi('Promised Amount (₹) *', 'वादा राशि (Amount ₹) *')}
+                {bi('Promised Amount (₹) *', 'वादा राशि (₹) *')}
               </label>
               <input
                 type="number"

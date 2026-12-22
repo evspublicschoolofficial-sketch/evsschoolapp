@@ -2,6 +2,7 @@ import React from 'react';
 import { getLocalDateYMD } from '../utils/localTime';
 import { Student, FeeCollectionRecord } from '../types';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface OfficialFeeReceiptModalProps {
   isOpen: boolean;
@@ -12,10 +13,12 @@ interface OfficialFeeReceiptModalProps {
   managerName?: string;
 }
 
-// Convert amount number to Hindi/English words for authentic receipt
-function numberToWordsINR(amount: number): string {
-  if (!amount || isNaN(amount) || amount <= 0) return 'शून्य रुपये मात्र (Zero Rupees Only)';
-  
+// Convert amount number to words for authentic receipt
+function numberToWordsINR(amount: number, isEn: boolean): string {
+  if (!amount || isNaN(amount) || amount <= 0) {
+    return isEn ? 'Zero Rupees Only' : 'शून्य रुपये मात्र';
+  }
+
   const single = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   const double = ['Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
   const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
@@ -50,7 +53,7 @@ function numberToWordsINR(amount: number): string {
     words += (words !== '' ? 'and ' : '') + formatTens(num) + ' ';
   }
 
-  return words.trim() + ' Rupees Only';
+  return isEn ? words.trim() + ' Rupees Only' : `${words.trim()} रुपये मात्र`;
 }
 
 export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = ({
@@ -62,6 +65,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
   managerName = 'School Office',
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { bi, isEn } = useLanguage();
   const schoolName = schoolNameProp || schoolCfg.schoolName;
   const watermarkShort = schoolCfg.schoolShortName || schoolCfg.schoolCode || 'SCHOOL';
   if (!isOpen || !student || !feeRecord) return null;
@@ -78,19 +82,17 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
   const rawBalance = feeRecord.Balance_Amount !== null && feeRecord.Balance_Amount !== undefined
     ? Number(feeRecord.Balance_Amount)
     : calculatedBal;
-  // If paid > netPayable, true balance is negative (advance, e.g. 600 - 700 = -100)
   const balanceAmount = (paidAmount > netPayable && rawBalance >= 0)
     ? calculatedBal
     : rawBalance;
 
   const receiptDate = feeRecord.Date || getLocalDateYMD();
   const paymentMode = feeRecord.Payment_Mode || 'Cash';
-  const feeHead = feeRecord.Fee_Type || feeRecord.Month || 'शैक्षणिक शुल्क (School Tuition Fee)';
+  const feeHead = feeRecord.Fee_Type || feeRecord.Month || bi('School Tuition Fee', 'शैक्षणिक शुल्क');
   const receiver = feeRecord.Received_By || managerName;
   const allocationsSummary = (feeRecord as any).Allocations_Summary || '';
   const notes = (feeRecord as any).Notes || '';
 
-  // Free student check
   const isFree = student && (
     student.Is_Free_Student === true ||
     String(student.Is_Free_Student).toLowerCase() === 'true' ||
@@ -101,7 +103,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
     String(notes).toLowerCase().includes('100% fee waived')
   );
 
-  const amountInWords = numberToWordsINR(paidAmount);
+  const amountInWords = numberToWordsINR(paidAmount, isEn);
 
   const handlePrint = () => {
     window.print();
@@ -109,35 +111,52 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
 
   const handleWhatsAppShare = () => {
     const parentMobile = String(student.Parent_Mobile || '').replace(/\D/g, '');
-    let discSection = '';
-    if (discountAmount > 0) {
-      discSection = `💵 *मानक शुल्क:* ₹${totalAmount.toLocaleString('en-IN')}\n🎁 *छूट / रियायत:* -₹${discountAmount.toLocaleString('en-IN')}\n💰 *शुद्ध देय राशि:* ₹${netPayable.toLocaleString('en-IN')}\n`;
-    }
-    let allocSection = '';
-    if (allocationsSummary) {
-      allocSection = `📋 *शामिल माह/अवधि:* ${allocationsSummary}\n`;
-    }
+    const fmt = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+    const balLine = balanceAmount < 0 ? `-${fmt(Math.abs(balanceAmount))}` : fmt(balanceAmount);
 
-    const message =
-      `*🏛️ ${schoolName}*\n` +
-      `*आधिकारिक डिजिटल फीस रसीद (Official Fee Receipt)*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `📄 *रसीद सं (Receipt #):* #${receiptNo}\n` +
-      `📅 *दिनांक (Date):* ${receiptDate}\n` +
-      `👤 *विद्यार्थी:* ${student.Student_Name}\n` +
-      `🆔 *छात्र आईडी:* ${student.Student_ID} | *कक्षा:* ${student.Class}\n` +
-      `🔢 *रोल नंबर:* ${student.Roll_Number || '1'} | *प्रवेश सं:* ${student.Admission_Number || '—'}\n` +
-      `👨‍👦 *पिता का नाम:* ${student.Father_Name || '—'}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `🏷️ *शुल्क विवरण:* ${feeHead}\n` +
-      (discSection || `💵 *कुल देय शुल्क:* ₹${totalAmount.toLocaleString('en-IN')}\n`) +
-      `✅ *जमा की गई राशि:* ₹${paidAmount.toLocaleString('en-IN')}\n` +
-      `⚠️ *${balanceAmount < 0 ? 'अग्रिम जमा राशि' : 'शेष बकाया राशि'}:* ${balanceAmount < 0 ? '-₹' + Math.abs(balanceAmount).toLocaleString('en-IN') : '₹' + balanceAmount.toLocaleString('en-IN')}\n` +
-      allocSection +
-      `💳 *भुगतान माध्यम:* ${paymentMode}\n` +
-      `✍️ *प्राप्तकर्ता:* ${receiver}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `_धन्यवाद! शुल्क जमा की आधिकारिक डिजिटल रसीद।_`;
+    const message = isEn
+      ? `*🏛️ ${schoolName}*\n` +
+        `*Official Digital Fee Receipt*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📄 *Receipt #:* #${receiptNo}\n` +
+        `📅 *Date:* ${receiptDate}\n` +
+        `👤 *Student:* ${student.Student_Name}\n` +
+        `🆔 *Student ID:* ${student.Student_ID} | *Class:* ${student.Class}\n` +
+        `🔢 *Roll No:* ${student.Roll_Number || '1'} | *Admission No:* ${student.Admission_Number || '—'}\n` +
+        `👨‍👦 *Father's Name:* ${student.Father_Name || '—'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `🏷️ *Fee Head:* ${feeHead}\n` +
+        (discountAmount > 0
+          ? `💵 *Standard Fee:* ${fmt(totalAmount)}\n🎁 *Concession:* -${fmt(discountAmount)}\n💰 *Net Payable:* ${fmt(netPayable)}\n`
+          : `💵 *Total Payable:* ${fmt(totalAmount)}\n`) +
+        `✅ *Amount Paid:* ${fmt(paidAmount)}\n` +
+        `⚠️ *${balanceAmount < 0 ? 'Advance Balance' : 'Due Balance'}:* ${balLine}\n` +
+        (allocationsSummary ? `📋 *Covered Period:* ${allocationsSummary}\n` : '') +
+        `💳 *Payment Mode:* ${paymentMode}\n` +
+        `✍️ *Received By:* ${receiver}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_Thank you! Official digital fee receipt._`
+      : `*🏛️ ${schoolName}*\n` +
+        `*आधिकारिक डिजिटल फीस रसीद*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📄 *रसीद सं.:* #${receiptNo}\n` +
+        `📅 *दिनांक:* ${receiptDate}\n` +
+        `👤 *विद्यार्थी:* ${student.Student_Name}\n` +
+        `🆔 *छात्र आईडी:* ${student.Student_ID} | *कक्षा:* ${student.Class}\n` +
+        `🔢 *रोल नंबर:* ${student.Roll_Number || '1'} | *प्रवेश सं.:* ${student.Admission_Number || '—'}\n` +
+        `👨‍👦 *पिता का नाम:* ${student.Father_Name || '—'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `🏷️ *शुल्क विवरण:* ${feeHead}\n` +
+        (discountAmount > 0
+          ? `💵 *मानक शुल्क:* ${fmt(totalAmount)}\n🎁 *छूट / रियायत:* -${fmt(discountAmount)}\n💰 *शुद्ध देय राशि:* ${fmt(netPayable)}\n`
+          : `💵 *कुल देय शुल्क:* ${fmt(totalAmount)}\n`) +
+        `✅ *जमा की गई राशि:* ${fmt(paidAmount)}\n` +
+        `⚠️ *${balanceAmount < 0 ? 'अग्रिम जमा राशि' : 'शेष बकाया राशि'}:* ${balLine}\n` +
+        (allocationsSummary ? `📋 *शामिल माह/अवधि:* ${allocationsSummary}\n` : '') +
+        `💳 *भुगतान माध्यम:* ${paymentMode}\n` +
+        `✍️ *प्राप्तकर्ता:* ${receiver}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_धन्यवाद! शुल्क जमा की आधिकारिक डिजिटल रसीद।_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl = parentMobile.length >= 10
@@ -158,10 +177,10 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
             </span>
             <div>
               <h3 className="font-extrabold text-sm sm:text-base text-amber-300">
-                आधिकारिक फीस रसीद (Official Fee Receipt)
+                {bi('Official Fee Receipt', 'आधिकारिक फीस रसीद')}
               </h3>
               <p className="text-[11px] text-blue-200">
-                रसीद क्रमांक: #{receiptNo} • {receiptDate}
+                {bi('Receipt No:', 'रसीद क्रमांक:')} #{receiptNo} • {receiptDate}
               </p>
             </div>
           </div>
@@ -173,7 +192,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
               className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95"
             >
               <i className="fa-solid fa-print"></i>
-              <span className="hidden sm:inline">प्रिंट / PDF</span>
+              <span className="hidden sm:inline">{bi('Print / PDF', 'प्रिंट / PDF')}</span>
             </button>
             <button
               type="button"
@@ -181,13 +200,13 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
               className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95"
             >
               <i className="fa-brands fa-whatsapp text-sm"></i>
-              <span className="hidden sm:inline">शेयर</span>
+              <span className="hidden sm:inline">{bi('Share', 'शेयर')}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
-              title="बंद करें"
+              title={bi('Close', 'बंद करें')}
             >
               ✕
             </button>
@@ -200,7 +219,9 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-4 select-none">
             <div className="text-center transform -rotate-12 border-8 border-slate-900 rounded-3xl p-8">
               <span className="text-6xl sm:text-7xl font-black tracking-widest block">{watermarkShort}</span>
-              <span className="text-2xl font-bold tracking-wider uppercase block">PAID & VERIFIED</span>
+              <span className="text-2xl font-bold tracking-wider uppercase block">
+                {bi('PAID & VERIFIED', 'भुगतान सत्यापित')}
+              </span>
             </div>
           </div>
 
@@ -215,10 +236,10 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
               {schoolName}
             </h1>
             <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
-              Knowledge • Discipline • Character Building
+              {bi('Knowledge • Discipline • Character Building', 'ज्ञान • अनुशासन • चरित्र निर्माण')}
             </p>
             <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full text-[11px] font-bold text-slate-700 border border-slate-300">
-              <span>आधिकारिक छात्र फीस रसीद (STUDENT FEE RECEIPT)</span>
+              <span>{bi('STUDENT FEE RECEIPT', 'आधिकारिक छात्र फीस रसीद')}</span>
             </div>
           </div>
 
@@ -226,15 +247,15 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
           <div className="mt-5 grid grid-cols-2 gap-4 text-xs">
             <div className="space-y-1.5">
               <div>
-                <span className="text-slate-500 font-medium">रसीद सं. (Receipt No):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi('Receipt No:', 'रसीद सं.:')}</span>{' '}
                 <strong className="font-mono text-blue-900 font-bold">#{receiptNo}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-medium">दिनांक (Date):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi('Date:', 'दिनांक:')}</span>{' '}
                 <strong className="text-slate-900">{receiptDate}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-medium">भुगतान माध्यम (Mode):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi('Payment Mode:', 'भुगतान माध्यम:')}</span>{' '}
                 <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-slate-800 border border-slate-300">
                   {paymentMode}
                 </span>
@@ -243,29 +264,29 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
 
             <div className="space-y-1.5 text-right sm:text-left">
               <div>
-                <span className="text-slate-500 font-medium">छात्र का नाम (Student):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi('Student:', 'छात्र का नाम:')}</span>{' '}
                 <strong className="text-slate-900 text-sm font-black">{student.Student_Name}</strong>
               </div>
               <div>
-                <span className="text-slate-500 font-medium">कक्षा (Class):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi('Class:', 'कक्षा:')}</span>{' '}
                 <strong className="text-blue-900 font-bold">{student.Class}</strong>
                 {student.Roll_Number && (
                   <span className="text-slate-600 ml-1">
-                    • रोल नं: <strong>{student.Roll_Number}</strong>
+                    • {bi('Roll No:', 'रोल नं:')} <strong>{student.Roll_Number}</strong>
                   </span>
                 )}
               </div>
               <div>
-                <span className="text-slate-500 font-medium">छात्र आईडी (ID):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi('Student ID:', 'छात्र आईडी:')}</span>{' '}
                 <strong className="font-mono text-slate-800">{student.Student_ID}</strong>
                 {student.Admission_Number && (
                   <span className="text-slate-600 ml-1">
-                    • प्रवेश सं: <strong>{student.Admission_Number}</strong>
+                    • {bi('Adm No:', 'प्रवेश सं.:')} <strong>{student.Admission_Number}</strong>
                   </span>
                 )}
               </div>
               <div>
-                <span className="text-slate-500 font-medium">पिता का नाम (Father):</span>{' '}
+                <span className="text-slate-500 font-medium">{bi("Father's Name:", 'पिता का नाम:')}</span>{' '}
                 <strong className="text-slate-800">{student.Father_Name || '—'}</strong>
               </div>
             </div>
@@ -276,10 +297,10 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
             <div className="mt-4 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center justify-between">
               <span className="flex items-center gap-2">
                 <i className="fa-solid fa-graduation-cap text-emerald-600"></i>
-                <span>100% शुल्क माफी (100% FEE WAIVED - CONCESSION APPROVED)</span>
+                <span>{bi('100% FEE WAIVED - CONCESSION APPROVED', '100% शुल्क माफी - स्वीकृत छूट')}</span>
               </span>
               <span className="text-[10px] bg-emerald-200 px-2 py-0.5 rounded text-emerald-950 font-black">
-                FREE STUDENT
+                {bi('FREE STUDENT', 'निःशुल्क छात्र')}
               </span>
             </div>
           )}
@@ -289,11 +310,11 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
             <table className="w-full text-xs text-left">
               <thead className="bg-[#0c2340] text-white">
                 <tr>
-                  <th className="p-3 font-bold">क्र. (S.No.)</th>
-                  <th className="p-3 font-bold">शुल्क विवरण (Fee Description / Head)</th>
-                  <th className="p-3 font-bold">अवधि (Period)</th>
-                  <th className="p-3 font-bold text-right">कुल शुल्क (Total)</th>
-                  <th className="p-3 font-bold text-right">जमा राशि (Paid)</th>
+                  <th className="p-3 font-bold">{bi('S.No.', 'क्र.')}</th>
+                  <th className="p-3 font-bold">{bi('Fee Description', 'शुल्क विवरण')}</th>
+                  <th className="p-3 font-bold">{bi('Period', 'अवधि')}</th>
+                  <th className="p-3 font-bold text-right">{bi('Total', 'कुल शुल्क')}</th>
+                  <th className="p-3 font-bold text-right">{bi('Paid', 'जमा राशि')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -303,12 +324,13 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
                     <div>{feeHead}</div>
                     {allocationsSummary && (
                       <div className="text-[11px] text-blue-900 font-semibold mt-1 bg-blue-50/80 p-1.5 rounded border border-blue-200">
-                        <span className="font-bold">आवंटन विवरण: </span>{allocationsSummary}
+                        <span className="font-bold">{bi('Allocation Details: ', 'आवंटन विवरण: ')}</span>
+                        {allocationsSummary}
                       </div>
                     )}
                   </td>
                   <td className="p-3 text-slate-600">
-                    {feeRecord.Month || 'Current Academic Session'}
+                    {feeRecord.Month || bi('Current Academic Session', 'वर्तमान शैक्षणिक सत्र')}
                   </td>
                   <td className="p-3 text-right font-medium text-slate-700">
                     ₹{totalAmount.toLocaleString('en-IN')}
@@ -323,7 +345,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
                   <>
                     <tr>
                       <td colSpan={4} className="p-2 text-right text-slate-600">
-                        मानक शुल्क (Standard Amount):
+                        {bi('Standard Amount:', 'मानक शुल्क:')}
                       </td>
                       <td className="p-2 text-right text-slate-800">
                         ₹{totalAmount.toLocaleString('en-IN')}
@@ -331,7 +353,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
                     </tr>
                     <tr>
                       <td colSpan={4} className="p-2 text-right text-amber-800">
-                        विशेष छूट / रियायत (Discount / Concession):
+                        {bi('Discount / Concession:', 'विशेष छूट / रियायत:')}
                       </td>
                       <td className="p-2 text-right text-amber-800 font-bold">
                         -₹{discountAmount.toLocaleString('en-IN')}
@@ -339,7 +361,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
                     </tr>
                     <tr>
                       <td colSpan={4} className="p-2 text-right text-blue-900 font-extrabold">
-                        शुद्ध देय राशि (Net Payable Amount):
+                        {bi('Net Payable Amount:', 'शुद्ध देय राशि:')}
                       </td>
                       <td className="p-2 text-right text-blue-950 font-extrabold">
                         ₹{netPayable.toLocaleString('en-IN')}
@@ -349,7 +371,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
                 )}
                 <tr>
                   <td colSpan={4} className="p-2.5 text-right text-slate-700">
-                    जमा की गई राशि (Total Amount Paid):
+                    {bi('Total Amount Paid:', 'जमा की गई राशि:')}
                   </td>
                   <td className="p-2.5 text-right text-emerald-900 font-black text-base">
                     ₹{paidAmount.toLocaleString('en-IN')}
@@ -357,7 +379,9 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
                 </tr>
                 <tr>
                   <td colSpan={4} className="p-2.5 text-right text-slate-700">
-                    {balanceAmount < 0 ? 'अग्रिम जमा राशि (Advance Paid Balance):' : 'शेष बकाया राशि (Remaining Due Balance):'}
+                    {balanceAmount < 0
+                      ? bi('Advance Paid Balance:', 'अग्रिम जमा राशि:')
+                      : bi('Remaining Due Balance:', 'शेष बकाया राशि:')}
                   </td>
                   <td className={`p-2.5 text-right font-black text-sm ${balanceAmount < 0 ? 'text-purple-700' : balanceAmount > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                     {balanceAmount < 0
@@ -372,11 +396,11 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
           {/* Amount In Words */}
           <div className="mt-4 p-3 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <span className="font-bold text-amber-900">शब्दों में (Amount in words): </span>
+              <span className="font-bold text-amber-900">{bi('Amount in words: ', 'शब्दों में: ')}</span>
               <span className="italic font-semibold">{amountInWords}</span>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold text-[10px] uppercase shrink-0 self-start sm:self-auto">
-              ✓ शुल्क प्राप्त (PAID)
+              ✓ {bi('PAID', 'शुल्क प्राप्त')}
             </span>
           </div>
 
@@ -384,20 +408,23 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
           <div className="mt-8 pt-6 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-slate-600">
             <div className="space-y-1 text-center sm:text-left">
               <p className="font-semibold text-slate-800">
-                प्राप्तकर्ता: <span className="font-bold text-blue-900">{receiver}</span>
+                {bi('Received By:', 'प्राप्तकर्ता:')} <span className="font-bold text-blue-900">{receiver}</span>
               </p>
               <p className="text-[10px] text-slate-500">
-                यह एक कम्प्यूटरीकृत रसीद है। किसी भी प्रश्न के लिए स्कूल कार्यालय से संपर्क करें।
+                {bi(
+                  'This is a computer-generated receipt. Contact the school office for any queries.',
+                  'यह एक कम्प्यूटरीकृत रसीद है। किसी भी प्रश्न के लिए स्कूल कार्यालय से संपर्क करें।'
+                )}
               </p>
             </div>
 
             <div className="text-center shrink-0">
               <div className="w-36 border-b border-dashed border-slate-400 mb-1"></div>
               <span className="font-bold text-[11px] text-slate-900 uppercase tracking-wider block">
-                अधिकृत हस्ताक्षर
+                {bi('Authorized Signatory', 'अधिकृत हस्ताक्षर')}
               </span>
               <span className="text-[9px] text-slate-500 block">
-                (Authorized Signatory / Stamp)
+                {bi('School Office Stamp', 'विद्यालय कार्यालय मुहर')}
               </span>
             </div>
           </div>
@@ -407,7 +434,12 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
         <div className="print:hidden bg-slate-50 px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-500 flex items-center gap-1.5">
             <i className="fa-solid fa-circle-info text-blue-900"></i>
-            <span>प्रिंट बटन से आप इस रसीद को सीधे प्रिंट या PDF में सेव कर सकते हैं।</span>
+            <span>
+              {bi(
+                'Use the Print button to print directly or save this receipt as a PDF.',
+                'प्रिंट बटन से आप इस रसीद को सीधे प्रिंट या PDF में सेव कर सकते हैं।'
+              )}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -416,7 +448,7 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <i className="fa-brands fa-whatsapp text-sm"></i>
-              <span>WhatsApp पर भेजें</span>
+              <span>{bi('Send on WhatsApp', 'WhatsApp पर भेजें')}</span>
             </button>
             <button
               type="button"
@@ -424,14 +456,14 @@ export const OfficialFeeReceiptModal: React.FC<OfficialFeeReceiptModalProps> = (
               className="px-4 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <i className="fa-solid fa-print"></i>
-              <span>प्रिंट / PDF सेव करें</span>
+              <span>{bi('Print / Save PDF', 'प्रिंट / PDF सेव करें')}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold cursor-pointer"
             >
-              बंद करें
+              {bi('Close', 'बंद करें')}
             </button>
           </div>
         </div>

@@ -42,6 +42,7 @@ import {
   hasDatesheetExamOnDate,
   getStudentExamPaperForAndAfterDate,
 } from '../utils/hallPassHelper';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ManagerOverviewModalsProps {
   students: Student[];
@@ -131,6 +132,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   feesLocked = false,
   onLockedFeesClick,
 }) => {
+  const { isEn } = useLanguage();
   const [inlinePromiseStudentId, setInlinePromiseStudentId] = useState<string | null>(null);
   const [inlinePromiseDate, setInlinePromiseDate] = useState<string>(() => getLocalDateYMD());
   const [inlinePromiseAmount, setInlinePromiseAmount] = useState<string>('500');
@@ -652,7 +654,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
     const todayHist = seatingHistoryList.find((h) => normalizeExamDateKey(h.examDate) === todayNorm);
     if (todayHist && todayHist.rows?.length > 0) {
-      indexSheetRows(todayHist.rows, `आज का सेव सिटिंग प्लान (${todayDmy})`);
+      indexSheetRows(
+        todayHist.rows,
+        isEn ? `Today's Saved Seating Plan (${todayDmy})` : `आज का सेव सिटिंग प्लान (${todayDmy})`
+      );
     } else if (
       seatingSnapshotData?.rows?.length &&
       (seatingSnapshotData.rows.some((r) => normalizeExamDateKey(r.examDate) === todayNorm) ||
@@ -660,7 +665,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
           seatingSnapshotData.approvedConfig?.examDate || seatingSnapshotData.draftConfig?.examDate
         ) === todayNorm)
     ) {
-      indexSheetRows(seatingSnapshotData.rows, `आज का सिटिंग प्लान (${todayDmy})`);
+      indexSheetRows(
+        seatingSnapshotData.rows,
+        isEn ? `Today's Seating Plan (${todayDmy})` : `आज का सिटिंग प्लान (${todayDmy})`
+      );
     } else {
       const activeCfg =
         seatingSnapshotData?.approvedConfig ||
@@ -693,24 +701,32 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         if (roomByStudentId.size > 0) {
           sourceLabel =
             normalizeExamDateKey(activeCfg.examDate) === todayNorm
-              ? `सिटिंग प्लान (${todayDmy})`
+              ? isEn
+                ? `Seating Plan (${todayDmy})`
+                : `सिटिंग प्लान (${todayDmy})`
+              : isEn
+              ? `Active Seating Plan (${activeCfg.examDate || todayDmy})`
               : `चालू सिटिंग प्लान (${activeCfg.examDate || todayDmy})`;
         }
       } else if (seatingSnapshotData?.rows?.length) {
         indexSheetRows(
           seatingSnapshotData.rows,
-          `सिटिंग प्लान (${seatingSnapshotData.rows[0]?.examDate || todayDmy})`
+          isEn
+            ? `Seating Plan (${seatingSnapshotData.rows[0]?.examDate || todayDmy})`
+            : `सिटिंग प्लान (${seatingSnapshotData.rows[0]?.examDate || todayDmy})`
         );
       } else if (seatingHistoryList.length > 0 && seatingHistoryList[0].rows?.length > 0) {
         indexSheetRows(
           seatingHistoryList[0].rows,
-          `नवीनतम सिटिंग प्लान (${seatingHistoryList[0].examDate})`
+          isEn
+            ? `Latest Seating Plan (${seatingHistoryList[0].examDate})`
+            : `नवीनतम सिटिंग प्लान (${seatingHistoryList[0].examDate})`
         );
       }
     }
 
     return { roomByStudentId, sourceLabel };
-  }, [seatingHistoryList, seatingSnapshotData, students, todayYmd, todayDmy, classMap]);
+  }, [seatingHistoryList, seatingSnapshotData, students, todayYmd, todayDmy, classMap, isEn]);
 
   const allPendingStudentsWithRooms = useMemo(() => {
     const list: Array<{
@@ -750,7 +766,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     const map = new Map<string, { roomKey: string; roomLabel: string; invigilator: string; count: number }>();
     allPendingStudentsWithRooms.forEach(({ roomInfo }) => {
       const key = roomInfo ? roomInfo.roomNumber : 'UNASSIGNED';
-      const label = roomInfo ? roomInfo.roomNumber : 'बिना रूम आवंटन';
+      const label = roomInfo ? roomInfo.roomNumber : (isEn ? 'Unassigned Room' : 'बिना रूम आवंटन');
       const existing = map.get(key) || {
         roomKey: key,
         roomLabel: label,
@@ -768,7 +784,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       if (b.roomKey === 'UNASSIGNED') return -1;
       return a.roomLabel.localeCompare(b.roomLabel, undefined, { numeric: true });
     });
-  }, [allPendingStudentsWithRooms]);
+  }, [allPendingStudentsWithRooms, isEn]);
 
   const filteredPendingStudents = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
@@ -810,13 +826,27 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
         attendance_only: !isPresent ? false : true,
         Is_Present: isPresent,
         is_present: isPresent ? 'Present' : 'Absent',
-        Good_Manners: isPresent ? 'केवल उपस्थिति (सत्यापित)' : 'लागू नहीं (अनुपस्थित)',
+        Good_Manners: isPresent
+          ? isEn
+            ? 'Attendance Only (Verified)'
+            : 'केवल उपस्थिति (सत्यापित)'
+          : isEn
+          ? 'N/A (Absent)'
+          : 'लागू नहीं (अनुपस्थित)',
         Remark: isPresent
           ? roomInfo
-            ? `प्रबंधक द्वारा ${roomInfo.roomNumber} में सत्यापित व उपस्थित`
+            ? isEn
+              ? `Verified & marked present by manager in ${roomInfo.roomNumber}`
+              : `प्रबंधक द्वारा ${roomInfo.roomNumber} में सत्यापित व उपस्थित`
+            : isEn
+            ? 'Verified & marked present by manager'
             : 'प्रबंधक द्वारा सत्यापित व उपस्थित'
           : roomInfo
-          ? `परीक्षा सत्यापन (${roomInfo.roomNumber}, Bench #${roomInfo.benchNumber}) के दौरान अनुपस्थित`
+          ? isEn
+            ? `Absent during exam verification (${roomInfo.roomNumber}, Bench #${roomInfo.benchNumber})`
+            : `परीक्षा सत्यापन (${roomInfo.roomNumber}, Bench #${roomInfo.benchNumber}) के दौरान अनुपस्थित`
+          : isEn
+          ? 'Absent during manager verification'
           : 'प्रबंधक सत्यापन के दौरान अनुपस्थित',
       }));
       await onSaveBatchAttendance(records);
@@ -827,8 +857,12 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       setSelectedPendingIds(cleared);
       setPendingActionNotice(
         isPresent
-          ? `✅ ${items.length} छात्र को उपस्थित (Present) दर्ज कर दिया गया।`
-          : `🚨 ${items.length} शेष छात्रों को आज (${todayDmy}) अनुपस्थित (Absent) दर्ज कर दिया गया। अब आप इन्हें एक साथ WhatsApp अलर्ट भेज सकते हैं।`
+          ? isEn
+            ? `✅ ${items.length} student(s) marked Present.`
+            : `✅ ${items.length} छात्र को उपस्थित दर्ज कर दिया गया।`
+          : isEn
+          ? `🚨 ${items.length} remaining student(s) marked Absent for today (${todayDmy}). You can now send batch WhatsApp alerts.`
+          : `🚨 ${items.length} शेष छात्रों को आज (${todayDmy}) अनुपस्थित दर्ज कर दिया गया। अब आप इन्हें एक साथ WhatsApp अलर्ट भेज सकते हैं।`
       );
     } finally {
       setSavingPendingBatch(false);
@@ -858,13 +892,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       gm === 'N/A' ||
       gm === '—' ||
       gm === 'लागू नहीं (अनुपस्थित)' ||
-      gm === 'N/A (Absent)'
+      gm === 'N/A (Absent)' ||
+      gm === 'Attendance Only (Verified)'
     ) {
       return true;
     }
     const rem = String(rec.Remark || '').trim();
     if (
-      /Student is absent today|आज छात्र विद्यालय में अनुपस्थित रहा|QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only|Marked Present \(Attendance Only\)|के दौरान अनुपस्थित|सत्यापित व उपस्थित/i.test(
+      /Student is absent today|आज छात्र विद्यालय में अनुपस्थित रहा|QR स्कैन द्वारा केवल उपस्थिति|कक्षा रजिस्टर द्वारा केवल उपस्थिति|Attendance Only|Marked Present \(Attendance Only\)|के दौरान अनुपस्थित|सत्यापित व उपस्थित|Verified & marked present|Absent during exam verification|Absent during manager verification/i.test(
         rem
       )
     ) {
@@ -887,7 +922,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     // Discipline checkbox unchecked (ignore if explicitly N/A)
     const rawDiscStr = String((rec as any).discipline ?? '').trim().toLowerCase();
     if (rec.Discipline === false && rawDiscStr !== 'n/a') {
-      issues.push('अनुशासनहीनता (Discipline Flagged)');
+      issues.push(isEn ? 'Discipline Flagged' : 'अनुशासनहीनता चिह्नित');
       catSet.add('discipline');
     }
 
@@ -924,20 +959,20 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     // Good manners poor/needs improvement
     const manners = (rec.Good_Manners || '').trim().toLowerCase();
     if (['bad', 'poor', 'needs improvement', 'unsatisfactory', 'खराब', 'सुधार की आवश्यकता'].includes(manners)) {
-      issues.push(`शिष्टाचार: ${rec.Good_Manners}`);
+      issues.push(isEn ? `Manners: ${rec.Good_Manners}` : `शिष्टाचार: ${rec.Good_Manners}`);
       catSet.add('discipline');
     }
 
     // All hygiene neglected (only on genuine Present + Conduct records)
     if (rec.Is_Bathed === false && rec.Nails_Clean === false && rec.Uniform_clean === false) {
-      issues.push('साफ-सफाई उपेक्षित (Hygiene Neglected)');
+      issues.push(isEn ? 'Hygiene Neglected' : 'साफ-सफाई उपेक्षित');
       catSet.add('hygiene');
     }
 
     // AI Feedback warning
     const feedback = (rec.AI_Feedback || '').toLowerCase();
     if (feedback.includes('caution') || feedback.includes('warning') || feedback.includes('attention needed')) {
-      issues.push('AI चेतावनी (Caution)');
+      issues.push(isEn ? 'AI Caution' : 'AI चेतावनी');
       catSet.add('discipline');
     }
 
@@ -985,7 +1020,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
       }
     });
     return list.sort((a, b) => String(b.record.Date || '').localeCompare(String(a.record.Date || '')));
-  }, [behaviorList, studentMap, resolvedBehaviorMap, todayYmd]);
+  }, [behaviorList, studentMap, resolvedBehaviorMap, todayYmd, isEn]);
 
   const faultyRecent7dStudentCount = useMemo(() => {
     const ids = new Set<string>();
@@ -1028,8 +1063,12 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     });
     setFaultyNotice(
       resolve
-        ? `✅ ${studentLabel} का मामला "हल हो गया (Resolved)" मार्क कर दिया गया।`
-        : `↩️ ${studentLabel} का मामला पुनः सक्रिय (Reopened) कर दिया गया।`
+        ? isEn
+          ? `✅ ${studentLabel}'s case marked as Resolved.`
+          : `✅ ${studentLabel} का मामला "हल हो गया" मार्क कर दिया गया।`
+        : isEn
+        ? `↩️ ${studentLabel}'s case reopened.`
+        : `↩️ ${studentLabel} का मामला पुनः सक्रिय कर दिया गया।`
     );
     setTimeout(() => setFaultyNotice(null), 4000);
   };
@@ -1433,26 +1472,34 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     const schoolCfg = getSchoolConfig();
     const heading =
       absentAlertDayType === 'exam'
-        ? `*${schoolCfg.schoolName} — परीक्षा अनुपस्थित छात्र सूची (${dateLabel})*`
+        ? isEn
+          ? `*${schoolCfg.schoolName} — Exam Absentee List (${dateLabel})*`
+          : `*${schoolCfg.schoolName} — परीक्षा अनुपस्थित छात्र सूची (${dateLabel})*`
+        : isEn
+        ? `*${schoolCfg.schoolName} — Absentee List (${dateLabel})*`
         : `*${schoolCfg.schoolName} — अनुपस्थित छात्र सूची (${dateLabel})*`;
     const examLine =
       absentAlertDayType === 'exam' && absentExamLabel.trim()
-        ? `परीक्षा: ${absentExamLabel.trim()}\n`
+        ? isEn
+          ? `Exam: ${absentExamLabel.trim()}\n`
+          : `परीक्षा: ${absentExamLabel.trim()}\n`
         : '';
     const lines = batchQueueItems.map(
       (item, idx) =>
-        `${idx + 1}. ${item.studentName} (Class ${item.className}${
-          item.student?.Roll_Number ? `, Roll ${item.student.Roll_Number}` : ''
+        `${idx + 1}. ${item.studentName} (${isEn ? 'Class' : 'कक्षा'} ${item.className}${
+          item.student?.Roll_Number ? `, ${isEn ? 'Roll' : 'रोल'} ${item.student.Roll_Number}` : ''
         })${item.phone ? ` — ${item.phone}` : ''}`
     );
     return (
       `${heading}\n` +
       examLine +
-      `कुल अनुपस्थित: ${batchQueueItems.length} छात्र\n` +
+      (isEn
+        ? `Total Absent: ${batchQueueItems.length} student(s)\n`
+        : `कुल अनुपस्थित: ${batchQueueItems.length} छात्र\n`) +
       `━━━━━━━━━━━━━━━━━━\n` +
       lines.join('\n')
     );
-  }, [batchQueueItems, attendanceDateTab, todayDmy, latestRecordedDate, absentAlertDayType, absentExamLabel]);
+  }, [batchQueueItems, attendanceDateTab, todayDmy, latestRecordedDate, absentAlertDayType, absentExamLabel, isEn]);
 
   const advanceToNextUnsent = (fromIdx: number, newlySentKey?: string) => {
     if (batchQueueItems.length <= 1) return;
@@ -1592,18 +1639,20 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
           <div className="mt-3.5">
             <span className="text-[11px] font-bold text-[#1e40af] block">
-              Total Students · कुल छात्र
+              {isEn ? 'Total Students' : 'कुल छात्र'}
             </span>
             <div className="flex items-baseline gap-2 mt-1 tabular-nums">
               <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0f172a]">
                 {loadingStudents ? '...' : totalStudentsCount}
               </span>
-              <span className="text-xs text-[#3b82f6] font-semibold">Enrolled</span>
+              <span className="text-xs text-[#3b82f6] font-semibold">
+                {isEn ? 'Enrolled' : 'नामांकित'}
+              </span>
             </div>
           </div>
 
           <div className="mt-3.5 pt-2.5 border-t border-[#dbeafe] flex items-center justify-between text-xs text-[#2563eb] font-bold group-hover:text-[#1d4ed8]">
-            <span>View Full Directory</span>
+            <span>{isEn ? 'View Full Directory' : 'पूरी सूची देखें'}</span>
             <i className="fa-solid fa-arrow-right text-[11px] group-hover:translate-x-0.5 transition-transform"></i>
           </div>
         </button>
@@ -1638,22 +1687,24 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             {feesLocked ? (
               <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
                 <i className="fa-solid fa-lock text-[10px]"></i>
-                <span>Pro Module</span>
+                <span>{isEn ? 'Pro Module' : 'प्रो मॉड्यूल'}</span>
               </span>
             ) : (
               <span className="text-[11px] font-bold text-[#047857] bg-[#d1fae5] px-2.5 py-0.5 rounded-full">
-                ₹ Accounts Live
+                {isEn ? '₹ Accounts Live' : '₹ खाते लाइव'}
               </span>
             )}
           </div>
 
           <div className="mt-3.5">
             <span className={`text-[11px] font-bold block ${feesLocked ? 'text-slate-600' : 'text-[#065f46]'}`}>
-              Fees Overview · शुल्क सारांश
+              {isEn ? 'Fees Overview' : 'शुल्क सारांश'}
             </span>
             {feesLocked ? (
               <div className="mt-1.5 text-xs text-slate-600 font-semibold leading-relaxed">
-                फीस संग्रह, डिजिटल रसीदें व बकाया CRM अनलॉक करने के लिए Pro प्लान सक्रिय करें।
+                {isEn
+                  ? 'Activate the Pro plan to unlock fee collection, digital receipts, and dues CRM.'
+                  : 'फीस संग्रह, डिजिटल रसीदें व बकाया CRM अनलॉक करने के लिए प्रो प्लान सक्रिय करें।'}
               </div>
             ) : (
               <>
@@ -1661,29 +1712,39 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#047857]">
                     {loadingFees ? '...' : `₹${formatIndianCurrency(schoolFeeTotals.totalCollected)}`}
                   </span>
-                  <span className="text-[11px] text-[#059669] font-semibold">Collected</span>
+                  <span className="text-[11px] text-[#059669] font-semibold">
+                    {isEn ? 'Collected' : 'जमा'}
+                  </span>
                 </div>
                 <div className="mt-1 text-xs text-slate-700 font-medium flex items-center gap-1.5 flex-wrap tabular-nums">
                   <span className="text-[#e11d48] font-bold">₹{formatIndianCurrency(totalPendingAmount)}</span>
-                  <span>Pending</span>
+                  <span>{isEn ? 'Pending' : 'बकाया'}</span>
                   <span className="text-[10px] font-bold text-slate-500">
-                    ({monthTriggerSummary.sessionRangeLabel} तक · {monthTriggerSummary.pendingStudentsCount} छात्र)
+                    {isEn
+                      ? `(till ${monthTriggerSummary.sessionRangeLabel} · ${monthTriggerSummary.pendingStudentsCount} students)`
+                      : `(${monthTriggerSummary.sessionRangeLabel} तक · ${monthTriggerSummary.pendingStudentsCount} छात्र)`}
                   </span>
                   {schoolFeeTotals.totalAdvance > 0 && (
                     <span className="text-[#4f46e5] font-bold text-[11px]">
-                      · ₹{formatIndianCurrency(schoolFeeTotals.totalAdvance)} Advance
+                      · ₹{formatIndianCurrency(schoolFeeTotals.totalAdvance)} {isEn ? 'Advance' : 'अग्रिम'}
                     </span>
                   )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
                   <span className="text-indigo-900 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
-                    📅 {monthTriggerSummary.currentMonthShort} ट्रिगर: {monthTriggerSummary.triggeredStudentsCount} छात्र (₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)})
+                    {isEn
+                      ? `${monthTriggerSummary.currentMonthShort} Due: ${monthTriggerSummary.triggeredStudentsCount} students (₹${formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)})`
+                      : `${monthTriggerSummary.currentMonthShort} ट्रिगर: ${monthTriggerSummary.triggeredStudentsCount} छात्र (₹${formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)})`}
                   </span>
                   <span className="text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
-                    🚫 ₹0 जमा: {monthTriggerSummary.neverPaidCount} छात्र
+                    {isEn
+                      ? `₹0 Paid: ${monthTriggerSummary.neverPaidCount} students`
+                      : `₹0 जमा: ${monthTriggerSummary.neverPaidCount} छात्र`}
                   </span>
                   <span className="text-[#b45309] bg-[#fef3c7] px-2 py-0.5 rounded-md">
-                    माफी: {waivedSummary.totalWaivedStudents} (₹{formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})
+                    {isEn
+                      ? `Waived: ${waivedSummary.totalWaivedStudents} (₹${formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})`
+                      : `माफी: ${waivedSummary.totalWaivedStudents} (₹${formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)})`}
                   </span>
                 </div>
               </>
@@ -1697,7 +1758,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                 : 'border-[#d1fae5] text-[#059669] group-hover:text-[#047857]'
             }`}
           >
-            <span>{feesLocked ? 'अनलॉक / अपग्रेड देखें' : 'Collected vs Pending'}</span>
+            <span>
+              {feesLocked
+                ? (isEn ? 'View Unlock / Upgrade' : 'अनलॉक / अपग्रेड देखें')
+                : (isEn ? 'Collected vs Pending' : 'जमा बनाम बकाया')}
+            </span>
             <i className={`fa-solid ${feesLocked ? 'fa-lock' : 'fa-arrow-right group-hover:translate-x-0.5 transition-transform'} text-[11px]`}></i>
           </div>
         </button>
@@ -1720,7 +1785,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
           <div className="mt-3.5">
             <span className="text-[11px] font-bold text-[#115e59] block">
-              Attendance Overview · उपस्थिति दर
+              {isEn ? 'Attendance Overview' : 'उपस्थिति दर'}
             </span>
             {loadingBehavior ? (
               <div className="text-xl font-bold text-slate-400 mt-1">...</div>
@@ -1731,13 +1796,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <span className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#047857]">
                       {todayAttendanceOverview.presentPercent}%
                     </span>
-                    <span className="text-[11px] font-bold text-[#059669] ml-1">Present</span>
+                    <span className="text-[11px] font-bold text-[#059669] ml-1">
+                      {isEn ? 'Present' : 'उपस्थित'}
+                    </span>
                   </div>
                   <div className="text-right">
                     <span className="text-sm sm:text-base font-extrabold text-[#e11d48]">
                       {todayAttendanceOverview.absentPercent}%
                     </span>
-                    <span className="text-[11px] font-semibold text-[#e11d48] ml-1">Absent</span>
+                    <span className="text-[11px] font-semibold text-[#e11d48] ml-1">
+                      {isEn ? 'Absent' : 'अनुपस्थित'}
+                    </span>
                   </div>
                 </div>
 
@@ -1763,10 +1832,16 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                 <div className="mt-1.5 text-[11px] text-slate-600 font-semibold tabular-nums">
                   {todayAttendanceOverview.markedCount > 0 ? (
                     <span>
-                      {todayAttendanceOverview.presentCount} P · {todayAttendanceOverview.absentCount} A ({todayAttendanceOverview.markedCount}/{totalStudentsCount} Marked)
+                      {isEn
+                        ? `${todayAttendanceOverview.presentCount} P · ${todayAttendanceOverview.absentCount} A (${todayAttendanceOverview.markedCount}/${totalStudentsCount} Marked)`
+                        : `${todayAttendanceOverview.presentCount} उप. · ${todayAttendanceOverview.absentCount} अनु. (${todayAttendanceOverview.markedCount}/${totalStudentsCount} दर्ज)`}
                     </span>
                   ) : (
-                    <span>आज की हाजिरी अभी दर्ज नहीं ({totalStudentsCount} छात्र)</span>
+                    <span>
+                      {isEn
+                        ? `Attendance not marked today (${totalStudentsCount} students)`
+                        : `आज की हाजिरी अभी दर्ज नहीं (${totalStudentsCount} छात्र)`}
+                    </span>
                   )}
                 </div>
               </>
@@ -1774,7 +1849,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
           </div>
 
           <div className="mt-3.5 pt-2.5 border-t border-[#ccfbf1] flex items-center justify-between text-xs text-[#0d9488] font-bold group-hover:text-[#0f766e]">
-            <span>Class-wise Present %</span>
+            <span>{isEn ? 'Class-wise Present %' : 'कक्षावार उपस्थिति %'}</span>
             <i className="fa-solid fa-arrow-right text-[11px] group-hover:translate-x-0.5 transition-transform"></i>
           </div>
         </button>
@@ -1791,35 +1866,41 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
               <i className="fa-solid fa-user-xmark"></i>
             </div>
             <span className="text-[11px] font-bold text-[#be123c] bg-[#ffe4e6] px-2.5 py-0.5 rounded-full">
-              Today&apos;s Absentees
+              {isEn ? "Today's Absentees" : 'आज अनुपस्थित'}
             </span>
           </div>
 
           <div className="mt-3.5">
             <span className="text-[11px] font-bold text-[#9f1239] block">
-              Absent Students · अनुपस्थित
+              {isEn ? 'Absent Students' : 'अनुपस्थित छात्र'}
             </span>
             <div className="flex items-baseline gap-2 mt-1 tabular-nums">
               <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#e11d48]">
                 {loadingBehavior ? '...' : effectiveAbsentCount}
               </span>
               <span className="text-xs text-[#be123c] font-semibold">
-                {todayAttendanceRecords.length > 0 ? 'Marked Today' : 'Recent'}
+                {todayAttendanceRecords.length > 0
+                  ? (isEn ? 'Marked Today' : 'आज दर्ज')
+                  : (isEn ? 'Recent' : 'हालिया')}
               </span>
             </div>
             {!loadingBehavior && continuousAbsentSummary.twoPlusCount > 0 && (
               <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-100 text-amber-950 border border-amber-300">
                 <span>
                   {continuousAbsentSummary.fourPlusCount > 0
-                    ? `🚨 ${continuousAbsentSummary.fourPlusCount} छात्र 4+ दिन से लगातार`
-                    : `⚠️ ${continuousAbsentSummary.twoPlusCount} छात्र 2+ दिन से लगातार`}
+                    ? (isEn
+                        ? `${continuousAbsentSummary.fourPlusCount} absent 4+ days straight`
+                        : `${continuousAbsentSummary.fourPlusCount} छात्र 4+ दिन से लगातार अनुपस्थित`)
+                    : (isEn
+                        ? `${continuousAbsentSummary.twoPlusCount} absent 2+ days straight`
+                        : `${continuousAbsentSummary.twoPlusCount} छात्र 2+ दिन से लगातार अनुपस्थित`)}
                 </span>
               </div>
             )}
           </div>
 
           <div className="mt-3.5 pt-2.5 border-t border-[#ffe4e6] flex items-center justify-between text-xs text-[#e11d48] font-bold group-hover:text-[#be123c]">
-            <span>View &amp; Call Parents</span>
+            <span>{isEn ? 'View & Call Parents' : 'देखें व अभिभावक को कॉल करें'}</span>
             <i className="fa-solid fa-arrow-right text-[11px] group-hover:translate-x-0.5 transition-transform"></i>
           </div>
         </button>
@@ -1836,26 +1917,29 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
               <i className="fa-solid fa-triangle-exclamation"></i>
             </div>
             <span className="text-[11px] font-bold text-[#b45309] bg-[#fef3c7] px-2.5 py-0.5 rounded-full">
-              Requires Caution
+              {isEn ? 'Requires Caution' : 'सावधानी आवश्यक'}
             </span>
           </div>
 
           <div className="mt-3.5">
             <span className="text-[11px] font-bold text-[#92400e] block">
-              Faulty Behaviour · अनुशासन
+              {isEn ? 'Faulty Behaviour' : 'आचरण व अनुशासन'}
             </span>
             <div className="flex items-baseline gap-2 mt-1 tabular-nums">
               <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#d97706]">
                 {loadingBehavior ? '...' : faultyRecent7dStudentCount}
               </span>
               <span className="text-xs text-[#b45309] font-semibold">
-                Active (7 Days){faultyAllUnresolvedStudentCount > faultyRecent7dStudentCount ? ` · ${faultyAllUnresolvedStudentCount} All` : ''}
+                {isEn ? 'Active (7 Days)' : 'सक्रिय (7 दिन)'}
+                {faultyAllUnresolvedStudentCount > faultyRecent7dStudentCount
+                  ? ` · ${faultyAllUnresolvedStudentCount} ${isEn ? 'All' : 'कुल'}`
+                  : ''}
               </span>
             </div>
           </div>
 
           <div className="mt-3.5 pt-2.5 border-t border-[#fef3c7] flex items-center justify-between text-xs text-[#d97706] font-bold group-hover:text-[#b45309]">
-            <span>Action Required</span>
+            <span>{isEn ? 'Action Required' : 'कार्रवाई आवश्यक'}</span>
             <i className="fa-solid fa-arrow-right text-[11px] group-hover:translate-x-0.5 transition-transform"></i>
           </div>
         </button>
@@ -1887,27 +1971,44 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-extrabold text-white">
-                    {activeModal === 'totalStudents' && 'Enrolled Students Directory (कुल छात्र)'}
-                    {activeModal === 'feesOverview' && 'School Fees Overview (फीस सारांश)'}
-                    {activeModal === 'attendanceOverview' && "Today's Attendance Overview (आज की कक्षावार उपस्थिति)"}
-                    {activeModal === 'absentToday' && 'Absent Students Today (आज अनुपस्थित छात्र)'}
-                    {activeModal === 'faultyBehavior' && 'Faulty Behaviour & Caution Records (आचरण व अनुशासन)'}
+                    {activeModal === 'totalStudents' && (isEn ? 'Enrolled Students Directory' : 'कुल नामांकित छात्र सूची')}
+                    {activeModal === 'feesOverview' && (isEn ? 'School Fees Overview' : 'स्कूल फीस सारांश')}
+                    {activeModal === 'attendanceOverview' && (isEn ? "Today's Attendance Overview" : 'आज की कक्षावार उपस्थिति')}
+                    {activeModal === 'absentToday' && (isEn ? 'Absent Students Today' : 'आज अनुपस्थित छात्र')}
+                    {activeModal === 'faultyBehavior' && (isEn ? 'Faulty Behaviour & Caution Records' : 'आचरण व अनुशासन रिकॉर्ड')}
                   </h3>
                   <p className="text-xs text-[#fde68a] font-medium tabular-nums">
-                    {activeModal === 'totalStudents' && `Total ${students.length} students enrolled across ${activeClassCount} classes`}
-                    {activeModal === 'feesOverview' && `Collected ₹${formatIndianCurrency(totalCollectedThisMonth)} · Pending ₹${formatIndianCurrency(totalPendingAmount)}`}
-                    {activeModal === 'attendanceOverview' && `${todayDmy} · Present ${todayAttendanceOverview.presentPercent}% vs Absent ${todayAttendanceOverview.absentPercent}% (${todayAttendanceOverview.markedCount}/${totalStudentsCount} Marked)`}
-                    {activeModal === 'absentToday' && `${effectiveAbsentCount} students absent · Call parents directly`}
-                    {activeModal === 'faultyBehavior' &&
-                      `${filteredFaultyGroupedStudents.length} छात्र (${
-                        faultyDateWindow === 'today'
-                          ? 'आज'
-                          : faultyDateWindow === '7d'
-                          ? 'पिछले 7 दिन'
-                          : faultyDateWindow === '30d'
-                          ? 'पिछले 30 दिन'
-                          : 'सभी तारीखें'
-                      }) · केवल वास्तविक आचरण व अनुशासन`}
+                    {activeModal === 'totalStudents' && (isEn
+                      ? `Total ${students.length} students enrolled across ${activeClassCount} classes`
+                      : `${activeClassCount} कक्षाओं में कुल ${students.length} छात्र नामांकित`)}
+                    {activeModal === 'feesOverview' && (isEn
+                      ? `Collected ₹${formatIndianCurrency(totalCollectedThisMonth)} · Pending ₹${formatIndianCurrency(totalPendingAmount)}`
+                      : `जमा ₹${formatIndianCurrency(totalCollectedThisMonth)} · बकाया ₹${formatIndianCurrency(totalPendingAmount)}`)}
+                    {activeModal === 'attendanceOverview' && (isEn
+                      ? `${todayDmy} · Present ${todayAttendanceOverview.presentPercent}% vs Absent ${todayAttendanceOverview.absentPercent}% (${todayAttendanceOverview.markedCount}/${totalStudentsCount} Marked)`
+                      : `${todayDmy} · उपस्थित ${todayAttendanceOverview.presentPercent}% बनाम अनुपस्थित ${todayAttendanceOverview.absentPercent}% (${todayAttendanceOverview.markedCount}/${totalStudentsCount} दर्ज)`)}
+                    {activeModal === 'absentToday' && (isEn
+                      ? `${effectiveAbsentCount} students absent · Call parents directly`
+                      : `${effectiveAbsentCount} छात्र अनुपस्थित · अभिभावकों को सीधे कॉल करें`)}
+                    {activeModal === 'faultyBehavior' && (isEn
+                      ? `${filteredFaultyGroupedStudents.length} students (${
+                          faultyDateWindow === 'today'
+                            ? 'Today'
+                            : faultyDateWindow === '7d'
+                            ? 'Last 7 Days'
+                            : faultyDateWindow === '30d'
+                            ? 'Last 30 Days'
+                            : 'All Dates'
+                        }) · Genuine behaviour records only`
+                      : `${filteredFaultyGroupedStudents.length} छात्र (${
+                          faultyDateWindow === 'today'
+                            ? 'आज'
+                            : faultyDateWindow === '7d'
+                            ? 'पिछले 7 दिन'
+                            : faultyDateWindow === '30d'
+                            ? 'पिछले 30 दिन'
+                            : 'सभी तारीखें'
+                        }) · केवल वास्तविक आचरण व अनुशासन`)}
                   </p>
                 </div>
               </div>
@@ -1917,8 +2018,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                 type="button"
                 onClick={() => setActiveModal(null)}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                title="बंद करें (Close)"
-                aria-label="Close Modal"
+                title={isEn ? 'Close' : 'बंद करें'}
+                aria-label={isEn ? 'Close Modal' : 'मोडल बंद करें'}
               >
                 <i className="fa-solid fa-xmark text-base"></i>
               </button>
@@ -1932,7 +2033,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="छात्र का नाम, रोल नंबर, कक्षा या फ़ोन से खोजें (Search Name, Roll, Class, Phone)..."
+                  placeholder={isEn ? 'Search student name, roll, class, or phone...' : 'छात्र का नाम, रोल नंबर, कक्षा या फ़ोन से खोजें...'}
                   className="w-full pl-9 pr-8 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                 />
                 {searchTerm && (
@@ -1952,10 +2053,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   onChange={(e) => setClassFilter(e.target.value)}
                   className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
-                  <option value="all">सभी कक्षाएं (All Classes)</option>
+                  <option value="all">{isEn ? 'All Classes' : 'सभी कक्षाएं'}</option>
                   {classOptions.map((c) => (
                     <option key={c} value={c}>
-                      Class {getClassName(c)}
+                      {isEn ? `Class ${getClassName(c)}` : `कक्षा ${getClassName(c)}`}
                     </option>
                   ))}
                 </select>
@@ -1969,10 +2070,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       onOpenAddStudent();
                     }}
                     className="px-3 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors shrink-0"
-                    title="नया छात्र जोड़ें"
+                    title={isEn ? 'Add New Student' : 'नया छात्र जोड़ें'}
                   >
                     <i className="fa-solid fa-user-plus text-[11px]"></i>
-                    <span className="hidden sm:inline">नया छात्र जोड़ें</span>
+                    <span className="hidden sm:inline">{isEn ? 'Add Student' : 'नया छात्र जोड़ें'}</span>
                   </button>
                 )}
 
@@ -1988,7 +2089,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      ✓ जमा ({filteredCollectedFees.length})
+                      {isEn ? `Collected (${filteredCollectedFees.length})` : `जमा (${filteredCollectedFees.length})`}
                     </button>
                     <button
                       type="button"
@@ -1999,7 +2100,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      ⚠ बकाया ({filteredPendingFees.length})
+                      {isEn ? `Pending (${filteredPendingFees.length})` : `बकाया (${filteredPendingFees.length})`}
                     </button>
                     <button
                       type="button"
@@ -2009,9 +2110,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           ? 'bg-red-800 text-white shadow-xs'
                           : 'text-red-800 bg-red-50/70 hover:bg-red-100'
                       }`}
-                      title="वे छात्र जिनकी पूरे सत्र में अभी तक ₹0 फीस जमा हुई है"
+                      title={isEn ? 'Students with ₹0 collected this session' : 'वे छात्र जिनकी पूरे सत्र में अभी तक ₹0 फीस जमा हुई है'}
                     >
-                      🚫 ₹0 जमा ({filteredNeverPaidFees.length})
+                      {isEn ? `₹0 Paid (${filteredNeverPaidFees.length})` : `₹0 जमा (${filteredNeverPaidFees.length})`}
                     </button>
                     <button
                       type="button"
@@ -2022,7 +2123,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      🎁 माफी ({filteredWaivedStudents.length})
+                      {isEn ? `Waived (${filteredWaivedStudents.length})` : `माफी (${filteredWaivedStudents.length})`}
                     </button>
                   </div>
                 )}
@@ -2039,7 +2140,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      आज (Today)
+                      {isEn ? 'Today' : 'आज'}
                     </button>
                     <button
                       type="button"
@@ -2050,7 +2151,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           : 'text-slate-700 hover:text-slate-900'
                       }`}
                     >
-                      हालिया ({latestRecordedDate})
+                      {isEn ? `Recent (${latestRecordedDate})` : `हालिया (${latestRecordedDate})`}
                     </button>
                   </div>
                 )}
@@ -2069,7 +2170,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-blue-950 font-bold">
                         <i className="fa-solid fa-file-excel text-emerald-600 text-sm"></i>
-                        <span>Google Sheet ('Students' टैब) लाइव स्टेटस</span>
+                        <span>{isEn ? "Google Sheet ('Students' Tab) Live Status" : "Google Sheet ('Students' टैब) लाइव स्टेटस"}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         {!isCleanTemplateMode() && (
@@ -2080,7 +2181,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             className="px-2.5 py-1 bg-white hover:bg-slate-100 text-blue-900 border border-blue-300 rounded-lg font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <i className="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
-                            <span>Google Sheet खोलें</span>
+                            <span>{isEn ? 'Open Google Sheet' : 'Google Sheet खोलें'}</span>
                           </a>
                         )}
                         {onOpenSyncSettings && (
@@ -2090,17 +2191,28 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             className="px-2.5 py-1 bg-blue-900 hover:bg-blue-800 text-white rounded-lg font-bold text-[11px] shadow-2xs flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <i className="fa-solid fa-gear text-[10px]"></i>
-                            <span>सिंक सेटिंग्स</span>
+                            <span>{isEn ? 'Sync Settings' : 'सिंक सेटिंग्स'}</span>
                           </button>
                         )}
                       </div>
                     </div>
 
                     <div className="text-[11px] text-slate-700 bg-white/70 p-2.5 rounded-xl border border-blue-100 leading-relaxed space-y-1">
-                      <div>💡 <strong>ध्यान दें:</strong> स्कूल के सभी छात्र गूगल शीट में नीचे दिए गए <strong>'Students'</strong> टैब में दर्ज होते हैं। (पहला <em>'Student'</em> टैब स्टाफ लॉगिन का है)।</div>
-                      <div className="text-slate-600 text-[10px]">
-                        📌 गूगल शीट में ऊपर 4 पुराने छात्र (Row 2-5) हैं, और नये छात्र खाली फॉर्मूला पंक्तियों के कारण नीचे (Row 995+) आ गए थे। आप यहाँ किसी भी अनावश्यक टेस्ट छात्र को 🗑️ (हटाएं) बटन से सीधे हटा सकते हैं।
-                      </div>
+                      {isEn ? (
+                        <>
+                          <div>💡 <strong>Note:</strong> All students are saved in the <strong>'Students'</strong> tab of the Google Sheet. (The first <em>'Student'</em> tab is for staff login.)</div>
+                          <div className="text-slate-600 text-[10px]">
+                            📌 Rows 2–5 contain earlier students, while newer entries may appear lower down due to blank formula rows. You can remove unwanted test students directly using the 🗑️ button.
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>💡 <strong>ध्यान दें:</strong> स्कूल के सभी छात्र गूगल शीट में नीचे दिए गए <strong>'Students'</strong> टैब में दर्ज होते हैं। (पहला <em>'Student'</em> टैब स्टाफ लॉगिन का है)।</div>
+                          <div className="text-slate-600 text-[10px]">
+                            📌 गूगल शीट में ऊपर 4 पुराने छात्र (Row 2-5) हैं, और नये छात्र खाली फॉर्मूला पंक्तियों के कारण नीचे (Row 995+) आ गए थे। आप यहाँ किसी भी अनावश्यक टेस्ट छात्र को 🗑️ (हटाएं) बटन से सीधे हटा सकते हैं।
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {/* Unsynced Students Warning & Bulk Sync */}
@@ -2109,7 +2221,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         <div className="flex items-center gap-2">
                           <i className="fa-solid fa-triangle-exclamation text-amber-600"></i>
                           <span>
-                            {students.filter((s: any) => s._isCustom && !s._sheetSynced).length} छात्र अभी Google Sheet में सिंक होना बाकी हैं।
+                            {isEn
+                              ? `${students.filter((s: any) => s._isCustom && !s._sheetSynced).length} student(s) are pending sync to Google Sheet.`
+                              : `${students.filter((s: any) => s._isCustom && !s._sheetSynced).length} छात्र अभी Google Sheet में सिंक होना बाकी हैं।`}
                           </span>
                         </div>
                         {onSyncAllPending && (
@@ -2120,9 +2234,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                               setSyncNotice(null);
                               try {
                                 await onSyncAllPending();
-                                setSyncNotice('✅ सिंक प्रक्रिया पूर्ण हुई!');
+                                setSyncNotice(isEn ? '✅ Sync completed!' : '✅ सिंक प्रक्रिया पूर्ण हुई!');
                               } catch (e: any) {
-                                setSyncNotice(`⚠️ एरर: ${e.message}`);
+                                setSyncNotice(isEn ? `⚠️ Error: ${e.message}` : `⚠️ एरर: ${e.message}`);
                               } finally {
                                 setSyncingAll(false);
                                 setTimeout(() => setSyncNotice(null), 5000);
@@ -2132,7 +2246,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer transition-colors disabled:opacity-50 flex items-center gap-1.5 self-start sm:self-auto shrink-0"
                           >
                             <i className={`fa-solid fa-arrows-rotate ${syncingAll ? 'fa-spin' : ''}`}></i>
-                            <span>{syncingAll ? 'सिंक हो रहा...' : 'सभी को Sheet में सिंक करें'}</span>
+                            <span>
+                              {syncingAll
+                                ? isEn ? 'Syncing...' : 'सिंक हो रहा...'
+                                : isEn ? 'Sync All to Sheet' : 'सभी को Sheet में सिंक करें'}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -2140,7 +2258,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
                     {/* Temporary Notification Alert */}
                     {syncNotice && (() => {
-                      const isErr = syncNotice.includes('⚠️') || syncNotice.includes('एरर') || syncNotice.includes('नहीं हो सका');
+                      const isErr = syncNotice.includes('⚠️') || syncNotice.includes('एरर') || syncNotice.includes('Error') || syncNotice.includes('नहीं हो सका') || syncNotice.includes('failed');
                       return (
                         <div
                           className={`p-2.5 rounded-xl text-xs font-bold flex items-start gap-2 border ${
@@ -2165,8 +2283,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   {filteredAllStudents.length === 0 ? (
                     <div className="text-center py-12 text-slate-400">
                       <i className="fa-solid fa-user-slash text-4xl mb-3"></i>
-                      <p className="font-semibold text-sm">कोई छात्र नहीं मिला (No students found)</p>
-                      <p className="text-xs mt-1">खोज शब्द या कक्षा फ़िल्टर बदलें।</p>
+                      <p className="font-semibold text-sm">{isEn ? 'No students found' : 'कोई छात्र नहीं मिला'}</p>
+                      <p className="text-xs mt-1">{isEn ? 'Try changing the search term or class filter.' : 'खोज शब्द या कक्षा फ़िल्टर बदलें।'}</p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2194,17 +2312,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     {st.Student_Name}
                                   </h4>
                                   <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                    Class {getClassName(st.Class)}
+                                    {isEn ? 'Class' : 'कक्षा'} {getClassName(st.Class)}
                                   </span>
                                 </div>
                                 <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
-                                  <span>Roll: {st.Roll_Number || 'N/A'}</span>
+                                  <span>{isEn ? 'Roll' : 'रोल'}: {st.Roll_Number || 'N/A'}</span>
                                   <span>•</span>
                                   <span>ID: {st.Student_ID}</span>
                                 </div>
                                 {bal > 0 && (
                                   <div className="text-[10px] text-rose-600 font-semibold mt-0.5">
-                                    बकाया: ₹{formatIndianCurrency(bal)}
+                                    {isEn ? 'Due' : 'बकाया'}: ₹{formatIndianCurrency(bal)}
                                   </div>
                                 )}
 
@@ -2214,13 +2332,13 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     {isSheetSynced ? (
                                       <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
                                         <i className="fa-solid fa-cloud-arrow-up text-emerald-600 text-[9px]"></i>
-                                        <span>Sheet Synced ✓</span>
+                                        <span>{isEn ? 'Sheet Synced ✓' : 'Sheet सिंक ✓'}</span>
                                       </span>
                                     ) : (
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap">
                                           <i className="fa-solid fa-clock text-[9px] shrink-0"></i>
-                                          <span>Sheet सिंक लंबित</span>
+                                          <span>{isEn ? 'Sheet Sync Pending' : 'Sheet सिंक लंबित'}</span>
                                         </span>
                                         {onSyncStudent && (
                                           <button
@@ -2231,16 +2349,22 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                               try {
                                                 const res = await onSyncStudent(st);
                                                 if (res.success) {
-                                                  setSyncNotice(`✅ ${st.Student_Name} Google Sheet ('Students' टैब) में सुरक्षित हो गया!`);
+                                                  setSyncNotice(
+                                                    isEn
+                                                      ? `✅ ${st.Student_Name} saved to Google Sheet ('Students' tab)!`
+                                                      : `✅ ${st.Student_Name} Google Sheet ('Students' टैब) में सुरक्षित हो गया!`
+                                                  );
                                                 } else {
-                                                  const errText = String(res.error || 'Apps Script URL जाँचें');
+                                                  const errText = String(res.error || (isEn ? 'Check Apps Script URL' : 'Apps Script URL जाँचें'));
                                                   const hint = errText.toLowerCase().includes('service error')
-                                                    ? ' (Google Sheet सर्वर की अस्थायी दिक्कत है या फ़ोटो/खाली पंक्तियाँ भारी हैं — 1 मिनट बाद दोबारा प्रयास करें)'
+                                                    ? isEn
+                                                      ? ' (Temporary Google Sheet server issue or heavy rows/photos — please retry in 1 minute)'
+                                                      : ' (Google Sheet सर्वर की अस्थायी दिक्कत है या फ़ोटो/खाली पंक्तियाँ भारी हैं — 1 मिनट बाद दोबारा प्रयास करें)'
                                                     : '';
-                                                  setSyncNotice(`⚠️ सिंक नहीं हो सका: ${errText}${hint}`);
+                                                  setSyncNotice(isEn ? `⚠️ Sync failed: ${errText}${hint}` : `⚠️ सिंक नहीं हो सका: ${errText}${hint}`);
                                                 }
                                               } catch (e: any) {
-                                                setSyncNotice(`⚠️ एरर: ${e.message}`);
+                                                setSyncNotice(isEn ? `⚠️ Error: ${e.message}` : `⚠️ एरर: ${e.message}`);
                                               } finally {
                                                 setSyncingStudentId(null);
                                                 setTimeout(() => setSyncNotice(null), 8000);
@@ -2248,10 +2372,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                             }}
                                             disabled={isSyncingThis}
                                             className="text-[10px] font-bold text-blue-900 hover:text-white bg-blue-100 hover:bg-blue-700 border border-blue-300 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap"
-                                            title="Google Sheet में अभी जोड़ें"
+                                            title={isEn ? 'Add to Google Sheet now' : 'Google Sheet में अभी जोड़ें'}
                                           >
                                             <i className={`fa-solid fa-arrows-rotate text-[9px] shrink-0 ${isSyncingThis ? 'fa-spin' : ''}`}></i>
-                                            <span>{isSyncingThis ? 'सिंक...' : 'Sheet में जोड़ें'}</span>
+                                            <span>{isSyncingThis ? (isEn ? 'Syncing...' : 'सिंक...') : (isEn ? 'Add to Sheet' : 'Sheet में जोड़ें')}</span>
                                           </button>
                                         )}
                                       </div>
@@ -2267,14 +2391,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                 <a
                                   href={`tel:${phone}`}
                                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                  title={`कॉल करें: ${phone}`}
+                                  title={isEn ? `Call: ${phone}` : `कॉल करें: ${phone}`}
                                 >
                                   <i className="fa-solid fa-phone text-[10px]"></i>
-                                  <span className="hidden sm:inline">Call Parent</span>
+                                  <span className="hidden sm:inline">{isEn ? 'Call Parent' : 'कॉल करें'}</span>
                                 </a>
                               ) : (
                                 <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-1 rounded-lg">
-                                  No Phone
+                                  {isEn ? 'No Phone' : 'फ़ोन नहीं'}
                                 </span>
                               )}
 
@@ -2286,7 +2410,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     setActiveModal(null);
                                   }}
                                   className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                                  title="प्रोफ़ाइल देखें (View Profile)"
+                                  title={isEn ? 'View Profile' : 'प्रोफ़ाइल देखें'}
                                 >
                                   <i className="fa-solid fa-eye"></i>
                                 </button>
@@ -2299,19 +2423,19 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     if (onRequestDeleteStudent) {
                                       onRequestDeleteStudent(st);
                                     } else if (onDeleteStudent) {
-                                      setSyncNotice(`छात्र ${st.Student_Name} को हटाया जा रहा है...`);
+                                      setSyncNotice(isEn ? `Removing student ${st.Student_Name}...` : `छात्र ${st.Student_Name} को हटाया जा रहा है...`);
                                       try {
                                         await onDeleteStudent(st.Student_ID, st.Student_Name || '');
-                                        setSyncNotice(`✅ छात्र "${st.Student_Name}" को सफलतापूर्वक हटा दिया गया!`);
+                                        setSyncNotice(isEn ? `✅ Student "${st.Student_Name}" removed successfully!` : `✅ छात्र "${st.Student_Name}" को सफलतापूर्वक हटा दिया गया!`);
                                       } catch (e: any) {
-                                        setSyncNotice(`⚠️ एरर: ${e.message}`);
+                                        setSyncNotice(isEn ? `⚠️ Error: ${e.message}` : `⚠️ एरर: ${e.message}`);
                                       } finally {
                                         setTimeout(() => setSyncNotice(null), 4000);
                                       }
                                     }
                                   }}
                                   className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 border border-rose-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                                  title="छात्र हटाएं (Delete Student)"
+                                  title={isEn ? 'Delete Student' : 'छात्र हटाएं'}
                                 >
                                   <i className="fa-solid fa-trash-can"></i>
                                 </button>
@@ -2334,38 +2458,48 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
                     <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
                       <div className="text-[10px] font-bold text-indigo-800 uppercase">
-                        📅 {monthTriggerSummary.currentMonthName} ट्रिगर
+                        📅 {monthTriggerSummary.currentMonthName} {isEn ? 'Triggered' : 'ट्रिगर'}
                       </div>
                       <div className="text-sm font-black text-indigo-950 mt-0.5">
                         ₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)}
                       </div>
                       <div className="text-[10px] text-indigo-700 font-semibold">
-                        {monthTriggerSummary.triggeredStudentsCount} सक्रिय छात्र
-                        {monthTriggerSummary.waivedStudentsCount > 0 ? ` (${monthTriggerSummary.waivedStudentsCount} माफ)` : ''}
+                        {isEn
+                          ? `${monthTriggerSummary.triggeredStudentsCount} active student(s)`
+                          : `${monthTriggerSummary.triggeredStudentsCount} सक्रिय छात्र`}
+                        {monthTriggerSummary.waivedStudentsCount > 0
+                          ? isEn
+                            ? ` (${monthTriggerSummary.waivedStudentsCount} waived)`
+                            : ` (${monthTriggerSummary.waivedStudentsCount} माफ)`
+                          : ''}
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
                       <div className="text-[10px] font-bold text-emerald-800 uppercase">
-                        ✓ {monthTriggerSummary.currentMonthShort} जमा (Triggered)
+                        ✓ {monthTriggerSummary.currentMonthShort} {isEn ? 'Collected (Triggered)' : 'जमा (ट्रिगर)'}
                       </div>
                       <div className="text-sm font-black text-emerald-900 mt-0.5">
                         ₹{formatIndianCurrency(monthTriggerSummary.collectedThisMonthFromTrigger)}
                       </div>
                       <div className="text-[10px] text-emerald-700 font-semibold">
-                        {monthTriggerSummary.paidThisMonthCount} छात्र पूर्ण जमा
+                        {isEn
+                          ? `${monthTriggerSummary.paidThisMonthCount} student(s) fully paid`
+                          : `${monthTriggerSummary.paidThisMonthCount} छात्र पूर्ण जमा`}
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
                       <div className="text-[10px] font-bold text-amber-800 uppercase">
-                        ⏳ {monthTriggerSummary.currentMonthShort} बाकी (Triggered)
+                        ⏳ {monthTriggerSummary.currentMonthShort} {isEn ? 'Pending (Triggered)' : 'बाकी (ट्रिगर)'}
                       </div>
                       <div className="text-sm font-black text-amber-950 mt-0.5">
                         ₹{formatIndianCurrency(monthTriggerSummary.pendingThisMonthFromTrigger)}
                       </div>
                       <div className="text-[10px] text-amber-800 font-semibold">
-                        {monthTriggerSummary.pendingThisMonthCount} छात्र शेष
+                        {isEn
+                          ? `${monthTriggerSummary.pendingThisMonthCount} student(s) remaining`
+                          : `${monthTriggerSummary.pendingThisMonthCount} छात्र शेष`}
                       </div>
                     </div>
 
@@ -2379,13 +2513,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       }`}
                     >
                       <div className={`text-[10px] font-bold uppercase ${feeTab === 'neverPaid' ? 'text-rose-200' : 'text-rose-800'}`}>
-                        🚫 अभी तक ₹0 जमा →
+                        {isEn ? '🚫 ₹0 Paid So Far →' : '🚫 अभी तक ₹0 जमा →'}
                       </div>
                       <div className="text-sm font-black mt-0.5">
-                        {monthTriggerSummary.neverPaidCount} छात्र
+                        {isEn
+                          ? `${monthTriggerSummary.neverPaidCount} student(s)`
+                          : `${monthTriggerSummary.neverPaidCount} छात्र`}
                       </div>
                       <div className={`text-[10px] font-semibold ${feeTab === 'neverPaid' ? 'text-rose-100' : 'text-rose-700'}`}>
-                        बकाया: ₹{formatIndianCurrency(monthTriggerSummary.neverPaidTotalDue)}
+                        {isEn ? 'Due' : 'बकाया'}: ₹{formatIndianCurrency(monthTriggerSummary.neverPaidTotalDue)}
                       </div>
                     </button>
                   </div>
@@ -2394,17 +2530,18 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div>
                       <div className="mb-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between">
                         <span>
-                          <strong>जमा शुल्क (Collected History):</strong> कुल ₹{formatIndianCurrency(totalCollectedThisMonth)}
+                          <strong>{isEn ? 'Collected History:' : 'जमा शुल्क इतिहास:'}</strong>{' '}
+                          {isEn ? 'Total' : 'कुल'} ₹{formatIndianCurrency(totalCollectedThisMonth)}
                         </span>
                         <span className="text-[11px] font-bold">
-                          {filteredCollectedFees.length} रसीदें (Receipts)
+                          {isEn ? `${filteredCollectedFees.length} Receipts` : `${filteredCollectedFees.length} रसीदें`}
                         </span>
                       </div>
 
                       {filteredCollectedFees.length === 0 ? (
                         <div className="text-center py-12 text-slate-400">
                           <i className="fa-solid fa-receipt text-4xl mb-3"></i>
-                          <p className="font-semibold text-sm">कोई शुल्क रसीद नहीं मिली (No receipts found)</p>
+                          <p className="font-semibold text-sm">{isEn ? 'No receipts found' : 'कोई शुल्क रसीद नहीं मिली'}</p>
                         </div>
                       ) : (
                         <div className="space-y-2.5">
@@ -2426,24 +2563,26 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <h4 className="font-extrabold text-sm text-slate-900">
-                                        {st?.Student_Name || `Student ${f.Student_ID}`}
+                                        {st?.Student_Name || `${isEn ? 'Student' : 'छात्र'} ${f.Student_ID}`}
                                       </h4>
                                       {st?.Class && (
                                         <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                          Class {getClassName(st.Class)}
+                                          {isEn ? 'Class' : 'कक्षा'} {getClassName(st.Class)}
                                         </span>
                                       )}
                                       <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded">
-                                        Receipt: {f.Receipt_Number || 'N/A'}
+                                        {isEn ? 'Receipt' : 'रसीद'}: {f.Receipt_Number || 'N/A'}
                                       </span>
                                     </div>
                                     <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1 flex-wrap">
-                                      <span>तारीख: {f.Date || 'N/A'}</span>
+                                      <span>{isEn ? 'Date' : 'तारीख'}: {f.Date || 'N/A'}</span>
                                       <span>•</span>
-                                      <span>महीना: {f.Month || 'N/A'}</span>
+                                      <span>{isEn ? 'Month' : 'महीना'}: {f.Month || 'N/A'}</span>
                                       <span>•</span>
-                                      <span>माध्यम: {f.Payment_Mode || 'Cash'}</span>
-                                      {f.Received_By && <span>• प्राप्तकर्ता: {f.Received_By}</span>}
+                                      <span>{isEn ? 'Mode' : 'माध्यम'}: {f.Payment_Mode || (isEn ? 'Cash' : 'नकद')}</span>
+                                      {f.Received_By && (
+                                        <span>• {isEn ? 'Received By' : 'प्राप्तकर्ता'}: {f.Received_By}</span>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -2453,17 +2592,19 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     <div className="text-base font-black text-emerald-600">
                                       ₹{formatIndianCurrency(Number(f.Amount_Paid) || 0)}
                                     </div>
-                                    <div className="text-[10px] text-slate-400 font-medium">Paid Successfully</div>
+                                    <div className="text-[10px] text-slate-400 font-medium">
+                                      {isEn ? 'Paid Successfully' : 'सफलतापूर्वक जमा'}
+                                    </div>
                                   </div>
 
                                   {phone && (
                                     <a
                                       href={`tel:${phone}`}
                                       className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                      title={`अभिभावक को कॉल करें: ${phone}`}
+                                      title={isEn ? `Call parent: ${phone}` : `अभिभावक को कॉल करें: ${phone}`}
                                     >
                                       <i className="fa-solid fa-phone text-[10px]"></i>
-                                      <span className="hidden sm:inline">Call Parent</span>
+                                      <span className="hidden sm:inline">{isEn ? 'Call Parent' : 'कॉल करें'}</span>
                                     </a>
                                   )}
                                 </div>
@@ -2477,34 +2618,54 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="space-y-3">
                       <div className="px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-950 flex flex-wrap items-center justify-between gap-2">
                         <span>
-                          <strong>💾 स्थायी स्टोरेज:</strong> Google Sheet (<strong>&apos;Fee_Waivers&apos;</strong> टैब) + सर्वर + फोन मेमोरी (2-Way सिंक) • <strong>नियम:</strong> केवल मासिक ट्यूशन फीस ₹0 (Pending Dues में नहीं जुड़ेगी) — एडमिशन, एग्जाम, बुक्स, ऑटो आदि अन्य सभी फीस ली जाएंगी।
+                          {isEn ? (
+                            <>
+                              <strong>💾 Persistent Storage:</strong> Google Sheet (<strong>&apos;Fee_Waivers&apos;</strong> tab) + Server + Device Memory (2-way sync) • <strong>Rule:</strong> Only monthly tuition fee is ₹0 (excluded from pending dues) — admission, exam, books, transport, and other fees still apply.
+                            </>
+                          ) : (
+                            <>
+                              <strong>💾 स्थायी स्टोरेज:</strong> Google Sheet (<strong>&apos;Fee_Waivers&apos;</strong> टैब) + सर्वर + फोन मेमोरी (2-Way सिंक) • <strong>नियम:</strong> केवल मासिक ट्यूशन फीस ₹0 (बकाया में नहीं जुड़ेगी) — एडमिशन, एग्जाम, बुक्स, ऑटो आदि अन्य सभी फीस ली जाएंगी।
+                            </>
+                          )}
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <div className="px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-xl">
-                          <div className="text-[10px] font-bold text-amber-800 uppercase">कुल ट्यूशन माफी छात्र</div>
+                          <div className="text-[10px] font-bold text-amber-800 uppercase">
+                            {isEn ? 'Total Tuition Waived Students' : 'कुल ट्यूशन माफी छात्र'}
+                          </div>
                           <div className="text-lg font-black text-amber-950 tabular-nums">
-                            {waivedSummary.totalWaivedStudents} बच्चे
+                            {isEn
+                              ? `${waivedSummary.totalWaivedStudents} students`
+                              : `${waivedSummary.totalWaivedStudents} बच्चे`}
                           </div>
                         </div>
                         <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl">
-                          <div className="text-[10px] font-bold text-emerald-800 uppercase">अब तक माफ ट्यूशन फीस</div>
+                          <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                            {isEn ? 'Tuition Waived Till Date' : 'अब तक माफ ट्यूशन फीस'}
+                          </div>
                           <div className="text-lg font-black text-emerald-900 tabular-nums">
                             ₹{formatIndianCurrency(waivedSummary.totalWaivedAmountTillDate)}
                           </div>
                           <div className="text-[10px] text-emerald-700">
-                            केवल मासिक ट्यूशन (एडमिशन/एग्जाम/बुक्स लागू)
+                            {isEn
+                              ? 'Monthly tuition only (admission/exam/books apply)'
+                              : 'केवल मासिक ट्यूशन (एडमिशन/एग्जाम/बुक्स लागू)'}
                           </div>
                         </div>
                         <div className="px-3.5 py-2.5 bg-blue-50 border border-blue-200 rounded-xl">
-                          <div className="text-[10px] font-bold text-blue-800 uppercase">पूरे सत्र (12 माह) ट्यूशन माफ</div>
+                          <div className="text-[10px] font-bold text-blue-800 uppercase">
+                            {isEn ? 'Full Session (12 mo) Tuition Waived' : 'पूरे सत्र (12 माह) ट्यूशन माफ'}
+                          </div>
                           <div className="text-lg font-black text-blue-950 tabular-nums">
                             ₹{formatIndianCurrency(waivedSummary.totalAnnualWaivedAmount)}
                           </div>
                           {schoolFeeTotals.totalDiscounts > 0 && (
                             <div className="text-[10px] text-blue-700">
-                              + रसीद छूट/रियायत: ₹{formatIndianCurrency(schoolFeeTotals.totalDiscounts)}
+                              {isEn
+                                ? `+ Receipt discounts: ₹${formatIndianCurrency(schoolFeeTotals.totalDiscounts)}`
+                                : `+ रसीद छूट/रियायत: ₹${formatIndianCurrency(schoolFeeTotals.totalDiscounts)}`}
                             </div>
                           )}
                         </div>
@@ -2513,9 +2674,13 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       {filteredWaivedStudents.length === 0 ? (
                         <div className="text-center py-10 text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
                           <i className="fa-solid fa-hand-holding-heart text-3xl mb-2 text-amber-500"></i>
-                          <p className="font-bold text-sm text-slate-700">कोई फीस माफी छात्र नहीं मिला</p>
+                          <p className="font-bold text-sm text-slate-700">
+                            {isEn ? 'No fee-waived students found' : 'कोई फीस माफी छात्र नहीं मिला'}
+                          </p>
                           <p className="text-xs mt-1 max-w-md mx-auto">
-                            किसी बच्चे को ट्यूशन फीस माफी में जोड़ने के लिए छात्र प्रोफाइल एडिट करें या &quot;Fee Collection &amp; Accounts → 🎁 फीस माफी&quot; टैब में जाकर टैग करें।
+                            {isEn
+                              ? 'To waive tuition fees for a student, edit the student profile or go to "Fee Collection & Accounts → Fee Waivers".'
+                              : 'किसी बच्चे को ट्यूशन फीस माफी में जोड़ने के लिए छात्र प्रोफाइल एडिट करें या "फीस संग्रह और खाते → 🎁 फीस माफी" टैब में जाकर टैग करें।'}
                           </p>
                         </div>
                       ) : (
@@ -2537,28 +2702,40 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       {w.student.Student_Name}
                                     </h4>
                                     <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                      Class {getClassName(w.student.Class)}
+                                      {isEn ? 'Class' : 'कक्षा'} {getClassName(w.student.Class)}
                                     </span>
                                     <span className="text-[10px] font-bold px-1.5 py-0.2 bg-amber-100 text-amber-900 border border-amber-300 rounded">
-                                      केवल ट्यूशन माफ (₹0)
+                                      {isEn ? 'Tuition Only Waived (₹0)' : 'केवल ट्यूशन माफ (₹0)'}
                                     </span>
                                   </div>
                                   <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
-                                    <span>पिता: {w.student.Father_Name || 'N/A'}</span>
+                                    <span>{isEn ? 'Father' : 'पिता'}: {w.student.Father_Name || 'N/A'}</span>
                                     <span>•</span>
                                     <span className="font-mono">ID: {w.student.Student_ID}</span>
                                     <span>•</span>
-                                    <span>सत्र: {w.startMonth} → {w.currentMonth} ({w.elapsedMonths} माह)</span>
+                                    <span>
+                                      {isEn
+                                        ? `Session: ${w.startMonth} → ${w.currentMonth} (${w.elapsedMonths} mo)`
+                                        : `सत्र: ${w.startMonth} → ${w.currentMonth} (${w.elapsedMonths} माह)`}
+                                    </span>
                                   </div>
                                   <div className="text-[11px] text-emerald-700 font-semibold mt-1 flex flex-wrap items-center gap-2">
                                     <span>
-                                      मासिक ट्यूशन ₹{formatIndianCurrency(w.monthlyTuitionRate)} × {w.elapsedMonths} माह = ₹{formatIndianCurrency(w.tuitionWaivedTillDate)} माफ
+                                      {isEn
+                                        ? `Monthly tuition ₹${formatIndianCurrency(w.monthlyTuitionRate)} × ${w.elapsedMonths} mo = ₹${formatIndianCurrency(w.tuitionWaivedTillDate)} waived`
+                                        : `मासिक ट्यूशन ₹${formatIndianCurrency(w.monthlyTuitionRate)} × ${w.elapsedMonths} माह = ₹${formatIndianCurrency(w.tuitionWaivedTillDate)} माफ`}
                                     </span>
                                     {w.otherChargedFees > 0 && (
                                       <span className="text-slate-600">
-                                        • अन्य देय (एडमिशन/एग्जाम/बुक्स): ₹{formatIndianCurrency(w.otherChargedFees)}
+                                        {isEn
+                                          ? `• Other dues (admission/exam/books): ₹${formatIndianCurrency(w.otherChargedFees)}`
+                                          : `• अन्य देय (एडमिशन/एग्जाम/बुक्स): ₹${formatIndianCurrency(w.otherChargedFees)}`}
                                         {w.remainingDueOnOtherFees > 0
-                                          ? ` (शेष ₹${formatIndianCurrency(w.remainingDueOnOtherFees)})`
+                                          ? isEn
+                                            ? ` (Due ₹${formatIndianCurrency(w.remainingDueOnOtherFees)})`
+                                            : ` (शेष ₹${formatIndianCurrency(w.remainingDueOnOtherFees)})`
+                                          : isEn
+                                          ? ' (Fully Paid ✓)'
                                           : ' (पूर्ण चुकता ✓)'}
                                       </span>
                                     )}
@@ -2569,10 +2746,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                               <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                                 <div className="text-right">
                                   <div className="text-base font-black text-amber-700 tabular-nums">
-                                    ₹{formatIndianCurrency(w.totalWaivedTillDate)} माफ
+                                    ₹{formatIndianCurrency(w.totalWaivedTillDate)} {isEn ? 'Waived' : 'माफ'}
                                   </div>
                                   <div className="text-[10px] text-slate-500">
-                                    पूरा सत्र: ₹{formatIndianCurrency(w.annualWaivedTotal)}
+                                    {isEn ? 'Full session' : 'पूरा सत्र'}: ₹{formatIndianCurrency(w.annualWaivedTotal)}
                                   </div>
                                 </div>
 
@@ -2580,9 +2757,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   type="button"
                                   onClick={() => tagStudentWaiver(w.student.Student_ID, false, '')}
                                   className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-bold cursor-pointer transition-colors"
-                                  title="इस छात्र से फीस माफी टैग हटाएं"
+                                  title={isEn ? 'Remove fee waiver tag from this student' : 'इस छात्र से फीस माफी टैग हटाएं'}
                                 >
-                                  माफी हटाएं
+                                  {isEn ? 'Remove Waiver' : 'माफी हटाएं'}
                                 </button>
                               </div>
                             </div>
@@ -2604,8 +2781,18 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       }`}>
                         <span>
                           {isZeroPaidTab ? (
+                            isEn ? (
+                              <>
+                                <strong>🚫 ₹0 Paid So Far:</strong> Total due ₹{formatIndianCurrency(activeTabTotalDue)} · No fee receipt has been recorded yet this session
+                              </>
+                            ) : (
+                              <>
+                                <strong>🚫 अभी तक ₹0 जमा (एक भी पैसा जमा नहीं):</strong> कुल बकाया ₹{formatIndianCurrency(activeTabTotalDue)} · इन अभिभावकों ने सत्र में अभी तक एक भी रसीद जमा नहीं की है
+                              </>
+                            )
+                          ) : isEn ? (
                             <>
-                              <strong>🚫 अभी तक ₹0 जमा (एक भी पैसा जमा नहीं):</strong> कुल बकाया ₹{formatIndianCurrency(activeTabTotalDue)} · इन अभिभावकों ने सत्र में अभी तक एक भी रसीद जमा नहीं की है
+                              <strong>Pending Dues (up to {monthTriggerSummary.sessionRangeLabel}):</strong> Total due ₹{formatIndianCurrency(activeTabTotalDue)} · Send 1-click WhatsApp reminder to parents
                             </>
                           ) : (
                             <>
@@ -2614,7 +2801,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           )}
                         </span>
                         <span className="text-[11px] font-bold">
-                          {activePendingRows.length} छात्र
+                          {isEn ? `${activePendingRows.length} student(s)` : `${activePendingRows.length} छात्र`}
                         </span>
                       </div>
 
@@ -2623,12 +2810,20 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           <i className="fa-solid fa-circle-check text-4xl mb-3 text-emerald-500"></i>
                           <p className="font-semibold text-sm text-emerald-700">
                             {isZeroPaidTab
-                              ? 'शानदार! कोई ऐसा छात्र नहीं बचा जिसकी ₹0 फीस जमा हो।'
-                              : 'कोई बकाया नहीं! (No pending fees!)'}
+                              ? isEn
+                                ? 'Great! No student has ₹0 paid this session.'
+                                : 'शानदार! कोई ऐसा छात्र नहीं बचा जिसकी ₹0 फीस जमा हो।'
+                              : isEn
+                              ? 'No pending fees!'
+                              : 'कोई बकाया नहीं!'}
                           </p>
                           <p className="text-xs mt-1">
                             {isZeroPaidTab
-                              ? 'सभी चयनित छात्रों ने कम से कम कुछ न कुछ फीस जमा की है।'
+                              ? isEn
+                                ? 'All matching students have paid at least some fee.'
+                                : 'सभी चयनित छात्रों ने कम से कम कुछ न कुछ फीस जमा की है।'
+                              : isEn
+                              ? 'All matching students have cleared their fees.'
                               : 'सभी चयनित छात्रों की फीस जमा है।'}
                           </p>
                         </div>
@@ -2665,14 +2860,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           {student.Student_Name}
                                         </h4>
                                         <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                          Class {getClassName(student.Class)}
+                                          {isEn ? 'Class' : 'कक्षा'} {getClassName(student.Class)}
                                         </span>
                                         <span className="text-[10px] text-slate-500">
-                                          Roll: {student.Roll_Number || 'N/A'}
+                                          {isEn ? 'Roll' : 'रोल'}: {student.Roll_Number || 'N/A'}
                                         </span>
                                         {(totalPaid || 0) <= 0 && (
                                           <span className="text-[10px] font-black px-1.5 py-0.2 bg-red-100 text-red-900 border border-red-300 rounded">
-                                            🚫 ₹0 जमा
+                                            {isEn ? '🚫 ₹0 Paid' : '🚫 ₹0 जमा'}
                                           </span>
                                         )}
                                         {activePromise && promiseState && promiseState !== 'cancelled' && promiseState !== 'fulfilled' && (
@@ -2685,13 +2880,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                                   : 'bg-indigo-50 text-indigo-800 border-indigo-200'
                                             }`}
                                           >
-                                            🤝 वादा: ₹{formatIndianCurrency(activePromise.promisedAmount)} · {formatPromiseDateDisplay(activePromise.promisedDate)}
-                                            {promiseState === 'due_today' ? ' (आज)' : promiseState === 'overdue' ? ' (अवधि बीती)' : ''}
+                                            🤝 {isEn ? 'Promise' : 'वादा'}: ₹{formatIndianCurrency(activePromise.promisedAmount)} · {formatPromiseDateDisplay(activePromise.promisedDate)}
+                                            {promiseState === 'due_today'
+                                              ? isEn ? ' (Today)' : ' (आज)'
+                                              : promiseState === 'overdue'
+                                              ? isEn ? ' (Overdue)' : ' (अवधि बीती)'
+                                              : ''}
                                           </span>
                                         )}
                                       </div>
                                       <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1">
-                                        <span>पिता: {student.Father_Name || 'N/A'}</span>
+                                        <span>{isEn ? 'Father' : 'पिता'}: {student.Father_Name || 'N/A'}</span>
                                         <span>•</span>
                                         <span>ID: {student.Student_ID}</span>
                                       </div>
@@ -2704,7 +2903,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                         ₹{formatIndianCurrency(pendingAmount)}
                                       </div>
                                       <div className="text-[10px] text-rose-500 font-semibold uppercase tracking-wider">
-                                        Pending Due
+                                        {isEn ? 'Pending Due' : 'बकाया राशि'}
                                       </div>
                                     </div>
 
@@ -2725,10 +2924,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           ? 'bg-indigo-700 text-white border-indigo-700'
                                           : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-200'
                                       }`}
-                                      title="मैनेजर द्वारा अभिभावक का फीस जमा वादा जोड़ें या बदलें"
+                                      title={isEn ? 'Add or update parent payment promise' : 'मैनेजर द्वारा अभिभावक का फीस जमा वादा जोड़ें या बदलें'}
                                     >
                                       <i className="fa-solid fa-handshake text-[11px]"></i>
-                                      <span>{activePromise ? 'वादा बदलें' : '+ वादा जोड़ें'}</span>
+                                      <span>
+                                        {activePromise
+                                          ? isEn ? 'Edit Promise' : 'वादा बदलें'
+                                          : isEn ? '+ Add Promise' : '+ वादा जोड़ें'}
+                                      </span>
                                     </button>
 
                                     <button
@@ -2769,24 +2972,28 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                                           : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                       }`}
-                                      title={phone ? `WhatsApp बकाया रिमाइंडर भेजें: ${phone}` : 'WhatsApp रिमाइंडर खोलें'}
+                                      title={
+                                        phone
+                                          ? isEn ? `Send WhatsApp fee reminder: ${phone}` : `WhatsApp बकाया रिमाइंडर भेजें: ${phone}`
+                                          : isEn ? 'Open WhatsApp reminder' : 'WhatsApp रिमाइंडर खोलें'
+                                      }
                                     >
                                       <i className="fa-brands fa-whatsapp text-sm"></i>
-                                      <span>{isSent ? 'भेजा गया ✓' : 'WhatsApp'}</span>
+                                      <span>{isSent ? (isEn ? 'Sent ✓' : 'भेजा गया ✓') : 'WhatsApp'}</span>
                                     </button>
 
                                     {phone ? (
                                       <a
                                         href={`tel:${phone}`}
                                         className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                        title={`फीस याद दिलाने हेतु कॉल करें: ${phone}`}
+                                        title={isEn ? `Call for fee reminder: ${phone}` : `फीस याद दिलाने हेतु कॉल करें: ${phone}`}
                                       >
                                         <i className="fa-solid fa-phone text-[10px]"></i>
-                                        <span>Call</span>
+                                        <span>{isEn ? 'Call' : 'कॉल'}</span>
                                       </a>
                                     ) : (
                                       <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-1 rounded-lg">
-                                        No Contact
+                                        {isEn ? 'No Contact' : 'संपर्क नहीं'}
                                       </span>
                                     )}
                                   </div>
@@ -2810,13 +3017,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           promisedDate: inlinePromiseDate,
                                           notes:
                                             inlinePromiseNotes.trim() ||
-                                            'मैनेजर द्वारा बकाया सूची (कार्यालय/कॉल) से दर्ज',
+                                            (isEn
+                                              ? 'Recorded by manager from pending list (office/call)'
+                                              : 'मैनेजर द्वारा बकाया सूची (कार्यालय/कॉल) से दर्ज'),
                                           createdBy: `Manager (${managerName})`,
                                         });
                                         onFeePromisesUpdated?.(res.promises);
                                         setInlinePromiseStudentId(null);
                                         setSyncNotice(
-                                          `🤝 ${student.Student_Name} का वादा (${formatPromiseDateDisplay(inlinePromiseDate)} · ₹${formatIndianCurrency(amt)}) सेव हो गया!`
+                                          isEn
+                                            ? `🤝 Promise for ${student.Student_Name} (${formatPromiseDateDisplay(inlinePromiseDate)} · ₹${formatIndianCurrency(amt)}) saved!`
+                                            : `🤝 ${student.Student_Name} का वादा (${formatPromiseDateDisplay(inlinePromiseDate)} · ₹${formatIndianCurrency(amt)}) सेव हो गया!`
                                         );
                                         setTimeout(() => setSyncNotice(null), 4000);
                                       } finally {
@@ -2827,7 +3038,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   >
                                     <div className="sm:col-span-3">
                                       <label className="block font-bold text-indigo-950 mb-1 text-[11px]">
-                                        वादा तारीख *
+                                        {isEn ? 'Promise Date *' : 'वादा तारीख *'}
                                       </label>
                                       <input
                                         type="date"
@@ -2839,7 +3050,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     </div>
                                     <div className="sm:col-span-3">
                                       <label className="block font-bold text-indigo-950 mb-1 text-[11px]">
-                                        वादा राशि (₹) *
+                                        {isEn ? 'Promise Amount (₹) *' : 'वादा राशि (₹) *'}
                                       </label>
                                       <input
                                         type="number"
@@ -2852,13 +3063,13 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     </div>
                                     <div className="sm:col-span-4">
                                       <label className="block font-bold text-indigo-950 mb-1 text-[11px]">
-                                        नोट (कॉल/बातचीत)
+                                        {isEn ? 'Notes (call/visit)' : 'नोट (कॉल/बातचीत)'}
                                       </label>
                                       <input
                                         type="text"
                                         value={inlinePromiseNotes}
                                         onChange={(e) => setInlinePromiseNotes(e.target.value)}
-                                        placeholder="जैसे: अभिभावक ने 5 ता. कहा"
+                                        placeholder={isEn ? 'e.g. Parent promised on the 5th' : 'जैसे: अभिभावक ने 5 ता. कहा'}
                                         className="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white outline-none"
                                       />
                                     </div>
@@ -2868,7 +3079,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                         disabled={savingInlinePromise}
                                         className="flex-1 px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-black cursor-pointer"
                                       >
-                                        {savingInlinePromise ? '...' : 'सेव ✓'}
+                                        {savingInlinePromise ? '...' : (isEn ? 'Save ✓' : 'सेव ✓')}
                                       </button>
                                       <button
                                         type="button"
@@ -2901,11 +3112,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                          आज का विद्यालय उपस्थिति अनुपात ({todayDmy})
+                          {isEn ? `Today's School Attendance Ratio (${todayDmy})` : `आज का विद्यालय उपस्थिति अनुपात (${todayDmy})`}
                         </div>
                         <div className="text-sm font-extrabold text-slate-900 mt-0.5 tabular-nums">
                           {todayAttendanceOverview.markedCount > 0
-                            ? `${todayAttendanceOverview.presentCount} उपस्थित · ${todayAttendanceOverview.absentCount} अनुपस्थित (${todayAttendanceOverview.markedCount}/${totalStudentsCount} चिह्नित)`
+                            ? isEn
+                              ? `${todayAttendanceOverview.presentCount} Present · ${todayAttendanceOverview.absentCount} Absent (${todayAttendanceOverview.markedCount}/${totalStudentsCount} marked)`
+                              : `${todayAttendanceOverview.presentCount} उपस्थित · ${todayAttendanceOverview.absentCount} अनुपस्थित (${todayAttendanceOverview.markedCount}/${totalStudentsCount} चिह्नित)`
+                            : isEn
+                            ? `Attendance for today (${todayDmy}) has not been marked yet`
                             : `आज (${todayDmy}) की हाजिरी अभी दर्ज नहीं हुई है`}
                         </div>
                       </div>
@@ -2919,7 +3134,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           className="px-3.5 py-2 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors self-start sm:self-auto shrink-0"
                         >
                           <i className="fa-solid fa-calendar-check text-amber-400"></i>
-                          <span>मासिक कैलेंडर खोलें</span>
+                          <span>{isEn ? 'Open Monthly Calendar' : 'मासिक कैलेंडर खोलें'}</span>
                         </button>
                       )}
                     </div>
@@ -2927,30 +3142,36 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     {/* KPI Metrics Strip */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
                       <div className="bg-white border border-emerald-200 rounded-xl p-3">
-                        <div className="text-[11px] font-semibold text-emerald-700">Present % (उपस्थित)</div>
+                        <div className="text-[11px] font-semibold text-emerald-700">
+                          {isEn ? 'Present %' : 'उपस्थित %'}
+                        </div>
                         <div className="text-2xl font-black text-emerald-700 mt-0.5">
                           {todayAttendanceOverview.presentPercent}%
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {todayAttendanceOverview.presentCount} Students
+                          {isEn ? `${todayAttendanceOverview.presentCount} Students` : `${todayAttendanceOverview.presentCount} छात्र`}
                         </div>
                       </div>
                       <div className="bg-white border border-rose-200 rounded-xl p-3">
-                        <div className="text-[11px] font-semibold text-rose-700">Absent % (अनुपस्थित)</div>
+                        <div className="text-[11px] font-semibold text-rose-700">
+                          {isEn ? 'Absent %' : 'अनुपस्थित %'}
+                        </div>
                         <div className="text-2xl font-black text-rose-600 mt-0.5">
                           {todayAttendanceOverview.absentPercent}%
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {todayAttendanceOverview.absentCount} Students
+                          {isEn ? `${todayAttendanceOverview.absentCount} Students` : `${todayAttendanceOverview.absentCount} छात्र`}
                         </div>
                       </div>
                       <div className="bg-white border border-slate-200 rounded-xl p-3">
-                        <div className="text-[11px] font-semibold text-slate-600">Marked Today (चिह्नित)</div>
+                        <div className="text-[11px] font-semibold text-slate-600">
+                          {isEn ? 'Marked Today' : 'आज चिह्नित'}
+                        </div>
                         <div className="text-2xl font-black text-slate-900 mt-0.5">
                           {todayAttendanceOverview.markedCount}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {todayAttendanceOverview.coveragePercent}% Coverage
+                          {isEn ? `${todayAttendanceOverview.coveragePercent}% Coverage` : `${todayAttendanceOverview.coveragePercent}% कवरेज`}
                         </div>
                       </div>
                       <button
@@ -2961,17 +3182,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             ? 'bg-amber-50 border-amber-300 hover:bg-amber-100 ring-1 ring-amber-300/60'
                             : 'bg-white border-slate-200 hover:bg-slate-50'
                         }`}
-                        title="शेष छात्रों का एग्जाम रूम देखने और Absent करने के लिए टैप करें"
+                        title={isEn ? 'Tap to view exam rooms for remaining students and mark Absent' : 'शेष छात्रों का एग्जाम रूम देखने और अनुपस्थित करने के लिए टैप करें'}
                       >
                         <div className="text-[11px] font-black text-amber-800 flex items-center justify-between gap-1">
-                          <span>Pending (शेष छात्र)</span>
+                          <span>{isEn ? 'Pending' : 'शेष छात्र'}</span>
                           <i className="fa-solid fa-door-open text-amber-600"></i>
                         </div>
                         <div className="text-2xl font-black text-amber-700 mt-0.5">
                           {todayAttendanceOverview.unmarkedCount}
                         </div>
                         <div className="text-[11px] text-amber-900 font-bold">
-                          रूम देखें / Absent करें →
+                          {isEn ? 'View Rooms / Mark Absent →' : 'रूम देखें / अनुपस्थित करें →'}
                         </div>
                       </button>
                     </div>
@@ -2980,10 +3201,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div>
                       <div className="flex items-center justify-between text-[11px] font-bold mb-1 tabular-nums">
                         <span className="text-emerald-700">
-                          Present: {todayAttendanceOverview.presentPercent}%
+                          {isEn ? 'Present' : 'उपस्थित'}: {todayAttendanceOverview.presentPercent}%
                         </span>
                         <span className="text-rose-600">
-                          Absent: {todayAttendanceOverview.absentPercent}%
+                          {isEn ? 'Absent' : 'अनुपस्थित'}: {todayAttendanceOverview.absentPercent}%
                         </span>
                       </div>
                       <div className="h-3 w-full bg-slate-200 rounded-full overflow-hidden flex">
@@ -3016,7 +3237,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         }`}
                       >
                         <i className="fa-solid fa-door-open"></i>
-                        <span>शेष छात्र — रूम-वार जाँच व Bulk Absent</span>
+                        <span>{isEn ? 'Pending — Room Check & Bulk Absent' : 'शेष छात्र — रूम-वार जाँच व सामूहिक अनुपस्थित'}</span>
                         <span
                           className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
                             attendanceOverviewTab === 'pending'
@@ -3037,7 +3258,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         }`}
                       >
                         <i className="fa-solid fa-chalkboard-user"></i>
-                        <span>कक्षावार विश्लेषण ({filteredClassAttendance.length})</span>
+                        <span>
+                          {isEn
+                            ? `Class-wise Breakdown (${filteredClassAttendance.length})`
+                            : `कक्षावार विश्लेषण (${filteredClassAttendance.length})`}
+                        </span>
                       </button>
                     </div>
                     {studentExamRoomLookup.sourceLabel && (
@@ -3059,7 +3284,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                               className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
                             >
                               <i className="fa-brands fa-whatsapp"></i>
-                              <span>अनुपस्थित छात्रों को WhatsApp भेजें →</span>
+                              <span>{isEn ? 'Send WhatsApp to Absentees →' : 'अनुपस्थित छात्रों को WhatsApp भेजें →'}</span>
                             </button>
                           )}
                         </div>
@@ -3071,10 +3296,12 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             <i className="fa-solid fa-circle-check"></i>
                           </div>
                           <div className="text-sm font-black text-emerald-950">
-                            सभी {totalStudentsCount} छात्रों की आज की हाजिरी पूरी हो चुकी है!
+                            {isEn
+                              ? `Today's attendance is complete for all ${totalStudentsCount} students!`
+                              : `सभी ${totalStudentsCount} छात्रों की आज की हाजिरी पूरी हो चुकी है!`}
                           </div>
                           <p className="text-xs text-emerald-800">
-                            कोई भी छात्र Pending (अचिह्नित) नहीं बचा है।
+                            {isEn ? 'No unmarked students remain.' : 'कोई भी छात्र अचिह्नित नहीं बचा है।'}
                           </p>
                         </div>
                       ) : (
@@ -3084,12 +3311,16 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-black text-[#0c2340] flex items-center gap-1.5">
                                 <i className="fa-solid fa-building-columns text-amber-600"></i>
-                                <span>एग्जाम रूम चुनकर वेरीफाई करें (किस रूम में कौन-से शेष बच्चे हैं):</span>
+                                <span>
+                                  {isEn
+                                    ? 'Select an exam room to verify remaining students:'
+                                    : 'एग्जाम रूम चुनकर जाँचें (किस रूम में कौन-से शेष बच्चे हैं):'}
+                                </span>
                               </span>
                               {loadingSeatingLookup && (
                                 <span className="text-[11px] font-bold text-slate-500">
                                   <i className="fa-solid fa-circle-notch fa-spin mr-1"></i>
-                                  रूम लोड हो रहे हैं...
+                                  {isEn ? 'Loading rooms...' : 'रूम लोड हो रहे हैं...'}
                                 </span>
                               )}
                             </div>
@@ -3107,7 +3338,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
                                 }`}
                               >
-                                सभी रूम ({allPendingStudentsWithRooms.length})
+                                {isEn ? `All Rooms (${allPendingStudentsWithRooms.length})` : `सभी रूम (${allPendingStudentsWithRooms.length})`}
                               </button>
                               {pendingRoomSummaryList.map((rm) => {
                                 const isAct = pendingRoomFilter === rm.roomKey;
@@ -3160,7 +3391,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     }}
                                     className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-black cursor-pointer"
                                   >
-                                    ✓ इस लिस्ट के सभी ({filteredPendingStudents.length}) चुनें
+                                    {isEn
+                                      ? `✓ Select All in List (${filteredPendingStudents.length})`
+                                      : `✓ इस लिस्ट के सभी (${filteredPendingStudents.length}) चुनें`}
                                   </button>
                                   {selectedPendingCount > 0 && (
                                     <button
@@ -3168,7 +3401,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       onClick={() => setSelectedPendingIds({})}
                                       className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer"
                                     >
-                                      चयन साफ़ ({selectedPendingCount})
+                                      {isEn ? `Clear Selection (${selectedPendingCount})` : `चयन साफ़ (${selectedPendingCount})`}
                                     </button>
                                   )}
                                 </div>
@@ -3184,7 +3417,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                                     >
                                       <i className="fa-solid fa-user-xmark"></i>
-                                      <span>चुने गए ({selectedPendingCount}) को Absent करें</span>
+                                      <span>
+                                        {isEn
+                                          ? `Mark Selected Absent (${selectedPendingCount})`
+                                          : `चुने गए (${selectedPendingCount}) को अनुपस्थित करें`}
+                                      </span>
                                     </button>
                                   )}
 
@@ -3202,8 +3439,12 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     <i className="fa-solid fa-bolt"></i>
                                     <span>
                                       {pendingRoomFilter === 'ALL'
-                                        ? `एक साथ सभी (${filteredPendingStudents.length}) को Absent करें`
-                                        : `${pendingRoomFilter} के सभी (${filteredPendingStudents.length}) को Absent करें`}
+                                        ? isEn
+                                          ? `Mark All Absent (${filteredPendingStudents.length})`
+                                          : `एक साथ सभी (${filteredPendingStudents.length}) को अनुपस्थित करें`
+                                        : isEn
+                                        ? `Mark All in ${pendingRoomFilter} Absent (${filteredPendingStudents.length})`
+                                        : `${pendingRoomFilter} के सभी (${filteredPendingStudents.length}) को अनुपस्थित करें`}
                                     </span>
                                   </button>
                                 </div>
@@ -3214,8 +3455,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             {confirmPendingAction && (
                               <div className="rounded-xl bg-rose-50 border-2 border-rose-300 p-3 flex flex-wrap items-center justify-between gap-2">
                                 <div className="text-xs font-black text-rose-950">
-                                  ⚠️ क्या आपने रूम/निरीक्षक से पुष्टि कर ली है कि ये{' '}
-                                  <span className="underline">{confirmPendingAction.count} छात्र</span> आज ({todayDmy}) नहीं आए हैं?
+                                  {isEn ? (
+                                    <>
+                                      ⚠️ Have you confirmed with the room invigilator that these{' '}
+                                      <span className="underline">{confirmPendingAction.count} student(s)</span> are absent today ({todayDmy})?
+                                    </>
+                                  ) : (
+                                    <>
+                                      ⚠️ क्या आपने रूम/निरीक्षक से पुष्टि कर ली है कि ये{' '}
+                                      <span className="underline">{confirmPendingAction.count} छात्र</span> आज ({todayDmy}) नहीं आए हैं?
+                                    </>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-2">
                                   <button
@@ -3233,7 +3483,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
                                   >
                                     <i className={`fa-solid ${savingPendingBatch ? 'fa-circle-notch fa-spin' : 'fa-check'}`}></i>
-                                    <span>हाँ, सभी ({confirmPendingAction.count}) को Absent सेव करें</span>
+                                    <span>
+                                      {isEn
+                                        ? `Yes, Save All (${confirmPendingAction.count}) as Absent`
+                                        : `हाँ, सभी (${confirmPendingAction.count}) को अनुपस्थित सेव करें`}
+                                    </span>
                                   </button>
                                   <button
                                     type="button"
@@ -3241,7 +3495,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     onClick={() => setConfirmPendingAction(null)}
                                     className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
                                   >
-                                    रद्द करें
+                                    {isEn ? 'Cancel' : 'रद्द करें'}
                                   </button>
                                 </div>
                               </div>
@@ -3287,10 +3541,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           {student.Student_Name}
                                         </h4>
                                         <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-black">
-                                          Class {className}
+                                          {isEn ? 'Class' : 'कक्षा'} {className}
                                         </span>
                                         <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                                          Roll: {student.Roll_Number || '—'} · ID: {student.Student_ID}
+                                          {isEn ? 'Roll' : 'रोल'}: {student.Roll_Number || '—'} · ID: {student.Student_ID}
                                         </span>
                                       </div>
 
@@ -3299,29 +3553,29 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           <span className="px-2.5 py-0.5 rounded-lg bg-[#0c2340] text-amber-300 text-[11px] font-black inline-flex items-center gap-1.5 tabular-nums">
                                             <i className="fa-solid fa-door-open"></i>
                                             <span>
-                                              {roomInfo.roomNumber} · Bench #{roomInfo.benchNumber}
+                                              {roomInfo.roomNumber} · {isEn ? 'Bench' : 'बेंच'} #{roomInfo.benchNumber}
                                               {roomInfo.seatPosition ? ` (${roomInfo.seatPosition})` : ''}
                                             </span>
                                             {roomInfo.invigilator && (
                                               <span className="text-blue-200 font-bold">
-                                                · निरीक्षक: {roomInfo.invigilator}
+                                                · {isEn ? 'Invigilator' : 'निरीक्षक'}: {roomInfo.invigilator}
                                               </span>
                                             )}
                                           </span>
                                         ) : (
                                           <span className="px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-bold">
-                                            अभी सिटिंग प्लान रूम आवंटित नहीं
+                                            {isEn ? 'No seating plan room assigned yet' : 'अभी सिटिंग प्लान रूम आवंटित नहीं'}
                                           </span>
                                         )}
 
                                         {roomInfo?.roomCheckInStatus === 'Sent to Room' && (
                                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black">
-                                            ✓ टीचर ने रूम में भेजा मार्क किया है
+                                            {isEn ? '✓ Marked Sent to Room by teacher' : '✓ टीचर ने रूम में भेजा मार्क किया है'}
                                           </span>
                                         )}
                                         {roomInfo?.roomCheckInStatus === 'Absent' && (
                                           <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black">
-                                            ✕ टीचर ने रूम से अनुपस्थित मार्क किया है
+                                            {isEn ? '✕ Marked Absent from room by teacher' : '✕ टीचर ने रूम से अनुपस्थित मार्क किया है'}
                                           </span>
                                         )}
                                       </div>
@@ -3333,10 +3587,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       <a
                                         href={`tel:${phone}`}
                                         className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1"
-                                        title={`कॉल करें: ${phone}`}
+                                        title={isEn ? `Call: ${phone}` : `कॉल करें: ${phone}`}
                                       >
                                         <i className="fa-solid fa-phone text-[10px]"></i>
-                                        <span className="hidden md:inline">Call</span>
+                                        <span className="hidden md:inline">{isEn ? 'Call' : 'कॉल'}</span>
                                       </a>
                                     )}
                                     {onSaveBatchAttendance && (
@@ -3346,18 +3600,18 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                           disabled={savingPendingBatch}
                                           onClick={() => handleMarkPendingStudents([{ student, className, roomInfo }], true)}
                                           className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-300 text-xs font-black cursor-pointer transition-colors"
-                                          title="यदि बच्चा रूम में मौजूद है तो Present मार्क करें"
+                                          title={isEn ? 'Mark Present if the student is in the room' : 'यदि बच्चा रूम में मौजूद है तो उपस्थित मार्क करें'}
                                         >
-                                          ✓ Present
+                                          {isEn ? '✓ Present' : '✓ उपस्थित'}
                                         </button>
                                         <button
                                           type="button"
                                           disabled={savingPendingBatch}
                                           onClick={() => handleMarkPendingStudents([{ student, className, roomInfo }], false)}
                                           className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer transition-colors shadow-2xs"
-                                          title="अनुपस्थित (Absent) मार्क करें"
+                                          title={isEn ? 'Mark Absent' : 'अनुपस्थित मार्क करें'}
                                         >
-                                          ✕ Absent
+                                          {isEn ? '✕ Absent' : '✕ अनुपस्थित'}
                                         </button>
                                       </>
                                     )}
@@ -3375,14 +3629,16 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   {filteredClassAttendance.length === 0 ? (
                     <div className="text-center py-10 text-slate-400">
                       <i className="fa-solid fa-chalkboard text-4xl mb-3"></i>
-                      <p className="font-semibold text-sm">कोई कक्षा रिकॉर्ड नहीं मिला</p>
-                      <p className="text-xs mt-1">खोज शब्द या कक्षा फ़िल्टर बदलकर देखें।</p>
+                      <p className="font-semibold text-sm">{isEn ? 'No class records found' : 'कोई कक्षा रिकॉर्ड नहीं मिला'}</p>
+                      <p className="text-xs mt-1">{isEn ? 'Try changing the search term or class filter.' : 'खोज शब्द या कक्षा फ़िल्टर बदलकर देखें।'}</p>
                     </div>
                   ) : (
                     <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white">
                       <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs font-bold text-slate-700">
-                        <span>कक्षावार उपस्थिति विश्लेषण (Class-wise Present vs Absent %)</span>
-                        <span className="tabular-nums">{filteredClassAttendance.length} Classes</span>
+                        <span>{isEn ? 'Class-wise Present vs Absent %' : 'कक्षावार उपस्थिति बनाम अनुपस्थिति %'}</span>
+                        <span className="tabular-nums">
+                          {isEn ? `${filteredClassAttendance.length} Classes` : `${filteredClassAttendance.length} कक्षाएँ`}
+                        </span>
                       </div>
                       <div className="divide-y divide-slate-100">
                         {filteredClassAttendance.map((cls) => (
@@ -3393,11 +3649,12 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className="font-extrabold text-sm text-slate-900">
-                                  Class {cls.className}
+                                  {isEn ? 'Class' : 'कक्षा'} {cls.className}
                                 </h4>
                                 <span className="text-xs text-slate-500 tabular-nums">
-                                  · {cls.enrolledCount} Enrolled · {cls.markedCount} Marked
-                                  {cls.unmarkedCount > 0 ? ` · ${cls.unmarkedCount} Pending` : ''}
+                                  {isEn
+                                    ? `· ${cls.enrolledCount} Enrolled · ${cls.markedCount} Marked${cls.unmarkedCount > 0 ? ` · ${cls.unmarkedCount} Pending` : ''}`
+                                    : `· ${cls.enrolledCount} नामांकित · ${cls.markedCount} चिह्नित${cls.unmarkedCount > 0 ? ` · ${cls.unmarkedCount} शेष` : ''}`}
                                 </span>
                               </div>
                               <div className="mt-2 h-2 w-full max-w-md bg-slate-100 rounded-full overflow-hidden flex">
@@ -3422,7 +3679,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   {cls.presentPct}%
                                 </div>
                                 <div className="text-[11px] text-slate-500">
-                                  Present ({cls.presentCount})
+                                  {isEn ? 'Present' : 'उपस्थित'} ({cls.presentCount})
                                 </div>
                               </div>
                               <div className="h-7 w-px bg-slate-200" />
@@ -3431,7 +3688,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   {cls.absentPct}%
                                 </div>
                                 <div className="text-[11px] text-slate-500">
-                                  Absent ({cls.absentCount})
+                                  {isEn ? 'Absent' : 'अनुपस्थित'} ({cls.absentCount})
                                 </div>
                               </div>
                             </div>
@@ -3463,7 +3720,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         }`}
                       >
                         <i className="fa-solid fa-paper-plane"></i>
-                        <span>अनुपस्थित छात्र व भेजें ({filteredAbsentees.length})</span>
+                        <span>{isEn ? `Absentees & Send (${filteredAbsentees.length})` : `अनुपस्थित छात्र व भेजें (${filteredAbsentees.length})`}</span>
                       </button>
                       <button
                         type="button"
@@ -3484,7 +3741,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         }`}
                       >
                         <i className="fa-solid fa-clock-rotate-left"></i>
-                        <span>भेजे गए WhatsApp लॉग्स (History)</span>
+                        <span>{isEn ? 'Sent WhatsApp Logs' : 'भेजे गए WhatsApp लॉग्स'}</span>
                         <span
                           className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
                             absentSubTab === 'logs'
@@ -3497,7 +3754,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       </button>
                     </div>
                     <span className="text-[10px] font-bold text-slate-600 px-2">
-                      Google Sheet: <span className="text-[#0c2340]">WhatsApp_Alert_Logs</span> से सिंक
+                      {isEn ? (
+                        <>Synced with Google Sheet: <span className="text-[#0c2340]">WhatsApp_Alert_Logs</span></>
+                      ) : (
+                        <>Google Sheet: <span className="text-[#0c2340]">WhatsApp_Alert_Logs</span> से सिंक</>
+                      )}
                     </span>
                   </div>
 
@@ -3507,10 +3768,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         <div className="flex flex-wrap items-center gap-1.5">
                           {(
                             [
-                              { id: 'ALL', label: `सभी (${whatsappLogs.length})` },
-                              { id: 'Absent Alert', label: 'अनुपस्थिति अलर्ट' },
-                              { id: 'Fee Due Reminder', label: 'फ़ीस रिमाइंडर' },
-                              { id: 'Staff Salary Slip', label: 'सैलरी स्लिप' },
+                              { id: 'ALL', label: isEn ? `All (${whatsappLogs.length})` : `सभी (${whatsappLogs.length})` },
+                              { id: 'Absent Alert', label: isEn ? 'Absent Alerts' : 'अनुपस्थिति अलर्ट' },
+                              { id: 'Fee Due Reminder', label: isEn ? 'Fee Reminders' : 'फ़ीस रिमाइंडर' },
+                              { id: 'Staff Salary Slip', label: isEn ? 'Salary Slips' : 'सैलरी स्लिप' },
                             ] as const
                           ).map((t) => (
                             <button
@@ -3534,7 +3795,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             value={waLogDateFilter}
                             onChange={(e) => setWaLogDateFilter(e.target.value)}
                             className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-white text-[11px] font-bold text-slate-800"
-                            title="तारीख के अनुसार फ़िल्टर करें"
+                            title={isEn ? 'Filter by date' : 'तारीख के अनुसार फ़िल्टर करें'}
                           />
                           {waLogDateFilter && (
                             <button
@@ -3542,7 +3803,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                               onClick={() => setWaLogDateFilter('')}
                               className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
                             >
-                              साफ़
+                              {isEn ? 'Clear' : 'साफ़'}
                             </button>
                           )}
                           <button
@@ -3560,7 +3821,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-black cursor-pointer inline-flex items-center gap-1"
                           >
                             <i className={`fa-solid fa-rotate ${loadingWaLogs ? 'fa-spin' : ''}`}></i>
-                            <span>ताज़ा करें</span>
+                            <span>{isEn ? 'Refresh' : 'ताज़ा करें'}</span>
                           </button>
                         </div>
                       </div>
@@ -3568,8 +3829,8 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       {filteredWhatsappLogs.length === 0 ? (
                         <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 text-slate-500 text-xs font-bold">
                           {loadingWaLogs
-                            ? 'WhatsApp लॉग्स लोड हो रहे हैं...'
-                            : 'इस फ़िल्टर में कोई भेजा गया WhatsApp लॉग नहीं मिला।'}
+                            ? isEn ? 'Loading WhatsApp logs...' : 'WhatsApp लॉग्स लोड हो रहे हैं...'
+                            : isEn ? 'No sent WhatsApp logs found for this filter.' : 'इस फ़िल्टर में कोई भेजा गया WhatsApp लॉग नहीं मिला।'}
                         </div>
                       ) : (
                         <div className="space-y-2">
@@ -3584,7 +3845,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     ✓ {log.alertType || 'WhatsApp Alert'}
                                   </span>
                                   <span className="text-xs font-black text-slate-900">
-                                    {log.recipientName || 'Recipient'}
+                                    {log.recipientName || (isEn ? 'Recipient' : 'प्राप्तकर्ता')}
                                   </span>
                                   {log.classOrRole && (
                                     <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-bold">
@@ -3622,34 +3883,40 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                   >
                     <div className="space-y-0.5">
                       <div>
-                        <strong>अनुपस्थित छात्र (Absentees):</strong>{' '}
-                        {attendanceDateTab === 'today' ? `आज की हाजिरी (${todayDmy})` : `सत्र दिनांक (${latestRecordedDate})`}
+                        <strong>{isEn ? 'Absentees:' : 'अनुपस्थित छात्र:'}</strong>{' '}
+                        {attendanceDateTab === 'today'
+                          ? isEn ? `Today's attendance (${todayDmy})` : `आज की हाजिरी (${todayDmy})`
+                          : isEn ? `Session date (${latestRecordedDate})` : `सत्र दिनांक (${latestRecordedDate})`}
                       </div>
                       {batchQueueItems.length > 0 && batchUnsentCount === 0 && (
                         <div className="text-[11px] font-black text-emerald-800">
-                          ✅ सभी {batchQueueItems.length} छात्रों को WhatsApp संदेश जा चुका है — अब दोबारा भेजने की ज़रूरत नहीं!
+                          {isEn
+                            ? `✅ WhatsApp alerts sent to all ${batchQueueItems.length} students — no need to resend!`
+                            : `✅ सभी ${batchQueueItems.length} छात्रों को WhatsApp संदेश जा चुका है — अब दोबारा भेजने की ज़रूरत नहीं!`}
                         </div>
                       )}
                       {batchCriticalStreakCount > 0 && (
                         <div className="text-[11px] font-black text-rose-900">
-                          🚨 {batchCriticalStreakCount} छात्र 4+ दिन से लगातार अनुपस्थित हैं — सबसे ऊपर दिखाए गए हैं (विशेष नोटिस तैयार है)।
+                          {isEn
+                            ? `🚨 ${batchCriticalStreakCount} student(s) absent for 4+ consecutive days — shown first with a priority notice.`
+                            : `🚨 ${batchCriticalStreakCount} छात्र 4+ दिन से लगातार अनुपस्थित हैं — सबसे ऊपर दिखाए गए हैं (विशेष नोटिस तैयार है)।`}
                         </div>
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
                       <span className="px-2 py-0.5 rounded-lg bg-white/80 border border-current/20">
-                        कुल: {batchQueueItems.length}
+                        {isEn ? 'Total' : 'कुल'}: {batchQueueItems.length}
                       </span>
                       {batchStreakCount > 0 && (
                         <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300">
-                          🚨 लगातार 2+ दिन: {batchStreakCount}
+                          {isEn ? `🚨 2+ Days Streak: ${batchStreakCount}` : `🚨 लगातार 2+ दिन: ${batchStreakCount}`}
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300">
-                        ✅ भेजे गए: {batchSentCount}
+                        {isEn ? `✅ Sent: ${batchSentCount}` : `✅ भेजे गए: ${batchSentCount}`}
                       </span>
                       <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300">
-                        ⏳ बाकी: {batchUnsentCount}
+                        {isEn ? `⏳ Pending: ${batchUnsentCount}` : `⏳ बाकी: ${batchUnsentCount}`}
                       </span>
                     </div>
                   </div>
@@ -3658,7 +3925,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="mb-3 flex items-center justify-between gap-2 p-2.5 bg-blue-50/70 border border-blue-200/80 rounded-xl">
                       <span className="text-xs text-blue-900 font-bold flex items-center gap-1.5">
                         <i className="fa-solid fa-calendar-days text-blue-700"></i>
-                        <span>पूरे स्कूल का उपस्थिति व अनुपस्थिति कैलेंडर:</span>
+                        <span>{isEn ? 'Full school attendance calendar:' : 'पूरे स्कूल का उपस्थिति व अनुपस्थिति कैलेंडर:'}</span>
                       </span>
                       <button
                         type="button"
@@ -3669,7 +3936,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         className="px-3 py-1.5 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
                       >
                         <i className="fa-solid fa-calendar-check text-amber-400"></i>
-                        <span>📅 मासिक हाजिरी कैलेंडर खोलें</span>
+                        <span>{isEn ? '📅 Open Monthly Attendance Calendar' : '📅 मासिक हाजिरी कैलेंडर खोलें'}</span>
                       </button>
                     </div>
                   )}
@@ -3679,7 +3946,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-black text-[#0c2340] flex items-center gap-1.5">
                         <i className="fa-solid fa-comment-dots text-amber-600"></i>
-                        <span>WhatsApp संदेश का प्रकार चुनें:</span>
+                        <span>{isEn ? 'Choose WhatsApp message type:' : 'WhatsApp संदेश का प्रकार चुनें:'}</span>
                       </span>
                       <div className="inline-flex items-center gap-1.5 bg-white p-1 rounded-xl border border-amber-200">
                         <button
@@ -3697,7 +3964,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           }`}
                         >
                           <i className="fa-solid fa-file-signature"></i>
-                          <span>📝 परीक्षा दिवस (Exam Alert)</span>
+                          <span>{isEn ? '📝 Exam Day Alert' : '📝 परीक्षा दिवस अलर्ट'}</span>
                         </button>
                         <button
                           type="button"
@@ -3714,7 +3981,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           }`}
                         >
                           <i className="fa-solid fa-book-open"></i>
-                          <span>🏫 सामान्य दिन (Homework)</span>
+                          <span>{isEn ? '🏫 Regular Day (Homework)' : '🏫 सामान्य दिन (होमवर्क)'}</span>
                         </button>
                       </div>
                     </div>
@@ -3723,20 +3990,22 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       <div className="space-y-1.5 pt-1 border-t border-amber-200/70">
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                           <label className="text-[11px] font-black text-slate-800 shrink-0">
-                            परीक्षा का नाम (वैकल्पिक):
+                            {isEn ? 'Exam Name (optional):' : 'परीक्षा का नाम (वैकल्पिक):'}
                           </label>
                           <input
                             type="text"
                             value={absentExamLabel}
                             onChange={(e) => setAbsentExamLabel(e.target.value)}
-                            placeholder="जैसे: Half-Yearly (2026-27)"
+                            placeholder={isEn ? 'e.g. Half-Yearly (2026-27)' : 'जैसे: अर्धवार्षिक (2026-27)'}
                             className="flex-1 px-3 py-1.5 rounded-xl border border-amber-300 bg-white text-xs font-semibold text-slate-900"
                           />
                         </div>
                         <div className="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
                           <i className="fa-solid fa-calendar-check text-emerald-700"></i>
                           <span>
-                            हर बच्चे की कक्षा के अनुसार Datesheet से आज का छूटा पेपर व अगला पेपर अपने-आप संदेश में जुड़ जाएगा।
+                            {isEn
+                              ? "Today's missed paper and the next exam paper from each student's class datesheet are automatically included."
+                              : 'हर बच्चे की कक्षा के अनुसार Datesheet से आज का छूटा पेपर व अगला पेपर अपने-आप संदेश में जुड़ जाएगा।'}
                           </span>
                         </div>
                       </div>
@@ -3753,10 +4022,12 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           </div>
                           <div>
                             <div className="text-xs font-black text-emerald-950">
-                              फ़ास्ट बैच WhatsApp सेंडर (एक के बाद एक तेज़ सूचना)
+                              {isEn ? 'Fast Batch WhatsApp Sender' : 'फ़ास्ट बैच WhatsApp सेंडर (एक के बाद एक तेज़ सूचना)'}
                             </div>
                             <div className="text-[11px] font-semibold text-emerald-800 tabular-nums">
-                              भेजे गए: {batchSentCount} / {batchQueueItems.length} · बाकी: {batchUnsentCount}
+                              {isEn
+                                ? `Sent: ${batchSentCount} / ${batchQueueItems.length} · Pending: ${batchUnsentCount}`
+                                : `भेजे गए: ${batchSentCount} / ${batchQueueItems.length} · बाकी: ${batchUnsentCount}`}
                             </div>
                           </div>
                         </div>
@@ -3780,7 +4051,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             <i className="fa-solid fa-bolt"></i>
                             <span>
                               {batchSenderOpen
-                                ? 'बैच सेंडर बंद करें'
+                                ? isEn ? 'Close Batch Sender' : 'बैच सेंडर बंद करें'
+                                : isEn
+                                ? `Send Sequentially (${batchUnsentCount > 0 ? `${batchUnsentCount} left` : 'All done ✓'})`
                                 : `क्रम से भेजें (${batchUnsentCount > 0 ? `${batchUnsentCount} बाकी` : 'सभी पूर्ण ✓'})`}
                             </span>
                           </button>
@@ -3795,10 +4068,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                               } catch {}
                             }}
                             className="px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                            title="सभी अनुपस्थित छात्रों की लिस्ट कॉपी करें"
+                            title={isEn ? 'Copy list of all absent students' : 'सभी अनुपस्थित छात्रों की लिस्ट कॉपी करें'}
                           >
                             <i className={`fa-solid ${batchCopiedNotice ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
-                            <span>{batchCopiedNotice ? 'कॉपी हो गया ✓' : 'लिस्ट कॉपी'}</span>
+                            <span>{batchCopiedNotice ? (isEn ? 'Copied ✓' : 'कॉपी हो गया ✓') : (isEn ? 'Copy List' : 'लिस्ट कॉपी')}</span>
                           </button>
 
                           <a
@@ -3806,10 +4079,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5"
-                            title="एक क्लिक में WhatsApp ग्रुप या टीचर को पूरी लिस्ट शेयर करें"
+                            title={isEn ? 'Share the full list to a WhatsApp group or teacher' : 'एक क्लिक में WhatsApp ग्रुप या टीचर को पूरी लिस्ट शेयर करें'}
                           >
                             <i className="fa-solid fa-share-nodes"></i>
-                            <span>ग्रुप में भेजें</span>
+                            <span>{isEn ? 'Share to Group' : 'ग्रुप में भेजें'}</span>
                           </a>
                         </div>
                       </div>
@@ -3820,10 +4093,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           <div className="space-y-1">
                             <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 tabular-nums">
                               <span>
-                                प्रगति: {batchSentCount}/{batchQueueItems.length} पूर्ण
+                                {isEn
+                                  ? `Progress: ${batchSentCount}/${batchQueueItems.length} done`
+                                  : `प्रगति: ${batchSentCount}/${batchQueueItems.length} पूर्ण`}
                               </span>
                               <span>
-                                छात्र #{safeBatchIndex + 1} / {batchQueueItems.length}
+                                {isEn
+                                  ? `Student #${safeBatchIndex + 1} / ${batchQueueItems.length}`
+                                  : `छात्र #${safeBatchIndex + 1} / ${batchQueueItems.length}`}
                               </span>
                             </div>
                             <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -3842,7 +4119,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
 
                           {batchUnsentCount === 0 && (
                             <div className="px-3 py-2 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-black text-center">
-                              ✅ सभी {batchQueueItems.length} अनुपस्थित छात्रों को WhatsApp सूचना भेजी जा चुकी है!
+                              {isEn
+                                ? `✅ WhatsApp alerts sent to all ${batchQueueItems.length} absent students!`
+                                : `✅ सभी ${batchQueueItems.length} अनुपस्थित छात्रों को WhatsApp सूचना भेजी जा चुकी है!`}
                             </div>
                           )}
 
@@ -3891,25 +4170,31 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       {currentBatchItem.studentName}
                                     </h4>
                                     <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-bold">
-                                      Class {currentBatchItem.className}
+                                      {isEn ? 'Class' : 'कक्षा'} {currentBatchItem.className}
                                     </span>
                                     {currentBatchItem.streakStats.consecutiveDays >= 4 ? (
                                       <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
-                                        🚨 लगातार {currentBatchItem.streakStats.consecutiveDays} दिन (विशेष नोटिस)
+                                        {isEn
+                                          ? `🚨 ${currentBatchItem.streakStats.consecutiveDays} Days Streak (Special Notice)`
+                                          : `🚨 लगातार ${currentBatchItem.streakStats.consecutiveDays} दिन (विशेष नोटिस)`}
                                       </span>
                                     ) : currentBatchItem.streakStats.consecutiveDays >= 2 ? (
                                       <span className="px-2 py-0.5 rounded-full bg-amber-200 border border-amber-400 text-amber-950 text-[10px] font-black">
-                                        ⚠️ लगातार {currentBatchItem.streakStats.consecutiveDays} दिन से अनुपस्थित
+                                        {isEn
+                                          ? `⚠️ Absent ${currentBatchItem.streakStats.consecutiveDays} Days in a Row`
+                                          : `⚠️ लगातार ${currentBatchItem.streakStats.consecutiveDays} दिन से अनुपस्थित`}
                                       </span>
                                     ) : null}
                                     {currentBatchItem.isSent && (
                                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black">
-                                        ✅ भेजा जा चुका है{currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''}
+                                        {isEn ? '✅ Sent' : '✅ भेजा जा चुका है'}
+                                        {currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''}
                                       </span>
                                     )}
                                   </div>
                                   <div className="text-[11px] font-semibold text-slate-600 mt-0.5">
-                                    Roll: {currentBatchItem.student?.Roll_Number || 'N/A'} · पिता:{' '}
+                                    {isEn ? 'Roll' : 'रोल'}: {currentBatchItem.student?.Roll_Number || 'N/A'} ·{' '}
+                                    {isEn ? 'Father' : 'पिता'}:{' '}
                                     {currentBatchItem.student?.Father_Name || 'N/A'} ·{' '}
                                     {currentBatchItem.hasValidPhone ? (
                                       <span className="font-black text-emerald-800 tabular-nums">
@@ -3917,7 +4202,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       </span>
                                     ) : (
                                       <span className="font-black text-rose-700">
-                                        ⚠️ मोबाइल नंबर दर्ज नहीं है
+                                        {isEn ? '⚠️ Mobile number not saved' : '⚠️ मोबाइल नंबर दर्ज नहीं है'}
                                       </span>
                                     )}
                                   </div>
@@ -3935,7 +4220,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   }
                                   className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
                                 >
-                                  ← पिछला
+                                  {isEn ? '← Previous' : '← पिछला'}
                                 </button>
                                 <button
                                   type="button"
@@ -3944,7 +4229,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   }
                                   className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
                                 >
-                                  छोड़ें / अगला →
+                                  {isEn ? 'Skip / Next →' : 'छोड़ें / अगला →'}
                                 </button>
                               </div>
                             </div>
@@ -3952,7 +4237,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             {currentBatchItem.isSent && (
                               <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-black flex items-center justify-between gap-2">
                                 <span>
-                                  ✅ इस छात्र को WhatsApp मैसेज हो चुका है{currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''} — दोबारा भेजने की ज़रूरत नहीं।
+                                  {isEn
+                                    ? `✅ WhatsApp message already sent to this student${currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''} — no need to resend.`
+                                    : `✅ इस छात्र को WhatsApp मैसेज हो चुका है${currentBatchItem.sentInfo?.time ? ` (${currentBatchItem.sentInfo.time})` : ''} — दोबारा भेजने की ज़रूरत नहीं।`}
                                 </span>
                                 <button
                                   type="button"
@@ -3964,7 +4251,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   }
                                   className="text-[10px] font-bold text-slate-600 hover:text-rose-700 underline cursor-pointer shrink-0"
                                 >
-                                  अनमार्क करें
+                                  {isEn ? 'Unmark' : 'अनमार्क करें'}
                                 </button>
                               </div>
                             )}
@@ -4009,10 +4296,16 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                 <i className="fa-brands fa-whatsapp text-base"></i>
                                 <span>
                                   {currentBatchItem.isSent
-                                    ? `दोबारा भेजें (${currentBatchItem.studentName}) → अगला`
+                                    ? isEn
+                                      ? `Resend (${currentBatchItem.studentName}) → Next`
+                                      : `दोबारा भेजें (${currentBatchItem.studentName}) → अगला`
                                     : currentBatchItem.hasValidPhone
-                                    ? `WhatsApp खोलें व भेजें (${currentBatchItem.studentName}) → अगला`
-                                    : `WhatsApp खोलें (नंबर चुनें) → अगला`}
+                                    ? isEn
+                                      ? `Open WhatsApp & Send (${currentBatchItem.studentName}) → Next`
+                                      : `WhatsApp खोलें व भेजें (${currentBatchItem.studentName}) → अगला`
+                                    : isEn
+                                    ? 'Open WhatsApp (Choose Contact) → Next'
+                                    : 'WhatsApp खोलें (नंबर चुनें) → अगला'}
                                 </span>
                               </a>
 
@@ -4030,7 +4323,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   }}
                                   className="px-3 py-2.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold cursor-pointer"
                                 >
-                                  ✓ भेजा मार्क करें
+                                  {isEn ? '✓ Mark Sent' : '✓ भेजा मार्क करें'}
                                 </button>
                               )}
                             </div>
@@ -4046,10 +4339,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
                         {(
                           [
-                            { id: 'all', label: `सभी (${batchQueueItems.length})` },
-                            { id: 'pending', label: `⏳ बाकी (${batchUnsentCount})` },
-                            { id: 'sent', label: `✅ भेजे गए (${batchSentCount})` },
-                            { id: 'streak', label: `⚠️ लगातार 2+ दिन (${batchStreakCount})` },
+                            { id: 'all', label: isEn ? `All (${batchQueueItems.length})` : `सभी (${batchQueueItems.length})` },
+                            { id: 'pending', label: isEn ? `⏳ Pending (${batchUnsentCount})` : `⏳ बाकी (${batchUnsentCount})` },
+                            { id: 'sent', label: isEn ? `✅ Sent (${batchSentCount})` : `✅ भेजे गए (${batchSentCount})` },
+                            { id: 'streak', label: isEn ? `⚠️ 2+ Days (${batchStreakCount})` : `⚠️ लगातार 2+ दिन (${batchStreakCount})` },
                           ] as const
                         ).map((tab) => (
                           <button
@@ -4071,7 +4364,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       {loadingWaLogs && (
                         <span className="text-[11px] font-bold text-slate-500 inline-flex items-center gap-1.5">
                           <i className="fa-solid fa-rotate fa-spin text-emerald-600"></i>
-                          भेजे गए संदेश सिंक हो रहे हैं...
+                          {isEn ? 'Syncing sent messages...' : 'भेजे गए संदेश सिंक हो रहे हैं...'}
                         </span>
                       )}
                     </div>
@@ -4081,11 +4374,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="text-center py-12 text-slate-400">
                       <i className="fa-solid fa-calendar-check text-4xl mb-3 text-emerald-500"></i>
                       <p className="font-semibold text-sm text-slate-800">
-                        कोई अनुपस्थित छात्र नहीं! (All present or no absence recorded)
+                        {isEn ? 'No absent students!' : 'कोई अनुपस्थित छात्र नहीं!'}
                       </p>
                       <p className="text-xs mt-1 text-slate-500">
                         {todayAttendanceRecords.length === 0
-                          ? 'आज की उपस्थिति शीट में अभी तक कोई अनुपस्थिति दर्ज नहीं है।'
+                          ? isEn
+                            ? "No absences recorded in today's attendance sheet yet."
+                            : 'आज की उपस्थिति शीट में अभी तक कोई अनुपस्थिति दर्ज नहीं है।'
+                          : isEn
+                          ? 'All students are marked present today.'
                           : 'आज सभी छात्र उपस्थित दर्ज हैं।'}
                       </p>
                     </div>
@@ -4093,9 +4390,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="text-center py-10 px-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2">
                       <p className="font-black text-sm text-emerald-950">
                         {absentSentFilter === 'pending'
-                          ? '✅ सभी अनुपस्थित छात्रों को WhatsApp भेजा जा चुका है — अब कोई बाकी नहीं है!'
+                          ? isEn
+                            ? '✅ WhatsApp sent to all absent students — none pending!'
+                            : '✅ सभी अनुपस्थित छात्रों को WhatsApp भेजा जा चुका है — अब कोई बाकी नहीं है!'
                           : absentSentFilter === 'streak'
-                          ? '✅ आज कोई भी छात्र लगातार 2 या अधिक दिन से अनुपस्थित नहीं है!'
+                          ? isEn
+                            ? '✅ No student has been absent for 2+ consecutive days!'
+                            : '✅ आज कोई भी छात्र लगातार 2 या अधिक दिन से अनुपस्थित नहीं है!'
+                          : isEn
+                          ? 'No WhatsApp messages have been sent yet.'
                           : 'अभी तक किसी छात्र को WhatsApp संदेश नहीं भेजा गया है।'}
                       </p>
                       <button
@@ -4103,7 +4406,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         onClick={() => setAbsentSentFilter(absentSentFilter === 'pending' ? 'sent' : 'all')}
                         className="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-bold cursor-pointer hover:bg-emerald-100"
                       >
-                        {absentSentFilter === 'pending' ? 'भेजे गए छात्र देखें' : 'सभी छात्र देखें'}
+                        {absentSentFilter === 'pending'
+                          ? isEn ? 'View Sent Students' : 'भेजे गए छात्र देखें'
+                          : isEn ? 'View All Students' : 'सभी छात्र देखें'}
                       </button>
                     </div>
                   ) : (
@@ -4141,21 +4446,29 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                 <span className="inline-flex items-center gap-1.5">
                                   <i className="fa-solid fa-triangle-exclamation"></i>
                                   <span>
-                                    🚨 गंभीर: लगातार {streakStats.consecutiveDays} दिन से अनुपस्थित — प्रधानाचार्य / विशेष नोटिस भेजें!
+                                    {isEn
+                                      ? `🚨 Critical: Absent ${streakStats.consecutiveDays} consecutive days — send special Principal notice!`
+                                      : `🚨 गंभीर: लगातार ${streakStats.consecutiveDays} दिन से अनुपस्थित — प्रधानाचार्य / विशेष नोटिस भेजें!`}
                                   </span>
                                 </span>
                                 <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-lg tabular-nums">
-                                  30 दिन में कुल {streakStats.absentLast30Days} दिन A
+                                  {isEn
+                                    ? `${streakStats.absentLast30Days} A in 30 days`
+                                    : `30 दिन में कुल ${streakStats.absentLast30Days} दिन A`}
                                 </span>
                               </div>
                             )}
                             {isWarningStreak && (
                               <div className="px-2.5 py-1 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black flex flex-wrap items-center justify-between gap-2">
                                 <span>
-                                  ⚠️ लगातार {streakStats.consecutiveDays} दिन से अनुपस्थित (नियमित फ़ॉलो-अप करें)
+                                  {isEn
+                                    ? `⚠️ Absent ${streakStats.consecutiveDays} consecutive days (follow up regularly)`
+                                    : `⚠️ लगातार ${streakStats.consecutiveDays} दिन से अनुपस्थित (नियमित फ़ॉलो-अप करें)`}
                                 </span>
                                 <span className="text-[10px] font-bold text-amber-900 tabular-nums">
-                                  30 दिन में कुल {streakStats.absentLast30Days} दिन A
+                                  {isEn
+                                    ? `${streakStats.absentLast30Days} A in 30 days`
+                                    : `30 दिन में कुल ${streakStats.absentLast30Days} दिन A`}
                                 </span>
                               </div>
                             )}
@@ -4164,7 +4477,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                 <span className="inline-flex items-center gap-1.5">
                                   <i className="fa-solid fa-circle-check text-emerald-700"></i>
                                   <span>
-                                    WhatsApp हो गया{sentInfo?.time ? ` (${sentInfo.time})` : ''} — दोबारा भेजने की ज़रूरत नहीं
+                                    {isEn
+                                      ? `WhatsApp sent${sentInfo?.time ? ` (${sentInfo.time})` : ''} — no need to resend`
+                                      : `WhatsApp हो गया${sentInfo?.time ? ` (${sentInfo.time})` : ''} — दोबारा भेजने की ज़रूरत नहीं`}
                                   </span>
                                 </span>
                                 <button
@@ -4173,10 +4488,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     unmarkAbsentAlertSent(rec.Student_ID, rec.Date || todayYmd)
                                   }
                                   className="text-[10px] font-bold text-slate-600 hover:text-rose-700 inline-flex items-center gap-1 cursor-pointer"
-                                  title="अगर गलती से मार्क हो गया हो तो वापस बाकी में डालें"
+                                  title={isEn ? 'Move back to pending if marked by mistake' : 'अगर गलती से मार्क हो गया हो तो वापस बाकी में डालें'}
                                 >
                                   <i className="fa-solid fa-rotate-left text-[9px]"></i>
-                                  <span>अनमार्क</span>
+                                  <span>{isEn ? 'Unmark' : 'अनमार्क'}</span>
                                 </button>
                               </div>
                             )}
@@ -4191,32 +4506,32 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <h4 className="font-extrabold text-sm text-slate-900">
-                                      {st?.Student_Name || `Student ${rec.Student_ID}`}
+                                      {st?.Student_Name || `${isEn ? 'Student' : 'छात्र'} ${rec.Student_ID}`}
                                     </h4>
                                     <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
-                                      Class {classNameLabel}
+                                      {isEn ? 'Class' : 'कक्षा'} {classNameLabel}
                                     </span>
                                     <span className="text-[10px] font-bold px-2 py-0.2 bg-rose-100 text-rose-800 rounded-full">
-                                      ❌ अनुपस्थित (Absent)
+                                      {isEn ? '❌ Absent' : '❌ अनुपस्थित'}
                                     </span>
                                   </div>
                                   <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1 flex-wrap">
-                                    <span>Roll: {st?.Roll_Number || 'N/A'}</span>
+                                    <span>{isEn ? 'Roll' : 'रोल'}: {st?.Roll_Number || 'N/A'}</span>
                                     <span>•</span>
-                                    <span>पिता: {st?.Father_Name || 'N/A'}</span>
+                                    <span>{isEn ? 'Father' : 'पिता'}: {st?.Father_Name || 'N/A'}</span>
                                     <span>•</span>
-                                    <span>तारीख: {rec.Date || todayDmy}</span>
+                                    <span>{isEn ? 'Date' : 'तारीख'}: {rec.Date || todayDmy}</span>
                                   </div>
                                   {paperInfo && (paperInfo.todayPaper || paperInfo.nextPaperText) && (
                                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                       {paperInfo.todayPaper && (
                                         <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-black text-amber-950">
-                                          📘 आज का पेपर: {paperInfo.todayPaper}
+                                          {isEn ? `📘 Today's Paper: ${paperInfo.todayPaper}` : `📘 आज का पेपर: ${paperInfo.todayPaper}`}
                                         </span>
                                       )}
                                       {paperInfo.nextPaperText && (
                                         <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-black text-blue-950">
-                                          📅 अगला: {paperInfo.nextPaperText}
+                                          {isEn ? `📅 Next: ${paperInfo.nextPaperText}` : `📅 अगला: ${paperInfo.nextPaperText}`}
                                         </span>
                                       )}
                                     </div>
@@ -4224,7 +4539,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   {streakStats.recentDates.length > 1 && (
                                     <div className="mt-1.5 flex flex-wrap items-center gap-1">
                                       <span className="text-[10px] font-bold text-slate-500 mr-0.5">
-                                        पिछला रिकॉर्ड:
+                                        {isEn ? 'Recent record:' : 'पिछला रिकॉर्ड:'}
                                       </span>
                                       {streakStats.recentDates.map((d) => (
                                         <span
@@ -4234,7 +4549,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                               : 'bg-rose-100 text-rose-900 border-rose-300'
                                           }`}
-                                          title={d.isPresent ? `${d.shortLabel}: उपस्थित (Present)` : `${d.shortLabel}: अनुपस्थित (Absent)`}
+                                          title={
+                                            d.isPresent
+                                              ? isEn ? `${d.shortLabel}: Present` : `${d.shortLabel}: उपस्थित`
+                                              : isEn ? `${d.shortLabel}: Absent` : `${d.shortLabel}: अनुपस्थित`
+                                          }
                                         >
                                           {d.shortLabel} {d.isPresent ? 'P' : 'A'}
                                         </span>
@@ -4243,7 +4562,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   )}
                                   {rec.Remark && rec.Remark !== 'OK' && (
                                     <div className="text-[11px] text-slate-600 italic mt-0.5">
-                                      टिप्पणी: "{rec.Remark}"
+                                      {isEn ? 'Remark' : 'टिप्पणी'}: &quot;{rec.Remark}&quot;
                                     </div>
                                   )}
                                 </div>
@@ -4258,10 +4577,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       setActiveModal(null);
                                     }}
                                     className="px-2.5 py-1.5 bg-blue-50 hover:bg-[#0c2340] hover:text-amber-300 text-blue-900 border border-blue-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                    title="इस छात्र का मासिक हाजिरी कैलेंडर खोलें"
+                                    title={isEn ? "Open this student's monthly attendance calendar" : 'इस छात्र का मासिक हाजिरी कैलेंडर खोलें'}
                                   >
                                     <i className="fa-solid fa-calendar-days text-[10px]"></i>
-                                    <span>कैलेंडर</span>
+                                    <span>{isEn ? 'Calendar' : 'कैलेंडर'}</span>
                                   </button>
                                 )}
 
@@ -4288,23 +4607,23 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   }`}
                                   title={
                                     isSent
-                                      ? 'संदेश पहले ही भेजा जा चुका है — ज़रूरत हो तो दोबारा भेजें'
+                                      ? isEn ? 'Message already sent — resend if needed' : 'संदेश पहले ही भेजा जा चुका है — ज़रूरत हो तो दोबारा भेजें'
                                       : isCriticalStreak
-                                      ? `लगातार ${streakStats.consecutiveDays} दिन अनुपस्थिति का विशेष प्रधानाचार्य नोटिस भेजें`
+                                      ? isEn ? `Send special Principal notice for ${streakStats.consecutiveDays} consecutive absences` : `लगातार ${streakStats.consecutiveDays} दिन अनुपस्थिति का विशेष प्रधानाचार्य नोटिस भेजें`
                                       : phone
-                                      ? `अभिभावक को WhatsApp सूचना भेजें: ${phone}`
-                                      : 'WhatsApp अनुपस्थिति अलर्ट खोलें'
+                                      ? isEn ? `Send WhatsApp alert to parent: ${phone}` : `अभिभावक को WhatsApp सूचना भेजें: ${phone}`
+                                      : isEn ? 'Open WhatsApp absence alert' : 'WhatsApp अनुपस्थिति अलर्ट खोलें'
                                   }
                                 >
                                   <i className="fa-brands fa-whatsapp text-sm"></i>
                                   <span>
                                     {isSent
-                                      ? 'दोबारा भेजें'
+                                      ? isEn ? 'Resend' : 'दोबारा भेजें'
                                       : isCriticalStreak
-                                      ? 'विशेष नोटिस भेजें'
+                                      ? isEn ? 'Send Special Notice' : 'विशेष नोटिस भेजें'
                                       : streakStats.consecutiveDays >= 2
-                                      ? `${streakStats.consecutiveDays} दिन नोटिस`
-                                      : 'WhatsApp सूचना'}
+                                      ? isEn ? `${streakStats.consecutiveDays}-Day Notice` : `${streakStats.consecutiveDays} दिन नोटिस`
+                                      : isEn ? 'WhatsApp Alert' : 'WhatsApp सूचना'}
                                   </span>
                                 </button>
 
@@ -4312,14 +4631,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   <a
                                     href={`tel:${phone}`}
                                     className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                    title={`अनुपस्थिति के कारण जानने हेतु कॉल करें: ${phone}`}
+                                    title={isEn ? `Call to inquire about absence: ${phone}` : `अनुपस्थिति के कारण जानने हेतु कॉल करें: ${phone}`}
                                   >
                                     <i className="fa-solid fa-phone text-[10px]"></i>
-                                    <span>Call</span>
+                                    <span>{isEn ? 'Call' : 'कॉल'}</span>
                                   </a>
                                 ) : (
                                   <span className="text-[10px] text-slate-400 bg-slate-100 px-2.5 py-1 rounded-lg">
-                                    No Phone
+                                    {isEn ? 'No Phone' : 'फ़ोन नहीं'}
                                   </span>
                                 )}
                               </div>
@@ -4346,10 +4665,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       <div className="flex flex-wrap items-center gap-1">
                         {(
                           [
-                            { id: 'today', label: 'आज' },
-                            { id: '7d', label: 'पिछले 7 दिन' },
-                            { id: '30d', label: '30 दिन' },
-                            { id: 'all', label: 'सभी पुराने' },
+                            { id: 'today', label: isEn ? 'Today' : 'आज' },
+                            { id: '7d', label: isEn ? 'Last 7 Days' : 'पिछले 7 दिन' },
+                            { id: '30d', label: isEn ? '30 Days' : '30 दिन' },
+                            { id: 'all', label: isEn ? 'All Past' : 'सभी पुराने' },
                           ] as const
                         ).map((opt) => (
                           <button
@@ -4371,10 +4690,10 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       <div className="flex flex-wrap items-center gap-1">
                         {(
                           [
-                            { id: 'all', label: 'सभी प्रकार' },
-                            { id: 'discipline', label: '🚨 अनुशासन' },
-                            { id: 'hygiene', label: '🧼 साफ-सफाई' },
-                            { id: 'homework', label: '📚 होमवर्क' },
+                            { id: 'all', label: isEn ? 'All Types' : 'सभी प्रकार' },
+                            { id: 'discipline', label: isEn ? '🚨 Discipline' : '🚨 अनुशासन' },
+                            { id: 'hygiene', label: isEn ? '🧼 Hygiene' : '🧼 साफ-सफाई' },
+                            { id: 'homework', label: isEn ? '📚 Homework' : '📚 होमवर्क' },
                           ] as const
                         ).map((cat) => (
                           <button
@@ -4402,16 +4721,24 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50'
                         }`}
                       >
-                        {faultyShowResolved ? '✓ हल किए गए दिख रहे हैं' : '✓ हल किए गए देखें'}
+                        {faultyShowResolved
+                          ? isEn ? '✓ Showing Resolved' : '✓ हल किए गए दिख रहे हैं'
+                          : isEn ? '✓ View Resolved' : '✓ हल किए गए देखें'}
                       </button>
                     </div>
 
                     <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        <strong>सही आचरण रिपोर्ट:</strong> Absent और केवल हाजिरी वाले छात्र अब यहाँ नहीं जुड़ेंगे · एक छात्र का एक संयुक्त कार्ड
+                        {isEn ? (
+                          <><strong>Accurate Conduct Report:</strong> Absent and attendance-only records are excluded · One combined card per student</>
+                        ) : (
+                          <><strong>सही आचरण रिपोर्ट:</strong> अनुपस्थित और केवल हाजिरी वाले छात्र अब यहाँ नहीं जुड़ेंगे · एक छात्र का एक संयुक्त कार्ड</>
+                        )}
                       </span>
                       <span className="text-[11px] font-black tabular-nums">
-                        {filteredFaultyGroupedStudents.length} छात्र ({faultyShowResolved ? 'Resolved' : 'Active'})
+                        {isEn
+                          ? `${filteredFaultyGroupedStudents.length} student(s) (${faultyShowResolved ? 'Resolved' : 'Active'})`
+                          : `${filteredFaultyGroupedStudents.length} छात्र (${faultyShowResolved ? 'हल किए गए' : 'सक्रिय'})`}
                       </span>
                     </div>
 
@@ -4427,13 +4754,21 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                       <i className="fa-solid fa-award text-4xl text-amber-500"></i>
                       <p className="font-semibold text-sm text-slate-800">
                         {faultyShowResolved
-                          ? 'अभी तक कोई मामला Resolved मार्क नहीं किया गया है।'
+                          ? isEn
+                            ? 'No cases have been marked as resolved yet.'
+                            : 'अभी तक कोई मामला हल किया हुआ मार्क नहीं किया गया है।'
+                          : isEn
+                          ? 'No conduct cautions in the selected period!'
                           : 'चुनी गई अवधि में कोई आचरण चेतावनी नहीं है!'}
                       </p>
                       <p className="text-xs text-slate-500">
                         {faultyShowResolved
-                          ? 'सक्रिय सूची पर वापस जाने के लिए ऊपर "हल किए गए दिख रहे हैं" बटन बंद करें।'
-                          : 'Absent और केवल हाजिरी वाले रिकॉर्ड अब अपने आप अलग कर दिए गए हैं।'}
+                          ? isEn
+                            ? 'Turn off "Showing Resolved" above to return to the active list.'
+                            : 'सक्रिय सूची पर वापस जाने के लिए ऊपर "हल किए गए दिख रहे हैं" बटन बंद करें।'
+                          : isEn
+                          ? 'Absent and attendance-only records are automatically excluded.'
+                          : 'अनुपस्थित और केवल हाजिरी वाले रिकॉर्ड अब अपने आप अलग कर दिए गए हैं।'}
                       </p>
                       {!faultyShowResolved && faultyDateWindow !== 'all' && faultyAllUnresolvedStudentCount > 0 && (
                         <button
@@ -4441,7 +4776,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           onClick={() => setFaultyDateWindow('all')}
                           className="mt-2 px-4 py-2 rounded-xl bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-xs font-bold cursor-pointer"
                         >
-                          पिछले रिकॉर्ड देखें ({faultyAllUnresolvedStudentCount} छात्र)
+                          {isEn
+                            ? `View Past Records (${faultyAllUnresolvedStudentCount} students)`
+                            : `पिछले रिकॉर्ड देखें (${faultyAllUnresolvedStudentCount} छात्र)`}
                         </button>
                       )}
                     </div>
@@ -4449,11 +4786,17 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                     <div className="space-y-2.5">
                       {filteredFaultyGroupedStudents.map((grp) => {
                         const phone = getStudentPhone(grp.student);
-                        const studentDisplayName = grp.student?.Student_Name || `Student ${grp.latestRecord.Student_ID}`;
+                        const studentDisplayName = grp.student?.Student_Name || `${isEn ? 'Student' : 'छात्र'} ${grp.latestRecord.Student_ID}`;
                         const catLabels = Array.from(grp.categories).map((c) =>
-                          c === 'discipline' ? '🚨 अनुशासन' : c === 'hygiene' ? '🧼 साफ-सफाई' : '📚 होमवर्क'
+                          c === 'discipline'
+                            ? isEn ? '🚨 Discipline' : '🚨 अनुशासन'
+                            : c === 'hygiene'
+                            ? isEn ? '🧼 Hygiene' : '🧼 साफ-सफाई'
+                            : isEn ? '📚 Homework' : '📚 होमवर्क'
                         );
-                        const waText = `नमस्ते, ${getSchoolConfig().schoolDisplayName} से सूचना: आपके बच्चे ${studentDisplayName} (कक्षा ${getClassName(grp.classNameVal)}) के संबंध में शिक्षक द्वारा (${catLabels.join(', ')}) पर ध्यान देने का नोट दर्ज किया गया है${grp.latestRemark ? `: "${grp.latestRemark}"` : ''}। कृपया इस पर ध्यान दें।`;
+                        const waText = isEn
+                          ? `Hello, update from ${getSchoolConfig().schoolDisplayName}: A teacher has noted an attention item (${catLabels.join(', ')}) for your child ${studentDisplayName} (Class ${getClassName(grp.classNameVal)})${grp.latestRemark ? `: "${grp.latestRemark}"` : ''}. Kindly look into this.`
+                          : `नमस्ते, ${getSchoolConfig().schoolDisplayName} से सूचना: आपके बच्चे ${studentDisplayName} (कक्षा ${getClassName(grp.classNameVal)}) के संबंध में शिक्षक द्वारा (${catLabels.join(', ')}) पर ध्यान देने का नोट दर्ज किया गया है${grp.latestRemark ? `: "${grp.latestRemark}"` : ''}। कृपया इस पर ध्यान दें।`;
 
                         return (
                           <div
@@ -4472,14 +4815,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     {studentDisplayName}
                                   </h4>
                                   <span className="text-[10px] font-bold px-1.5 py-0.5 bg-blue-100 text-blue-900 rounded">
-                                    Class {getClassName(grp.classNameVal)}
+                                    {isEn ? 'Class' : 'कक्षा'} {getClassName(grp.classNameVal)}
                                   </span>
                                   <span className="text-[10px] font-mono text-slate-500">
-                                    अंतिम: {grp.latestDate}
+                                    {isEn ? 'Latest' : 'अंतिम'}: {grp.latestDate}
                                   </span>
                                   {grp.occurrences > 1 && (
                                     <span className="text-[10px] font-black px-1.5 py-0.5 bg-rose-100 text-rose-800 rounded">
-                                      🔁 {grp.occurrences} बार दर्ज
+                                      {isEn ? `🔁 Logged ${grp.occurrences}×` : `🔁 ${grp.occurrences} बार दर्ज`}
                                     </span>
                                   )}
                                 </div>
@@ -4498,7 +4841,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                 </div>
                                 {grp.latestRemark && grp.latestRemark !== grp.issues[0] && (
                                   <div className="text-[11px] text-slate-600 mt-1">
-                                    शिक्षक टिप्पणी: <em>"{grp.latestRemark}"</em>
+                                    {isEn ? 'Teacher Remark' : 'शिक्षक टिप्पणी'}: <em>&quot;{grp.latestRemark}&quot;</em>
                                   </div>
                                 )}
                               </div>
@@ -4510,20 +4853,20 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   <a
                                     href={`tel:${phone}`}
                                     className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-                                    title={`अभिभावक से बात करें: ${phone}`}
+                                    title={isEn ? `Call parent: ${phone}` : `अभिभावक से बात करें: ${phone}`}
                                   >
                                     <i className="fa-solid fa-phone text-[10px]"></i>
-                                    <span>Call</span>
+                                    <span>{isEn ? 'Call' : 'कॉल'}</span>
                                   </a>
                                   <a
                                     href={buildWhatsappUrl(phone, waText)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition-colors"
-                                    title="अभिभावक को WhatsApp पर सूचित करें"
+                                    title={isEn ? 'Notify parent on WhatsApp' : 'अभिभावक को WhatsApp पर सूचित करें'}
                                   >
                                     <i className="fa-brands fa-whatsapp text-xs"></i>
-                                    <span>Alert</span>
+                                    <span>{isEn ? 'Alert' : 'अलर्ट'}</span>
                                   </a>
                                 </>
                               )}
@@ -4537,9 +4880,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                     ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
                                     : 'bg-[#0c2340] hover:bg-blue-950 text-amber-300 border-[#0c2340]'
                                 }`}
-                                title={faultyShowResolved ? 'वापस सक्रिय सूची में भेजें' : 'बात हो जाने के बाद हल मार्क करें'}
+                                title={
+                                  faultyShowResolved
+                                    ? isEn ? 'Return to active list' : 'वापस सक्रिय सूची में भेजें'
+                                    : isEn ? 'Mark resolved after follow-up' : 'बात हो जाने के बाद हल मार्क करें'
+                                }
                               >
-                                {faultyShowResolved ? '↩️ Reopen' : '✓ हल हो गया'}
+                                {faultyShowResolved
+                                  ? isEn ? '↩️ Reopen' : '↩️ पुनः खोलें'
+                                  : isEn ? '✓ Resolved' : '✓ हल हो गया'}
                               </button>
                             </div>
                           </div>
@@ -4555,14 +4904,14 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
             <div className="px-5 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
               <span>
                 <i className="fa-solid fa-shield-check text-emerald-600 mr-1.5"></i>
-                {getSchoolConfig().schoolDisplayName} Manager Portal
+                {getSchoolConfig().schoolDisplayName} {isEn ? 'Manager Portal' : 'प्रबंधक पोर्टल'}
               </span>
               <button
                 type="button"
                 onClick={() => setActiveModal(null)}
                 className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold rounded-xl transition-colors cursor-pointer"
               >
-                बंद करें (Close)
+                {isEn ? 'Close' : 'बंद करें'}
               </button>
             </div>
           </div>

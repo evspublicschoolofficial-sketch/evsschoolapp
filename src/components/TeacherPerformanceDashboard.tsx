@@ -22,6 +22,7 @@ import {
 } from '../types/teacherPerformance';
 import {
   ACADEMIC_MONTHS,
+  formatAcademicMonthLabel,
   CURRENT_ACADEMIC_YEAR,
   getDefaultAcademicMonth,
   calculateMonthlyScore,
@@ -54,6 +55,7 @@ import { directGetFromSheet, dualSyncWriteToSheet } from '../utils/sheetDirectSy
 import { TeacherSyllabusPlanner } from './TeacherSyllabusPlanner';
 import { WeeklySubjectTestManager, loadLocalWeeklyTests } from './WeeklySubjectTestManager';
 import { TeacherPerformanceReportView } from './TeacherPerformanceReportView';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface TeacherPerformanceDashboardProps {
   users?: SchoolUser[];
@@ -79,7 +81,7 @@ interface TeacherPerformanceDashboardProps {
 
 export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardProps> = ({
   users = [],
-  managerName = 'प्रबंधक (Principal / Manager)',
+  managerName,
   onClose,
   initialTab = 'leaderboard',
   isTeacherView = false,
@@ -98,6 +100,8 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
   classMap,
   academicsConfig,
 }) => {
+  const { isEn } = useLanguage();
+  const effectiveManagerName = managerName || (isEn ? 'Principal / Manager' : 'प्रबंधक / प्रधानाचार्य');
   const [loadedTeacherProfiles, setLoadedTeacherProfiles] = useState<Record<string, TeacherProfileMeta>>(() =>
     loadLocalTeacherProfiles()
   );
@@ -192,14 +196,22 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
 
   const handleSyncPerformanceFromSheet = async () => {
     setIsRefreshingSheet(true);
-    setSyncStatus('🔄 Google Sheet से 2-Way सिंक हो रहा है (लंबित डेटा भेजा जा रहा है)...');
+    setSyncStatus(
+      isEn
+        ? '🔄 Syncing 2-way with Google Sheet (sending pending data)...'
+        : '🔄 Google Sheet से 2-Way सिंक हो रहा है (लंबित डेटा भेजा जा रहा है)...'
+    );
     try {
       const activeUrl = getAppsScriptUrl();
       const sylDemoIds = new Set(['syl_2026_09_sunita_1', 'syl_2026_09_sunita_2', 'syl_2026_09_sunita_3', 'syl_2026_09_sunita_4']);
       const localTopics = effectiveSyllabusTopics.filter((t) => t && t.topic_description && !sylDemoIds.has(String(t.id)));
 
       const tpSync = await syncAllPerformanceTwoWay(records, (done, total) => {
-        setSyncStatus(`🔄 शिक्षक मूल्यांकन Google Sheet में भेजा जा रहा है... (${done}/${total})`);
+        setSyncStatus(
+          isEn
+            ? `🔄 Sending teacher evaluations to Google Sheet... (${done}/${total})`
+            : `🔄 शिक्षक मूल्यांकन Google Sheet में भेजा जा रहा है... (${done}/${total})`
+        );
       });
 
       // Push any pending syllabus topics sequentially with direct fallback
@@ -219,7 +231,11 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
 
         for (let i = 0; i < toPushSyl.length; i++) {
           const top = toPushSyl[i];
-          setSyncStatus(`🔄 सिलेबस टॉपिक Google Sheet में भेजा जा रहा है... (${i + 1}/${toPushSyl.length})`);
+          setSyncStatus(
+            isEn
+              ? `🔄 Sending syllabus topic to Google Sheet... (${i + 1}/${toPushSyl.length})`
+              : `🔄 सिलेबस टॉपिक Google Sheet में भेजा जा रहा है... (${i + 1}/${toPushSyl.length})`
+          );
           const wr = await dualSyncWriteToSheet({
             apiPath: '/api/syllabus-tracker',
             method: 'POST',
@@ -257,20 +273,38 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
       const errMsg = tpSync.lastError || sylError;
 
       if (totalFailed > 0) {
-        setSyncStatus(`⚠️ ${totalPushed} रिकॉर्ड Sheet में गए, पर ${totalFailed} में त्रुटि: ${errMsg || 'Apps Script जांचें'}`);
+        setSyncStatus(
+          isEn
+            ? `⚠️ ${totalPushed} synced to Sheet, ${totalFailed} failed: ${errMsg || 'Check Apps Script'}`
+            : `⚠️ ${totalPushed} रिकॉर्ड Sheet में गए, पर ${totalFailed} में त्रुटि: ${errMsg || 'Apps Script जांचें'}`
+        );
         setTimeout(() => setSyncStatus(null), 9000);
       } else if (totalPushed > 0) {
-        setSyncStatus(`✅ 2-Way सिंक पूर्ण! ${totalPushed} लंबित रिकॉर्ड Google Sheet में भेजकर ताज़ा डेटा लोड किया गया!`);
+        setSyncStatus(
+          isEn
+            ? `✅ 2-Way sync complete! Sent ${totalPushed} pending records to Google Sheet and refreshed.`
+            : `✅ 2-Way सिंक पूर्ण! ${totalPushed} लंबित रिकॉर्ड Google Sheet में भेजकर ताज़ा डेटा लोड किया गया!`
+        );
         setTimeout(() => setSyncStatus(null), 5000);
       } else if ((tpSync.sheetCount || 0) + sylSheetCount > 0) {
-        setSyncStatus(`🔄 Google Sheet से सभी ${tpSync.sheetCount} मूल्यांकन और ${sylSheetCount} सिलेबस रिकॉर्ड पहले से सिंक हैं!`);
+        setSyncStatus(
+          isEn
+            ? `🔄 All ${tpSync.sheetCount} evaluations and ${sylSheetCount} syllabus records are synced with Google Sheet.`
+            : `🔄 Google Sheet से सभी ${tpSync.sheetCount} मूल्यांकन और ${sylSheetCount} सिलेबस रिकॉर्ड पहले से सिंक हैं!`
+        );
         setTimeout(() => setSyncStatus(null), 4000);
       } else {
-        setSyncStatus('🔄 Google Sheet कनेक्टेड है! नया मूल्यांकन जोड़ने या "ऑटो-मूल्यांकन" दबाने पर डेटा सीधे Sheet में जाएगा।');
+        setSyncStatus(
+          isEn
+            ? '🔄 Google Sheet connected! Add an evaluation or click "Auto-Evaluate" to save directly to Sheet.'
+            : '🔄 Google Sheet कनेक्टेड है! नया मूल्यांकन जोड़ने या "ऑटो-मूल्यांकन" दबाने पर डेटा सीधे Sheet में जाएगा।'
+        );
         setTimeout(() => setSyncStatus(null), 4500);
       }
     } catch {
-      setSyncStatus('⚠️ नेटवर्क त्रुटि: Google Sheet से सिंक नहीं हो सका');
+      setSyncStatus(
+        isEn ? '⚠️ Network error: Could not sync with Google Sheet' : '⚠️ नेटवर्क त्रुटि: Google Sheet से सिंक नहीं हो सका'
+      );
       setTimeout(() => setSyncStatus(null), 5000);
     }
     setIsRefreshingSheet(false);
@@ -443,7 +477,7 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
       syllabusTopics: effectiveSyllabusTopics,
       weeklyTests: effectiveWeeklyTests,
       classMap,
-      evaluatedBy: managerName,
+      evaluatedBy: effectiveManagerName,
     });
     setFormSyllabus(res.record.syllabus_progress_score);
     setFormTest(res.record.student_test_score);
@@ -452,7 +486,11 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
     setFormPunctuality(res.record.punctuality_discipline_score);
     setFormRemarks(res.record.remarks || '');
     setAutoBreakdown(res.breakdown);
-    setSyncStatus(`🤖 ${teacher.Name} के लिए ऐप डेटा से सभी 5 पैरामीटर ऑटो-कैलकुलेट हो गए!`);
+    setSyncStatus(
+      isEn
+        ? `🤖 Auto-calculated all 5 parameters for ${teacher.Name} from app data!`
+        : `🤖 ${teacher.Name} के लिए ऐप डेटा से सभी 5 पैरामीटर ऑटो-कैलकुलेट हो गए!`
+    );
     setTimeout(() => setSyncStatus(null), 4500);
   };
 
@@ -472,7 +510,7 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
         syllabusTopics: effectiveSyllabusTopics,
         weeklyTests: effectiveWeeklyTests,
         classMap,
-        evaluatedBy: managerName,
+        evaluatedBy: effectiveManagerName,
       });
 
       // Merge with existing records of other months
@@ -491,10 +529,18 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
       }
 
       if (syncedCount === updated.length) {
-        setSyncStatus(`⚡ शाबाश! ${updated.length} शिक्षकों का ${selectedMonth} हेतु ऑटो-मूल्यांकन Google Sheet में भी सुरक्षित हो गया!`);
+        setSyncStatus(
+          isEn
+            ? `⚡ Auto-evaluation for ${updated.length} teachers (${selectedMonth}) saved to Google Sheet!`
+            : `⚡ शाबाश! ${updated.length} शिक्षकों का ${selectedMonth} हेतु ऑटो-मूल्यांकन Google Sheet में भी सुरक्षित हो गया!`
+        );
         setTimeout(() => setSyncStatus(null), 5000);
       } else {
-        setSyncStatus(`⚠️ ${updated.length} शिक्षकों की गणना ऐप में हो गई, लेकिन Google Sheet में नहीं गया (${firstSheetError || 'Code.gs doPost अपडेट करें'})`);
+        setSyncStatus(
+          isEn
+            ? `⚠️ Evaluated ${updated.length} teachers locally, but Google Sheet sync failed (${firstSheetError || 'Update Code.gs doPost'})`
+            : `⚠️ ${updated.length} शिक्षकों की गणना ऐप में हो गई, लेकिन Google Sheet में नहीं गया (${firstSheetError || 'Code.gs doPost अपडेट करें'})`
+        );
         setTimeout(() => setSyncStatus(null), 9000);
       }
     } catch (err) {
@@ -508,7 +554,7 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
   const handleSaveEvaluation = async (e: React.FormEvent) => {
     e.preventDefault();
     const selectedTeacherObj = teachers.find((t) => t.User_ID === formTeacherId) || teachers[0];
-    const teacherName = selectedTeacherObj?.Name || 'शिक्षक';
+    const teacherName = selectedTeacherObj?.Name || (isEn ? 'Teacher' : 'शिक्षक');
     const assignedClass = selectedTeacherObj?.Assigned_Class || '';
 
     const newRecord: TeacherPerformanceRecord = {
@@ -526,12 +572,12 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
       monthly_total_score: liveScore.totalScore,
       grade: liveScore.grade,
       evaluation_date: getLocalDateYMD(),
-      evaluated_by: managerName,
+      evaluated_by: effectiveManagerName,
       remarks: formRemarks,
       timestamp: getLocalTimestamp(),
     };
 
-    setSyncStatus('Google Sheet में सिंक किया जा रहा है...');
+    setSyncStatus(isEn ? 'Syncing to Google Sheet...' : 'Google Sheet में सिंक किया जा रहा है...');
     const result = await syncPerformanceRecordToApi(newRecord);
 
     setRecords((prev) => {
@@ -544,7 +590,7 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
       return [newRecord, ...prev];
     });
 
-    setSyncStatus(result.message || '✅ सुरक्षित हो गया!');
+    setSyncStatus(result.message || (isEn ? '✅ Saved!' : '✅ सुरक्षित हो गया!'));
     setTimeout(() => {
       setIsModalOpen(false);
     }, result.sheetSynced === false ? 1800 : 1200);
@@ -810,15 +856,17 @@ function handleDeleteRowById(ss, sheetName, id) {
           <div>
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider mb-3 shadow-md">
               <i className="fa-solid fa-crown text-amber-900"></i>
-              <span>{getSchoolConfig().schoolShortName} Academic Excellence System</span>
+              <span>{getSchoolConfig().schoolShortName} {isEn ? 'Academic Excellence System' : 'शैक्षणिक उत्कृष्टता प्रणाली'}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-              <span>शिक्षक प्रदर्शन एवं मासिक लीडरबोर्ड</span>
+              <span>{isEn ? 'Teacher Performance & Monthly Leaderboard' : 'शिक्षक प्रदर्शन एवं मासिक लीडरबोर्ड'}</span>
               <span className="text-amber-400 text-xl font-normal hidden sm:inline">|</span>
-              <span className="text-amber-300 text-lg font-bold hidden sm:inline">Teacher of the Year</span>
+              <span className="text-amber-300 text-lg font-bold hidden sm:inline">{isEn ? 'Teacher of the Year' : 'वर्ष का सर्वश्रेष्ठ शिक्षक'}</span>
             </h2>
             <p className="text-slate-300 text-sm mt-1.5 max-w-2xl leading-relaxed">
-              5 प्रमुख मापदंडों (कुल 100 अंक) पर स्वचालित मासिक मूल्यांकन, लाइव लीडरबोर्ड रैंकिंग और वार्षिक 'Teacher of the Year' चयन प्रणाली। डेटा सीधे Google Sheet में सुरक्षित होता है।
+              {isEn
+                ? 'Automated monthly evaluation on 5 key parameters (100 points total), live leaderboard rankings, and annual Teacher of the Year selection. Synced directly with Google Sheet.'
+                : '5 प्रमुख मापदंडों (कुल 100 अंक) पर स्वचालित मासिक मूल्यांकन, लाइव लीडरबोर्ड रैंकिंग और वार्षिक सर्वश्रेष्ठ शिक्षक चयन प्रणाली। डेटा सीधे Google Sheet में सुरक्षित होता है।'}
             </p>
           </div>
 
@@ -830,10 +878,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                   onClick={handleAutoEvaluateAllTeachers}
                   disabled={isAutoCalculatingAll}
                   className="px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-extrabold text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2 border border-emerald-300 transform active:scale-95"
-                  title="स्कूल ऐप डेटाबेस (हाजिरी, होमवर्क, QR स्कैन) से सभी शिक्षकों का 1-क्लिक ऑटो-मूल्यांकन करें"
+                  title={isEn ? '1-click auto-evaluate all teachers from app data' : 'स्कूल ऐप डेटाबेस (हाजिरी, होमवर्क, QR स्कैन) से सभी शिक्षकों का 1-क्लिक ऑटो-मूल्यांकन करें'}
                 >
                   <i className={`fa-solid ${isAutoCalculatingAll ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles text-amber-300'}`}></i>
-                  <span>{isAutoCalculatingAll ? 'ऑटो-गणना चालू है...' : '⚡ ऐप डेटा से सभी का ऑटो-मूल्यांकन'}</span>
+                  <span>{isAutoCalculatingAll ? (isEn ? 'Calculating...' : 'ऑटो-गणना चालू है...') : (isEn ? '⚡ Auto-Evaluate All' : '⚡ ऐप डेटा से सभी का ऑटो-मूल्यांकन')}</span>
                 </button>
 
                 <button
@@ -841,7 +889,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm rounded-xl shadow-lg shadow-amber-500/25 flex items-center gap-2 transition-all transform active:scale-95 cursor-pointer"
                 >
                   <i className="fa-solid fa-plus-circle text-base"></i>
-                  <span>नया मासिक मूल्यांकन दर्ज करें</span>
+                  <span>{isEn ? 'Add Monthly Evaluation' : 'नया मासिक मूल्यांकन दर्ज करें'}</span>
                 </button>
               </>
             )}
@@ -851,10 +899,10 @@ function handleDeleteRowById(ss, sheetName, id) {
               onClick={handleSyncPerformanceFromSheet}
               disabled={isRefreshingSheet}
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-sm rounded-xl border border-white/20 backdrop-blur-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-60"
-              title="Google Sheet (Teacher_Performance) से 2-Way सिंक करें"
+              title={isEn ? '2-Way sync with Google Sheet (Teacher_Performance)' : 'Google Sheet (Teacher_Performance) से 2-Way सिंक करें'}
             >
               <i className={`fa-solid fa-arrows-rotate ${isRefreshingSheet ? 'fa-spin' : 'text-emerald-300'}`}></i>
-              <span>{isRefreshingSheet ? 'सिंक...' : 'Sheet सिंक'}</span>
+              <span>{isRefreshingSheet ? (isEn ? 'Syncing...' : 'सिंक...') : (isEn ? 'Sync Sheet' : 'Sheet सिंक')}</span>
             </button>
 
             <button
@@ -862,14 +910,14 @@ function handleDeleteRowById(ss, sheetName, id) {
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-sm rounded-xl border border-white/20 backdrop-blur-sm flex items-center gap-2 transition-all cursor-pointer"
             >
               <i className="fa-solid fa-award text-amber-400 text-base"></i>
-              <span>Teacher of the Year</span>
+              <span>{isEn ? 'Teacher of the Year' : 'वार्षिक सम्मान'}</span>
             </button>
 
             {onClose && (
               <button
                 onClick={onClose}
                 className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl border border-white/20 transition-all cursor-pointer"
-                title="बंद करें"
+                title={isEn ? 'Close' : 'बंद करें'}
               >
                 <i className="fa-solid fa-xmark text-lg"></i>
               </button>
@@ -880,24 +928,24 @@ function handleDeleteRowById(ss, sheetName, id) {
         {/* 5 Parameters Weightage Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 mt-6 pt-5 border-t border-white/15 text-xs">
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">1. पाठ्यक्रम प्रगति</span>
-            <strong className="text-amber-300 text-sm font-black">अधिकतम 30 अंक</strong>
+            <span className="text-slate-300 block text-[11px]">{isEn ? '1. Syllabus Progress' : '1. पाठ्यक्रम प्रगति'}</span>
+            <strong className="text-amber-300 text-sm font-black">{isEn ? 'Max 30 Pts' : 'अधिकतम 30 अंक'}</strong>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">2. छात्र टेस्ट परिणाम</span>
-            <strong className="text-amber-300 text-sm font-black">अधिकतम 25 अंक</strong>
+            <span className="text-slate-300 block text-[11px]">{isEn ? '2. Student Test Results' : '2. छात्र टेस्ट परिणाम'}</span>
+            <strong className="text-amber-300 text-sm font-black">{isEn ? 'Max 25 Pts' : 'अधिकतम 25 अंक'}</strong>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">3. उपस्थिति व ऐप लॉग्स</span>
-            <strong className="text-amber-300 text-sm font-black">अधिकतम 15 अंक</strong>
+            <span className="text-slate-300 block text-[11px]">{isEn ? '3. Attendance & Logs' : '3. उपस्थिति व ऐप लॉग्स'}</span>
+            <strong className="text-amber-300 text-sm font-black">{isEn ? 'Max 15 Pts' : 'अधिकतम 15 अंक'}</strong>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">4. होमवर्क व कॉपी चेकिंग</span>
-            <strong className="text-amber-300 text-sm font-black">अधिकतम 15 अंक</strong>
+            <span className="text-slate-300 block text-[11px]">{isEn ? '4. Homework & Checking' : '4. होमवर्क व कॉपी चेकिंग'}</span>
+            <strong className="text-amber-300 text-sm font-black">{isEn ? 'Max 15 Pts' : 'अधिकतम 15 अंक'}</strong>
           </div>
           <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">5. पाबंदी व अनुशासन</span>
-            <strong className="text-amber-300 text-sm font-black">अधिकतम 15 अंक</strong>
+            <span className="text-slate-300 block text-[11px]">{isEn ? '5. Punctuality & Discipline' : '5. पाबंदी व अनुशासन'}</span>
+            <strong className="text-amber-300 text-sm font-black">{isEn ? 'Max 15 Pts' : 'अधिकतम 15 अंक'}</strong>
           </div>
         </div>
       </div>
@@ -914,7 +962,7 @@ function handleDeleteRowById(ss, sheetName, id) {
             }`}
           >
             <i className="fa-solid fa-ranking-star"></i>
-            <span>मासिक लीडरबोर्ड</span>
+            <span>{isEn ? 'Monthly Leaderboard' : 'मासिक लीडरबोर्ड'}</span>
           </button>
 
           <button
@@ -926,7 +974,7 @@ function handleDeleteRowById(ss, sheetName, id) {
             }`}
           >
             <i className="fa-solid fa-file-chart-column text-sky-500"></i>
-            <span>📊 टीचर रिपोर्ट (A4 PDF)</span>
+            <span>{isEn ? '📊 Teacher Report (PDF)' : '📊 टीचर रिपोर्ट'}</span>
           </button>
 
           <button
@@ -938,7 +986,7 @@ function handleDeleteRowById(ss, sheetName, id) {
             }`}
           >
             <i className="fa-solid fa-trophy"></i>
-            <span>Teacher of the Year</span>
+            <span>{isEn ? 'Teacher of the Year' : 'वार्षिक सम्मान'}</span>
           </button>
 
           <button
@@ -950,7 +998,7 @@ function handleDeleteRowById(ss, sheetName, id) {
             }`}
           >
             <i className="fa-solid fa-table-list"></i>
-            <span>सभी प्रविष्टियाँ ({records.length})</span>
+            <span>{isEn ? `All Entries (${records.length})` : `सभी प्रविष्टियाँ (${records.length})`}</span>
           </button>
 
           <button
@@ -962,7 +1010,7 @@ function handleDeleteRowById(ss, sheetName, id) {
             }`}
           >
             <i className="fa-solid fa-book-open-reader text-amber-500"></i>
-            <span>वीकली सिलेबस ट्रैकर (30 Pts)</span>
+            <span>{isEn ? 'Weekly Syllabus (30 Pts)' : 'वीकली सिलेबस ट्रैकर (30 अंक)'}</span>
           </button>
 
           <button
@@ -974,7 +1022,7 @@ function handleDeleteRowById(ss, sheetName, id) {
             }`}
           >
             <i className="fa-solid fa-file-pen text-emerald-500"></i>
-            <span>वीकली विषय टेस्ट (25 Pts)</span>
+            <span>{isEn ? 'Weekly Tests (25 Pts)' : 'वीकली विषय टेस्ट (25 अंक)'}</span>
           </button>
         </div>
 
@@ -982,7 +1030,7 @@ function handleDeleteRowById(ss, sheetName, id) {
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs font-bold text-slate-500 whitespace-nowrap">
             <i className="fa-regular fa-calendar-check mr-1.5 text-blue-900"></i>
-            मूल्यांकन माह:
+            {isEn ? 'Evaluation Month:' : 'मूल्यांकन माह:'}
           </label>
           <select
             value={selectedMonth}
@@ -991,7 +1039,7 @@ function handleDeleteRowById(ss, sheetName, id) {
           >
             {ACADEMIC_MONTHS.map((m) => (
               <option key={m.key} value={m.key}>
-                {m.label}
+                {formatAcademicMonthLabel(m.key, isEn)}
               </option>
             ))}
           </select>
@@ -1004,10 +1052,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                   ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-300'
               }`}
-              title="Google Sheet व Apps Script सेटअप कोड"
+              title={isEn ? 'Google Sheet & Apps Script setup code' : 'Google Sheet व Apps Script सेटअप कोड'}
             >
               <i className="fa-solid fa-sliders"></i>
-              <span>शीट कोड</span>
+              <span>{isEn ? 'Sheet Code' : 'शीट कोड'}</span>
             </button>
           )}
         </div>
@@ -1038,9 +1086,11 @@ function handleDeleteRowById(ss, sheetName, id) {
             <div className="bg-gradient-to-b from-slate-900 via-[#0c2340] to-slate-950 p-6 sm:p-8 rounded-3xl border-2 border-amber-400/40 shadow-xl text-white">
               <div className="text-center mb-6">
                 <span className="text-xs uppercase tracking-widest text-amber-400 font-black">
-                  ✦ {ACADEMIC_MONTHS.find((m) => m.key === selectedMonth)?.label || selectedMonth} के शीर्ष शिक्षक ✦
+                  ✦ {isEn ? `Top Teachers for ${formatAcademicMonthLabel(selectedMonth, true)}` : `${formatAcademicMonthLabel(selectedMonth, false)} के शीर्ष शिक्षक`} ✦
                 </span>
-                <h3 className="text-2xl font-black text-white mt-1">मासिक प्रदर्शन पोडियम (Top 3 Podium)</h3>
+                <h3 className="text-2xl font-black text-white mt-1">
+                  {isEn ? 'Monthly Performance Podium' : 'मासिक प्रदर्शन पोडियम'}
+                </h3>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end max-w-4xl mx-auto pt-4 pb-2">
@@ -1051,10 +1101,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                       🥈
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full bg-slate-300 text-slate-950 font-black text-[10px] uppercase mb-1">
-                      Rank #2 • Silver
+                      {isEn ? 'Rank #2 • Silver' : 'स्थान #2 • रजत'}
                     </span>
                     <h4 className="text-base font-bold text-white">{monthlySummary.rankings[1].teacher_name}</h4>
-                    <span className="text-xs text-slate-300">{monthlySummary.rankings[1].assigned_class || 'शिक्षक'}</span>
+                    <span className="text-xs text-slate-300">{monthlySummary.rankings[1].assigned_class || (isEn ? 'Teacher' : 'शिक्षक')}</span>
                     <div className="mt-3 px-3 py-1 bg-white/10 rounded-xl border border-white/10 font-mono text-lg font-black text-amber-300">
                       {monthlySummary.rankings[1].monthly_total_score} <span className="text-xs text-slate-400">/ 100</span>
                     </div>
@@ -1069,15 +1119,15 @@ function handleDeleteRowById(ss, sheetName, id) {
                       🥇
                     </div>
                     <span className="px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wide mb-1.5 shadow-md">
-                      माह का सर्वश्रेष्ठ शिक्षक (#1 Gold)
+                      {isEn ? 'Teacher of the Month (#1 Gold)' : 'माह का सर्वश्रेष्ठ शिक्षक (#1 स्वर्ण)'}
                     </span>
                     <h4 className="text-lg font-extrabold text-amber-200">{monthlySummary.rankings[0].teacher_name}</h4>
-                    <span className="text-xs text-slate-200">{monthlySummary.rankings[0].assigned_class || 'शिक्षक'}</span>
+                    <span className="text-xs text-slate-200">{monthlySummary.rankings[0].assigned_class || (isEn ? 'Teacher' : 'शिक्षक')}</span>
                     <div className="mt-3 px-4 py-1.5 bg-amber-400/20 rounded-2xl border border-amber-400/40 font-mono text-2xl font-black text-amber-300">
                       {monthlySummary.rankings[0].monthly_total_score} <span className="text-xs text-slate-300">/ 100</span>
                     </div>
                     <span className="mt-2 text-[11px] text-amber-300/80 font-semibold italic">
-                      "{monthlySummary.rankings[0].remarks || 'उत्कृष्ट प्रदर्शन'}"
+                      &ldquo;{monthlySummary.rankings[0].remarks || (isEn ? 'Excellent performance' : 'उत्कृष्ट प्रदर्शन')}&rdquo;
                     </span>
                   </div>
                 )}
@@ -1089,10 +1139,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                       🥉
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full bg-amber-700 text-amber-100 font-black text-[10px] uppercase mb-1">
-                      Rank #3 • Bronze
+                      {isEn ? 'Rank #3 • Bronze' : 'स्थान #3 • कांस्य'}
                     </span>
                     <h4 className="text-base font-bold text-white">{monthlySummary.rankings[2].teacher_name}</h4>
-                    <span className="text-xs text-slate-300">{monthlySummary.rankings[2].assigned_class || 'शिक्षक'}</span>
+                    <span className="text-xs text-slate-300">{monthlySummary.rankings[2].assigned_class || (isEn ? 'Teacher' : 'शिक्षक')}</span>
                     <div className="mt-3 px-3 py-1 bg-white/10 rounded-xl border border-white/10 font-mono text-lg font-black text-amber-300">
                       {monthlySummary.rankings[2].monthly_total_score} <span className="text-xs text-slate-400">/ 100</span>
                     </div>
@@ -1108,10 +1158,12 @@ function handleDeleteRowById(ss, sheetName, id) {
               <div>
                 <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
                   <i className="fa-solid fa-list-ol text-blue-900"></i>
-                  <span>मासिक स्कोर एवं पैरामीटर विश्लेषण ({selectedMonth})</span>
+                  <span>{isEn ? `Monthly Score & Parameter Analysis (${selectedMonth})` : `मासिक स्कोर एवं पैरामीटर विश्लेषण (${selectedMonth})`}</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  कुल {monthlySummary.rankings.length} शिक्षक मूल्यांकित • विद्यालय औसत स्कोर: {monthlySummary.averageSchoolScore}/100
+                  {isEn
+                    ? `${monthlySummary.rankings.length} teachers evaluated • School Average: ${monthlySummary.averageSchoolScore}/100`
+                    : `कुल ${monthlySummary.rankings.length} शिक्षक मूल्यांकित • विद्यालय औसत स्कोर: ${monthlySummary.averageSchoolScore}/100`}
                 </p>
               </div>
 
@@ -1121,7 +1173,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   className="px-3.5 py-1.5 bg-[#0c2340] text-amber-400 font-bold text-xs rounded-xl hover:bg-slate-800 transition-all cursor-pointer flex items-center gap-1.5 self-start sm:self-auto"
                 >
                   <i className="fa-solid fa-plus"></i>
-                  <span>इस माह का स्कोर दर्ज करें</span>
+                  <span>{isEn ? 'Add Score for Month' : 'इस माह का स्कोर दर्ज करें'}</span>
                 </button>
               )}
             </div>
@@ -1143,10 +1195,14 @@ function handleDeleteRowById(ss, sheetName, id) {
                     <i className="fa-solid fa-circle-info text-amber-600 text-base mt-0.5"></i>
                     <div>
                       <strong className="font-black block">
-                        पुराने टेस्ट स्कोर को वास्तविक साप्ताहिक विषय टेस्ट (Weekly Subject Test) से रीसेट/अपडेट करें:
+                        {isEn
+                          ? 'Update old test score using actual Weekly Subject Tests:'
+                          : 'पुराने टेस्ट स्कोर को वास्तविक साप्ताहिक विषय टेस्ट से रीसेट/अपडेट करें:'}
                       </strong>
                       <span className="text-amber-900">
-                        पिछले ऑटो-मूल्यांकन में टेस्ट अंक व्यवहार/होमवर्क लॉग से जुड़े थे। अब जब तक <strong>वीकली विषय टेस्ट</strong> दर्ज न हो, टेस्ट स्कोर <strong>0</strong> रहेगा।
+                        {isEn
+                          ? 'Previous auto-evaluations used behavior/homework logs. Now Test Score remains 0 until a Weekly Subject Test is entered.'
+                          : 'पिछले ऑटो-मूल्यांकन में टेस्ट अंक व्यवहार/होमवर्क लॉग से जुड़े थे। अब जब तक वीकली विषय टेस्ट दर्ज न हो, टेस्ट स्कोर 0 रहेगा।'}
                       </span>
                     </div>
                   </div>
@@ -1156,7 +1212,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                     disabled={isAutoCalculatingAll}
                     className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-xs cursor-pointer shrink-0 transition"
                   >
-                    {isAutoCalculatingAll ? 'गणना हो रही...' : '🔄 अभी ताज़ा री-कैलकुलेट करें'}
+                    {isAutoCalculatingAll ? (isEn ? 'Calculating...' : 'गणना हो रही...') : (isEn ? '🔄 Re-Calculate Now' : '🔄 अभी ताज़ा री-कैलकुलेट करें')}
                   </button>
                 </div>
               )}
@@ -1166,16 +1222,20 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center text-3xl mx-auto mb-3">
                   <i className="fa-regular fa-clipboard"></i>
                 </div>
-                <h4 className="text-base font-bold text-slate-800">इस माह का कोई मूल्यांकन नहीं मिला</h4>
+                <h4 className="text-base font-bold text-slate-800">
+                  {isEn ? 'No evaluations found for this month' : 'इस माह का कोई मूल्यांकन नहीं मिला'}
+                </h4>
                 <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 mb-4">
-                  {selectedMonth} के लिए अभी किसी शिक्षक का स्कोर दर्ज नहीं किया गया है।
+                  {isEn
+                    ? `No teacher scores have been entered for ${selectedMonth} yet.`
+                    : `${selectedMonth} के लिए अभी किसी शिक्षक का स्कोर दर्ज नहीं किया गया है।`}
                 </p>
                 {!isTeacherView && (
                   <button
                     onClick={() => handleOpenEvaluationModal()}
                     className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
                   >
-                    + पहला मूल्यांकन दर्ज करें
+                    {isEn ? '+ Add First Evaluation' : '+ पहला मूल्यांकन दर्ज करें'}
                   </button>
                 )}
               </div>
@@ -1184,26 +1244,26 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 font-black border-b border-slate-200 uppercase text-[10px] tracking-wider">
-                      <th className="py-3 px-4">रैंक</th>
-                      <th className="py-3 px-4">शिक्षक का नाम</th>
-                      <th className="py-3 px-3 text-center" title="पाठ्यक्रम प्रगति (अधिकतम 30 अंक)">
-                        पाठ्यक्रम (30)
+                      <th className="py-3 px-4">{isEn ? 'Rank' : 'रैंक'}</th>
+                      <th className="py-3 px-4">{isEn ? 'Teacher Name' : 'शिक्षक का नाम'}</th>
+                      <th className="py-3 px-3 text-center" title={isEn ? 'Syllabus Progress (max 30)' : 'पाठ्यक्रम प्रगति (अधिकतम 30 अंक)'}>
+                        {isEn ? 'Syllabus (30)' : 'पाठ्यक्रम (30)'}
                       </th>
-                      <th className="py-3 px-3 text-center" title="छात्र टेस्ट परिणाम (अधिकतम 25 अंक)">
-                        टेस्ट (25)
+                      <th className="py-3 px-3 text-center" title={isEn ? 'Student Test Results (max 25)' : 'छात्र टेस्ट परिणाम (अधिकतम 25 अंक)'}>
+                        {isEn ? 'Test (25)' : 'टेस्ट (25)'}
                       </th>
-                      <th className="py-3 px-3 text-center" title="उपस्थिति व ऐप लॉग्स (अधिकतम 15 अंक)">
-                        उपस्थिति (15)
+                      <th className="py-3 px-3 text-center" title={isEn ? 'Attendance & Logs (max 15)' : 'उपस्थिति व ऐप लॉग्स (अधिकतम 15 अंक)'}>
+                        {isEn ? 'Attendance (15)' : 'उपस्थिति (15)'}
                       </th>
-                      <th className="py-3 px-3 text-center" title="होमवर्क व कॉपी चेकिंग (अधिकतम 15 अंक)">
-                        होमवर्क (15)
+                      <th className="py-3 px-3 text-center" title={isEn ? 'Homework & Checking (max 15)' : 'होमवर्क व कॉपी चेकिंग (अधिकतम 15 अंक)'}>
+                        {isEn ? 'Homework (15)' : 'होमवर्क (15)'}
                       </th>
-                      <th className="py-3 px-3 text-center" title="पाबंदी व अनुशासन (अधिकतम 15 अंक)">
-                        अनुशासन (15)
+                      <th className="py-3 px-3 text-center" title={isEn ? 'Punctuality & Discipline (max 15)' : 'पाबंदी व अनुशासन (अधिकतम 15 अंक)'}>
+                        {isEn ? 'Discipline (15)' : 'अनुशासन (15)'}
                       </th>
-                      <th className="py-3 px-4 text-center">कुल स्कोर</th>
-                      <th className="py-3 px-3 text-center">ग्रेड</th>
-                      <th className="py-3 px-4 text-right">कार्य</th>
+                      <th className="py-3 px-4 text-center">{isEn ? 'Total Score' : 'कुल स्कोर'}</th>
+                      <th className="py-3 px-3 text-center">{isEn ? 'Grade' : 'ग्रेड'}</th>
+                      <th className="py-3 px-4 text-right">{isEn ? 'Action' : 'कार्य'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1349,25 +1409,25 @@ function handleDeleteRowById(ss, sheetName, id) {
                                     setActiveTab('report');
                                   }}
                                   className="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-lg text-xs font-bold transition-all cursor-pointer"
-                                  title="Teacher Performance Report व A4 PDF खोलें"
+                                  title={isEn ? 'Open Teacher Performance Report & PDF' : 'शिक्षक प्रदर्शन रिपोर्ट व PDF खोलें'}
                                 >
-                                  📊 रिपोर्ट
+                                  {isEn ? '📊 Report' : '📊 रिपोर्ट'}
                                 </button>
                               )}
 
                               <button
                                 onClick={() => setCertificateRecord(rec)}
                                 className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition-all cursor-pointer"
-                                title="सर्टिफिकेट देखें"
+                                title={isEn ? 'View Certificate' : 'प्रमाणपत्र देखें'}
                               >
-                                📜 प्रमाणपत्र
+                                {isEn ? '📜 Certificate' : '📜 प्रमाणपत्र'}
                               </button>
 
                               {!isTeacherView && (
                                 <button
                                   onClick={() => handleOpenEvaluationModal(rec)}
                                   className="p-1.5 hover:bg-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-all cursor-pointer"
-                                  title="एडिट करें"
+                                  title={isEn ? 'Edit' : 'संपादित करें'}
                                 >
                                   <i className="fa-solid fa-pen-to-square"></i>
                                 </button>
@@ -1406,7 +1466,9 @@ function handleDeleteRowById(ss, sheetName, id) {
                   TEACHER OF THE YEAR {CURRENT_ACADEMIC_YEAR}
                 </h3>
                 <p className="text-sm text-slate-700 max-w-xl mx-auto font-medium">
-                  पूरे शैक्षणिक सत्र (12 माह) में निरंतर सर्वोच्च औसत स्कोर, अनुकरणीय अनुशासन और छात्रों की शैक्षणिक प्रगति के आधार पर स्वचालित रूप से चयनित:
+                  {isEn
+                    ? 'Automatically selected based on consistently highest average score across all 12 months, exemplary discipline, and student progress:'
+                    : 'पूरे शैक्षणिक सत्र (12 माह) में निरंतर सर्वोच्च औसत स्कोर, अनुकरणीय अनुशासन और छात्रों की शैक्षणिक प्रगति के आधार पर स्वचालित रूप से चयनित:'}
                 </p>
 
                 {/* Winner Card Centerpiece */}
@@ -1417,33 +1479,33 @@ function handleDeleteRowById(ss, sheetName, id) {
 
                   <h4 className="text-2xl font-black text-slate-900">{annualSummary.winner.teacher_name}</h4>
                   <p className="text-sm font-bold text-blue-900 mt-0.5">
-                    {annualSummary.winner.assigned_class || 'वरिष्ठ शिक्षक'}
+                    {annualSummary.winner.assigned_class || (isEn ? 'Senior Teacher' : 'वरिष्ठ शिक्षक')}
                   </p>
 
                   <div className="grid grid-cols-2 gap-3 mt-6 text-left">
                     <div className="bg-amber-50 p-3 rounded-2xl border border-amber-200">
-                      <span className="text-[11px] text-slate-600 font-bold block">वार्षिक औसत स्कोर</span>
+                      <span className="text-[11px] text-slate-600 font-bold block">{isEn ? 'Annual Avg Score' : 'वार्षिक औसत स्कोर'}</span>
                       <strong className="text-2xl font-black text-blue-950 font-mono">
                         {annualSummary.winner.annualAverageScore} <span className="text-xs text-slate-500">/ 100</span>
                       </strong>
                     </div>
 
                     <div className="bg-amber-50 p-3 rounded-2xl border border-amber-200">
-                      <span className="text-[11px] text-slate-600 font-bold block">मूल्यांकित कुल माह</span>
+                      <span className="text-[11px] text-slate-600 font-bold block">{isEn ? 'Months Evaluated' : 'मूल्यांकित कुल माह'}</span>
                       <strong className="text-2xl font-black text-emerald-700 font-mono">
-                        {annualSummary.winner.totalMonthsEvaluated} माह
+                        {annualSummary.winner.totalMonthsEvaluated} {isEn ? 'Months' : 'माह'}
                       </strong>
                     </div>
 
                     <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                      <span className="text-[11px] text-slate-600 font-bold block">सर्वोच्च मासिक स्कोर</span>
+                      <span className="text-[11px] text-slate-600 font-bold block">{isEn ? 'Highest Month Score' : 'सर्वोच्च मासिक स्कोर'}</span>
                       <strong className="text-lg font-black text-amber-700 font-mono">
                         {annualSummary.winner.highestMonthScore}/100
                       </strong>
                     </div>
 
                     <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200">
-                      <span className="text-[11px] text-slate-600 font-bold block">स्थिरता रेटिंग (Consistency)</span>
+                      <span className="text-[11px] text-slate-600 font-bold block">{isEn ? 'Consistency Rating' : 'स्थिरता रेटिंग'}</span>
                       <strong className="text-xs font-black text-emerald-800 block mt-1">
                         {annualSummary.winner.consistencyRating}
                       </strong>
@@ -1456,7 +1518,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                       className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
                     >
                       <i className="fa-solid fa-award"></i>
-                      <span>प्रशस्ति पत्र (Award Certificate) प्रिंट करें</span>
+                      <span>{isEn ? 'Print Award Certificate' : 'प्रशस्ति पत्र प्रिंट करें'}</span>
                     </button>
 
                     <button
@@ -1468,7 +1530,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                       className="px-5 py-2.5 bg-[#0c2340] hover:bg-slate-800 text-amber-300 font-black text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
                     >
                       <i className="fa-solid fa-file-chart-column"></i>
-                      <span>📊 Performance Report / A4 PDF</span>
+                      <span>{isEn ? '📊 Performance Report / PDF' : '📊 प्रदर्शन रिपोर्ट'}</span>
                     </button>
                   </div>
                 </div>
@@ -1477,9 +1539,13 @@ function handleDeleteRowById(ss, sheetName, id) {
           ) : (
             <div className="bg-white p-12 text-center rounded-3xl border border-slate-200">
               <i className="fa-solid fa-trophy text-4xl text-slate-300 mb-3"></i>
-              <h4 className="text-base font-bold text-slate-800">वार्षिक डेटा अभी पर्याप्त नहीं है</h4>
+              <h4 className="text-base font-bold text-slate-800">
+                {isEn ? 'Not enough annual data yet' : 'वार्षिक डेटा अभी पर्याप्त नहीं है'}
+              </h4>
               <p className="text-xs text-slate-500 mt-1">
-                कम से कम एक शिक्षक का मासिक मूल्यांकन दर्ज करने के बाद वार्षिक 'Teacher of the Year' रैंकिंग सक्रिय हो जाएगी।
+                {isEn
+                  ? 'Annual Teacher of the Year rankings activate once at least one monthly evaluation is recorded.'
+                  : 'कम से कम एक शिक्षक का मासिक मूल्यांकन दर्ज करने के बाद वार्षिक रैंकिंग सक्रिय हो जाएगी।'}
               </p>
             </div>
           )}
@@ -1488,20 +1554,20 @@ function handleDeleteRowById(ss, sheetName, id) {
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-6">
             <h3 className="text-base font-black text-slate-900 mb-4 flex items-center gap-2">
               <i className="fa-solid fa-award text-amber-600"></i>
-              <span>वार्षिक रैंकिंग एवं औसत स्कोर तालिका ({CURRENT_ACADEMIC_YEAR})</span>
+              <span>{isEn ? `Annual Rankings & Average Score (${CURRENT_ACADEMIC_YEAR})` : `वार्षिक रैंकिंग एवं औसत स्कोर तालिका (${CURRENT_ACADEMIC_YEAR})`}</span>
             </h3>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 font-black border-b border-slate-200 uppercase text-[10px] tracking-wider">
-                    <th className="py-3 px-4">वार्षिक रैंक</th>
-                    <th className="py-3 px-4">शिक्षक का नाम</th>
-                    <th className="py-3 px-3 text-center">कक्षा</th>
-                    <th className="py-3 px-3 text-center">मूल्यांकित माह</th>
-                    <th className="py-3 px-3 text-center">वार्षिक औसत स्कोर (100)</th>
-                    <th className="py-3 px-3 text-center">ग्रेड</th>
-                    <th className="py-3 px-4 text-center">स्थिरता रेटिंग</th>
+                    <th className="py-3 px-4">{isEn ? 'Annual Rank' : 'वार्षिक रैंक'}</th>
+                    <th className="py-3 px-4">{isEn ? 'Teacher Name' : 'शिक्षक का नाम'}</th>
+                    <th className="py-3 px-3 text-center">{isEn ? 'Class' : 'कक्षा'}</th>
+                    <th className="py-3 px-3 text-center">{isEn ? 'Months' : 'मूल्यांकित माह'}</th>
+                    <th className="py-3 px-3 text-center">{isEn ? 'Annual Avg (100)' : 'वार्षिक औसत स्कोर (100)'}</th>
+                    <th className="py-3 px-3 text-center">{isEn ? 'Grade' : 'ग्रेड'}</th>
+                    <th className="py-3 px-4 text-center">{isEn ? 'Consistency' : 'स्थिरता रेटिंग'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1525,7 +1591,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                         {item.assigned_class || '—'}
                       </td>
                       <td className="py-3.5 px-3 text-center font-mono font-bold text-slate-700">
-                        {item.totalMonthsEvaluated} माह
+                        {item.totalMonthsEvaluated} {isEn ? 'Mo' : 'माह'}
                       </td>
                       <td className="py-3.5 px-3 text-center font-mono text-base font-black text-blue-900">
                         {item.annualAverageScore}
@@ -1555,7 +1621,7 @@ function handleDeleteRowById(ss, sheetName, id) {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
               <i className="fa-solid fa-database text-blue-900"></i>
-              <span>सभी दर्ज मासिक प्रविष्टियाँ ({records.length})</span>
+              <span>{isEn ? `All Monthly Entries (${records.length})` : `सभी दर्ज मासिक प्रविष्टियाँ (${records.length})`}</span>
             </h3>
 
             {!isTeacherView && (
@@ -1564,7 +1630,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                 className="px-3.5 py-1.5 bg-[#0c2340] text-amber-400 font-bold text-xs rounded-xl hover:bg-slate-800 transition-all cursor-pointer flex items-center gap-1.5"
               >
                 <i className="fa-solid fa-plus"></i>
-                <span>नई प्रविष्टि</span>
+                <span>{isEn ? 'New Entry' : 'नई प्रविष्टि'}</span>
               </button>
             )}
           </div>
@@ -1573,17 +1639,17 @@ function handleDeleteRowById(ss, sheetName, id) {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-100 text-slate-700 font-black border-b border-slate-200 uppercase text-[10px]">
-                  <th className="py-2.5 px-3">माह</th>
-                  <th className="py-2.5 px-3">शिक्षक</th>
-                  <th className="py-2.5 px-3 text-center">पाठ्यक्रम (30)</th>
-                  <th className="py-2.5 px-3 text-center">टेस्ट (25)</th>
-                  <th className="py-2.5 px-3 text-center">उपस्थिति (15)</th>
-                  <th className="py-2.5 px-3 text-center">होमवर्क (15)</th>
-                  <th className="py-2.5 px-3 text-center">अनुशासन (15)</th>
-                  <th className="py-2.5 px-3 text-center">कुल (100)</th>
-                  <th className="py-2.5 px-3 text-center">ग्रेड</th>
-                  <th className="py-2.5 px-3">मूल्यांकनकर्ता</th>
-                  <th className="py-2.5 px-3 text-right">कार्य</th>
+                  <th className="py-2.5 px-3">{isEn ? 'Month' : 'माह'}</th>
+                  <th className="py-2.5 px-3">{isEn ? 'Teacher' : 'शिक्षक'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Syllabus (30)' : 'पाठ्यक्रम (30)'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Test (25)' : 'टेस्ट (25)'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Attendance (15)' : 'उपस्थिति (15)'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Homework (15)' : 'होमवर्क (15)'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Discipline (15)' : 'अनुशासन (15)'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Total (100)' : 'कुल (100)'}</th>
+                  <th className="py-2.5 px-3 text-center">{isEn ? 'Grade' : 'ग्रेड'}</th>
+                  <th className="py-2.5 px-3">{isEn ? 'Evaluated By' : 'मूल्यांकनकर्ता'}</th>
+                  <th className="py-2.5 px-3 text-right">{isEn ? 'Action' : 'कार्य'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1607,7 +1673,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                           onClick={() => handleOpenEvaluationModal(r)}
                           className="text-blue-900 hover:text-blue-700 font-bold cursor-pointer"
                         >
-                          एडिट
+                          {isEn ? 'Edit' : 'संपादित करें'}
                         </button>
                       )}
                     </td>
@@ -1820,10 +1886,12 @@ function handleDeleteRowById(ss, sheetName, id) {
             <div className="bg-gradient-to-r from-[#0c2340] to-[#163a6f] text-white p-5 sm:p-6 flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block mb-1">
-                  {editingRecord ? '✏️ मूल्यांकन संशोधित करें' : '➕ नया शिक्षक मूल्यांकन'}
+                  {editingRecord
+                    ? (isEn ? '✏️ Edit Evaluation' : '✏️ मूल्यांकन संशोधित करें')
+                    : (isEn ? '➕ New Teacher Evaluation' : '➕ नया शिक्षक मूल्यांकन')}
                 </span>
                 <h3 className="text-lg sm:text-xl font-extrabold text-white">
-                  5-पैरामीटर प्रदर्शन मूल्यांकन प्रविष्टि
+                  {isEn ? '5-Parameter Performance Evaluation Entry' : '5-पैरामीटर प्रदर्शन मूल्यांकन प्रविष्टि'}
                 </h3>
               </div>
               <button
@@ -1840,7 +1908,7 @@ function handleDeleteRowById(ss, sheetName, id) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    शिक्षक का चयन करें (Teacher):
+                    {isEn ? 'Select Teacher:' : 'शिक्षक का चयन करें:'}
                   </label>
                   <select
                     value={formTeacherId}
@@ -1850,7 +1918,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   >
                     {teachers.map((t) => (
                       <option key={t.User_ID} value={t.User_ID}>
-                        {t.Name} ({t.Assigned_Class || 'शिक्षक'})
+                        {t.Name} ({t.Assigned_Class || (isEn ? 'Teacher' : 'शिक्षक')})
                       </option>
                     ))}
                   </select>
@@ -1858,7 +1926,7 @@ function handleDeleteRowById(ss, sheetName, id) {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    मूल्यांकन माह (Month):
+                    {isEn ? 'Evaluation Month:' : 'मूल्यांकन माह:'}
                   </label>
                   <select
                     value={formMonth}
@@ -1868,7 +1936,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   >
                     {ACADEMIC_MONTHS.map((m) => (
                       <option key={m.key} value={m.key}>
-                        {m.label}
+                        {formatAcademicMonthLabel(m.key, isEn)}
                       </option>
                     ))}
                   </select>
@@ -1883,10 +1951,12 @@ function handleDeleteRowById(ss, sheetName, id) {
                   </div>
                   <div>
                     <strong className="text-xs font-black text-slate-800 block">
-                      ऐप डेटा से स्वतः स्कोर भरें (Auto-Calculate from App)
+                      {isEn ? 'Auto-Calculate from App Data' : 'ऐप डेटा से स्वतः स्कोर भरें'}
                     </strong>
                     <span className="text-[11px] text-slate-600 block leading-tight">
-                      स्टाफ QR चेक-इन, छात्र उपस्थिति रजिस्टर, होमवर्क अपलोड व कॉपी चेकिंग से गणना करें
+                      {isEn
+                        ? 'Compute from staff QR check-in, student attendance, homework uploads & checking'
+                        : 'स्टाफ QR चेक-इन, छात्र उपस्थिति रजिस्टर, होमवर्क अपलोड व कॉपी चेकिंग से गणना करें'}
                     </span>
                   </div>
                 </div>
@@ -1896,7 +1966,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-blue-900 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 text-amber-300 font-extrabold text-xs rounded-xl shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0 border border-amber-400/30"
                 >
                   <i className="fa-solid fa-bolt text-amber-400"></i>
-                  <span>ऑटो-कैलकुलेट करें</span>
+                  <span>{isEn ? 'Auto-Calculate' : 'ऑटो-कैलकुलेट करें'}</span>
                 </button>
               </div>
 
@@ -1905,27 +1975,27 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div className="bg-emerald-50 border border-emerald-300 p-3.5 rounded-2xl text-[11px] text-emerald-950 space-y-1.5 shadow-xs animate-fadeIn">
                   <div className="font-extrabold flex items-center gap-1.5 text-emerald-900 text-xs">
                     <i className="fa-solid fa-circle-check text-emerald-600"></i>
-                    <span>ऐप डेटाबेस विश्लेषण परिणाम (Live App Provenance):</span>
+                    <span>{isEn ? 'Live App Data Breakdown:' : 'ऐप डेटाबेस विश्लेषण परिणाम:'}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-200">
-                      <span className="font-bold text-slate-700 block">📚 1. पाठ्यक्रम प्रगति (30)</span>
+                      <span className="font-bold text-slate-700 block">{isEn ? '📚 1. Syllabus Progress (30)' : '📚 1. पाठ्यक्रम प्रगति (30)'}</span>
                       <span className="text-emerald-800">{autoBreakdown.syllabus.detail}</span>
                     </div>
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-200">
-                      <span className="font-bold text-slate-700 block">📊 2. टेस्ट परिणाम (25)</span>
+                      <span className="font-bold text-slate-700 block">{isEn ? '📊 2. Test Results (25)' : '📊 2. टेस्ट परिणाम (25)'}</span>
                       <span className="text-emerald-800">{autoBreakdown.test.detail}</span>
                     </div>
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-200">
-                      <span className="font-bold text-slate-700 block">📝 3. छात्र हाजिरी लॉग (15)</span>
+                      <span className="font-bold text-slate-700 block">{isEn ? '📝 3. Attendance Logs (15)' : '📝 3. छात्र हाजिरी लॉग (15)'}</span>
                       <span className="text-emerald-800">{autoBreakdown.attendance.detail}</span>
                     </div>
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-200">
-                      <span className="font-bold text-slate-700 block">✍️ 4. होमवर्क व कॉपियां (15)</span>
+                      <span className="font-bold text-slate-700 block">{isEn ? '✍️ 4. Homework & Checking (15)' : '✍️ 4. होमवर्क व कॉपियां (15)'}</span>
                       <span className="text-emerald-800">{autoBreakdown.homework.detail}</span>
                     </div>
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-200 sm:col-span-2">
-                      <span className="font-bold text-slate-700 block">⏰ 5. QR समयबद्धता व अनुशासन (15)</span>
+                      <span className="font-bold text-slate-700 block">{isEn ? '⏰ 5. QR Punctuality & Discipline (15)' : '⏰ 5. QR समयबद्धता व अनुशासन (15)'}</span>
                       <span className="text-emerald-800">{autoBreakdown.punctuality.detail}</span>
                     </div>
                   </div>
@@ -1938,10 +2008,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div>
                   <div className="flex justify-between items-center text-xs mb-1">
                     <span className="font-extrabold text-slate-800">
-                      1. पाठ्यक्रम प्रगति (Syllabus Progress)
+                      {isEn ? '1. Syllabus Progress' : '1. पाठ्यक्रम प्रगति'}
                     </span>
                     <span className="font-mono font-black text-blue-900 bg-blue-100 px-2 py-0.5 rounded-md">
-                      {formSyllabus} / 30 अंक
+                      {formSyllabus} / 30 {isEn ? 'Pts' : 'अंक'}
                     </span>
                   </div>
                   <input
@@ -1954,9 +2024,9 @@ function handleDeleteRowById(ss, sheetName, id) {
                     className="w-full accent-blue-900 cursor-pointer"
                   />
                   <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>0 अंक (0% प्रगति)</span>
-                    <span>15 अंक (50% प्रगति)</span>
-                    <span>30 अंक (100% लक्ष्य पूर्ण)</span>
+                    <span>{isEn ? '0 (0%)' : '0 अंक (0% प्रगति)'}</span>
+                    <span>{isEn ? '15 (50%)' : '15 अंक (50% प्रगति)'}</span>
+                    <span>{isEn ? '30 (100%)' : '30 अंक (100% लक्ष्य पूर्ण)'}</span>
                   </div>
                 </div>
 
@@ -1964,10 +2034,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div>
                   <div className="flex justify-between items-center text-xs mb-1">
                     <span className="font-extrabold text-slate-800">
-                      2. छात्र टेस्ट परिणाम (Student Test Results)
+                      {isEn ? '2. Student Test Results' : '2. छात्र टेस्ट परिणाम'}
                     </span>
                     <span className="font-mono font-black text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded-md">
-                      {formTest} / 25 अंक
+                      {formTest} / 25 {isEn ? 'Pts' : 'अंक'}
                     </span>
                   </div>
                   <input
@@ -1980,9 +2050,9 @@ function handleDeleteRowById(ss, sheetName, id) {
                     className="w-full accent-emerald-600 cursor-pointer"
                   />
                   <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>0 अंक (कमजोर)</span>
-                    <span>12.5 अंक (औसत)</span>
-                    <span>25 अंक (सर्वश्रेष्ठ परिणाम)</span>
+                    <span>{isEn ? '0 (Weak)' : '0 अंक (कमजोर)'}</span>
+                    <span>{isEn ? '12.5 (Average)' : '12.5 अंक (औसत)'}</span>
+                    <span>{isEn ? '25 (Best)' : '25 अंक (सर्वश्रेष्ठ परिणाम)'}</span>
                   </div>
                 </div>
 
@@ -1990,10 +2060,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div>
                   <div className="flex justify-between items-center text-xs mb-1">
                     <span className="font-extrabold text-slate-800">
-                      3. छात्र उपस्थिति व ऐप लॉग्स (Student Attendance & App Logs)
+                      {isEn ? '3. Student Attendance & App Logs' : '3. छात्र उपस्थिति व ऐप लॉग्स'}
                     </span>
                     <span className="font-mono font-black text-violet-900 bg-violet-100 px-2 py-0.5 rounded-md">
-                      {formAttendance} / 15 अंक
+                      {formAttendance} / 15 {isEn ? 'Pts' : 'अंक'}
                     </span>
                   </div>
                   <input
@@ -2006,9 +2076,9 @@ function handleDeleteRowById(ss, sheetName, id) {
                     className="w-full accent-violet-600 cursor-pointer"
                   />
                   <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>0 अंक (अनियमित लॉग)</span>
-                    <span>7.5 अंक (सामान्य)</span>
-                    <span>15 अंक (शत-प्रतिशत समय पर हाज़िरी)</span>
+                    <span>{isEn ? '0 (Irregular)' : '0 अंक (अनियमित लॉग)'}</span>
+                    <span>{isEn ? '7.5 (Normal)' : '7.5 अंक (सामान्य)'}</span>
+                    <span>{isEn ? '15 (100% On-time)' : '15 अंक (शत-प्रतिशत समय पर हाज़िरी)'}</span>
                   </div>
                 </div>
 
@@ -2016,10 +2086,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div>
                   <div className="flex justify-between items-center text-xs mb-1">
                     <span className="font-extrabold text-slate-800">
-                      4. होमवर्क व कॉपी चेकिंग (Homework & Notebook Evaluation)
+                      {isEn ? '4. Homework & Notebook Evaluation' : '4. होमवर्क व कॉपी चेकिंग'}
                     </span>
                     <span className="font-mono font-black text-amber-900 bg-amber-100 px-2 py-0.5 rounded-md">
-                      {formHomework} / 15 अंक
+                      {formHomework} / 15 {isEn ? 'Pts' : 'अंक'}
                     </span>
                   </div>
                   <input
@@ -2032,9 +2102,9 @@ function handleDeleteRowById(ss, sheetName, id) {
                     className="w-full accent-amber-600 cursor-pointer"
                   />
                   <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>0 अंक (चेकिंग नहीं)</span>
-                    <span>7.5 अंक (साप्ताहिक)</span>
-                    <span>15 अंक (दैनिक नियमबद्ध चेकिंग)</span>
+                    <span>{isEn ? '0 (None)' : '0 अंक (चेकिंग नहीं)'}</span>
+                    <span>{isEn ? '7.5 (Weekly)' : '7.5 अंक (साप्ताहिक)'}</span>
+                    <span>{isEn ? '15 (Daily)' : '15 अंक (दैनिक नियमबद्ध चेकिंग)'}</span>
                   </div>
                 </div>
 
@@ -2042,10 +2112,10 @@ function handleDeleteRowById(ss, sheetName, id) {
                 <div>
                   <div className="flex justify-between items-center text-xs mb-1">
                     <span className="font-extrabold text-slate-800">
-                      5. समय की पाबंदी व अनुशासन (Punctuality & Discipline)
+                      {isEn ? '5. Punctuality & Discipline' : '5. समय की पाबंदी व अनुशासन'}
                     </span>
                     <span className="font-mono font-black text-teal-900 bg-teal-100 px-2 py-0.5 rounded-md">
-                      {formPunctuality} / 15 अंक
+                      {formPunctuality} / 15 {isEn ? 'Pts' : 'अंक'}
                     </span>
                   </div>
                   <input
@@ -2058,9 +2128,9 @@ function handleDeleteRowById(ss, sheetName, id) {
                     className="w-full accent-teal-600 cursor-pointer"
                   />
                   <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>0 अंक (विलंब आगमन)</span>
-                    <span>7.5 अंक (संतोषजनक)</span>
-                    <span>15 अंक (सदा समय पर व आदर्श अनुशासन)</span>
+                    <span>{isEn ? '0 (Late)' : '0 अंक (विलंब आगमन)'}</span>
+                    <span>{isEn ? '7.5 (Satisfactory)' : '7.5 अंक (संतोषजनक)'}</span>
+                    <span>{isEn ? '15 (Exemplary)' : '15 अंक (सदा समय पर व आदर्श अनुशासन)'}</span>
                   </div>
                 </div>
               </div>
@@ -2069,14 +2139,14 @@ function handleDeleteRowById(ss, sheetName, id) {
               <div className="bg-gradient-to-r from-slate-900 to-[#0c2340] text-white p-4 rounded-2xl flex items-center justify-between border border-amber-400/50">
                 <div>
                   <span className="text-[11px] text-amber-300 font-bold block uppercase tracking-wider">
-                    कुल स्वचालित मासिक स्कोर (Monthly Total)
+                    {isEn ? 'Monthly Total Score' : 'कुल स्वचालित मासिक स्कोर'}
                   </span>
                   <span className="text-2xl font-black font-mono text-white">
                     {liveScore.totalScore} <span className="text-sm text-slate-400 font-normal">/ 100</span>
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[11px] text-slate-300 block font-bold">निर्धारित ग्रेड:</span>
+                  <span className="text-[11px] text-slate-300 block font-bold">{isEn ? 'Grade:' : 'निर्धारित ग्रेड:'}</span>
                   <span
                     className={`px-3 py-1 rounded-lg text-sm font-black uppercase inline-block ${
                       liveScore.grade === 'A+'
@@ -2086,7 +2156,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                         : 'bg-amber-400 text-slate-950 font-bold'
                     }`}
                   >
-                    Grade {liveScore.grade}
+                    {isEn ? `Grade ${liveScore.grade}` : `ग्रेड ${liveScore.grade}`}
                   </span>
                 </div>
               </div>
@@ -2094,12 +2164,12 @@ function handleDeleteRowById(ss, sheetName, id) {
               {/* Remarks */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  प्रबंधक / प्रधानाचार्य रिमार्क (Remarks / Feedback):
+                  {isEn ? 'Principal / Manager Remarks:' : 'प्रबंधक / प्रधानाचार्य रिमार्क:'}
                 </label>
                 <textarea
                   value={formRemarks}
                   onChange={(e) => setFormRemarks(e.target.value)}
-                  placeholder="शिक्षक के प्रदर्शन पर टिप्पणी अथवा सुधार के निर्देश..."
+                  placeholder={isEn ? 'Comments or improvement suggestions...' : 'शिक्षक के प्रदर्शन पर टिप्पणी अथवा सुधार के निर्देश...'}
                   rows={2}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-900"
                 />
@@ -2119,7 +2189,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-all"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
 
                 <button
@@ -2127,7 +2197,7 @@ function handleDeleteRowById(ss, sheetName, id) {
                   className="px-6 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md cursor-pointer transition-all flex items-center gap-2"
                 >
                   <i className="fa-solid fa-cloud-arrow-up"></i>
-                  <span>स्कोर सुरक्षित करें एवं Google Sheet सिंक करें</span>
+                  <span>{isEn ? 'Save & Sync Score' : 'स्कोर सुरक्षित करें'}</span>
                 </button>
               </div>
             </form>
@@ -2157,33 +2227,49 @@ function handleDeleteRowById(ss, sheetName, id) {
                 {getSchoolConfig().schoolName} • {getSchoolConfig().schoolLocality.toUpperCase()}
               </span>
               <h3 className="text-2xl font-black text-[#0c2340]">
-                शिक्षक प्रदर्शन उत्कृष्टता प्रमाण-पत्र
+                {isEn ? 'Certificate of Teaching Excellence' : 'शिक्षक प्रदर्शन उत्कृष्टता प्रमाण-पत्र'}
               </h3>
-              <p className="text-xs text-slate-500">Certificate of Academic Excellence</p>
+              <p className="text-xs text-slate-500">
+                {isEn ? 'Official Monthly Academic Recognition' : 'आधिकारिक मासिक शैक्षणिक सम्मान'}
+              </p>
             </div>
 
             <div className="p-5 bg-amber-50/60 rounded-2xl border border-amber-200 space-y-2 text-xs">
-              <p className="text-slate-700">
-                यह प्रमाणित किया जाता है कि शिक्षक{' '}
-                <strong className="text-base text-blue-950 font-black">{certificateRecord.teacher_name}</strong>{' '}
-                ({certificateRecord.assigned_class || 'शिक्षक'}) ने माह{' '}
-                <strong className="text-blue-900 font-bold">{certificateRecord.month}</strong> में 5 प्रमुख मापदंडों में
-                सराहनीय कार्य करते हुए कुल{' '}
-                <strong className="font-mono font-black text-amber-700 text-sm">
-                  {certificateRecord.monthly_total_score}/100
-                </strong>{' '}
-                अंक एवं ग्रेड <strong className="font-black text-emerald-800">{certificateRecord.grade}</strong> अर्जित किया है।
-              </p>
+              {isEn ? (
+                <p className="text-slate-700">
+                  This certifies that{' '}
+                  <strong className="text-base text-blue-950 font-black">{certificateRecord.teacher_name}</strong>{' '}
+                  ({certificateRecord.assigned_class || 'Teacher'}) demonstrated commendable excellence in{' '}
+                  <strong className="text-blue-900 font-bold">{certificateRecord.month}</strong> across all 5 parameters,
+                  scoring{' '}
+                  <strong className="font-mono font-black text-amber-700 text-sm">
+                    {certificateRecord.monthly_total_score}/100
+                  </strong>{' '}
+                  with Grade <strong className="font-black text-emerald-800">{certificateRecord.grade}</strong>.
+                </p>
+              ) : (
+                <p className="text-slate-700">
+                  यह प्रमाणित किया जाता है कि शिक्षक{' '}
+                  <strong className="text-base text-blue-950 font-black">{certificateRecord.teacher_name}</strong>{' '}
+                  ({certificateRecord.assigned_class || 'शिक्षक'}) ने माह{' '}
+                  <strong className="text-blue-900 font-bold">{certificateRecord.month}</strong> में 5 प्रमुख मापदंडों में
+                  सराहनीय कार्य करते हुए कुल{' '}
+                  <strong className="font-mono font-black text-amber-700 text-sm">
+                    {certificateRecord.monthly_total_score}/100
+                  </strong>{' '}
+                  अंक एवं ग्रेड <strong className="font-black text-emerald-800">{certificateRecord.grade}</strong> अर्जित किया है।
+                </p>
+              )}
             </div>
 
             <div className="flex justify-between items-end pt-6 border-t border-slate-200 text-xs">
               <div className="text-left">
-                <span className="block text-[10px] text-slate-400">दिनांक:</span>
+                <span className="block text-[10px] text-slate-400">{isEn ? 'Date:' : 'दिनांक:'}</span>
                 <span className="font-bold text-slate-700">{certificateRecord.evaluation_date}</span>
               </div>
               <div className="text-right">
                 <div className="h-8 border-b border-slate-400 w-32 mb-1 mx-auto"></div>
-                <span className="font-bold text-slate-800 block">प्रधानाचार्य / प्रबंधक</span>
+                <span className="font-bold text-slate-800 block">{isEn ? 'Principal / Manager' : 'प्रधानाचार्य / प्रबंधक'}</span>
                 <span className="text-[10px] text-slate-400 block">{getSchoolConfig().schoolDisplayName}</span>
               </div>
             </div>
@@ -2193,7 +2279,7 @@ function handleDeleteRowById(ss, sheetName, id) {
               className="w-full py-2.5 bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs rounded-xl shadow-md cursor-pointer transition-all flex items-center justify-center gap-2"
             >
               <i className="fa-solid fa-print"></i>
-              <span>सर्टिफिकेट प्रिंट करें (Print Certificate)</span>
+              <span>{isEn ? 'Print Certificate' : 'प्रमाणपत्र प्रिंट करें'}</span>
             </button>
           </div>
         </div>

@@ -19,6 +19,7 @@ import {
   subscribeSchoolHolidaysUpdates,
 } from '../utils/schoolHolidaysHelper';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface StaffAttendanceViewProps {
   currentUser: SchoolUser;
@@ -44,6 +45,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
   isManager = false,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { isEn, bi } = useLanguage();
   const [activeSubTab, setActiveSubTab] = useState<'my_attendance' | 'all_today' | 'history' | 'monthly_report'>(
     isManager ? 'all_today' : 'my_attendance'
   );
@@ -207,17 +209,19 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
                 <i className="fa-solid fa-qrcode"></i>
-                <span>Smart Attendance</span>
+                <span>{bi('Smart Attendance', 'स्मार्ट उपस्थिति')}</span>
               </span>
               <span className="text-xs text-amber-200/90 font-medium">
-                {isManager ? 'स्कूल स्टाफ उपस्थिति प्रबंधन' : 'अध्यापक व स्टाफ उपस्थिति पोर्टल'}
+                {isManager
+                  ? bi('School Staff Attendance Management', 'स्कूल स्टाफ उपस्थिति प्रबंधन')
+                  : bi('Teacher & Staff Attendance Portal', 'अध्यापक व स्टाफ उपस्थिति पोर्टल')}
               </span>
             </div>
 
             <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
               <span>{currentUser.Name}</span>
               <span className="text-xs sm:text-sm font-semibold px-2.5 py-0.5 rounded-lg bg-white/10 text-amber-300 border border-white/10">
-                {currentUser.Designation || 'Teacher'}
+                {currentUser.Designation || bi('Teacher', 'शिक्षक')}
               </span>
             </h2>
 
@@ -226,23 +230,36 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               {todayHoliday && (
                 <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-amber-400/20 border border-amber-300/60 text-amber-200 font-bold text-xs sm:text-sm">
                   <span>🌴</span>
-                  <span>आज विद्यालय अवकाश है: {todayHoliday.title}</span>
+                  <span>
+                    {isEn
+                      ? `School Holiday Today: ${todayHoliday.title}`
+                      : `आज विद्यालय अवकाश है: ${todayHoliday.title}`}
+                  </span>
                 </div>
               )}
               {myTodayRecord ? (
                 <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold text-xs sm:text-sm shadow-inner">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span>आज की उपस्थिति: ✅ उपस्थित (Checked-In at {myTodayRecord.check_in_time})</span>
+                  <span>
+                    {isEn
+                      ? `Today's Attendance: ✅ Present (Checked-In at ${myTodayRecord.check_in_time})`
+                      : `आज की उपस्थिति: ✅ उपस्थित (चेक-इन: ${myTodayRecord.check_in_time})`}
+                  </span>
                   {myTodayRecord.check_out_time && (
                     <span className="text-emerald-200 text-xs">
-                      • चेक-आउट: {myTodayRecord.check_out_time}
+                      • {bi('Check-Out:', 'चेक-आउट:')} {myTodayRecord.check_out_time}
                     </span>
                   )}
                 </div>
               ) : todayHoliday ? null : (
                 <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold text-xs sm:text-sm">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
-                  <span>⚠️ आज की हाजिरी अभी दर्ज नहीं हुई है — कृपया स्कूल QR कोड स्कैन करें</span>
+                  <span>
+                    {bi(
+                      "⚠️ Today's attendance not marked yet — please scan the School QR code",
+                      '⚠️ आज की हाजिरी अभी दर्ज नहीं हुई है — कृपया स्कूल QR कोड स्कैन करें'
+                    )}
+                  </span>
                 </div>
               )}
             </div>
@@ -258,17 +275,17 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               {myTodayRecord?.check_in_time && !myTodayRecord?.check_out_time ? (
                 <>
                   <i className="fa-solid fa-arrow-right-from-bracket text-base"></i>
-                  <span>🚪 स्कूल QR स्कैन करें (चेक-आउट दर्ज करें)</span>
+                  <span>{bi('🚪 Scan School QR (Check-Out)', '🚪 स्कूल QR स्कैन करें (चेक-आउट)')}</span>
                 </>
               ) : myTodayRecord?.check_in_time && myTodayRecord?.check_out_time ? (
                 <>
                   <i className="fa-solid fa-check-double text-base"></i>
-                  <span>✅ आज की हाजिरी पूर्ण (QR पुनः स्कैन)</span>
+                  <span>{bi('✅ Attendance Complete (Scan Again)', '✅ आज की हाजिरी पूर्ण (पुनः स्कैन)')}</span>
                 </>
               ) : (
                 <>
                   <i className="fa-solid fa-camera text-base"></i>
-                  <span>📷 स्कूल QR स्कैन करें (Check-In)</span>
+                  <span>{bi('📷 Scan School QR (Check-In)', '📷 स्कूल QR स्कैन करें (चेक-इन)')}</span>
                 </>
               )}
             </button>
@@ -277,10 +294,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               type="button"
               onClick={onOpenSchoolQr}
               className="px-4 py-3.5 rounded-2xl font-bold text-xs sm:text-sm bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all flex items-center gap-2 cursor-pointer"
-              title="स्कूल का आधिकारिक उपस्थिति QR कोड देखें व प्रिंट करें"
+              title={bi('View and print the official school attendance QR code', 'स्कूल का आधिकारिक उपस्थिति QR कोड देखें व प्रिंट करें')}
             >
               <i className="fa-solid fa-qrcode text-amber-300"></i>
-              <span>स्कूल QR कोड देखें / प्रिंट</span>
+              <span>{bi('View / Print School QR', 'स्कूल QR कोड देखें / प्रिंट')}</span>
             </button>
 
             {onRefresh && (
@@ -289,10 +306,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 onClick={onRefresh}
                 disabled={isLoading}
                 className="px-3.5 py-3.5 rounded-2xl font-bold text-xs bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                title="Google Sheet व सर्वर से हाजिरी रिफ्रेश करें"
+                title={bi('Refresh attendance from Google Sheet and server', 'Google Sheet व सर्वर से हाजिरी रिफ्रेश करें')}
               >
                 <i className={`fa-solid fa-arrows-rotate ${isLoading ? 'fa-spin' : ''} text-amber-300`}></i>
-                <span>{isLoading ? 'सिंक...' : 'रिफ्रेश'}</span>
+                <span>{isLoading ? bi('Syncing...', 'सिंक...') : bi('Refresh', 'रिफ्रेश')}</span>
               </button>
             )}
           </div>
@@ -309,7 +326,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
             <div className="font-black text-slate-900 flex flex-wrap items-center gap-2">
               <span>{schoolCfg.schoolDisplayName}</span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                आधिकारिक स्कूल लोकेशन
+                {bi('Official School Location', 'आधिकारिक स्कूल लोकेशन')}
               </span>
             </div>
             <p className="text-[11px] text-slate-600 flex items-center gap-1">
@@ -329,7 +346,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
             target="_blank"
             rel="noopener noreferrer"
             className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all"
-            title="Google Maps में स्कूल की लाइव लोकेशन देखें"
+            title={bi('View live school location on Google Maps', 'Google Maps में स्कूल की लाइव लोकेशन देखें')}
           >
             <i className="fa-solid fa-map-location-dot"></i>
             <span>Google Maps</span>
@@ -341,10 +358,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               type="button"
               onClick={() => setIsLocationModalOpen(true)}
               className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-slate-900 text-amber-300 font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer border border-amber-400/40"
-              title="स्कूल कैंपस GPS लोकेशन सेट करें या बदलें"
+              title={bi('Set or update school campus GPS location', 'स्कूल कैंपस GPS लोकेशन सेट करें या बदलें')}
             >
               <i className="fa-solid fa-crosshairs text-amber-400"></i>
-              <span>GPS सेटिंग्स</span>
+              <span>{bi('GPS Settings', 'GPS सेटिंग्स')}</span>
             </button>
           )}
 
@@ -353,10 +370,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               type="button"
               onClick={() => setIsShiftModalOpen(true)}
               className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
-              title="स्कूल खुलने व बंद होने का समय सेट करें"
+              title={bi('Set school opening and closing timings', 'स्कूल खुलने व बंद होने का समय सेट करें')}
             >
               <i className="fa-solid fa-clock"></i>
-              <span>शिफ्ट: {shiftSettings.schoolOpeningTime} - {shiftSettings.schoolClosingTime}</span>
+              <span>{bi('Shift:', 'शिफ्ट:')} {shiftSettings.schoolOpeningTime} - {shiftSettings.schoolClosingTime}</span>
             </button>
           )}
         </div>
@@ -376,7 +393,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
             }`}
           >
             <i className="fa-solid fa-user-check text-emerald-400"></i>
-            <span>{isManager ? 'मेरी हाजिरी लॉग (My Attendance)' : 'मेरी हाजिरी लॉग (My Attendance)'}</span>
+            <span>{bi('My Attendance', 'मेरी हाजिरी लॉग')}</span>
             <span className="px-2 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[11px]">
               {myAttendanceHistory.length}
             </span>
@@ -394,7 +411,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               }`}
             >
               <i className="fa-solid fa-users-viewfinder text-blue-400"></i>
-              <span>आज का स्टाफ चेक-इन रोस्टर (Staff Today)</span>
+              <span>{bi('Staff Today', 'आज का स्टाफ रोस्टर')}</span>
               <span className="px-2 py-0.2 rounded-full bg-blue-100 text-blue-800 text-[11px]">
                 {presentCountOnSelectedDate}/{totalRegisteredStaff}
               </span>
@@ -413,7 +430,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               }`}
             >
               <i className="fa-solid fa-calendar-days text-amber-400"></i>
-              <span>तारीख अनुसार रजिस्टर (Date Report)</span>
+              <span>{bi('Date Report', 'तारीख अनुसार रजिस्टर')}</span>
             </button>
           )}
 
@@ -428,9 +445,13 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
             }`}
           >
             <i className="fa-solid fa-chart-pie text-purple-400"></i>
-            <span>{isManager ? 'मासिक स्टाफ विश्लेषण (All Staff Register)' : 'मेरी मासिक रिपोर्ट (My Monthly Data)'}</span>
+            <span>
+              {isManager
+                ? bi('All Staff Register', 'मासिक स्टाफ विश्लेषण')
+                : bi('My Monthly Report', 'मेरी मासिक रिपोर्ट')}
+            </span>
             <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-black">
-              {isManager ? 'सभी स्टाफ' : 'मेरा डाटा'}
+              {isManager ? bi('All Staff', 'सभी स्टाफ') : bi('My Data', 'मेरा डेटा')}
             </span>
           </button>
         </div>
@@ -438,7 +459,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
         {/* Date Selector for history & roster (shown when Manager is in date view) */}
         {isManager && activeSubTab !== 'monthly_report' && activeSubTab !== 'my_attendance' && (
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-            <span>तारीख:</span>
+            <span>{bi('Date:', 'तारीख:')}</span>
             <input
               type="date"
               value={selectedDate}
@@ -451,7 +472,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 onClick={() => setSelectedDate(todayStr)}
                 className="text-[11px] text-amber-600 hover:text-amber-800 font-bold underline ml-1"
               >
-                आज (Today)
+                {bi('Today', 'आज')}
               </button>
             )}
           </div>
@@ -464,28 +485,28 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
           {/* Quick Metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium block">कुल दर्ज दिन</span>
+              <span className="text-xs text-slate-500 font-medium block">{bi('Total Recorded Days', 'कुल दर्ज दिन')}</span>
               <span className="text-xl sm:text-2xl font-black text-slate-900">
-                {myStats.totalRecords} दिन
+                {myStats.totalRecords} {bi('days', 'दिन')}
               </span>
             </div>
 
             <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-2xs">
-              <span className="text-xs text-emerald-700 font-medium block">उपस्थित (Present)</span>
+              <span className="text-xs text-emerald-700 font-medium block">{bi('Present', 'उपस्थित')}</span>
               <span className="text-xl sm:text-2xl font-black text-emerald-800">
                 {myStats.totalPresent}
               </span>
             </div>
 
             <div className="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 shadow-2xs">
-              <span className="text-xs text-amber-700 font-medium block">समय पर चेक-इन</span>
+              <span className="text-xs text-amber-700 font-medium block">{bi('On-Time Check-In', 'समय पर चेक-इन')}</span>
               <span className="text-xl sm:text-2xl font-black text-amber-800">
                 {myStats.totalOnTime}
               </span>
             </div>
 
             <div className="bg-blue-50/70 p-4 rounded-2xl border border-blue-200 shadow-2xs">
-              <span className="text-xs text-blue-700 font-medium block">QR कोड स्कैन द्वारा</span>
+              <span className="text-xs text-blue-700 font-medium block">{bi('Via QR Code Scan', 'QR कोड स्कैन द्वारा')}</span>
               <span className="text-xl sm:text-2xl font-black text-blue-800">
                 {myStats.qrScans}
               </span>
@@ -497,10 +518,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
             <div className="p-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
                 <i className="fa-solid fa-clock-rotate-left text-amber-500"></i>
-                <span>मेरी दैनिक उपस्थिति तालिका (Attendance Records)</span>
+                <span>{bi('My Daily Attendance Records', 'मेरी दैनिक उपस्थिति तालिका')}</span>
               </h3>
               <span className="text-xs text-slate-500">
-                कुल प्रविष्टियां: {myAttendanceHistory.length}
+                {bi('Total entries:', 'कुल प्रविष्टियां:')} {myAttendanceHistory.length}
               </span>
             </div>
 
@@ -509,16 +530,21 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 <div className="w-14 h-14 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto text-2xl">
                   <i className="fa-solid fa-calendar-xmark"></i>
                 </div>
-                <h4 className="font-bold text-slate-700">अभी तक कोई उपस्थिति रिकॉर्ड नहीं मिला</h4>
+                <h4 className="font-bold text-slate-700">
+                  {bi('No attendance records found yet', 'अभी तक कोई उपस्थिति रिकॉर्ड नहीं मिला')}
+                </h4>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  जब आप स्कूल के गेट पर लगे QR कोड को स्कैन करके 'YES' पुष्टि करेंगे, तो आपकी दैनिक उपस्थिति यहाँ दिखना शुरू हो जाएगी।
+                  {bi(
+                    'Once you scan the QR code at the school gate and confirm, your daily attendance will appear here.',
+                    "जब आप स्कूल के गेट पर लगे QR कोड को स्कैन करके पुष्टि करेंगे, तो आपकी दैनिक उपस्थिति यहाँ दिखना शुरू हो जाएगी।"
+                  )}
                 </p>
                 <button
                   type="button"
                   onClick={onOpenScanner}
                   className="mt-2 px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400 cursor-pointer shadow-sm"
                 >
-                  पहला चेक-इन दर्ज करें (Scan QR)
+                  {bi('Mark First Check-In (Scan QR)', 'पहला चेक-इन दर्ज करें')}
                 </button>
               </div>
             ) : (
@@ -526,12 +552,12 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                     <tr>
-                      <th className="px-4 py-3">तारीख (Date)</th>
-                      <th className="px-4 py-3">चेक-इन समय (Arrival)</th>
-                      <th className="px-4 py-3">चेक-आउट समय (Departure)</th>
-                      <th className="px-4 py-3">स्थिति (Status)</th>
-                      <th className="px-4 py-3">माध्यम (Method)</th>
-                      <th className="px-4 py-3">स्थान (Location)</th>
+                      <th className="px-4 py-3">{bi('Date', 'तारीख')}</th>
+                      <th className="px-4 py-3">{bi('Arrival Time', 'चेक-इन समय')}</th>
+                      <th className="px-4 py-3">{bi('Departure Time', 'चेक-आउट समय')}</th>
+                      <th className="px-4 py-3">{bi('Status', 'स्थिति')}</th>
+                      <th className="px-4 py-3">{bi('Method', 'माध्यम')}</th>
+                      <th className="px-4 py-3">{bi('Location', 'स्थान')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -540,7 +566,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                       return (
                         <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="px-4 py-3 font-bold text-slate-900">
-                            {new Date(rec.date).toLocaleDateString('hi-IN', {
+                            {new Date(rec.date).toLocaleDateString(isEn ? 'en-IN' : 'hi-IN', {
                               weekday: 'short',
                               day: 'numeric',
                               month: 'short',
@@ -580,7 +606,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                                 )}
                                 {timeEval.totalDurationMinutes > 0 && (
                                   <div className="text-[10px] text-slate-500 font-sans mt-0.5 font-medium">
-                                    अवधि: {timeEval.formattedDuration}
+                                    {bi('Duration:', 'अवधि:')} {timeEval.formattedDuration}
                                   </div>
                                 )}
                               </div>
@@ -599,9 +625,9 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                             }`}
                           >
                             {rec.status === 'Present'
-                              ? 'उपस्थित (Present)'
+                              ? bi('Present', 'उपस्थित')
                               : rec.status === 'Late'
-                              ? 'विलंब (Late)'
+                              ? bi('Late', 'विलंब')
                               : rec.status}
                           </span>
                         </td>
@@ -612,7 +638,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                           </span>
                         </td>
                         <td className="px-4 py-3 text-slate-500 text-xs">
-                          {rec.location || 'School Campus'}
+                          {rec.location || bi('School Campus', 'स्कूल परिसर')}
                         </td>
                       </tr>
                     );
@@ -633,12 +659,16 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold">
                 <span className="text-lg">🌴</span>
                 <span>
-                  {selectedDate} को विद्यालय अवकाश है: <strong>{selectedDateHoliday.title}</strong>
+                  {isEn ? (
+                    <>School Holiday on {selectedDate}: <strong>{selectedDateHoliday.title}</strong></>
+                  ) : (
+                    <>{selectedDate} को विद्यालय अवकाश है: <strong>{selectedDateHoliday.title}</strong></>
+                  )}
                   {selectedDateHoliday.description ? ` (${selectedDateHoliday.description})` : ''}
                 </span>
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 font-black text-[10px] shrink-0">
-                School Holiday
+                {bi('School Holiday', 'विद्यालय अवकाश')}
               </span>
             </div>
           )}
@@ -646,7 +676,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between">
               <div>
-                <span className="text-xs text-slate-500 font-medium block">कुल पंजीकृत स्टाफ</span>
+                <span className="text-xs text-slate-500 font-medium block">{bi('Total Registered Staff', 'कुल पंजीकृत स्टाफ')}</span>
                 <span className="text-2xl font-black text-slate-900">{totalRegisteredStaff}</span>
               </div>
               <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center text-xl">
@@ -656,7 +686,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
 
             <div className="bg-emerald-50/80 p-4 rounded-2xl border border-emerald-200 shadow-2xs flex items-center justify-between">
               <div>
-                <span className="text-xs text-emerald-700 font-medium block">उपस्थित स्टाफ (Present)</span>
+                <span className="text-xs text-emerald-700 font-medium block">{bi('Present Staff', 'उपस्थित स्टाफ')}</span>
                 <span className="text-2xl font-black text-emerald-800">
                   {presentCountOnSelectedDate}
                 </span>
@@ -668,7 +698,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
 
             <div className="bg-rose-50/80 p-4 rounded-2xl border border-rose-200 shadow-2xs flex items-center justify-between">
               <div>
-                <span className="text-xs text-rose-700 font-medium block">शेष / अनुपस्थित (Pending)</span>
+                <span className="text-xs text-rose-700 font-medium block">{bi('Pending / Absent', 'शेष / अनुपस्थित')}</span>
                 <span className="text-2xl font-black text-rose-800">
                   {absentCountOnSelectedDate}
                 </span>
@@ -690,7 +720,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                     type="text"
                     value={searchStaff}
                     onChange={(e) => setSearchStaff(e.target.value)}
-                    placeholder="स्टाफ का नाम या मोबाइल खोजें..."
+                    placeholder={bi('Search staff name or mobile...', 'स्टाफ का नाम या मोबाइल खोजें...')}
                     className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
@@ -702,10 +732,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                   onChange={(e) => setFilterDesignation(e.target.value)}
                   className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 >
-                  <option value="all">सभी पद (All Roles)</option>
-                  <option value="Teacher">केवल शिक्षक (Teachers)</option>
-                  <option value="Manager">प्रबंधन (Manager/Principal)</option>
-                  <option value="Staff">अन्य स्टाफ (Other Staff)</option>
+                  <option value="all">{bi('All Roles', 'सभी पद')}</option>
+                  <option value="Teacher">{bi('Teachers Only', 'केवल शिक्षक')}</option>
+                  <option value="Manager">{bi('Manager / Principal', 'प्रबंधन')}</option>
+                  <option value="Staff">{bi('Other Staff', 'अन्य स्टाफ')}</option>
                 </select>
 
                 {isManager && (
@@ -718,7 +748,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                     className="px-3 py-1.5 rounded-xl bg-[#0c2340] text-amber-300 font-bold text-xs hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
                   >
                     <i className="fa-solid fa-plus"></i>
-                    <span>मैनुअल प्रविष्टि (Add Manual)</span>
+                    <span>{bi('Add Manual', 'मैनुअल प्रविष्टि')}</span>
                   </button>
                 )}
               </div>
@@ -729,14 +759,14 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
-                    <th className="px-4 py-3">स्टाफ का नाम (Name)</th>
-                    <th className="px-4 py-3">पद (Designation)</th>
-                    <th className="px-4 py-3">मोबाइल (Mobile)</th>
-                    <th className="px-4 py-3">हाजिरी स्थिति</th>
-                    <th className="px-4 py-3">चेक-इन समय (Arrival)</th>
-                    <th className="px-4 py-3">चेक-आउट समय (Departure)</th>
-                    <th className="px-4 py-3">माध्यम</th>
-                    {isManager && <th className="px-4 py-3 text-right">कार्य (Action)</th>}
+                    <th className="px-4 py-3">{bi('Staff Name', 'स्टाफ का नाम')}</th>
+                    <th className="px-4 py-3">{bi('Designation', 'पद')}</th>
+                    <th className="px-4 py-3">{bi('Mobile', 'मोबाइल')}</th>
+                    <th className="px-4 py-3">{bi('Status', 'हाजिरी स्थिति')}</th>
+                    <th className="px-4 py-3">{bi('Arrival Time', 'चेक-इन समय')}</th>
+                    <th className="px-4 py-3">{bi('Departure Time', 'चेक-आउट समय')}</th>
+                    <th className="px-4 py-3">{bi('Method', 'माध्यम')}</th>
+                    {isManager && <th className="px-4 py-3 text-right">{bi('Action', 'कार्य')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -754,13 +784,13 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                         <td className="px-4 py-3">
                           <div className="font-bold text-slate-900">{user.Name}</div>
                           <div className="text-[11px] text-slate-400 font-mono">
-                            ID: {user.User_ID || 'STAFF'}
+                            {bi('ID:', 'आईडी:')} {user.User_ID || 'STAFF'}
                           </div>
                         </td>
 
                         <td className="px-4 py-3">
                           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold">
-                            {user.Designation || 'Teacher'}
+                            {user.Designation || bi('Teacher', 'शिक्षक')}
                           </span>
                         </td>
 
@@ -772,12 +802,12 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                           {isCheckedIn ? (
                             <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
                               <i className="fa-solid fa-check"></i>
-                              <span>उपस्थित (Present)</span>
+                              <span>{bi('Present', 'उपस्थित')}</span>
                             </span>
                           ) : (
                             <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-500 inline-flex items-center gap-1">
                               <i className="fa-regular fa-clock"></i>
-                              <span>चेक-इन नहीं हुआ</span>
+                              <span>{bi('Not Checked-In', 'चेक-इन नहीं हुआ')}</span>
                             </span>
                           )}
                         </td>
@@ -824,7 +854,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                               )}
                               {timeEval && timeEval.totalDurationMinutes > 0 && (
                                 <div className="text-[10px] text-slate-500 font-sans mt-0.5 font-medium">
-                                  अवधि: {timeEval.formattedDuration}
+                                  {bi('Duration:', 'अवधि:')} {timeEval.formattedDuration}
                                 </div>
                               )}
                             </div>
@@ -853,7 +883,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                               }}
                               className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-300 transition-colors cursor-pointer"
                             >
-                              {isCheckedIn ? 'संशोधन' : 'हाजिरी लगाएं'}
+                              {isCheckedIn ? bi('Edit', 'संशोधन') : bi('Mark', 'हाजिरी लगाएं')}
                             </button>
                           </td>
                         )}
@@ -883,7 +913,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-2 border-b border-slate-200">
               <h3 className="font-bold text-base text-slate-900">
-                मैनुअल स्टाफ हाजिरी दर्ज करें (Manual Check-In)
+                {bi('Manual Staff Check-In', 'मैनुअल स्टाफ हाजिरी दर्ज करें')}
               </h3>
               <button
                 type="button"
@@ -896,7 +926,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-600 font-bold mb-1">स्टाफ सदस्य चुनें:</label>
+                <label className="block text-slate-600 font-bold mb-1">{bi('Select Staff Member:', 'स्टाफ सदस्य चुनें:')}</label>
                 <select
                   value={manualSelectedUser?.User_ID || ''}
                   onChange={(e) => {
@@ -905,17 +935,17 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                   }}
                   className="w-full p-2 rounded-xl border border-slate-300 font-semibold"
                 >
-                  <option value="">-- स्टाफ चुनें --</option>
+                  <option value="">{bi('-- Select Staff --', '-- स्टाफ चुनें --')}</option>
                   {allStaffUsers.map((u) => (
                     <option key={u.User_ID} value={u.User_ID}>
-                      {u.Name} ({u.Designation || 'Teacher'})
+                      {u.Name} ({u.Designation || bi('Teacher', 'शिक्षक')})
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-600 font-bold mb-1">तारीख:</label>
+                <label className="block text-slate-600 font-bold mb-1">{bi('Date:', 'तारीख:')}</label>
                 <input
                   type="date"
                   value={selectedDate}
@@ -925,7 +955,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-600 font-bold mb-1">चेक-इन समय (Time):</label>
+                <label className="block text-slate-600 font-bold mb-1">{bi('Check-In Time:', 'चेक-इन समय:')}</label>
                 <input
                   type="text"
                   value={manualTime}
@@ -936,27 +966,27 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-600 font-bold mb-1">स्थिति (Status):</label>
+                <label className="block text-slate-600 font-bold mb-1">{bi('Status:', 'स्थिति:')}</label>
                 <select
                   value={manualStatus}
                   onChange={(e) => setManualStatus(e.target.value as any)}
                   className="w-full p-2 rounded-xl border border-slate-300 font-semibold"
                 >
-                  <option value="Present">उपस्थित (Present)</option>
-                  <option value="Late">विलंब (Late)</option>
-                  <option value="On-Duty">ऑन-ड्यूटी (On-Duty / Tour)</option>
-                  <option value="Half-Day">हाफ-डे (Half-Day)</option>
-                  <option value="Leave">अवकाश (Leave)</option>
+                  <option value="Present">{bi('Present', 'उपस्थित')}</option>
+                  <option value="Late">{bi('Late', 'विलंब')}</option>
+                  <option value="On-Duty">{bi('On-Duty / Tour', 'ऑन-ड्यूटी')}</option>
+                  <option value="Half-Day">{bi('Half-Day', 'हाफ-डे')}</option>
+                  <option value="Leave">{bi('Leave', 'अवकाश')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-600 font-bold mb-1">टिप्पणी (Note / Remark):</label>
+                <label className="block text-slate-600 font-bold mb-1">{bi('Note / Remark:', 'टिप्पणी:')}</label>
                 <input
                   type="text"
                   value={manualRemark}
                   onChange={(e) => setManualRemark(e.target.value)}
-                  placeholder="उदाहरण: कैमरा खराब होने के कारण मैनुअल हाजिरी"
+                  placeholder={bi('e.g., Manual entry due to camera issue', 'उदाहरण: कैमरा खराब होने के कारण मैनुअल हाजिरी')}
                   className="w-full p-2 rounded-xl border border-slate-300"
                 />
               </div>
@@ -968,7 +998,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 onClick={() => setManualModalOpen(false)}
                 className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100"
               >
-                रद्द करें
+                {bi('Cancel', 'रद्द करें')}
               </button>
               <button
                 type="button"
@@ -976,7 +1006,7 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 disabled={!manualSelectedUser}
                 className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
               >
-                हाजिरी सहेजें (Save)
+                {bi('Save Attendance', 'हाजिरी सहेजें')}
               </button>
             </div>
           </div>

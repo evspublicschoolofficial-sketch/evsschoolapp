@@ -12,6 +12,7 @@ export type PosterThemeId = 'royal_navy' | 'warm_editorial';
 export interface SurveyQuestionConfig {
   id: string;
   topic: string;
+  topicEn: string;
   questionHi: string;
   questionEn: string;
   icon: string;
@@ -29,6 +30,7 @@ export const SURVEY_QUESTIONS: SurveyQuestionConfig[] = [
   {
     id: 'q_academics',
     topic: 'पढ़ाई व लिखावट',
+    topicEn: 'Studies & Writing',
     questionHi: 'क्या आपके बच्चे की पढ़ाई, रीडिंग और लिखावट में संतोषजनक सुधार हुआ है?',
     questionEn: 'Have you seen positive improvement in your child’s studies, reading, and writing?',
     icon: 'fa-book-open-reader',
@@ -36,6 +38,7 @@ export const SURVEY_QUESTIONS: SurveyQuestionConfig[] = [
   {
     id: 'q_teachers',
     topic: 'शिक्षक व्यवहार व ध्यान',
+    topicEn: 'Teacher Care & Support',
     questionHi: 'क्या स्कूल के शिक्षक विनम्र हैं और प्रत्येक बच्चे पर व्यक्तिगत ध्यान देते हैं?',
     questionEn: 'Are teachers polite, supportive, and attentive to your child individually?',
     icon: 'fa-chalkboard-user',
@@ -43,6 +46,7 @@ export const SURVEY_QUESTIONS: SurveyQuestionConfig[] = [
   {
     id: 'q_discipline',
     topic: 'अनुशासन व संस्कार',
+    topicEn: 'Discipline & Values',
     questionHi: 'क्या स्कूल का वातावरण, साफ-सफाई और बच्चों में अनुशासन व संस्कार अच्छे हैं?',
     questionEn: 'Are you satisfied with school discipline, cleanliness, and moral values?',
     icon: 'fa-shield-halved',
@@ -50,6 +54,7 @@ export const SURVEY_QUESTIONS: SurveyQuestionConfig[] = [
   {
     id: 'q_facilities',
     topic: 'डिजिटल ऐप व वैन सुरक्षा',
+    topicEn: 'Digital App & Van Safety',
     questionHi: 'क्या घर बैठे होमवर्क, हाजिरी, फीस व बस ट्रैकिंग जैसी डिजिटल सुविधाएं उपयोगी हैं?',
     questionEn: 'Do you find daily homework updates, attendance, fee & van tracking helpful?',
     icon: 'fa-mobile-screen-button',
@@ -57,6 +62,7 @@ export const SURVEY_QUESTIONS: SurveyQuestionConfig[] = [
   {
     id: 'q_recommend',
     topic: 'संपूर्ण संतुष्टि व सिफारिश',
+    topicEn: 'Overall Recommendation',
     questionHi: 'क्या आप अन्य अभिभावकों को भी हमारे विद्यालय में दाखिले की सलाह देंगे?',
     questionEn: 'Would you happily recommend our school to other parents?',
     icon: 'fa-award',
@@ -96,6 +102,19 @@ export const REVIEW_CATEGORIES = [
   'डिजिटल ऐप सुविधा',
   'संपूर्ण अनुभव',
 ] as const;
+
+export const REVIEW_CATEGORY_EN_MAP: Record<string, string> = {
+  'पढ़ाई व रिज़ल्ट': 'Academics & Results',
+  'अनुशासन व संस्कार': 'Discipline & Values',
+  'शिक्षक व्यवहार': 'Teacher Behavior',
+  'लाइव बस व सुरक्षा': 'Live Bus & Safety',
+  'डिजिटल ऐप सुविधा': 'Digital App Facility',
+  'संपूर्ण अनुभव': 'Overall Experience',
+};
+
+export function getReviewCategoryLabel(cat: string, isEn = false): string {
+  return isEn ? REVIEW_CATEGORY_EN_MAP[cat] || cat : cat;
+}
 
 export function getSatisfactionLabel(stars: number, isEn = false): string {
   if (stars >= 5) return isEn ? 'Delighted (5★)' : 'पूरी तरह संतुष्ट (5★)';

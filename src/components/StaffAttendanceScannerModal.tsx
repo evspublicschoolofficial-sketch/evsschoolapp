@@ -14,6 +14,7 @@ import {
 import { SchoolLocationModal } from './SchoolLocationModal';
 import { matchesCampusAttendanceQr } from '../config/schoolConfig';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface StaffAttendanceScannerModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
   isManager = false,
 }) => {
   const schoolCfg = useSchoolConfig();
+  const { isEn, bi } = useLanguage();
   const schoolDisplayName = schoolCfg.schoolDisplayName || schoolCfg.schoolName;
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -126,7 +128,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
         try {
           window.speechSynthesis.cancel();
           const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = 'hi-IN';
+          utterance.lang = isEn ? 'en-IN' : 'hi-IN';
           utterance.rate = 1.0;
           window.speechSynthesis.speak(utterance);
         } catch {}
@@ -242,7 +244,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
   // Calibrate current GPS position as the School Gate (Saves to server so all staff devices sync)
   const handleCalibrateSchoolLocation = async () => {
     if (!userCoords) {
-      alert('पहले अपनी लोकेशन प्राप्त होने दें, फिर कैलिब्रेट करें।');
+      alert(bi('Please wait for your GPS location before calibrating.', 'पहले अपनी लोकेशन प्राप्त होने दें, फिर कैलिब्रेट करें।'));
       return;
     }
     try {
@@ -300,8 +302,14 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
       console.warn('Camera access error:', err);
       setCameraError(
         err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError'
-          ? 'कैमरा अनुमति अस्वीकार कर दी गई है। कृपया ब्राउज़र सेटिंग में कैमरा चालू करें।'
-          : 'कैमरा शुरू करने में समस्या आई। कृपया पुनः प्रयास करें।'
+          ? bi(
+              'Camera permission denied. Please allow camera access in browser settings.',
+              'कैमरा अनुमति अस्वीकार कर दी गई है। कृपया ब्राउज़र सेटिंग में कैमरा चालू करें।'
+            )
+          : bi(
+              'Could not start camera. Please try again.',
+              'कैमरा शुरू करने में समस्या आई। कृपया पुनः प्रयास करें।'
+            )
       );
       setCameraActive(false);
     }
@@ -368,7 +376,12 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
     // 1. Validate if it's the official School QR
     if (!isSchoolQR(rawText)) {
       playErrorBuzz();
-      alert('यह स्कूल का आधिकारिक उपस्थिति QR कोड नहीं है। कृपया स्कूल गेट या रिसेप्शन पर लगा सही QR कोड स्कैन करें।');
+      alert(
+        bi(
+          'This is not the official school attendance QR code. Please scan the correct QR code at the school gate or reception.',
+          'यह स्कूल का आधिकारिक उपस्थिति QR कोड नहीं है। कृपया स्कूल गेट या रिसेप्शन पर लगा सही QR कोड स्कैन करें।'
+        )
+      );
       requestScanFrame();
       return;
     }
@@ -510,15 +523,19 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
         type: shouldCheckOut ? 'checkout' : 'checkin',
       });
 
-      // Voice confirmation in Hindi
+      // Voice confirmation
       speakConfirmation(
         shouldCheckOut
-          ? `धन्यवाद ${currentUser.Name} जी, आपका स्कूल से चेक-आउट समय ${timeStr} दर्ज हो गया है। आपका दिन शुभ हो।`
+          ? isEn
+            ? `Thank you ${currentUser.Name}, your school check-out time ${timeStr} has been recorded. Have a great day.`
+            : `धन्यवाद ${currentUser.Name} जी, आपका स्कूल से चेक-आउट समय ${timeStr} दर्ज हो गया है। आपका दिन शुभ हो।`
+          : isEn
+          ? `Thank you ${currentUser.Name}, your school attendance has been recorded at ${timeStr}.`
           : `धन्यवाद ${currentUser.Name} जी, आपकी स्कूल उपस्थिति ${timeStr} पर दर्ज कर ली गई है।`
       );
     } catch (e) {
       console.error(e);
-      alert('हाजिरी दर्ज करने में त्रुटि आई। कृपया पुनः प्रयास करें।');
+      alert(bi('Error recording attendance. Please try again.', 'हाजिरी दर्ज करने में त्रुटि आई। कृपया पुनः प्रयास करें।'));
     } finally {
       setIsSubmitting(false);
     }
@@ -541,20 +558,20 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
             </div>
             <div>
               <h3 className="font-bold text-base sm:text-lg text-amber-300 flex items-center gap-2">
-                <span>स्कूल उपस्थिति स्कैनर</span>
+                <span>{bi('School Attendance Scanner', 'स्कूल उपस्थिति स्कैनर')}</span>
                 {autoScanMode === 'checkout' && (
                   <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">
-                    चेक-आउट मोड
+                    {bi('Check-Out Mode', 'चेक-आउट मोड')}
                   </span>
                 )}
                 {autoScanMode === 'checkin' && (
                   <span className="text-[10px] uppercase font-black px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950">
-                    चेक-इन मोड
+                    {bi('Check-In Mode', 'चेक-इन मोड')}
                   </span>
                 )}
               </h3>
               <p className="text-xs text-slate-300">
-                {currentUser.Name} ({currentUser.Designation || 'Teacher'})
+                {currentUser.Name} ({currentUser.Designation || bi('Teacher', 'शिक्षक')})
               </p>
             </div>
           </div>
@@ -562,7 +579,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
           <button
             onClick={onClose}
             className="p-2 rounded-lg bg-white/10 hover:bg-rose-600 text-white transition-colors"
-            title="बंद करें"
+            title={bi('Close', 'बंद करें')}
           >
             <i className="fa-solid fa-xmark"></i>
           </button>
@@ -574,9 +591,11 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
             <div className="flex items-center justify-between text-blue-800">
               <span className="flex items-center gap-2">
                 <i className="fa-solid fa-circle-notch fa-spin text-blue-600"></i>
-                <span>आपकी लाइव GPS लोकेशन जांची जा रही है...</span>
+                <span>{bi('Checking your live GPS location...', 'आपकी लाइव GPS लोकेशन जांची जा रही है...')}</span>
               </span>
-              <span className="text-[11px] font-mono text-slate-500">स्कूल गेट रेडियस: {schoolCoords.radiusMeters}m</span>
+              <span className="text-[11px] font-mono text-slate-500">
+                {bi(`Gate radius: ${schoolCoords.radiusMeters}m`, `स्कूल गेट रेडियस: ${schoolCoords.radiusMeters}m`)}
+              </span>
             </div>
           )}
 
@@ -584,11 +603,11 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
             <div className="flex items-center justify-between text-emerald-800">
               <span className="flex items-center gap-2 font-bold">
                 <i className="fa-solid fa-location-dot text-emerald-600"></i>
-                <span>✅ स्कूल परिसर सत्यापित: आप स्कूल में उपस्थित हैं</span>
+                <span>{bi('✅ Campus verified: You are at school', '✅ स्कूल परिसर सत्यापित: आप स्कूल में उपस्थित हैं')}</span>
               </span>
               {distanceFromSchool !== null && (
                 <span className="text-[11px] font-bold text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded-full">
-                  दूरी: {distanceFromSchool}m
+                  {bi(`Dist: ${distanceFromSchool}m`, `दूरी: ${distanceFromSchool}m`)}
                 </span>
               )}
             </div>
@@ -599,7 +618,12 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
               <div className="flex items-center gap-1.5 font-bold text-xs">
                 <i className="fa-solid fa-location-dot text-amber-600"></i>
                 <span>
-                  स्कूल से दूरी: {distanceFromSchool !== null ? (distanceFromSchool > 1000 ? `${(distanceFromSchool / 1000).toFixed(1)} km` : `${distanceFromSchool}m`) : 'जांच जारी'}
+                  {bi('Distance from school:', 'स्कूल से दूरी:')}{' '}
+                  {distanceFromSchool !== null
+                    ? distanceFromSchool > 1000
+                      ? `${(distanceFromSchool / 1000).toFixed(1)} km`
+                      : `${distanceFromSchool}m`
+                    : bi('Checking', 'जांच जारी')}
                 </span>
               </div>
               {isManager && (
@@ -608,9 +632,9 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                   onClick={handleCalibrateSchoolLocation}
                   disabled={!userCoords}
                   className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] cursor-pointer shadow-xs"
-                  title="वर्तमान GPS को स्कूल लोकेशन सेट करें"
+                  title={bi('Set current GPS as school location', 'वर्तमान GPS को स्कूल लोकेशन सेट करें')}
                 >
-                  <span>📍 GPS अपडेट करें</span>
+                  <span>{bi('📍 Update GPS', '📍 GPS अपडेट करें')}</span>
                 </button>
               )}
             </div>
@@ -620,14 +644,14 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
             <div className="flex items-center justify-between text-amber-900 font-bold text-xs">
               <span className="flex items-center gap-1.5">
                 <i className="fa-solid fa-location-crosshairs text-amber-600"></i>
-                <span>GPS लोकेशन बंद है</span>
+                <span>{bi('GPS location is off', 'GPS लोकेशन बंद है')}</span>
               </span>
               <button
                 type="button"
                 onClick={startLocationWatch}
                 className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-500 text-slate-950 text-[11px] font-bold cursor-pointer"
               >
-                पुनः जांचें
+                {bi('Retry', 'पुनः जांचें')}
               </button>
             </div>
           )}
@@ -635,7 +659,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
           {calibrationSuccess && (
             <div className="text-[11px] text-emerald-700 font-bold pt-1 flex items-center gap-1">
               <i className="fa-solid fa-circle-check"></i>
-              <span>स्कूल लोकेशन सफलतापूर्वक अपडेट हो गई!</span>
+              <span>{bi('School location updated successfully!', 'स्कूल लोकेशन सफलतापूर्वक अपडेट हो गई!')}</span>
             </div>
           )}
         </div>
@@ -654,14 +678,22 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                       <i className="fa-solid fa-clock"></i>
                     </div>
                     <div>
-                      <div className="font-bold">आप आज चेक-इन कर चुके हैं: सुबह {effectiveTodayRecord.check_in_time}</div>
+                      <div className="font-bold">
+                        {isEn
+                          ? `Checked in today at: ${effectiveTodayRecord.check_in_time}`
+                          : `आप आज चेक-इन कर चुके हैं: सुबह ${effectiveTodayRecord.check_in_time}`}
+                      </div>
                       <div className="text-amber-800 text-[11px]">
-                        दोबारा स्कैन करने पर आपका <strong>स्कूल चेक-आउट</strong> स्वतः दर्ज होगा।
+                        {isEn ? (
+                          <>Scanning again will automatically record your <strong>Check-Out</strong>.</>
+                        ) : (
+                          <>दोबारा स्कैन करने पर आपका <strong>स्कूल चेक-आउट</strong> स्वतः दर्ज होगा।</>
+                        )}
                       </div>
                     </div>
                   </div>
                   <span className="px-2 py-1 rounded bg-amber-200 text-amber-900 font-black text-[10px] shrink-0">
-                    चेक-आउट मोड
+                    {bi('Check-Out Mode', 'चेक-आउट मोड')}
                   </span>
                 </div>
               )}
@@ -703,7 +735,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                       onClick={() => startCamera()}
                       className="mt-3 px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
                     >
-                      पुनः प्रयास करें
+                      {bi('Try Again', 'पुनः प्रयास करें')}
                     </button>
                   </div>
                 )}
@@ -718,7 +750,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                         className={`p-2.5 rounded-full text-xs font-bold transition-all ${
                           torchOn ? 'bg-amber-400 text-slate-950 shadow-lg' : 'bg-black/60 text-white hover:bg-black/80'
                         }`}
-                        title="टॉर्च ऑन/ऑफ"
+                        title={bi('Toggle Torch', 'टॉर्च ऑन/ऑफ')}
                       >
                         <i className="fa-solid fa-bolt"></i>
                       </button>
@@ -726,8 +758,8 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
 
                     <div className="text-[11px] font-bold bg-black/70 text-amber-300 px-3 py-1 rounded-full border border-amber-400/30">
                       {autoScanMode === 'checkout'
-                        ? 'स्कूल QR स्कैन करें (चेक-आउट हेतु)'
-                        : 'स्कूल गेट QR कोड स्कैन करें'}
+                        ? bi('Scan School QR (for Check-Out)', 'स्कूल QR स्कैन करें (चेक-आउट हेतु)')
+                        : bi('Scan School Gate QR Code', 'स्कूल गेट QR कोड स्कैन करें')}
                     </div>
 
                     <button
@@ -738,7 +770,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                         startCamera(next);
                       }}
                       className="p-2.5 rounded-full bg-black/60 text-white hover:bg-black/80 text-xs transition-colors"
-                      title="कैमरा बदलें"
+                      title={bi('Switch Camera', 'कैमरा बदलें')}
                     >
                       <i className="fa-solid fa-camera-rotate"></i>
                     </button>
@@ -750,7 +782,11 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600 flex items-start gap-2.5">
                 <i className="fa-solid fa-shield-halved text-emerald-600 mt-0.5 text-sm"></i>
                 <div className="leading-relaxed">
-                  <strong>सुरक्षा सत्यापन:</strong> केवल स्कूल में मौजूद व्यक्ति ही लाइव कैमरे से स्कैन कर सकता है। गैलरी या फोटो से हाजिरी लगाना प्रतिबंधित है।
+                  {isEn ? (
+                    <><strong>Security Check:</strong> Only live camera scanning at school is allowed. Marking attendance from gallery photos is prohibited.</>
+                  ) : (
+                    <><strong>सुरक्षा सत्यापन:</strong> केवल स्कूल में मौजूद व्यक्ति ही लाइव कैमरे से स्कैन कर सकता है। गैलरी या फोटो से हाजिरी लगाना प्रतिबंधित है।</>
+                  )}
                 </div>
               </div>
             </div>
@@ -766,10 +802,14 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                     <i className="fa-solid fa-arrow-right-from-bracket"></i>
                   </div>
                   <h4 className="text-base font-black text-amber-950">
-                    स्कूल से प्रस्थान / चेक-आउट (Check-Out)
+                    {bi('School Check-Out', 'स्कूल से प्रस्थान / चेक-आउट')}
                   </h4>
                   <p className="text-xs text-amber-800 mt-0.5 font-medium">
-                    आप आज सुबह <strong>{effectiveTodayRecord?.check_in_time || 'दर्ज समय'}</strong> पर चेक-इन कर चुके हैं।
+                    {isEn ? (
+                      <>You checked in today at <strong>{effectiveTodayRecord?.check_in_time || 'recorded time'}</strong>.</>
+                    ) : (
+                      <>आप आज सुबह <strong>{effectiveTodayRecord?.check_in_time || 'दर्ज समय'}</strong> पर चेक-इन कर चुके हैं।</>
+                    )}
                   </p>
                 </div>
               ) : (
@@ -778,10 +818,10 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                     <i className="fa-solid fa-check"></i>
                   </div>
                   <h4 className="text-base font-black text-emerald-950">
-                    स्कूल आगमन / चेक-इन (Check-In)
+                    {bi('School Check-In', 'स्कूल आगमन / चेक-इन')}
                   </h4>
                   <p className="text-xs text-emerald-700 mt-0.5 font-medium">
-                    {schoolDisplayName} • उपस्थिति सत्यापन केंद्र
+                    {schoolDisplayName} • {bi('Attendance Verification Center', 'उपस्थिति सत्यापन केंद्र')}
                   </p>
                 </div>
               )}
@@ -798,7 +838,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                   }`}
                 >
                   <i className="fa-solid fa-arrow-right-to-bracket text-xs"></i>
-                  <span>1. स्कूल चेक-इन</span>
+                  <span>{bi('1. Check-In', '1. स्कूल चेक-इन')}</span>
                 </button>
                 <button
                   type="button"
@@ -810,24 +850,24 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                   }`}
                 >
                   <i className="fa-solid fa-arrow-right-from-bracket text-xs"></i>
-                  <span>2. स्कूल चेक-आउट</span>
+                  <span>{bi('2. Check-Out', '2. स्कूल चेक-आउट')}</span>
                 </button>
               </div>
 
               {/* Staff Details Card */}
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
                 <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                  <span className="text-slate-500 font-medium">स्टाफ का नाम:</span>
+                  <span className="text-slate-500 font-medium">{bi('Staff Name:', 'स्टाफ का नाम:')}</span>
                   <span className="font-bold text-slate-900 text-sm">{currentUser.Name}</span>
                 </div>
                 <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                  <span className="text-slate-500 font-medium">पद / Designation:</span>
-                  <span className="font-bold text-indigo-700">{currentUser.Designation || 'Teacher'}</span>
+                  <span className="text-slate-500 font-medium">{bi('Designation:', 'पद:')}</span>
+                  <span className="font-bold text-indigo-700">{currentUser.Designation || bi('Teacher', 'शिक्षक')}</span>
                 </div>
                 <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                  <span className="text-slate-500 font-medium">आज की तारीख:</span>
+                  <span className="text-slate-500 font-medium">{bi("Today's Date:", 'आज की तारीख:')}</span>
                   <span className="font-bold text-slate-800">
-                    {new Date().toLocaleDateString('hi-IN', {
+                    {new Date().toLocaleDateString(isEn ? 'en-IN' : 'hi-IN', {
                       day: 'numeric',
                       month: 'short',
                       year: 'numeric',
@@ -838,14 +878,16 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                 {/* Arrival time if in Check-out mode */}
                 {autoScanMode === 'checkout' && effectiveTodayRecord?.check_in_time && (
                   <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                    <span className="text-slate-500 font-medium">सुबह चेक-इन समय:</span>
+                    <span className="text-slate-500 font-medium">{bi('Morning Check-In Time:', 'सुबह चेक-इन समय:')}</span>
                     <span className="font-bold text-slate-800 font-mono">{effectiveTodayRecord.check_in_time}</span>
                   </div>
                 )}
 
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 font-medium">
-                    {autoScanMode === 'checkout' ? 'चेक-आउट समय (Departure):' : 'चेक-इन समय (Arrival):'}
+                    {autoScanMode === 'checkout'
+                      ? bi('Check-Out Time:', 'चेक-आउट समय:')
+                      : bi('Check-In Time:', 'चेक-इन समय:')}
                   </span>
                   <span className="font-black text-emerald-700 text-sm font-mono">
                     {new Date().toLocaleTimeString('en-US', {
@@ -869,7 +911,9 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                   >
                     <i className="fa-solid fa-arrow-right-from-bracket text-lg"></i>
                     <span>
-                      {isSubmitting ? 'चेक-आउट दर्ज हो रहा है...' : '🚪 स्कूल चेक-आउट दर्ज करें'}
+                      {isSubmitting
+                        ? bi('Recording check-out...', 'चेक-आउट दर्ज हो रहा है...')
+                        : bi('🚪 Confirm School Check-Out', '🚪 स्कूल चेक-आउट दर्ज करें')}
                     </span>
                   </button>
                 ) : (
@@ -881,7 +925,9 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                   >
                     <i className="fa-solid fa-clipboard-check text-lg"></i>
                     <span>
-                      {isSubmitting ? 'हाजिरी दर्ज हो रही है...' : '✅ स्कूल चेक-इन दर्ज करें'}
+                      {isSubmitting
+                        ? bi('Recording attendance...', 'हाजिरी दर्ज हो रही है...')
+                        : bi('✅ Confirm School Check-In', '✅ स्कूल चेक-इन दर्ज करें')}
                     </span>
                   </button>
                 )}
@@ -894,7 +940,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                   }}
                   className="w-full py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 text-center cursor-pointer"
                 >
-                  पुनः स्कैन करें (Scan Again)
+                  {bi('Scan Again', 'पुनः स्कैन करें')}
                 </button>
               </div>
             </div>
@@ -910,21 +956,27 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
               <div>
                 <h4 className="text-xl font-black text-slate-900">
                   {successStatus.type === 'checkout'
-                    ? 'स्कूल चेक-आउट दर्ज हो गया! 🚪'
-                    : 'स्कूल चेक-इन सफलतापूर्वक दर्ज! 🎉'}
+                    ? bi('School Check-Out Recorded! 🚪', 'स्कूल चेक-आउट दर्ज हो गया! 🚪')
+                    : bi('School Check-In Recorded! 🎉', 'स्कूल चेक-इन सफलतापूर्वक दर्ज! 🎉')}
                 </h4>
                 <p className="text-sm font-semibold text-emerald-700 mt-1">
-                  समय: {successStatus.time} • {schoolDisplayName}
+                  {bi('Time:', 'समय:')} {successStatus.time} • {schoolDisplayName}
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
-                  {currentUser.Name} ({currentUser.Designation || 'Teacher'})
+                  {currentUser.Name} ({currentUser.Designation || bi('Teacher', 'शिक्षक')})
                 </p>
               </div>
 
               <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900">
                 {successStatus.type === 'checkout'
-                  ? 'आपका प्रस्थान समय सुरक्षित हो गया है। आपका दिन शुभ हो!'
-                  : 'आपकी स्कूल उपस्थिति सिस्टम व Google Sheets रिकॉर्ड में स्वतः अपडेट हो गई है।'}
+                  ? bi(
+                      'Your departure time has been saved. Have a great day!',
+                      'आपका प्रस्थान समय सुरक्षित हो गया है। आपका दिन शुभ हो!'
+                    )
+                  : bi(
+                      'Your attendance has been automatically updated in the system and Google Sheets.',
+                      'आपकी स्कूल उपस्थिति सिस्टम व Google Sheets रिकॉर्ड में स्वतः अपडेट हो गई है।'
+                    )}
               </div>
 
               <button
@@ -932,7 +984,7 @@ export const StaffAttendanceScannerModal: React.FC<StaffAttendanceScannerModalPr
                 onClick={onClose}
                 className="w-full py-3 rounded-xl font-bold text-sm bg-[#0c2340] text-amber-300 hover:bg-slate-800 transition-colors shadow-md cursor-pointer"
               >
-                ठीक है (Done)
+                {bi('Done', 'ठीक है')}
               </button>
             </div>
           )}

@@ -62,6 +62,24 @@ const SHORT_DAY_HI: Record<WeekdayKey, string> = {
   Saturday: 'शनि',
 };
 
+const SHORT_DAY_EN: Record<WeekdayKey, string> = {
+  Monday: 'Mon',
+  Tuesday: 'Tue',
+  Wednesday: 'Wed',
+  Thursday: 'Thu',
+  Friday: 'Fri',
+  Saturday: 'Sat',
+};
+
+const WEEKDAY_LABELS_EN: Record<WeekdayKey, string> = {
+  Monday: 'Monday',
+  Tuesday: 'Tuesday',
+  Wednesday: 'Wednesday',
+  Thursday: 'Thursday',
+  Friday: 'Friday',
+  Saturday: 'Saturday',
+};
+
 type TeacherPortalMode = 'master_setup' | 'class_teacher_setup';
 
 interface QuickSlotModalState {
@@ -102,6 +120,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   initialViewMode,
   isTeachingManager = false,
 }) => {
+  const isEn = currentLang === 'en';
+  const shortDay = (d: WeekdayKey) => (isEn ? SHORT_DAY_EN[d] : SHORT_DAY_HI[d]);
+  const fullDay = (d: WeekdayKey) => (isEn ? WEEKDAY_LABELS_EN[d] : WEEKDAY_LABELS_HI[d]);
   const resolveInitialMode = (m?: TeacherTimetableViewProps['initialViewMode']): TeacherPortalMode => {
     if (m === 'class_teacher_setup') return 'class_teacher_setup';
     return 'master_setup';
@@ -293,14 +314,18 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
           row.id,
           list.map((c) =>
             c.type === 'self_overlap'
-              ? `${SHORT_DAY_HI[c.day]}: आपका खुद का दूसरा विषय (${c.subjectName})`
-              : `${SHORT_DAY_HI[c.day]} ${getClassName(c.classKey)}: पहले से ${c.otherTeacherName} (${c.subjectName})`
+              ? isEn
+                ? `${shortDay(c.day)}: Your own other subject (${c.subjectName})`
+                : `${shortDay(c.day)}: आपका खुद का दूसरा विषय (${c.subjectName})`
+              : isEn
+              ? `${shortDay(c.day)} ${getClassName(c.classKey)}: Already assigned to ${c.otherTeacherName} (${c.subjectName})`
+              : `${shortDay(c.day)} ${getClassName(c.classKey)}: पहले से ${c.otherTeacherName} (${c.subjectName})`
           )
         );
       }
     }
     return map;
-  }, [config.teacherProposals, config.activeSessionId, config.timetable, draftProposals, getClassName]);
+  }, [config.teacherProposals, config.activeSessionId, config.timetable, draftProposals, getClassName, isEn]);
 
   const handleRefreshTimetableData = async () => {
     setIsRefreshing(true);
@@ -310,7 +335,11 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       setSubmitBanner({
         type: 'success',
         text: isDirty
-          ? 'ताज़ा डेटा लोड हो गया (आपके अनसेव बदलाव सुरक्षित रखे गए हैं)।'
+          ? isEn
+            ? 'Fresh data loaded (your unsaved changes have been preserved).'
+            : 'ताज़ा डेटा लोड हो गया (आपके अनसेव बदलाव सुरक्षित रखे गए हैं)।'
+          : isEn
+          ? 'Timetable and status refreshed.'
           : 'टाइमटेबल और स्थिति ताज़ा हो गई।',
       });
     } finally {
@@ -378,15 +407,24 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
   const handleSaveQuickModalToDraft = (andSubmitImmediately = false) => {
     if (!quickModal) return;
     if (quickModal.classKeys.length === 0) {
-      setSubmitBanner({ type: 'error', text: 'कृपया कम से कम 1 कक्षा चुनें।' });
+      setSubmitBanner({
+        type: 'error',
+        text: isEn ? 'Please select at least 1 class.' : 'कृपया कम से कम 1 कक्षा चुनें।',
+      });
       return;
     }
     if (!quickModal.subjectName.trim()) {
-      setSubmitBanner({ type: 'error', text: 'कृपया विषय चुनें या लिखें।' });
+      setSubmitBanner({
+        type: 'error',
+        text: isEn ? 'Please select or enter a subject.' : 'कृपया विषय चुनें या लिखें।',
+      });
       return;
     }
     if (quickModal.days.length === 0) {
-      setSubmitBanner({ type: 'error', text: 'कृपया कम से कम 1 दिन चुनें।' });
+      setSubmitBanner({
+        type: 'error',
+        text: isEn ? 'Please select at least 1 day.' : 'कृपया कम से कम 1 दिन चुनें।',
+      });
       return;
     }
 
@@ -422,7 +460,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     setQuickModal(null);
     setSubmitBanner({
       type: 'success',
-      text: `${quickModal.periodLabel} (${quickModal.classKeys.map((c) => getClassName(c)).join('+')}) ड्राफ्ट में जोड़ दिया गया।`,
+      text: isEn
+        ? `${quickModal.periodLabel} (${quickModal.classKeys.map((c) => getClassName(c)).join('+')}) added to draft.`
+        : `${quickModal.periodLabel} (${quickModal.classKeys.map((c) => getClassName(c)).join('+')}) ड्राफ्ट में जोड़ दिया गया।`,
     });
 
     if (andSubmitImmediately) {
@@ -437,7 +477,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     setQuickModal(null);
     setSubmitBanner({
       type: 'success',
-      text: 'ड्राफ्ट से हटाया गया — सेव करने के लिए "Manager को भेजें" दबाएं।',
+      text: isEn
+        ? 'Removed from draft — click "Send to Manager" to save.'
+        : 'ड्राफ्ट से हटाया गया — सेव करने के लिए "मैनेजर को भेजें" दबाएं।',
     });
   };
 
@@ -501,7 +543,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     setIsDirty(true);
     setSubmitBanner({
       type: 'success',
-      text: `मौजूदा टाइमटेबल से ${imported.length} पीरियड ड्राफ्ट में लोड किए गए।`,
+      text: isEn
+        ? `Loaded ${imported.length} period(s) from the current timetable into draft.`
+        : `मौजूदा टाइमटेबल से ${imported.length} पीरियड ड्राफ्ट में लोड किए गए।`,
     });
   };
 
@@ -513,7 +557,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     if (listToSend.length === 0) {
       setSubmitBanner({
         type: 'error',
-        text: 'कृपया पहले ऊपर या नीचे Master Grid में किसी खाली पीरियड पर क्लिक करके कम से कम 1 पीरियड सेट करें।',
+        text: isEn
+          ? 'Please click on any empty period in the Master Grid and set at least 1 period first.'
+          : 'कृपया पहले ऊपर या नीचे मास्टर ग्रिड में किसी खाली पीरियड पर क्लिक करके कम से कम 1 पीरियड सेट करें।',
       });
       return;
     }
@@ -588,7 +634,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         if (!saveRes.success) {
           setSubmitBanner({
             type: 'error',
-            text: `टाइमटेबल सर्वर पर सेव नहीं हो सका: ${saveRes.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें।'}`,
+            text: isEn
+              ? `Could not save timetable on server: ${saveRes.sheetError || 'Please check login or settings.'}`
+              : `टाइमटेबल सर्वर पर सेव नहीं हो सका: ${saveRes.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें।'}`,
           });
           return;
         }
@@ -608,7 +656,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               assignmentId: task.id,
               teacherId: effectiveTeacherId,
               teacherName: teacherUser.Name,
-              note: `मैनेजर टीचिंग शेड्यूल (${prepared.length} स्लॉट) सीधे सेव किया गया`,
+              note: isEn
+                ? `Manager teaching schedule (${prepared.length} slots) saved directly`
+                : `मैनेजर टीचिंग शेड्यूल (${prepared.length} स्लॉट) सीधे सेव किया गया`,
             });
             if (assignRes.success) latestConfig = assignRes.config;
           } catch {}
@@ -619,7 +669,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         onConfigUpdated?.(latestConfig);
         setSubmitBanner({
           type: 'success',
-          text: `${teacherUser.Name} के ${prepared.length} पीरियड सीधे मास्टर टाइमटेबल में सेव हो गए और Google Sheet में सिंक कतार में हैं।`,
+          text: isEn
+            ? `${teacherUser.Name}'s ${prepared.length} period(s) saved directly to the master timetable and queued for Google Sheet sync.`
+            : `${teacherUser.Name} के ${prepared.length} पीरियड सीधे मास्टर टाइमटेबल में सेव हो गए और Google Sheet में सिंक कतार में हैं।`,
         });
         return;
       }
@@ -634,7 +686,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       if (!res.success) {
         setSubmitBanner({
           type: 'error',
-          text: `प्रस्ताव सर्वर तक नहीं पहुंचा: ${res.sheetError || 'कृपया पुनः प्रयास करें'}`,
+          text: isEn
+            ? `Proposal did not reach server: ${res.sheetError || 'Please try again'}`
+            : `प्रस्ताव सर्वर तक नहीं पहुंचा: ${res.sheetError || 'कृपया पुनः प्रयास करें'}`,
         });
         return;
       }
@@ -662,7 +716,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             assignmentId: task.id,
             teacherId: effectiveTeacherId,
             teacherName: teacherUser.Name,
-            note: `पीरियड शेड्यूल (${prepared.length} स्लॉट) सबमिट किया गया`,
+            note: isEn
+              ? `Period schedule (${prepared.length} slots) submitted`
+              : `पीरियड शेड्यूल (${prepared.length} स्लॉट) सबमिट किया गया`,
             assignmentMeta: {
               sessionId: task.sessionId,
               title: task.title,
@@ -685,13 +741,19 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       setSubmitBanner({
         type: res.sheetSynced ? 'success' : 'warning',
         text: res.sheetSynced
-          ? `आपके ${prepared.length} पीरियड प्रस्ताव Manager को भेज दिए गए हैं — Manager Verify करते ही टाइमटेबल व Google Sheet अपडेट हो जाएंगे।`
+          ? isEn
+            ? `Your ${prepared.length} period proposal(s) have been sent to the Manager — the timetable and Google Sheet will update once verified.`
+            : `आपके ${prepared.length} पीरियड प्रस्ताव मैनेजर को भेज दिए गए हैं — सत्यापन होते ही टाइमटेबल व Google Sheet अपडेट हो जाएंगे।`
+          : isEn
+          ? `Your ${prepared.length} period proposal(s) were saved on the server (Google Sheet sync queued).`
           : `आपके ${prepared.length} पीरियड प्रस्ताव सर्वर पर सेव हो गए हैं (Google Sheet सिंक कतार में है)।`,
       });
     } catch {
       setSubmitBanner({
         type: 'error',
-        text: 'प्रस्ताव भेजते समय त्रुटि आई — कृपया इंटरनेट जांचकर पुनः प्रयास करें।',
+        text: isEn
+          ? 'Error submitting proposal — please check your internet and try again.'
+          : 'प्रस्ताव भेजते समय त्रुटि आई — कृपया इंटरनेट जांचकर पुनः प्रयास करें।',
       });
     } finally {
       setIsSubmitting(false);
@@ -835,7 +897,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
     if (ctSubjectIds.length === 0 && filledPeriods.length === 0) {
       setSubmitBanner({
         type: 'error',
-        text: 'कृपया कम से कम अपनी कक्षा के विषय चुनें या पीरियड 1 से 8 तक भरें।',
+        text: isEn
+          ? 'Please select at least your class subjects or fill periods 1 to 8.'
+          : 'कृपया कम से कम अपनी कक्षा के विषय चुनें या पीरियड 1 से 8 तक भरें।',
       });
       return;
     }
@@ -892,7 +956,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       setCtIsSubmitting(false);
       setSubmitBanner({
         type: 'error',
-        text: 'कृपया नीचे "भाग 2: पीरियड 1 से 8" में कम से कम 1 पीरियड में Subject और Teacher भी चुनें, फिर Manager को भेजें।',
+        text: isEn
+          ? 'Please select a Subject and Teacher for at least 1 period in "Part 2: Periods 1–8" before submitting to the Manager.'
+          : 'कृपया नीचे "भाग 2: पीरियड 1 से 8" में कम से कम 1 पीरियड में विषय और शिक्षक चुनें, फिर मैनेजर को भेजें।',
       });
       return;
     }
@@ -921,14 +987,18 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
         if (!saveRes.success) {
           setSubmitBanner({
             type: 'error',
-            text: `टाइमटेबल सर्वर पर सेव नहीं हो सका: ${saveRes.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें।'}`,
+            text: isEn
+              ? `Could not save timetable on server: ${saveRes.sheetError || 'Please check login or settings.'}`
+              : `टाइमटेबल सर्वर पर सेव नहीं हो सका: ${saveRes.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें।'}`,
           });
           return;
         }
         onConfigUpdated?.(saveRes.config);
         setSubmitBanner({
           type: 'success',
-          text: `${getClassName(ctClassKey)}-${ctSectionName} के सभी विषय व ${bundleProposals.length} पीरियड सीधे टाइमटेबल में सेव हो गए!`,
+          text: isEn
+            ? `All subjects and ${bundleProposals.length} period(s) for ${getClassName(ctClassKey)}-${ctSectionName} saved directly to the timetable!`
+            : `${getClassName(ctClassKey)}-${ctSectionName} के सभी विषय व ${bundleProposals.length} पीरियड सीधे टाइमटेबल में सेव हो गए!`,
         });
         return;
       }
@@ -946,19 +1016,25 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
       if (!res.success) {
         setSubmitBanner({
           type: 'error',
-          text: `प्रस्ताव सर्वर तक नहीं पहुंचा: ${res.sheetError || 'कृपया पुनः प्रयास करें'}`,
+          text: isEn
+            ? `Proposal did not reach server: ${res.sheetError || 'Please try again'}`
+            : `प्रस्ताव सर्वर तक नहीं पहुंचा: ${res.sheetError || 'कृपया पुनः प्रयास करें'}`,
         });
         return;
       }
       onConfigUpdated?.(res.config);
       setSubmitBanner({
         type: res.sheetSynced ? 'success' : 'warning',
-        text: `${getClassName(ctClassKey)}-${ctSectionName} के ${unionSubIds.length} विषय और ${bundleProposals.length} पीरियड Manager को भेज दिए गए! Manager Verify करते ही पूरा स्कूल टाइमटेबल व Google Sheet अपडेट हो जाएंगे।`,
+        text: isEn
+          ? `${unionSubIds.length} subject(s) and ${bundleProposals.length} period(s) for ${getClassName(ctClassKey)}-${ctSectionName} sent to the Manager! Once verified, the school timetable and Google Sheet will update.`
+          : `${getClassName(ctClassKey)}-${ctSectionName} के ${unionSubIds.length} विषय और ${bundleProposals.length} पीरियड मैनेजर को भेज दिए गए! सत्यापन होते ही पूरा स्कूल टाइमटेबल व Google Sheet अपडेट हो जाएंगे।`,
       });
     } catch {
       setSubmitBanner({
         type: 'error',
-        text: 'क्लास सेटअप भेजने में त्रुटि आई — कृपया पुनः प्रयास करें।',
+        text: isEn
+          ? 'Error sending class setup — please try again.'
+          : 'क्लास सेटअप भेजने में त्रुटि आई — कृपया पुनः प्रयास करें।',
       });
     } finally {
       setCtIsSubmitting(false);
@@ -974,19 +1050,26 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             {currentLang === 'en' ? 'School Master Timetable & Period Setup' : 'स्कूल मास्टर टाइमटेबल व पीरियड सेटअप'}
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5 tabular-nums">
-            <span>Session {config.activeSessionId}</span>
+            <span>{isEn ? `Session ${config.activeSessionId}` : `सत्र ${config.activeSessionId}`}</span>
             <span aria-hidden="true">·</span>
-            <span>मेरे साप्ताहिक पीरियड: <strong className="text-slate-800">{myWorkload.periodsPerWeek}</strong></span>
+            <span>
+              {isEn ? 'My weekly periods:' : 'मेरे साप्ताहिक पीरियड:'}{' '}
+              <strong className="text-slate-800">{myWorkload.periodsPerWeek}</strong>
+            </span>
             {proposalStats.pending > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-amber-700 font-semibold">लंबित प्रस्ताव: {proposalStats.pending}</span>
+                <span className="text-amber-700 font-semibold">
+                  {isEn ? `Pending proposals: ${proposalStats.pending}` : `लंबित प्रस्ताव: ${proposalStats.pending}`}
+                </span>
               </>
             )}
             {proposalStats.rejected > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-rose-700 font-semibold">सुधार हेतु: {proposalStats.rejected}</span>
+                <span className="text-rose-700 font-semibold">
+                  {isEn ? `Needs revision: ${proposalStats.rejected}` : `सुधार हेतु: ${proposalStats.rejected}`}
+                </span>
               </>
             )}
           </div>
@@ -1003,7 +1086,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                   : 'text-slate-700 hover:text-slate-900'
               }`}
             >
-              🏫 मास्टर टाइमटेबल (पीरियड क्लिक करें)
+              {isEn ? '🏫 Master Timetable (Click Period)' : '🏫 मास्टर टाइमटेबल'}
             </button>
             <button
               type="button"
@@ -1014,7 +1097,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                   : 'text-slate-700 hover:text-slate-900'
               }`}
             >
-              📋 मेरी क्लास व विषय (Class Teacher)
+              {isEn ? '📋 My Class & Subjects' : '📋 मेरी क्लास व विषय'}
             </button>
           </div>
           <button
@@ -1024,7 +1107,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             className="px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <i className={`fa-solid fa-rotate-right ${isRefreshing ? 'fa-spin' : ''}`} aria-hidden="true"></i>
-            <span>{isRefreshing ? 'ताज़ा हो रहा...' : 'ताज़ा करें'}</span>
+            <span>{isRefreshing ? (isEn ? 'Refreshing...' : 'ताज़ा हो रहा...') : isEn ? 'Refresh' : 'ताज़ा करें'}</span>
           </button>
         </div>
       </div>
@@ -1051,7 +1134,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
           {myTodaySubstitutions.length > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="font-bold text-amber-950">
-                आज आपकी बदली (Substitution) ड्यूटी:{' '}
+                {isEn ? "Today's Substitution Duty:" : 'आज आपकी बदली ड्यूटी:'}{' '}
                 {myTodaySubstitutions
                   .map((s) => `${s.periodLabel} (${getClassName(s.classKey)}-${s.sectionName} · ${s.subjectName})`)
                   .join(' | ')}
@@ -1078,8 +1161,8 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                           : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                       }`}
                     >
-                      {SHORT_DAY_HI[day]}
-                      {isToday ? ' (आज)' : ''}
+                      {shortDay(day)}
+                      {isToday ? (isEn ? ' (Today)' : ' (आज)') : ''}
                     </button>
                   );
                 })}
@@ -1095,7 +1178,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                       gridSubView === 'master_day' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                     }`}
                   >
-                    1-दिन मास्टर ग्रिड
+                    {isEn ? '1-Day Master Grid' : '1-दिन मास्टर ग्रिड'}
                   </button>
                   <button
                     type="button"
@@ -1104,7 +1187,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                       gridSubView === 'my_week' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                     }`}
                   >
-                    मेरा पूरा सप्ताह
+                    {isEn ? 'My Full Week' : 'मेरा पूरा सप्ताह'}
                   </button>
                 </div>
 
@@ -1114,7 +1197,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     onClick={handleImportMyLiveEntriesToDraft}
                     className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    पुराना टाइमटेबल लोड करें
+                    {isEn ? 'Load Current Timetable' : 'पुराना टाइमटेबल लोड करें'}
                   </button>
                 )}
 
@@ -1130,10 +1213,16 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                   ></i>
                   <span>
                     {isSubmitting
-                      ? 'भेजा जा रहा...'
+                      ? isEn
+                        ? 'Sending...'
+                        : 'भेजा जा रहा...'
                       : isTeachingManager
-                      ? `सीधे टाइमटेबल में सेव करें (${draftProposals.length})`
-                      : `Manager को भेजें (${draftProposals.length})`}
+                      ? isEn
+                        ? `Save to Timetable (${draftProposals.length})`
+                        : `सीधे टाइमटेबल में सेव करें (${draftProposals.length})`
+                      : isEn
+                      ? `Send to Manager (${draftProposals.length})`
+                      : `मैनेजर को भेजें (${draftProposals.length})`}
                   </span>
                 </button>
               </div>
@@ -1143,11 +1232,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-slate-800">
-                  मेरा {WEEKDAY_LABELS_HI[selectedDay]} का टाइमटेबल — किसी भी पीरियड पर क्लिक करके अपनी क्लास व विषय सेट करें:
+                  {isEn
+                    ? `My ${fullDay(selectedDay)} Schedule — click any period to set your class and subject:`
+                    : `मेरा ${fullDay(selectedDay)} का टाइमटेबल — किसी भी पीरियड पर क्लिक करके अपनी क्लास व विषय सेट करें:`}
                 </div>
                 {draftSelfConflicts.size > 0 && (
                   <span className="text-xs font-bold text-rose-700">
-                    ⚠️ {draftSelfConflicts.size} स्लॉट में टकराव है
+                    {isEn
+                      ? `⚠️ Conflict in ${draftSelfConflicts.size} slot(s)`
+                      : `⚠️ ${draftSelfConflicts.size} स्लॉट में टकराव है`}
                   </span>
                 )}
               </div>
@@ -1218,9 +1311,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                           </div>
                           <div className="text-[10px] font-semibold mt-0.5 text-amber-800">
                             {hasConflict
-                              ? '⚠️ टकराव'
+                              ? isEn
+                                ? '⚠️ Conflict'
+                                : '⚠️ टकराव'
                               : firstDraft.status === 'approved'
-                              ? '✓ पक्का'
+                              ? isEn
+                                ? '✓ Confirmed'
+                                : '✓ पक्का'
+                              : isEn
+                              ? 'Draft / Pending'
                               : 'ड्राफ्ट / लंबित'}
                           </div>
                         </div>
@@ -1230,10 +1329,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                             {liveMatches.map((x) => getClassName(x.classKey)).join('+')}
                           </div>
                           <div className="text-[11px] text-slate-700 truncate">{firstLive.subjectName}</div>
-                          <div className="text-[10px] text-indigo-700">✓ टाइमटेबल में</div>
+                          <div className="text-[10px] text-indigo-700">
+                            {isEn ? '✓ In Timetable' : '✓ टाइमटेबल में'}
+                          </div>
                         </div>
                       ) : (
-                        <div className="text-[11px] text-slate-500 mt-1">+ पीरियड सेट करें</div>
+                        <div className="text-[11px] text-slate-500 mt-1">
+                          {isEn ? '+ Set Period' : '+ पीरियड सेट करें'}
+                        </div>
                       )}
                     </button>
                   );
@@ -1246,17 +1349,34 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                   <div>
-                    <strong>पूरा स्कूल — {WEEKDAY_LABELS_HI[selectedDay]}:</strong> किसी भी खाली बॉक्स (या अपने बॉक्स) पर क्लिक करें।
-                    <span className="ml-2 text-slate-400">
-                      नीला = पक्का टाइमटेबल · पीला = पेंडिंग/ड्राफ्ट · खाली = चुनने के लिए उपलब्ध
-                    </span>
+                    {isEn ? (
+                      <>
+                        <strong>Whole School — {fullDay(selectedDay)}:</strong> Click any empty box (or your own box).
+                        <span className="ml-2 text-slate-400">
+                          Blue = Confirmed · Yellow = Pending/Draft · Empty = Available
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <strong>पूरा स्कूल — {fullDay(selectedDay)}:</strong> किसी भी खाली बॉक्स (या अपने बॉक्स) पर क्लिक करें।
+                        <span className="ml-2 text-slate-400">
+                          नीला = पक्का टाइमटेबल · पीला = पेंडिंग/ड्राफ्ट · खाली = चुनने के लिए उपलब्ध
+                        </span>
+                      </>
+                    )}
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowFreeTeachersRow((v) => !v)}
                     className="text-xs font-bold text-indigo-700 hover:text-indigo-900 cursor-pointer whitespace-nowrap"
                   >
-                    {showFreeTeachersRow ? 'खाली टीचर छुपाएं ↑' : 'हर पीरियड में खाली टीचर देखें ↓'}
+                    {showFreeTeachersRow
+                      ? isEn
+                        ? 'Hide Free Teachers ↑'
+                        : 'खाली टीचर छुपाएं ↑'
+                      : isEn
+                      ? 'Show Free Teachers per Period ↓'
+                      : 'हर पीरियड में खाली टीचर देखें ↓'}
                   </button>
                 </div>
 
@@ -1265,7 +1385,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     <thead>
                       <tr className="bg-[#0c2340] text-white">
                         <th className="p-2.5 text-left border-r border-white/15 sticky left-0 bg-[#0c2340] z-10 min-w-[110px]">
-                          कक्षा / सेक्शन
+                          {isEn ? 'Class / Section' : 'कक्षा / सेक्शन'}
                         </th>
                         {teachingSlots.map((slot) => (
                           <th key={slot.id} className="p-2 text-center border-r border-white/15 last:border-r-0 min-w-[115px]">
@@ -1291,7 +1411,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                   {target.sectionName !== 'A' ? `-${target.sectionName}` : ''}
                                 </span>
                                 {isMyClass && (
-                                  <span className="text-[10px] text-indigo-700 font-semibold">मेरी</span>
+                                  <span className="text-[10px] text-indigo-700 font-semibold">
+                                    {isEn ? 'Mine' : 'मेरी'}
+                                  </span>
                                 )}
                               </div>
                             </td>
@@ -1346,7 +1468,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                     >
                                       <div className="font-bold truncate">{myDraftCell.subjectName}</div>
                                       <div className="text-[10px] text-amber-800 truncate">
-                                        मैं ({myDraftCell.status === 'approved' ? '✓ पक्का' : 'ड्राफ्ट'})
+                                        {isEn ? 'Me' : 'मैं'} ({myDraftCell.status === 'approved' ? (isEn ? '✓ Confirmed' : '✓ पक्का') : isEn ? 'Draft' : 'ड्राफ्ट'})
                                       </div>
                                     </button>
                                   ) : liveCell ? (
@@ -1367,13 +1489,17 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                       }`}
                                       title={
                                         isMyLive
-                                          ? 'अपना पीरियड बदलने के लिए क्लिक करें'
+                                          ? isEn
+                                            ? 'Click to change your period'
+                                            : 'अपना पीरियड बदलने के लिए क्लिक करें'
+                                          : isEn
+                                          ? `Already assigned to ${liveCell.teacherName} (${liveCell.subjectName})`
                                           : `पहले से ${liveCell.teacherName} (${liveCell.subjectName}) सेट हैं`
                                       }
                                     >
                                       <div className="font-bold truncate">{liveCell.subjectName}</div>
                                       <div className="text-[10px] truncate">
-                                        {isMyLive ? 'मैं (सेट है)' : liveCell.teacherName || 'Teacher'}
+                                        {isMyLive ? (isEn ? 'Me (Assigned)' : 'मैं (सेट है)') : liveCell.teacherName || (isEn ? 'Teacher' : 'शिक्षक')}
                                       </div>
                                     </button>
                                   ) : otherPendingCell ? (
@@ -1393,7 +1519,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                         {otherPendingCell.subjectName}
                                       </div>
                                       <div className="text-[10px] text-amber-700 truncate">
-                                        प्रस्ताव: {otherPendingCell.teacherName}
+                                        {isEn ? `Proposed: ${otherPendingCell.teacherName}` : `प्रस्ताव: ${otherPendingCell.teacherName}`}
                                       </div>
                                     </button>
                                   ) : (
@@ -1409,7 +1535,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                       }
                                       className="w-full py-2.5 px-2 rounded-lg border border-dashed border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 text-slate-400 hover:text-indigo-700 text-[11px] font-semibold cursor-pointer transition-colors"
                                     >
-                                      + चुनें
+                                      {isEn ? '+ Select' : '+ चुनें'}
                                     </button>
                                   )}
                                 </td>
@@ -1426,7 +1552,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                 {showFreeTeachersRow && (
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                     <div className="text-xs font-bold text-slate-800">
-                      {WEEKDAY_LABELS_HI[selectedDay]} को हर पीरियड में खाली शिक्षक (Free Teachers):
+                      {isEn
+                        ? `Free Teachers per Period on ${fullDay(selectedDay)}:`
+                        : `${fullDay(selectedDay)} को हर पीरियड में खाली शिक्षक:`}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                       {teachingSlots.map((slot) => {
@@ -1434,11 +1562,13 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                         return (
                           <div key={slot.id} className="p-2.5 rounded-xl bg-white border border-slate-200">
                             <div className="font-bold text-slate-900 tabular-nums">
-                              {slot.label} · {freeList.length} खाली
+                              {slot.label} · {isEn ? `${freeList.length} free` : `${freeList.length} खाली`}
                             </div>
                             <div className="text-[11px] text-slate-600 mt-1">
                               {freeList.length > 0
                                 ? freeList.map((t) => t.Name).join(', ')
+                                : isEn
+                                ? 'None free'
                                 : 'कोई खाली नहीं'}
                             </div>
                           </div>
@@ -1454,10 +1584,10 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                 <table className="w-full min-w-[720px] border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#0c2340] text-white">
-                      <th className="p-2.5 text-left border-r border-white/15">Period</th>
+                      <th className="p-2.5 text-left border-r border-white/15">{isEn ? 'Period' : 'पीरियड'}</th>
                       {WEEKDAYS.map((day) => (
                         <th key={day} className="p-2.5 text-center border-r border-white/15 last:border-r-0">
-                          {WEEKDAY_LABELS_HI[day]}
+                          {fullDay(day)}
                         </th>
                       ))}
                     </tr>
@@ -1468,7 +1598,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                         <tr key={slot.id} className="bg-amber-50 border-y border-amber-200">
                           <td className="p-2 font-bold text-amber-900">{slot.label}</td>
                           <td colSpan={6} className="p-2 text-center font-bold text-amber-900 tabular-nums">
-                            Break ({formatTime12Hr(slot.startTime)} – {formatTime12Hr(slot.endTime)})
+                            {isEn ? 'Break' : 'मध्यांतर'} ({formatTime12Hr(slot.startTime)} – {formatTime12Hr(slot.endTime)})
                           </td>
                         </tr>
                       ) : (
@@ -1524,10 +1654,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
             <div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                मेरी क्लास के विषय, शिक्षक व सभी पीरियड सेट करें
+                {isEn
+                  ? 'Set Subjects, Teachers & Periods for My Class'
+                  : 'मेरी क्लास के विषय, शिक्षक व सभी पीरियड सेट करें'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Class Teacher अपनी क्लास के सारे विषय, हर विषय का टीचर और Period 1 से {ctTeachingSlots.length} भरकर एक बार में Manager को भेज सकते हैं।
+                {isEn
+                  ? `Class Teacher can fill all subjects, assigned teachers, and Periods 1 to ${ctTeachingSlots.length} and submit once to the Manager.`
+                  : `कक्षा अध्यापक अपनी क्लास के सारे विषय, हर विषय का शिक्षक और पीरियड 1 से ${ctTeachingSlots.length} भरकर एक बार में मैनेजर को भेज सकते हैं।`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1542,7 +1676,11 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                 {allClassKeys.map((ck) => (
                   <option key={ck} value={ck}>
                     {getClassName(ck)}
-                    {myAssignedClasses.some((m) => m.toLowerCase() === ck.toLowerCase()) ? ' (मेरी क्लास)' : ''}
+                    {myAssignedClasses.some((m) => m.toLowerCase() === ck.toLowerCase())
+                      ? isEn
+                        ? ' (My Class)'
+                        : ' (मेरी क्लास)'
+                      : ''}
                   </option>
                 ))}
               </select>
@@ -1553,7 +1691,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               >
                 {ctSectionsForClass.map((s) => (
                   <option key={s.id} value={s.sectionName}>
-                    Sec {s.sectionName}
+                    {isEn ? 'Sec' : 'सेक्शन'} {s.sectionName}
                   </option>
                 ))}
               </select>
@@ -1569,10 +1707,16 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                 ></i>
                 <span>
                   {ctIsSubmitting
-                    ? 'भेजा जा रहा...'
+                    ? isEn
+                      ? 'Sending...'
+                      : 'भेजा जा रहा...'
                     : isTeachingManager
-                    ? 'सीधे टाइमटेबल में सेव करें'
-                    : 'Manager को Verify के लिए भेजें'}
+                    ? isEn
+                      ? 'Save Directly to Timetable'
+                      : 'सीधे टाइमटेबल में सेव करें'
+                    : isEn
+                    ? 'Send to Manager for Verification'
+                    : 'मैनेजर को सत्यापन हेतु भेजें'}
                 </span>
               </button>
             </div>
@@ -1583,7 +1727,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                  भाग 1: {getClassName(ctClassKey)}-{ctSectionName} के विषय और उनके शिक्षक ({ctSubjectIds.length} चुने गए)
+                  {isEn
+                    ? `Part 1: Subjects & Teachers for ${getClassName(ctClassKey)}-${ctSectionName} (${ctSubjectIds.length} selected)`
+                    : `भाग 1: ${getClassName(ctClassKey)}-${ctSectionName} के विषय और उनके शिक्षक (${ctSubjectIds.length} चुने गए)`}
                 </h4>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1591,7 +1737,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                   type="text"
                   value={ctCustomSubName}
                   onChange={(e) => setCtCustomSubName(e.target.value)}
-                  placeholder="नया विषय जोड़ें (जैसे: GK / Computer)"
+                  placeholder={isEn ? 'Add subject (e.g. GK / Computer)' : 'नया विषय जोड़ें (जैसे: सामान्य ज्ञान)'}
                   className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold w-52"
                 />
                 <button
@@ -1599,7 +1745,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                   onClick={handleCtAddCustomSubject}
                   className="px-3 py-1.5 rounded-xl bg-[#0c2340] text-amber-300 text-xs font-bold cursor-pointer whitespace-nowrap"
                 >
-                  + जोड़ें
+                  {isEn ? '+ Add' : '+ जोड़ें'}
                 </button>
               </div>
             </div>
@@ -1642,7 +1788,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                           }
                           className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800"
                         >
-                          <option value="">-- शिक्षक चुनें --</option>
+                          <option value="">{isEn ? '-- Select Teacher --' : '-- शिक्षक चुनें --'}</option>
                           {teachers.map((t) => (
                             <option key={t.User_ID} value={t.User_ID}>
                               {t.Name}
@@ -1658,11 +1804,11 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                             }))
                           }
                           className="px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 tabular-nums"
-                          title="हफ्ते में कुल पीरियड"
+                          title={isEn ? 'Weekly periods' : 'हफ्ते में कुल पीरियड'}
                         >
                           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
                             <option key={n} value={n}>
-                              {n}/wk
+                              {isEn ? `${n}/wk` : `${n}/सप्ताह`}
                             </option>
                           ))}
                         </select>
@@ -1678,10 +1824,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
           <div className="space-y-3 pt-2 border-t border-slate-200">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                भाग 2: {getClassName(ctClassKey)}-{ctSectionName} के सभी पीरियड (Period 1 से {ctTeachingSlots.length}) सेट करें
+                {isEn
+                  ? `Part 2: Set All Periods (Period 1 to ${ctTeachingSlots.length}) for ${getClassName(ctClassKey)}-${ctSectionName}`
+                  : `भाग 2: ${getClassName(ctClassKey)}-${ctSectionName} के सभी पीरियड (पीरियड 1 से ${ctTeachingSlots.length}) सेट करें`}
               </h4>
               <span className="text-xs text-slate-500">
-                विषय चुनते ही ऊपर मैप किए गए टीचर अपने-आप भर जाएंगे
+                {isEn
+                  ? 'Mapped teachers auto-fill when you select a subject'
+                  : 'विषय चुनते ही ऊपर मैप किए गए शिक्षक अपने-आप भर जाएंगे'}
               </span>
             </div>
 
@@ -1689,11 +1839,11 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               <table className="w-full min-w-[740px] border-collapse text-xs">
                 <thead className="bg-slate-100 text-slate-700 font-bold">
                   <tr>
-                    <th className="p-2.5 text-left">पीरियड</th>
-                    <th className="p-2.5 text-left">विषय (Subject)</th>
-                    <th className="p-2.5 text-left">शिक्षक (Teacher)</th>
-                    <th className="p-2.5 text-left">दिन (Days)</th>
-                    <th className="p-2.5 text-right">Action</th>
+                    <th className="p-2.5 text-left">{isEn ? 'Period' : 'पीरियड'}</th>
+                    <th className="p-2.5 text-left">{isEn ? 'Subject' : 'विषय'}</th>
+                    <th className="p-2.5 text-left">{isEn ? 'Teacher' : 'शिक्षक'}</th>
+                    <th className="p-2.5 text-left">{isEn ? 'Days' : 'दिन'}</th>
+                    <th className="p-2.5 text-right">{isEn ? 'Action' : 'कार्य'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -1750,7 +1900,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                             }}
                             className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
                           >
-                            <option value="">-- विषय चुनें --</option>
+                            <option value="">{isEn ? '-- Select Subject --' : '-- विषय चुनें --'}</option>
                             {orderedSubjects.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {ctSubjectIds.includes(s.id) ? '★ ' : ''}
@@ -1775,12 +1925,12 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                             }}
                             className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900"
                           >
-                            <option value="">-- टीचर चुनें --</option>
+                            <option value="">{isEn ? '-- Select Teacher --' : '-- शिक्षक चुनें --'}</option>
                             {teachers.map((t) => {
                               const isBusy = busyIdsOnMonday.has(t.User_ID.toLowerCase());
                               return (
                                 <option key={t.User_ID} value={t.User_ID}>
-                                  {t.Name} {isBusy ? '(सोमवार व्यस्त)' : '✓'}
+                                  {t.Name} {isBusy ? (isEn ? '(Busy Mon)' : '(सोमवार व्यस्त)') : '✓'}
                                 </option>
                               );
                             })}
@@ -1803,7 +1953,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                   : 'bg-white text-slate-700 border-slate-300'
                               }`}
                             >
-                              {isAllWeek ? 'Mon–Sat' : 'कस्टम'}
+                              {isAllWeek ? (isEn ? 'Mon–Sat' : 'सोम–शनि') : isEn ? 'Custom' : 'कस्टम'}
                             </button>
                             {!isAllWeek &&
                               WEEKDAYS.map((wd) => {
@@ -1829,7 +1979,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                         : 'bg-white text-slate-500 border-slate-200'
                                     }`}
                                   >
-                                    {SHORT_DAY_HI[wd]}
+                                    {shortDay(wd)}
                                   </button>
                                 );
                               })}
@@ -1848,7 +1998,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                               }
                               className="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-bold cursor-pointer"
                             >
-                              साफ़ करें
+                              {isEn ? 'Clear' : 'साफ़ करें'}
                             </button>
                           )}
                         </td>
@@ -1877,10 +2027,10 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
             <div className="bg-[#0c2340] px-4 py-3 text-white flex items-center justify-between">
               <div>
                 <h4 className="font-bold text-sm text-amber-300">
-                  {quickModal.periodLabel} — अपना पीरियड सेट करें
+                  {quickModal.periodLabel} — {isEn ? 'Set Your Period' : 'अपना पीरियड सेट करें'}
                 </h4>
                 <div className="text-[11px] text-blue-100">
-                  {teacherUser.Name} · {WEEKDAY_LABELS_HI[selectedDay]}
+                  {teacherUser.Name} · {fullDay(selectedDay)}
                 </div>
               </div>
               <button
@@ -1919,12 +2069,16 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 font-semibold space-y-1">
                     {liveOthers.length > 0 && (
                       <div>
-                        ⚠️ {getClassName(liveOthers[0].classKey)} में इस पीरियड में पहले से {liveOthers[0].teacherName} ({liveOthers[0].subjectName}) सेट हैं — Manager Verify करके इसे बदल सकते हैं।
+                        {isEn
+                          ? `⚠️ ${liveOthers[0].teacherName} (${liveOthers[0].subjectName}) is already assigned to ${getClassName(liveOthers[0].classKey)} in this period — the Manager can change it during verification.`
+                          : `⚠️ ${getClassName(liveOthers[0].classKey)} में इस पीरियड में पहले से ${liveOthers[0].teacherName} (${liveOthers[0].subjectName}) सेट हैं — मैनेजर सत्यापन करके इसे बदल सकते हैं।`}
                       </div>
                     )}
                     {selfBusy.length > 0 && (
                       <div>
-                        ⚠️ आप इसी पीरियड में {getClassName(selfBusy[0].classKey)} में पहले से सेट हैं।
+                        {isEn
+                          ? `⚠️ You are already assigned to ${getClassName(selfBusy[0].classKey)} in this period.`
+                          : `⚠️ आप इसी पीरियड में ${getClassName(selfBusy[0].classKey)} में पहले से सेट हैं।`}
                       </div>
                     )}
                   </div>
@@ -1934,7 +2088,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               {/* Class Selection (Multi-Class Combined supported) */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1.5">
-                  कक्षा चुनें (एक से अधिक क्लास एक साथ पढ़ाते हैं तो सब पर क्लिक करें)
+                  {isEn
+                    ? 'Select Class (tap multiple classes if combined)'
+                    : 'कक्षा चुनें (एक से अधिक क्लास एक साथ पढ़ाते हैं तो सब पर क्लिक करें)'}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {allClassKeys.map((ck) => {
@@ -1972,7 +2128,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               {/* Subject + Section + Room */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="sm:col-span-2">
-                  <label className="block font-bold text-slate-700 mb-1">विषय (Subject)</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isEn ? 'Subject' : 'विषय'}</label>
                   <select
                     value={quickModal.customSubjectMode ? '__custom__' : quickModal.subjectId}
                     onChange={(e) => {
@@ -2002,7 +2158,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                         {sub.name} ({sub.code})
                       </option>
                     ))}
-                    <option value="__custom__">✍️ अन्य / खुद विषय लिखें</option>
+                    <option value="__custom__">{isEn ? '✍️ Other / Custom Subject' : '✍️ अन्य / खुद विषय लिखें'}</option>
                   </select>
                   {quickModal.customSubjectMode && (
                     <input
@@ -2011,14 +2167,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                       onChange={(e) =>
                         setQuickModal((prev) => (prev ? { ...prev, subjectName: e.target.value } : null))
                       }
-                      placeholder="विषय का नाम लिखें (जैसे: English Grammar)"
+                      placeholder={isEn ? 'Enter subject name (e.g. English Grammar)' : 'विषय का नाम लिखें (जैसे: व्याकरण)'}
                       className="mt-1.5 w-full px-3 py-2 rounded-xl border border-indigo-400 font-bold"
                     />
                   )}
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">सेक्शन / कमरा</label>
+                  <label className="block font-bold text-slate-700 mb-1">{isEn ? 'Section / Room' : 'सेक्शन / कमरा'}</label>
                   <div className="flex gap-1.5">
                     <input
                       type="text"
@@ -2038,7 +2194,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                         setQuickModal((prev) => (prev ? { ...prev, roomNumber: e.target.value } : null))
                       }
                       className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-slate-300 font-semibold"
-                      placeholder="Room"
+                      placeholder={isEn ? 'Room' : 'कमरा'}
                     />
                   </div>
                 </div>
@@ -2046,13 +2202,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
 
               {/* Apply Days Presets */}
               <div className="space-y-1.5">
-                <label className="block font-bold text-slate-700">किन दिनों पर लागू करें:</label>
+                <label className="block font-bold text-slate-700">
+                  {isEn ? 'Apply to days:' : 'किन दिनों पर लागू करें:'}
+                </label>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { label: `सिर्फ़ ${SHORT_DAY_HI[selectedDay]}`, days: [selectedDay] },
-                    { label: 'पूरा सप्ताह (6 दिन)', days: [...WEEKDAYS] },
-                    { label: 'सोम–बुध (3 दिन)', days: ['Monday', 'Tuesday', 'Wednesday'] as WeekdayKey[] },
-                    { label: 'गुरु–शनि (3 दिन)', days: ['Thursday', 'Friday', 'Saturday'] as WeekdayKey[] },
+                    { label: isEn ? `Only ${shortDay(selectedDay)}` : `सिर्फ़ ${shortDay(selectedDay)}`, days: [selectedDay] },
+                    { label: isEn ? 'Full Week (6 Days)' : 'पूरा सप्ताह (6 दिन)', days: [...WEEKDAYS] },
+                    { label: isEn ? 'Mon–Wed (3 Days)' : 'सोम–बुध (3 दिन)', days: ['Monday', 'Tuesday', 'Wednesday'] as WeekdayKey[] },
+                    { label: isEn ? 'Thu–Sat (3 Days)' : 'गुरु–शनि (3 दिन)', days: ['Thursday', 'Friday', 'Saturday'] as WeekdayKey[] },
                   ].map((preset) => {
                     const isMatch =
                       preset.days.length === quickModal.days.length &&
@@ -2097,7 +2255,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                             : 'bg-white text-slate-500 border-slate-200'
                         }`}
                       >
-                        {SHORT_DAY_HI[wd]}
+                        {shortDay(wd)}
                       </button>
                     );
                   })}
@@ -2113,7 +2271,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                       onClick={handleRemoveFromQuickModal}
                       className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer border border-rose-200"
                     >
-                      ड्राफ्ट से हटाएं
+                      {isEn ? 'Remove from Draft' : 'ड्राफ्ट से हटाएं'}
                     </button>
                   )}
                 </div>
@@ -2123,14 +2281,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     onClick={() => handleSaveQuickModalToDraft(false)}
                     className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold cursor-pointer"
                   >
-                    ड्राफ्ट में जोड़ें
+                    {isEn ? 'Add to Draft' : 'ड्राफ्ट में जोड़ें'}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleSaveQuickModalToDraft(true)}
                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
                   >
-                    जोड़ें व Manager को भेजें
+                    {isEn ? 'Add & Send to Manager' : 'जोड़ें व मैनेजर को भेजें'}
                   </button>
                 </div>
               </div>

@@ -35,6 +35,15 @@ export const ACADEMIC_MONTHS = [
   { key: '2027-03', label: 'मार्च 2027 (March)' },
 ];
 
+export const formatAcademicMonthLabel = (keyOrLabel: string, isEn: boolean): string => {
+  const found = ACADEMIC_MONTHS.find((m) => m.key === keyOrLabel || m.label === keyOrLabel);
+  const raw = found ? found.label : String(keyOrLabel || '');
+  const match = raw.match(/^([^\s]+)\s+(\d{4})\s*\(([^)]+)\)$/);
+  if (!match) return raw;
+  const [, hiMonth, year, enMonth] = match;
+  return isEn ? `${enMonth} ${year}` : `${hiMonth} ${year}`;
+};
+
 export const getDefaultAcademicMonth = (): string => {
   const ym = getLocalMonthYM();
   if (ACADEMIC_MONTHS.some((m) => m.key === ym)) return ym;

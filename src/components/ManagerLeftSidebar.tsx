@@ -107,7 +107,7 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     category: 'academics',
     title: 'शिक्षक लीडरबोर्ड',
     titleEn: 'Teacher Leaderboard',
-    subtitle: 'सिलेबस प्लानर व Teacher of the Year',
+    subtitle: 'सिलेबस प्लानर व सर्वश्रेष्ठ शिक्षक रैंकिंग',
     subtitleEn: 'Syllabus planner & 100-pt teacher score',
     iconClass: 'fa-solid fa-trophy',
     accentBg: 'bg-amber-50',
@@ -117,9 +117,9 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'student_progress',
     category: 'academics',
-    title: 'विद्यार्थी प्रगति (FLN व 90-Day)',
+    title: 'विद्यार्थी प्रगति (FLN 90-दिन)',
     titleEn: 'Student Progress (FLN 90-Day)',
-    subtitle: 'पढ़ना-लिखना-गणित स्तर, 15-दिन समीक्षा व Spot Check',
+    subtitle: 'पढ़ना-लिखना-गणित स्तर, 15-दिन समीक्षा व जांच',
     subtitleEn: 'Reading-writing-maths levels & 15-day checks',
     iconClass: 'fa-solid fa-chart-line',
     accentBg: 'bg-emerald-50',
@@ -131,7 +131,7 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     category: 'academics',
     title: 'मार्कशीट व रिपोर्ट कार्ड',
     titleEn: 'Report Cards & Marksheets',
-    subtitle: 'तिमाही + छमाही + सालाना अंक व PDF',
+    subtitle: 'तिमाही, छमाही व वार्षिक अंक और PDF',
     subtitleEn: 'Term-wise marksheets, ranks & PDF export',
     iconClass: 'fa-solid fa-graduation-cap',
     accentBg: 'bg-indigo-50',
@@ -143,7 +143,7 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     category: 'academics',
     title: 'परीक्षा हॉल पास व सीटिंग प्लान',
     titleEn: 'Exam Hall Pass & Seating Plan',
-    subtitle: '9 पास/पेज · Datesheet · 6-रूम सीटिंग प्लान',
+    subtitle: '9 पास प्रति पेज · परीक्षा समय-सारणी · 6-रूम सीटिंग',
     subtitleEn: '9 passes/page · Datesheet · 6-room seating',
     iconClass: 'fa-solid fa-ticket',
     accentBg: 'bg-blue-50',
@@ -153,7 +153,7 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'academics',
     category: 'academics',
-    title: 'Academics व टाइमटेबल',
+    title: 'शैक्षणिक प्रबंधन व टाइमटेबल',
     titleEn: 'Academics & Master Timetable',
     subtitle: 'सत्र, सेक्शन, पीरियड, टाइमटेबल व प्रमोशन',
     subtitleEn: 'Sessions, sections, timetable & promotions',
@@ -165,7 +165,7 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
   {
     id: 'teacherAssignments',
     category: 'academics',
-    title: 'टीचर असाइनमेंट (कार्य सौंपें)',
+    title: 'टीचर असाइनमेंट',
     titleEn: 'Teacher Assignments & Tasks',
     subtitle: 'शिक्षकों को कार्य भेजें व लाइव प्रगति देखें',
     subtitleEn: 'Assign tasks to teachers & track progress',
@@ -353,25 +353,39 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
       case 'autoTransport':
         return isEn ? 'Routes' : 'रूट्स';
       case 'teacherPerformance':
-        return '100 Pts';
+        return isEn ? '100 Pts' : '100 अंक';
       case 'student_progress':
-        return 'FLN 90d';
+        return isEn ? 'FLN 90d' : 'FLN 90 दिन';
       case 'reportCards':
-        return counts.reportCardsPending > 0 ? `${counts.reportCardsPending} Pending` : 'PDF';
+        return counts.reportCardsPending > 0
+          ? isEn
+            ? `${counts.reportCardsPending} Pending`
+            : `${counts.reportCardsPending} बाकी`
+          : 'PDF';
       case 'hallPass':
         return '9/A4';
       case 'academics':
         return (counts.academicsPendingProposals || 0) > 0
-          ? `${counts.academicsPendingProposals} Pending`
+          ? isEn
+            ? `${counts.academicsPendingProposals} Pending`
+            : `${counts.academicsPendingProposals} बाकी`
           : 'ERP';
       case 'teacherAssignments':
         return (counts.teacherAssignmentsSubmitted || 0) > 0
-          ? `${counts.teacherAssignmentsSubmitted} Review`
-          : 'Assign';
+          ? isEn
+            ? `${counts.teacherAssignmentsSubmitted} Review`
+            : `${counts.teacherAssignmentsSubmitted} समीक्षा`
+          : isEn
+          ? 'Assign'
+          : 'सौंपें';
       case 'parentReviews':
         return `${counts.parentReviews}`;
       case 'gatePass':
-        return (counts.gatePassPending || 0) > 0 ? `${counts.gatePassPending} Pending` : 'OTP/QR';
+        return (counts.gatePassPending || 0) > 0
+          ? isEn
+            ? `${counts.gatePassPending} Pending`
+            : `${counts.gatePassPending} बाकी`
+          : 'OTP/QR';
       default:
         return '';
     }
@@ -402,7 +416,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="प्रबंधन मेन्यू लिस्ट"
+          aria-label={bi('Admin Menu', 'प्रबंधन मेन्यू सूची')}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -445,7 +459,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={bi('Search module (e.g. Fees, Attendance)...', 'फंक्शन खोजें (जैसे: Fees, Hall Pass)...')}
+                  placeholder={bi('Search module (e.g. Fees, Attendance)...', 'सुविधा खोजें (जैसे: फीस, हॉल पास)...')}
                   className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none transition-all"
                 />
                 {searchTerm && (
@@ -487,7 +501,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                     </span>
                     <div className="min-w-0">
                       <div className="font-bold text-xs sm:text-[13px] truncate">
-                        {bi('Home Page (Dashboard)', 'होम पेज (Manager Home)')}
+                        {bi('Home Page (Dashboard)', 'होम पेज')}
                       </div>
                       <div
                         className={`text-[11px] truncate ${
@@ -621,8 +635,8 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   <i className="fa-solid fa-sliders" aria-hidden="true"></i>
                   <span>
                     {ownerTools
-                      ? bi('Master School Settings & Clone', 'पूरी ऐप सेटिंग्स (Master Settings)')
-                      : bi('Master School Settings', 'पूरी ऐप सेटिंग्स (Master Settings)')}
+                      ? bi('Master School Settings & Clone', 'मास्टर स्कूल सेटिंग्स व क्लोन')
+                      : bi('Master School Settings', 'मास्टर स्कूल सेटिंग्स')}
                   </span>
                 </button>
               )}
@@ -634,10 +648,10 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                     onOpenParentAppQr();
                   }}
                   className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
-                  title={bi('Open Parent App QR & Notice Poster', 'नोटिस बोर्ड व PTM के लिए Parent App QR Poster खोलें')}
+                  title={bi('Open Parent App QR & Notice Poster', 'नोटिस बोर्ड व PTM के लिए पैरेंट ऐप QR पोस्टर खोलें')}
                 >
                   <i className="fa-solid fa-qrcode text-amber-400" aria-hidden="true"></i>
-                  <span>{bi('Parent App QR & Poster', 'Parent App QR व नोटिस पोस्टर')}</span>
+                  <span>{bi('Parent App QR & Poster', 'पैरेंट ऐप QR व नोटिस पोस्टर')}</span>
                 </button>
               )}
               <div className="flex items-center justify-between gap-2">
@@ -649,10 +663,10 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                       onOpenSheetSync();
                     }}
                     className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-indigo-50 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                    title={bi('Open Google Sheet Sync & Script setup', 'Google Sheet Sync व Apps Script सेटअप खोलें')}
+                    title={bi('Open Google Sheet Sync & Script setup', 'शीट सिंक व स्क्रिप्ट सेटअप खोलें')}
                   >
                     <i className="fa-solid fa-gear text-indigo-600" aria-hidden="true"></i>
-                    <span>{bi('Sheet & Script Setup', 'Sheet & Script सेटअप')}</span>
+                    <span>{bi('Sheet & Script Setup', 'शीट व स्क्रिप्ट सेटअप')}</span>
                   </button>
                 )}
                 <button

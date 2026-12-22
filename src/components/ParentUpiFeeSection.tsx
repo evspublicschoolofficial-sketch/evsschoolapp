@@ -457,7 +457,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               <div className="w-full space-y-2 bg-slate-50/90 border border-slate-200 rounded-xl p-2.5 text-left">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-slate-700">
-                    {bi('💳 Pay Any Amount (Flexible Pay):', '💳 जितनी राशि चाहें उतनी जमा करें (Flexible Pay):')}
+                    {bi('💳 Pay Any Amount (Flexible Pay):', '💳 जितनी राशि चाहें उतनी जमा करें:')}
                   </span>
                   <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
                     {bi('Partial Pay Active', 'आंशिक भुगतान चालू')}
@@ -705,7 +705,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{bi('Fee Type', 'शुल्क मद (Fee Type)')}</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Fee Type', 'शुल्क मद')}</label>
                 <select
                   value={feeType}
                   onChange={(e) => setFeeType(e.target.value)}
@@ -720,7 +720,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{bi('Month / Period', 'माह / अवधि (Month)')}</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Month / Period', 'माह / अवधि')}</label>
                 <select
                   value={month}
                   onChange={(e) => setMonth(e.target.value)}
@@ -751,7 +751,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{bi('UPI Payment App', 'UPI ऐप (Payment App)')}</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('UPI Payment App', 'UPI ऐप')}</label>
                 <select
                   value={paymentApp}
                   onChange={(e) => setPaymentApp(e.target.value)}
@@ -768,7 +768,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{bi('Payment Date', 'भुगतान दिनांक (Date)')}</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Payment Date', 'भुगतान दिनांक')}</label>
                 <input
                   type="date"
                   value={paymentDate}
@@ -778,7 +778,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{bi('Payer Name', 'भेजने वाले का नाम (Payer Name)')}</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Payer Name', 'भेजने वाले का नाम')}</label>
                 <input
                   type="text"
                   value={payerName}
@@ -792,7 +792,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {bi('Payment Screenshot (Optional)', 'भुगतान स्क्रीनशॉट (Optional Screenshot)')}
+                  {bi('Payment Screenshot (Optional)', 'भुगतान स्क्रीनशॉट (वैकल्पिक)')}
                 </label>
                 <input
                   type="file"
@@ -820,7 +820,7 @@ export const ParentUpiFeeSection: React.FC<ParentUpiFeeSectionProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">{bi('Notes', 'टिप्पणी (Notes)')}</label>
+                <label className="block font-bold text-slate-700 mb-1">{bi('Notes', 'टिप्पणी')}</label>
                 <input
                   type="text"
                   value={notes}

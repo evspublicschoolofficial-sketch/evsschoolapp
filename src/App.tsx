@@ -9119,7 +9119,7 @@ export default function App() {
                   title={
                     currentLang === 'en'
                       ? 'Reload Full App & Fetch Fresh School Data'
-                      : 'पूरी ऐप व ताज़ा डेटा को एक क्लिक में रीलोड करें (Full App Reload)'
+                      : 'पूरी ऐप व ताज़ा डेटा को एक क्लिक में रीलोड करें'
                   }
                 >
                   <i className={`fa-solid fa-arrows-rotate text-xs text-[#fde047] ${isFullAppReloading ? 'fa-spin' : ''}`} />
@@ -9402,7 +9402,7 @@ export default function App() {
                       type="button"
                       onClick={() => setActiveTab('parent')}
                       className="px-2.5 py-1.5 rounded-xl bg-[#6366f1] hover:bg-[#4f46e5] text-[#ffffff] border border-[#a5b4fc] transition-colors text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
-                      title={currentLang === 'en' ? 'View Parent Portal' : 'अभिभावक पोर्टल देखें (View Parent Portal)'}
+                      title={currentLang === 'en' ? 'View Parent Portal' : 'अभिभावक पोर्टल देखें'}
                     >
                       <i className="fa-solid fa-user-group text-xs text-[#fde047]"></i>
                       <span className="hidden sm:inline">{currentLang === 'en' ? 'Parent Portal' : 'अभिभावक पोर्टल'}</span>
@@ -9587,7 +9587,10 @@ export default function App() {
           <div className="flex items-center gap-2">
             <i className="fa-solid fa-triangle-exclamation text-amber-600 text-sm"></i>
             <span>
-              <strong>Note:</strong> {apiError} Displaying available local/cached records.
+              <strong>{currentLang === 'en' ? 'Note:' : 'सूचना:'}</strong> {apiError}{' '}
+              {currentLang === 'en'
+                ? 'Displaying available local/cached records.'
+                : 'उपलब्ध स्थानीय रिकॉर्ड दिखाए जा रहे हैं।'}
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -9598,12 +9601,12 @@ export default function App() {
               }}
               className="text-blue-900 font-semibold underline hover:text-blue-700 cursor-pointer"
             >
-              Retry Connection
+              {currentLang === 'en' ? 'Retry Connection' : 'पुनः प्रयास करें'}
             </button>
             <button
               onClick={() => setApiError(null)}
               className="text-amber-800 hover:text-amber-950 text-sm font-bold px-1.5 py-0.5 rounded cursor-pointer"
-              title="Dismiss notice"
+              title={currentLang === 'en' ? 'Dismiss notice' : 'सूचना बंद करें'}
             >
               ✕
             </button>
@@ -9691,7 +9694,7 @@ export default function App() {
                         {t.quickPortalLogin}
                       </span>
                       <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-0.5">
-                        {currentLang === 'en' ? 'School Portal Login' : 'स्कूल पोर्टल लॉगिन (School Portal Login)'}
+                        {currentLang === 'en' ? 'School Portal Login' : 'स्कूल पोर्टल लॉगिन'}
                       </h2>
                     </div>
                   </div>
@@ -9700,7 +9703,7 @@ export default function App() {
                     <span>{t.defaultSelected}: </span>
                     <span className="text-indigo-700 font-semibold inline-flex items-center gap-1">
                       <i className="fa-solid fa-user-group"></i>
-                      {currentLang === 'en' ? 'Parent / Guardian' : 'अभिभावक (Parent)'}
+                      {currentLang === 'en' ? 'Parent / Guardian' : 'अभिभावक'}
                     </span>
                   </div>
                 </div>
@@ -9867,7 +9870,11 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setShowTeacherPassword((v) => !v)}
-                                aria-label={showTeacherPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                                aria-label={
+                                  currentLang === 'en'
+                                    ? showTeacherPassword ? 'Hide password' : 'Show password'
+                                    : showTeacherPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'
+                                }
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                               >
                                 <i className={`fa-solid ${showTeacherPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
@@ -9930,7 +9937,11 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setShowManagerPassword((v) => !v)}
-                                aria-label={showManagerPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                                aria-label={
+                                  currentLang === 'en'
+                                    ? showManagerPassword ? 'Hide password' : 'Show password'
+                                    : showManagerPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'
+                                }
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                               >
                                 <i className={`fa-solid ${showManagerPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
@@ -10039,7 +10050,11 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setShowGuardPassword((v) => !v)}
-                                aria-label={showGuardPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                                aria-label={
+                                  currentLang === 'en'
+                                    ? showGuardPassword ? 'Hide password' : 'Show password'
+                                    : showGuardPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'
+                                }
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                               >
                                 <i className={`fa-solid ${showGuardPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
@@ -10340,7 +10355,7 @@ export default function App() {
                   <span>
                     {currentLang === 'en'
                       ? `You (${managerUser.Name}) are currently viewing the Parent Portal.`
-                      : `आप (${managerUser.Name}) अभी अभिभावक पोर्टल (Parent View) देख रहे हैं।`}
+                      : `आप (${managerUser.Name}) अभी अभिभावक पोर्टल देख रहे हैं।`}
                   </span>
                 </div>
                 <button
@@ -10564,7 +10579,11 @@ export default function App() {
                             const act = gatePassesList.filter(
                               (g) => String(g.studentId || '').trim().toLowerCase() === sid && (g.status === 'Approved' || g.status === 'Pending')
                             ).length;
-                            return act > 0 ? `${act} Active` : 'OTP';
+                            return act > 0
+                              ? currentLang === 'en'
+                                ? `${act} Active`
+                                : `${act} सक्रिय`
+                              : 'OTP';
                           })(),
                         }}
                       />
@@ -10772,7 +10791,7 @@ export default function App() {
                         placeholder={
                           currentLang === 'en'
                             ? 'Enter sibling Student ID (e.g. dfe3be96), Admission No, or Mobile...'
-                            : 'दूसरे बच्चे का Student ID (उदा. dfe3be96), प्रवेश संख्या, या मोबाइल नंबर...'
+                            : 'दूसरे बच्चे की छात्र आईडी (उदा. dfe3be96), प्रवेश संख्या या मोबाइल नंबर...'
                         }
                         className="flex-1 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 placeholder-slate-400 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-700 outline-none"
                       />
@@ -11488,7 +11507,7 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="text-lg font-bold text-[#0c2340] flex items-center gap-2">
                             <i className="fa-solid fa-book-open text-amber-500"></i>
-                            {currentLang === 'en' ? 'Classwork & Homework Assignments' : 'दैनिक कक्षा-कार्य एवं गृहकार्य (Homework)'}
+                            {currentLang === 'en' ? 'Classwork & Homework Assignments' : 'दैनिक कक्षा-कार्य एवं गृहकार्य'}
                           </h4>
                           <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 border border-blue-200">
                             {currentLang === 'en' ? 'Roll No:' : 'रोल नंबर:'} {selectedStudent?.Roll_Number || '1'}
@@ -13189,7 +13208,7 @@ export default function App() {
                               <span>
                                 {currentLang === 'en'
                                   ? 'Fee Waiver Active: Auto Tuition & Default Fees ₹0 — Only custom added items payable'
-                                  : 'फ़ीस माफी (Fee Waiver): ऑटो ट्यूशन व डिफ़ॉल्ट शुल्क ₹0 — केवल जोड़ी गई मदें ही देय'}
+                                  : 'फ़ीस माफी लागू: ऑटो ट्यूशन व डिफ़ॉल्ट शुल्क ₹0 — केवल जोड़ी गई मदें ही देय'}
                               </span>
                             </div>
                           )}
@@ -14089,7 +14108,7 @@ export default function App() {
                       {teacherUser.Name}
                     </h3>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-400/30">
-                      {teacherUser.Designation || (currentLang === 'en' ? 'Faculty / Teacher' : 'अध्यापक / Teacher')}
+                      {teacherUser.Designation || (currentLang === 'en' ? 'Teacher' : 'अध्यापक')}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300 mt-0.5">
@@ -14097,8 +14116,8 @@ export default function App() {
                     {teacherUser.Assigned_Class && (
                       <span className="ml-2 bg-blue-900/60 px-2 py-0.5 rounded text-[11px] border border-blue-400/30">
                         {parseAssignedClasses(teacherUser.Assigned_Class).length > 1
-                          ? `${currentLang === 'en' ? 'Classes: ' : 'कक्षाएं: '}${parseAssignedClasses(teacherUser.Assigned_Class).map((c) => `Class ${getClassName(c)}`).join(', ')}`
-                          : `${currentLang === 'en' ? 'Class: ' : 'कक्षा: '}Class ${getClassName(teacherUser.Assigned_Class)}`}
+                          ? `${currentLang === 'en' ? 'Classes: ' : 'कक्षाएं: '}${parseAssignedClasses(teacherUser.Assigned_Class).map((c) => `${currentLang === 'en' ? 'Class' : 'कक्षा'} ${getClassName(c)}`).join(', ')}`
+                          : `${currentLang === 'en' ? 'Class: ' : 'कक्षा: '}${getClassName(teacherUser.Assigned_Class)}`}
                       </span>
                     )}
                   </p>
@@ -14116,7 +14135,11 @@ export default function App() {
                       title={currentLang === 'en' ? "Today's attendance completed: check-in and check-out recorded" : "आज की उपस्थिति पूर्ण: चेक-इन व चेक-आउट दर्ज हैं"}
                     >
                       <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                      <span>{currentLang === 'en' ? 'Completed' : 'पूर्ण'} (In: {myTodayAttendanceRecord.check_in_time} • Out: {myTodayAttendanceRecord.check_out_time})</span>
+                      <span>
+                        {currentLang === 'en'
+                          ? `Completed (In: ${myTodayAttendanceRecord.check_in_time} • Out: ${myTodayAttendanceRecord.check_out_time})`
+                          : `पूर्ण (इन: ${myTodayAttendanceRecord.check_in_time} • आउट: ${myTodayAttendanceRecord.check_out_time})`}
+                      </span>
                     </button>
                   ) : (
                     <>
@@ -14251,7 +14274,7 @@ export default function App() {
               const activeTeacherBadge =
                 teacherPortalTab === 'assignments'
                   ? teacherPendingAssignmentsCount > 0
-                    ? `${teacherPendingAssignmentsCount} Pending`
+                    ? `${teacherPendingAssignmentsCount} ${currentLang === 'en' ? 'Pending' : 'बाकी'}`
                     : currentLang === 'en'
                     ? 'Clear ✓'
                     : 'पूर्ण ✓'
@@ -14267,7 +14290,7 @@ export default function App() {
                   ? `${homeworkList.length}`
                   : teacherPortalTab === 'student_attendance'
                   ? todayMarkedAttendanceCount > 0
-                    ? `${todayMarkedAttendanceCount} Today`
+                    ? `${todayMarkedAttendanceCount} ${currentLang === 'en' ? 'Today' : 'आज'}`
                     : 'P / A'
                   : teacherPortalTab === 'behavior'
                   ? `${manualBehaviorLogsCount}`
@@ -14348,7 +14371,7 @@ export default function App() {
                             <span>
                               {currentLang === 'en'
                                 ? 'Teacher Home (4 Cards)'
-                                : 'टीचर होम पेज (Teacher Home)'}
+                                : 'टीचर होम पेज'}
                             </span>
                           </h2>
                         ) : (
@@ -14384,10 +14407,14 @@ export default function App() {
                           type="button"
                           onClick={() => handleSelectTeacherTab('assignments')}
                           className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap animate-pulse"
-                          title="मैनेजर द्वारा सौंपे गए कार्य खोलें"
+                          title={currentLang === 'en' ? 'Open tasks assigned by Manager' : 'मैनेजर द्वारा सौंपे गए कार्य खोलें'}
                         >
                           <i className="fa-solid fa-thumbtack text-xs" aria-hidden="true"></i>
-                          <span>{teacherPendingAssignmentsCount} कार्य बाकी</span>
+                          <span>
+                            {currentLang === 'en'
+                              ? `${teacherPendingAssignmentsCount} Tasks Pending`
+                              : `${teacherPendingAssignmentsCount} कार्य बाकी`}
+                          </span>
                         </button>
                       )}
                       <button
@@ -14482,7 +14509,9 @@ export default function App() {
                     </div>
                     <p className="text-[11px] text-slate-500 mt-1">
                       {staffLocked
-                        ? 'Pro Staff Attendance पैकेज में उपलब्ध'
+                        ? currentLang === 'en'
+                          ? 'Available in Pro Staff Attendance package'
+                          : 'प्रो स्टाफ उपस्थिति पैकेज में उपलब्ध'
                         : currentLang === 'en'
                         ? 'School QR check-in, check-out & log'
                         : 'स्कूल QR चेक-इन, चेक-आउट व रिकॉर्ड'}
@@ -14595,13 +14624,16 @@ export default function App() {
                     </div>
                     {seatingLocked ? (
                       <p className="text-[11px] text-slate-500 mt-1">
-                        Pro परीक्षा व सीटिंग पैकेज में उपलब्ध
+                        {currentLang === 'en'
+                          ? 'Available in Pro Exams & Seating package'
+                          : 'प्रो परीक्षा व सीटिंग पैकेज में उपलब्ध'}
                       </p>
                     ) : teacherAssignedRooms.length > 0 ? (
                       <div className="mt-1.5 space-y-1">
                         <p className="text-[11px] text-emerald-900 font-bold tabular-nums">
                           {formatExamDateDisplay(teacherAssignedRooms[0].examDate)} ·{' '}
-                          {teacherAssignedRooms.reduce((s, r) => s + r.sentCount, 0)}/{teacherAssignedRooms.reduce((s, r) => s + r.totalStudents, 0)} रूम में
+                          {teacherAssignedRooms.reduce((s, r) => s + r.sentCount, 0)}/{teacherAssignedRooms.reduce((s, r) => s + r.totalStudents, 0)}{' '}
+                          {currentLang === 'en' ? 'in Room' : 'रूम में'}
                         </p>
                         <div className="flex flex-wrap gap-1">
                           {teacherAssignedRooms
@@ -14640,7 +14672,7 @@ export default function App() {
                       <div className="font-bold text-slate-900">
                         {currentLang === 'en'
                           ? 'Student Behavior, Hygiene & Discipline Logs'
-                          : 'छात्र आचरण, ड्रेस, नाखून व अनुशासन (Behavior Logs)'}
+                          : 'छात्र आचरण, ड्रेस, नाखून व अनुशासन'}
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {currentLang === 'en'
@@ -14676,8 +14708,8 @@ export default function App() {
                         <span>
                           {!isModuleEnabled(license, 'fees')
                             ? currentLang === 'en'
-                              ? 'Fee Recovery (Pro)'
-                              : 'फीस वसूली (Pro 🔒)'
+                              ? 'Fee Recovery (Pro 🔒)'
+                              : 'फीस वसूली (प्रो 🔒)'
                             : currentLang === 'en'
                             ? `Fee Recovery (${teacherRecoveryDueCount})`
                             : `फीस वसूली खोलें (${teacherRecoveryDueCount})`}
@@ -14702,7 +14734,9 @@ export default function App() {
                           <i className="fa-solid fa-check"></i>
                         </div>
                         <div className="flex-1">
-                          <h5 className="font-bold text-sm text-emerald-950">Success!</h5>
+                          <h5 className="font-bold text-sm text-emerald-950">
+                            {currentLang === 'en' ? 'Success!' : 'सफल!'}
+                          </h5>
                           <p className="mt-0.5 text-emerald-800">{hwSuccessMessage}</p>
                         </div>
                         <button
@@ -14718,7 +14752,9 @@ export default function App() {
                       <div className="mb-6 p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs flex items-start gap-3">
                         <i className="fa-solid fa-triangle-exclamation text-rose-600 text-lg mt-0.5"></i>
                         <div className="flex-1">
-                          <h5 className="font-bold text-sm text-rose-950">Upload Note</h5>
+                          <h5 className="font-bold text-sm text-rose-950">
+                            {currentLang === 'en' ? 'Upload Note' : 'अपलोड सूचना'}
+                          </h5>
                           <p className="mt-0.5 text-rose-800">{hwErrorMessage}</p>
                         </div>
                         <button
@@ -14735,7 +14771,7 @@ export default function App() {
                         {/* Date */}
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                            Assignment Date <span className="text-rose-500">*</span>
+                            {currentLang === 'en' ? 'Assignment Date' : 'गृहकार्य दिनांक'} <span className="text-rose-500">*</span>
                           </label>
                           <div className="relative">
                             <input
@@ -14751,7 +14787,7 @@ export default function App() {
                         {/* Class Selection */}
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                            Select Class <span className="text-rose-500">*</span>
+                            {currentLang === 'en' ? 'Select Class' : 'कक्षा चुनें'} <span className="text-rose-500">*</span>
                           </label>
                           <select
                             value={hwClass}
@@ -14760,7 +14796,7 @@ export default function App() {
                           >
                             {classOptions.map((c) => (
                               <option key={c} value={c}>
-                                Class {getClassName(c)} {c !== getClassName(c) ? `(${c})` : ''}
+                                {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(c)} {c !== getClassName(c) ? `(${c})` : ''}
                               </option>
                             ))}
                           </select>
@@ -14770,7 +14806,7 @@ export default function App() {
                       {/* Quick Class Selector Chips */}
                       <div>
                         <span className="text-[11px] font-semibold text-slate-500 mb-1.5 block">
-                          Quick Class Chips (Class Name):
+                          {currentLang === 'en' ? 'Quick Class Chips:' : 'त्वरित कक्षा चयन:'}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {classOptions.slice(0, 14).map(
@@ -14784,7 +14820,7 @@ export default function App() {
                                     ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs'
                                     : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
                                 }`}
-                                title={`Class ${getClassName(chip)} (ID: ${chip})`}
+                                title={currentLang === 'en' ? `Class ${getClassName(chip)} (ID: ${chip})` : `कक्षा ${getClassName(chip)} (ID: ${chip})`}
                               >
                                 {getClassName(chip)}
                               </button>
@@ -14796,35 +14832,35 @@ export default function App() {
                       {/* Subject */}
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          Subject <span className="text-rose-500">*</span>
+                          {currentLang === 'en' ? 'Subject' : 'विषय'} <span className="text-rose-500">*</span>
                         </label>
                         <input
                           type="text"
                           value={hwSubject}
                           onChange={(e) => setHwSubject(e.target.value)}
-                          placeholder="e.g. Mathematics, Science, English, Hindi"
+                          placeholder={currentLang === 'en' ? 'e.g. Mathematics, Science, English, Hindi' : 'जैसे गणित, विज्ञान, अंग्रेज़ी, हिन्दी'}
                           required
                           className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none transition-all"
                         />
                         {/* Popular subject pills */}
                         <div className="flex flex-wrap gap-1.5 mt-2">
                           {[
-                            'Mathematics',
-                            'Science',
-                            'English',
-                            'Hindi',
-                            'Social Studies',
-                            'Computer',
-                            'Environmental Studies (EVS)',
-                            'Art & Craft',
+                            { value: 'Mathematics', hi: 'गणित' },
+                            { value: 'Science', hi: 'विज्ञान' },
+                            { value: 'English', hi: 'अंग्रेज़ी' },
+                            { value: 'Hindi', hi: 'हिन्दी' },
+                            { value: 'Social Studies', hi: 'सामाजिक अध्ययन' },
+                            { value: 'Computer', hi: 'कंप्यूटर' },
+                            { value: 'Environmental Studies (EVS)', hi: 'पर्यावरण अध्ययन' },
+                            { value: 'Art & Craft', hi: 'कला व शिल्प' },
                           ].map((sub) => (
                             <button
-                              key={sub}
+                              key={sub.value}
                               type="button"
-                              onClick={() => setHwSubject(sub)}
+                              onClick={() => setHwSubject(currentLang === 'en' ? sub.value : sub.hi)}
                               className="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 border border-slate-200 transition-colors cursor-pointer"
                             >
-                              {sub}
+                              {currentLang === 'en' ? sub.value : sub.hi}
                             </button>
                           ))}
                         </div>
@@ -14834,9 +14870,11 @@ export default function App() {
                       <div>
                         <div className="flex justify-between items-center mb-1.5">
                           <label className="block text-xs font-bold text-slate-700">
-                            अध्यापक का नाम (Assigning Teacher / Faculty) <span className="text-rose-500">*</span>
+                            {currentLang === 'en' ? 'Assigning Teacher / Faculty' : 'अध्यापक का नाम'} <span className="text-rose-500">*</span>
                           </label>
-                          <span className="text-[11px] text-slate-400">Users शीट से चयनित</span>
+                          <span className="text-[11px] text-slate-400">
+                            {currentLang === 'en' ? 'Selected from Users list' : 'यूज़र्स सूची से चयनित'}
+                          </span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <select
@@ -14844,12 +14882,14 @@ export default function App() {
                             onChange={(e) => setActiveTeacherName(e.target.value)}
                             className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm bg-white"
                           >
-                            <option value={teacherUser.Name}>{teacherUser.Name} (Current)</option>
+                            <option value={teacherUser.Name}>
+                              {teacherUser.Name} ({currentLang === 'en' ? 'Current' : 'वर्तमान'})
+                            </option>
                             {usersList
                               .filter((u) => u.Name && u.Name !== teacherUser.Name)
                               .map((u) => (
                                 <option key={u.User_ID || u.Name} value={u.Name}>
-                                  {u.Name} ({u.Designation || 'Staff'})
+                                  {u.Name} ({u.Designation || (currentLang === 'en' ? 'Staff' : 'स्टाफ')})
                                 </option>
                               ))}
                           </select>
@@ -14857,7 +14897,7 @@ export default function App() {
                             type="text"
                             value={activeTeacherName}
                             onChange={(e) => setActiveTeacherName(e.target.value)}
-                            placeholder="या अन्य अध्यापक का नाम लिखें..."
+                            placeholder={currentLang === 'en' ? 'Or type another teacher name...' : 'या अन्य अध्यापक का नाम लिखें...'}
                             className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
                           />
                         </div>
@@ -14867,7 +14907,7 @@ export default function App() {
                       <div>
                         <div className="flex flex-wrap justify-between items-center gap-2 mb-1.5">
                           <label className="block text-xs font-bold text-slate-700">
-                            Homework Details / Questions <span className="text-rose-500">*</span>
+                            {currentLang === 'en' ? 'Homework Details / Questions' : 'गृहकार्य विवरण / प्रश्न'} <span className="text-rose-500">*</span>
                           </label>
                           <div className="flex items-center gap-2">
                             <button
@@ -14893,37 +14933,57 @@ export default function App() {
                               }}
                               disabled={homeworkList.length === 0}
                               className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 transition-colors cursor-pointer disabled:opacity-40 flex items-center gap-1"
-                              title="इस कक्षा/विषय का पिछला भेजा हुआ होमवर्क कॉपी करें"
+                              title={currentLang === 'en' ? 'Copy previously sent homework for this class/subject' : 'इस कक्षा/विषय का पिछला भेजा हुआ होमवर्क कॉपी करें'}
                             >
                               <i className="fa-solid fa-copy text-[10px]"></i>
-                              <span>📋 पिछला होमवर्क कॉपी करें</span>
+                              <span>{currentLang === 'en' ? 'Copy Previous Homework' : 'पिछला होमवर्क कॉपी करें'}</span>
                             </button>
                             <span className="text-[11px] text-slate-400 tabular-nums">
-                              {hwDetail.length} chars
+                              {hwDetail.length} {currentLang === 'en' ? 'chars' : 'अक्षर'}
                             </span>
                           </div>
                         </div>
 
                         {/* Quick 1-Tap Homework Templates */}
                         <div className="flex flex-wrap gap-1.5 mb-2">
-                          {[
-                            {
-                              label: '✍️ लेखन व अभ्यास',
-                              text: 'आज पढ़ाए गए पाठ के प्रश्न-उत्तर सुंदर लिखावट में कॉपी में लिखकर लाएं।',
-                            },
-                            {
-                              label: '📖 पाठ याद करें',
-                              text: 'आज पढ़ाया गया अध्याय ध्यानपूर्वक पढ़ें और मुख्य शब्द-अर्थ याद करके आएं।',
-                            },
-                            {
-                              label: '📝 कल क्लास टेस्ट',
-                              text: 'कल कक्षा में इस अध्याय का टेस्ट लिया जाएगा — सभी छात्र पूरी तैयारी करके आएं।',
-                            },
-                            {
-                              label: '📐 गणित अभ्यास',
-                              text: 'अभ्यास प्रश्नावली के प्रश्न रफ व फेयर कॉपी में हल करके लाएं।',
-                            },
-                          ].map((tpl) => (
+                          {(currentLang === 'en'
+                            ? [
+                                {
+                                  label: '✍️ Writing & Practice',
+                                  text: 'Write the questions and answers of today\'s lesson neatly in your notebook.',
+                                },
+                                {
+                                  label: '📖 Read & Learn',
+                                  text: 'Read today\'s chapter carefully and memorize the key vocabulary words.',
+                                },
+                                {
+                                  label: '📝 Class Test Tomorrow',
+                                  text: 'There will be a class test on this chapter tomorrow — please come well prepared.',
+                                },
+                                {
+                                  label: '📐 Maths Practice',
+                                  text: 'Solve all exercise questions in both rough and fair notebooks.',
+                                },
+                              ]
+                            : [
+                                {
+                                  label: '✍️ लेखन व अभ्यास',
+                                  text: 'आज पढ़ाए गए पाठ के प्रश्न-उत्तर सुंदर लिखावट में कॉपी में लिखकर लाएं।',
+                                },
+                                {
+                                  label: '📖 पाठ याद करें',
+                                  text: 'आज पढ़ाया गया अध्याय ध्यानपूर्वक पढ़ें और मुख्य शब्द-अर्थ याद करके आएं।',
+                                },
+                                {
+                                  label: '📝 कल क्लास टेस्ट',
+                                  text: 'कल कक्षा में इस अध्याय का टेस्ट लिया जाएगा — सभी छात्र पूरी तैयारी करके आएं।',
+                                },
+                                {
+                                  label: '📐 गणित अभ्यास',
+                                  text: 'अभ्यास प्रश्नावली के प्रश्न रफ व फेयर कॉपी में हल करके लाएं।',
+                                },
+                              ]
+                          ).map((tpl) => (
                             <button
                               key={tpl.label}
                               type="button"
@@ -14941,7 +15001,11 @@ export default function App() {
                           rows={5}
                           value={hwDetail}
                           onChange={(e) => setHwDetail(e.target.value)}
-                          placeholder="Write clear instructions, page numbers, exercise problems, or reading requirements..."
+                          placeholder={
+                            currentLang === 'en'
+                              ? 'Write clear instructions, page numbers, exercise problems, or reading requirements...'
+                              : 'स्पष्ट निर्देश, पृष्ठ संख्या, अभ्यास प्रश्न या पढ़ने का कार्य लिखें...'
+                          }
                           required
                           className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none transition-all"
                         />
@@ -14951,7 +15015,9 @@ export default function App() {
                       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                         <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                           <i className="fa-solid fa-check-circle text-emerald-600"></i>
-                          सीधे कक्षा पोर्टल और अभिभावकों के ऐप पर तुरंत प्रकाशित होगा
+                          {currentLang === 'en'
+                            ? 'Published immediately to the class portal and parent app'
+                            : 'सीधे कक्षा पोर्टल और अभिभावकों के ऐप पर तुरंत प्रकाशित होगा'}
                         </div>
                         <button
                           type="submit"
@@ -14961,12 +15027,12 @@ export default function App() {
                           {hwSubmitting ? (
                             <>
                               <i className="fa-solid fa-spinner fa-spin"></i>
-                              <span>Publishing Homework...</span>
+                              <span>{currentLang === 'en' ? 'Publishing Homework...' : 'होमवर्क प्रकाशित हो रहा है...'}</span>
                             </>
                           ) : (
                             <>
                               <i className="fa-solid fa-paper-plane"></i>
-                              <span>Publish Homework</span>
+                              <span>{currentLang === 'en' ? 'Publish Homework' : 'होमवर्क प्रकाशित करें'}</span>
                             </>
                           )}
                         </button>
@@ -14980,29 +15046,49 @@ export default function App() {
                   <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-5">
                     <div className="flex items-center gap-2 text-amber-900 font-bold text-xs mb-2">
                       <i className="fa-solid fa-circle-info text-amber-600"></i>
-                      Teacher Submission Guidelines
+                      {currentLang === 'en' ? 'Teacher Submission Guidelines' : 'अध्यापक गृहकार्य दिशानिर्देश'}
                     </div>
                     <ul className="text-xs text-amber-950/80 space-y-2 list-disc list-inside">
-                      <li>Assignments posted are immediately visible in the Parent Portal.</li>
-                      <li>Specify exact exercise numbers or page references.</li>
-                      <li>Targeted classes will receive homework tagged for their curriculum.</li>
+                      {currentLang === 'en' ? (
+                        <>
+                          <li>Assignments posted are immediately visible in the Parent Portal.</li>
+                          <li>Specify exact exercise numbers or page references.</li>
+                          <li>Targeted classes will receive homework tagged for their curriculum.</li>
+                        </>
+                      ) : (
+                        <>
+                          <li>पोस्ट किए गए गृहकार्य अभिभावक पोर्टल पर तुरंत दिखाई देते हैं।</li>
+                          <li>अभ्यास संख्या या पृष्ठ संख्या स्पष्ट रूप से लिखें।</li>
+                          <li>चयनित कक्षाओं को उनके पाठ्यक्रम के अनुसार गृहकार्य प्राप्त होगा।</li>
+                        </>
+                      )}
                     </ul>
                   </div>
 
                   <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
                     <div className="flex items-center justify-between mb-3">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Recent Submissions ({homeworkList.slice(0, 5).length})
+                        {currentLang === 'en'
+                          ? `Recent Submissions (${homeworkList.slice(0, 5).length})`
+                          : `हालिया गृहकार्य (${homeworkList.slice(0, 5).length})`}
                       </h4>
                       <button
                         type="button"
                         onClick={() => fetchHomework(false, true)}
                         disabled={loadingHomework}
                         className="text-[11px] text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer font-semibold disabled:opacity-50"
-                        title="हालिया होमवर्क रिफ्रेश करें"
+                        title={currentLang === 'en' ? 'Refresh recent homework' : 'हालिया होमवर्क रिफ्रेश करें'}
                       >
                         <i className={`fa-solid fa-rotate-right ${loadingHomework ? 'fa-spin text-blue-600' : ''}`}></i>
-                        <span>{loadingHomework ? 'रिफ्रेश...' : 'रिफ्रेश'}</span>
+                        <span>
+                          {loadingHomework
+                            ? currentLang === 'en'
+                              ? 'Refreshing...'
+                              : 'रिफ्रेश...'
+                            : currentLang === 'en'
+                            ? 'Refresh'
+                            : 'रिफ्रेश'}
+                        </span>
                       </button>
                     </div>
 
@@ -15014,7 +15100,7 @@ export default function App() {
                         >
                           <div className="flex items-center justify-between mb-1 gap-2">
                             <span className="font-bold text-blue-950 truncate">
-                              {hw.Subject} • Class {getClassName(hw.Class)}
+                              {hw.Subject} • {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(hw.Class)}
                             </span>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <span className="text-[10px] text-slate-400">{formatDate(hw.Date)}</span>
@@ -15026,15 +15112,15 @@ export default function App() {
                                   setHwDetail(hw.Homework_Detail || '');
                                 }}
                                 className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold cursor-pointer"
-                                title="इस होमवर्क को फॉर्म में कॉपी करें"
+                                title={currentLang === 'en' ? 'Copy this homework to the form' : 'इस होमवर्क को फॉर्म में कॉपी करें'}
                               >
-                                कॉपी
+                                {currentLang === 'en' ? 'Copy' : 'कॉपी'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setHomeworkToDelete(hw)}
                                 className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer"
-                                title="यह होमवर्क हटाएं (Delete Homework)"
+                                title={currentLang === 'en' ? 'Delete this homework' : 'यह होमवर्क हटाएं'}
                               >
                                 <i className="fa-solid fa-trash-can text-[11px]"></i>
                               </button>
@@ -15059,10 +15145,12 @@ export default function App() {
                   <div>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
                       <i className="fa-solid fa-list-check text-emerald-600"></i>
-                      <span>छात्र होमवर्क ट्रैकर (Student Homework Progress Tracker)</span>
+                      <span>{currentLang === 'en' ? 'Student Homework Progress Tracker' : 'छात्र होमवर्क ट्रैकर'}</span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Homework_Tracker शीट से लाइव प्राप्त रिकॉर्ड्स — छात्र का क्यूआर कोड स्कैन करके या नाम से खोजें
+                      {currentLang === 'en'
+                        ? 'Live records from Homework Tracker — scan student QR or search by name'
+                        : 'होमवर्क ट्रैकर से लाइव प्राप्त रिकॉर्ड — छात्र का QR कोड स्कैन करके या नाम से खोजें'}
                     </p>
                   </div>
 
@@ -15072,10 +15160,18 @@ export default function App() {
                       onClick={() => fetchHomeworkTracker(true, true)}
                       disabled={loadingHwTracker}
                       className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all active:scale-95 shadow-2xs"
-                      title="होमवर्क ट्रैकर डेटा रिफ्रेश करें"
+                      title={currentLang === 'en' ? 'Refresh homework tracker data' : 'होमवर्क ट्रैकर डेटा रिफ्रेश करें'}
                     >
                       <i className={`fa-solid fa-rotate-right ${loadingHwTracker ? 'fa-spin text-emerald-600' : ''}`}></i>
-                      <span>{loadingHwTracker ? 'रिफ्रेश हो रहा है...' : 'Refresh'}</span>
+                      <span>
+                        {loadingHwTracker
+                          ? currentLang === 'en'
+                            ? 'Refreshing...'
+                            : 'रिफ्रेश हो रहा है...'
+                          : currentLang === 'en'
+                          ? 'Refresh'
+                          : 'रिफ्रेश करें'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -15093,9 +15189,9 @@ export default function App() {
                       }`}
                     >
                       <i className="fa-solid fa-list-check text-emerald-400"></i>
-                      <span>दिए गए होमवर्क से 1-क्लिक चेकर (Check by HW)</span>
+                      <span>{currentLang === 'en' ? '1-Click Checker by Homework' : 'दिए गए होमवर्क से 1-क्लिक चेकर'}</span>
                       <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
-                        सरल तरीका
+                        {currentLang === 'en' ? 'Easy Mode' : 'सरल तरीका'}
                       </span>
                     </button>
 
@@ -15109,7 +15205,7 @@ export default function App() {
                       }`}
                     >
                       <i className="fa-solid fa-table-list text-blue-400"></i>
-                      <span>समस्त छात्र तालिका व QR स्कैनर</span>
+                      <span>{currentLang === 'en' ? 'All Student Records & QR Scanner' : 'समस्त छात्र तालिका व QR स्कैनर'}</span>
                     </button>
                   </div>
                 </div>
@@ -15119,7 +15215,7 @@ export default function App() {
                     fallback={
                       <div className="bg-white rounded-2xl p-10 text-center text-slate-500 font-bold border border-slate-200">
                         <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
-                        <span>होमवर्क चेकर लोड हो रहा है...</span>
+                        <span>{currentLang === 'en' ? 'Loading homework checker...' : 'होमवर्क चेकर लोड हो रहा है...'}</span>
                       </div>
                     }
                   >
@@ -15140,12 +15236,16 @@ export default function App() {
                 {/* Tracker Stats Cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="text-[11px] text-slate-500 font-medium">कुल रिकॉर्ड्स (Total Records)</div>
+                    <div className="text-[11px] text-slate-500 font-medium">
+                      {currentLang === 'en' ? 'Total Records' : 'कुल रिकॉर्ड'}
+                    </div>
                     <div className="text-lg font-bold text-slate-800 mt-0.5">{teacherFilteredTracker.length}</div>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <div className="text-[11px] text-emerald-700 font-medium">होमवर्क पूर्ण (Completed)</div>
+                    <div className="text-[11px] text-emerald-700 font-medium">
+                      {currentLang === 'en' ? 'Completed' : 'होमवर्क पूर्ण'}
+                    </div>
                     <div className="text-lg font-bold text-emerald-900 mt-0.5">
                       {
                         teacherFilteredTracker.filter(
@@ -15156,7 +15256,9 @@ export default function App() {
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
-                    <div className="text-[11px] text-rose-700 font-medium">अपूर्ण होमवर्क (Incompleted)</div>
+                    <div className="text-[11px] text-rose-700 font-medium">
+                      {currentLang === 'en' ? 'Incomplete' : 'अपूर्ण होमवर्क'}
+                    </div>
                     <div className="text-lg font-bold text-rose-900 mt-0.5">
                       {
                         teacherFilteredTracker.filter(
@@ -15167,7 +15269,9 @@ export default function App() {
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
-                    <div className="text-[11px] text-blue-700 font-medium">सफलता दर (Completion Rate)</div>
+                    <div className="text-[11px] text-blue-700 font-medium">
+                      {currentLang === 'en' ? 'Completion Rate' : 'पूर्णता दर'}
+                    </div>
                     <div className="text-lg font-bold text-blue-900 mt-0.5">
                       {teacherFilteredTracker.length > 0
                         ? Math.round(
@@ -15194,7 +15298,11 @@ export default function App() {
                         type="text"
                         value={teacherTrackerSearch}
                         onChange={(e) => setTeacherTrackerSearch(e.target.value)}
-                        placeholder="Search student ID, name, or subject..."
+                        placeholder={
+                          currentLang === 'en'
+                            ? 'Search student ID, name, or subject...'
+                            : 'छात्र आईडी, नाम या विषय खोजें...'
+                        }
                         className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
                       />
                       {teacherTrackerSearch && (
@@ -15211,16 +15319,16 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Class Filter */}
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-500">कक्षा:</span>
+                      <span className="text-xs text-slate-500">{currentLang === 'en' ? 'Class:' : 'कक्षा:'}</span>
                       <select
                         value={teacherTrackerClassFilter}
                         onChange={(e) => setTeacherTrackerClassFilter(e.target.value)}
                         className="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none font-medium"
                       >
-                        <option value="all">समस्त कक्षाएं (All Classes)</option>
+                        <option value="all">{currentLang === 'en' ? 'All Classes' : 'समस्त कक्षाएं'}</option>
                         {classOptions.map((c) => (
                           <option key={c} value={c}>
-                            Class {getClassName(c)}
+                            {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(c)}
                           </option>
                         ))}
                       </select>
@@ -15236,7 +15344,7 @@ export default function App() {
                             : 'text-slate-500 hover:text-slate-800'
                         }`}
                       >
-                        All
+                        {currentLang === 'en' ? 'All' : 'सभी'}
                       </button>
                       <button
                         onClick={() => setTeacherTrackerStatusFilter('Completed')}
@@ -15246,7 +15354,7 @@ export default function App() {
                             : 'text-emerald-700 hover:bg-emerald-50'
                         }`}
                       >
-                        Completed
+                        {currentLang === 'en' ? 'Completed' : 'पूर्ण'}
                       </button>
                       <button
                         onClick={() => setTeacherTrackerStatusFilter('Incompleted')}
@@ -15256,7 +15364,7 @@ export default function App() {
                             : 'text-rose-700 hover:bg-rose-50'
                         }`}
                       >
-                        Incompleted
+                        {currentLang === 'en' ? 'Incomplete' : 'अपूर्ण'}
                       </button>
                     </div>
                   </div>
@@ -15267,13 +15375,13 @@ export default function App() {
                   <table className="w-full text-left text-xs text-slate-700">
                     <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                       <tr>
-                        <th className="px-3 py-3">Student Name & ID</th>
-                        <th className="px-3 py-3">Class & Roll</th>
-                        <th className="px-3 py-3">Subject</th>
-                        <th className="px-3 py-3">Date</th>
-                        <th className="px-3 py-3 text-center">Homework Status</th>
-                        <th className="px-3 py-3 text-center">Toggle Action</th>
-                        <th className="px-3 py-3 text-center">Notify Parent</th>
+                        <th className="px-3 py-3">{currentLang === 'en' ? 'Student Name & ID' : 'छात्र नाम व आईडी'}</th>
+                        <th className="px-3 py-3">{currentLang === 'en' ? 'Class & Roll' : 'कक्षा व रोल'}</th>
+                        <th className="px-3 py-3">{currentLang === 'en' ? 'Subject' : 'विषय'}</th>
+                        <th className="px-3 py-3">{currentLang === 'en' ? 'Date' : 'दिनांक'}</th>
+                        <th className="px-3 py-3 text-center">{currentLang === 'en' ? 'Homework Status' : 'स्थिति'}</th>
+                        <th className="px-3 py-3 text-center">{currentLang === 'en' ? 'Toggle Action' : 'बदलें'}</th>
+                        <th className="px-3 py-3 text-center">{currentLang === 'en' ? 'Notify Parent' : 'सूचना भेजें'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
@@ -15282,10 +15390,14 @@ export default function App() {
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                             <i className="fa-solid fa-clipboard-question text-3xl mb-2 block text-slate-300"></i>
                             <div className="font-bold text-slate-700 text-sm mb-1">
-                              इस फ़िल्टर में अभी कोई होमवर्क ट्रैकर रिकॉर्ड नहीं है
+                              {currentLang === 'en'
+                                ? 'No homework tracker records found for this filter'
+                                : 'इस फ़िल्टर में अभी कोई होमवर्क ट्रैकर रिकॉर्ड नहीं है'}
                             </div>
                             <p className="text-xs text-slate-500 mb-3 max-w-md mx-auto">
-                              छात्र का क्यूआर कोड स्कैन करके अथवा दिए गए होमवर्क से 1-क्लिक चेकर द्वारा स्टेटस मार्क करें।
+                              {currentLang === 'en'
+                                ? 'Scan a student QR code or use the 1-Click Checker by Homework to mark status.'
+                                : 'छात्र का QR कोड स्कैन करके अथवा दिए गए होमवर्क से 1-क्लिक चेकर द्वारा स्थिति दर्ज करें।'}
                             </p>
                           </td>
                         </tr>
@@ -15311,7 +15423,7 @@ export default function App() {
                                   />
                                   <div>
                                     <div className="font-bold text-slate-900">
-                                      {matchedStudent?.Student_Name || rec.Student_ID || 'Student'}
+                                      {matchedStudent?.Student_Name || rec.Student_ID || (currentLang === 'en' ? 'Student' : 'छात्र')}
                                     </div>
                                     <div className="text-[10px] text-slate-400 font-mono">
                                       ID: {rec.Student_ID || rec.ID}
@@ -15322,17 +15434,17 @@ export default function App() {
 
                               <td className="px-3 py-3 whitespace-nowrap">
                                 <span className="font-semibold text-blue-900">
-                                  Class {getClassName(rec.Class || matchedStudent?.Class)}
+                                  {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(rec.Class || matchedStudent?.Class)}
                                 </span>
                                 {matchedStudent?.Roll_Number && (
                                   <span className="text-[11px] text-slate-400 block">
-                                    Roll No: {matchedStudent.Roll_Number}
+                                    {currentLang === 'en' ? 'Roll No:' : 'रोल नं:'} {matchedStudent.Roll_Number}
                                   </span>
                                 )}
                               </td>
 
                               <td className="px-3 py-3 font-medium text-slate-800">
-                                {rec.Subject || 'General'}
+                                {rec.Subject || (currentLang === 'en' ? 'General' : 'सामान्य')}
                               </td>
 
                               <td className="px-3 py-3 text-slate-500 whitespace-nowrap">
@@ -15348,7 +15460,15 @@ export default function App() {
                                   }`}
                                 >
                                   <i className={`fa-solid ${isDone ? 'fa-circle-check' : 'fa-circle-xmark'}`}></i>
-                                  <span>{isDone ? 'Completed' : 'Incompleted'}</span>
+                                  <span>
+                                    {isDone
+                                      ? currentLang === 'en'
+                                        ? 'Completed'
+                                        : 'पूर्ण'
+                                      : currentLang === 'en'
+                                      ? 'Incomplete'
+                                      : 'अपूर्ण'}
+                                  </span>
                                 </span>
                               </td>
 
@@ -15361,9 +15481,15 @@ export default function App() {
                                       ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
                                       : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                   }`}
-                                  title="क्लिक करके स्टेटस बदलें"
+                                  title={currentLang === 'en' ? 'Click to toggle status' : 'क्लिक करके स्थिति बदलें'}
                                 >
-                                  {isDone ? 'Mark Incomplete' : 'Mark Completed ✓'}
+                                  {isDone
+                                    ? currentLang === 'en'
+                                      ? 'Mark Incomplete'
+                                      : 'अपूर्ण करें'
+                                    : currentLang === 'en'
+                                    ? 'Mark Completed ✓'
+                                    : 'पूर्ण करें ✓'}
                                 </button>
                               </td>
 
@@ -15373,20 +15499,32 @@ export default function App() {
                                   onClick={() => {
                                     const parentPhone = matchedStudent ? String(matchedStudent.Parent_Mobile || '').replace(/\D/g, '') : '';
                                     const studentName = matchedStudent?.Student_Name || rec.Student_ID;
-                                    const statusText = isDone ? 'Completed ✅' : 'Incomplete ⚠️';
                                     const msg =
-                                      `*${schoolCfg.schoolName} — Daily Homework Update*\n` +
-                                      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                      `*${getParentGreeting(schoolCfg)},*\n\n` +
-                                      `This is to inform you that your ward *${studentName}* (ID: ${rec.Student_ID}) has the following homework status for *${rec.Date}*:\n\n` +
-                                      `📘 *Subject:* ${rec.Subject}\n` +
-                                      `📌 *Status:* *${statusText}*\n\n` +
-                                      (isDone
-                                        ? `Keep encouraging your child for consistent effort.\n_(बच्चे की नियमित मेहनत को इसी तरह प्रोत्साहित करते रहें।)_`
-                                        : `Kindly guide your child to complete the pending homework at home today.\n_(कृपया आज घर पर बच्चे का अधूरा होमवर्क अवश्य पूरा करवाएं।)_`) +
-                                      `\n━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                      `_Warm Regards,_\n` +
-                                      `*Academic Office — ${schoolCfg.schoolDisplayName}*`;
+                                      currentLang === 'en'
+                                        ? `*${schoolCfg.schoolName} — Daily Homework Update*\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `*${getParentGreeting(schoolCfg)},*\n\n` +
+                                          `This is to inform you that your ward *${studentName}* (ID: ${rec.Student_ID}) has the following homework status for *${rec.Date}*:\n\n` +
+                                          `📘 *Subject:* ${rec.Subject}\n` +
+                                          `📌 *Status:* *${isDone ? 'Completed ✅' : 'Incomplete ⚠️'}*\n\n` +
+                                          (isDone
+                                            ? `Keep encouraging your child for consistent effort.`
+                                            : `Kindly guide your child to complete the pending homework at home today.`) +
+                                          `\n━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `_Warm Regards,_\n` +
+                                          `*Academic Office — ${schoolCfg.schoolDisplayName}*`
+                                        : `*${schoolCfg.schoolName} — दैनिक गृहकार्य सूचना*\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `*${getParentGreeting(schoolCfg)},*\n\n` +
+                                          `सूचित किया जाता है कि आपके पाल्य *${studentName}* (ID: ${rec.Student_ID}) के दिनांक *${rec.Date}* के गृहकार्य की स्थिति इस प्रकार है:\n\n` +
+                                          `📘 *विषय:* ${rec.Subject}\n` +
+                                          `📌 *स्थिति:* *${isDone ? 'पूर्ण ✅' : 'अपूर्ण ⚠️'}*\n\n` +
+                                          (isDone
+                                            ? `बच्चे की नियमित मेहनत को इसी तरह प्रोत्साहित करते रहें।`
+                                            : `कृपया आज घर पर बच्चे का अधूरा होमवर्क अवश्य पूरा करवाएं।`) +
+                                          `\n━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `_सादर,_\n` +
+                                          `*शैक्षणिक कार्यालय — ${schoolCfg.schoolDisplayName}*`;
                                     const cleanPhone = parentPhone.length === 10 ? `91${parentPhone}` : parentPhone;
                                     const url = cleanPhone
                                       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`
@@ -15394,10 +15532,10 @@ export default function App() {
                                     window.open(url, '_blank');
                                   }}
                                   className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-xs border border-emerald-200 flex items-center justify-center gap-1 mx-auto cursor-pointer"
-                                  title="अभिभावक को व्हाट्सएप पर सूचना भेजें"
+                                  title={currentLang === 'en' ? 'Send update to parent on WhatsApp' : 'अभिभावक को व्हाट्सएप पर सूचना भेजें'}
                                 >
                                   <i className="fa-brands fa-whatsapp text-emerald-600 text-sm"></i>
-                                  <span>WhatsApp</span>
+                                  <span>{currentLang === 'en' ? 'WhatsApp' : 'व्हाट्सएप'}</span>
                                 </button>
                               </td>
                             </tr>
@@ -15419,10 +15557,12 @@ export default function App() {
                   <div>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
                       <i className="fa-solid fa-clock-rotate-left text-blue-600"></i>
-                      <span>अपलोड किया गया हाल का होमवर्क (Recent Homework Feed)</span>
+                      <span>{currentLang === 'en' ? 'Recent Homework Feed' : 'अपलोड किया गया हाल का होमवर्क'}</span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      अध्यापकों द्वारा पोस्ट किए गए हालिया होमवर्क असाइनमेंट्स की सूची
+                      {currentLang === 'en'
+                        ? 'List of recent homework assignments posted by teachers'
+                        : 'अध्यापकों द्वारा पोस्ट किए गए हालिया होमवर्क असाइनमेंट्स की सूची'}
                     </p>
                   </div>
                   <button
@@ -15430,10 +15570,18 @@ export default function App() {
                     onClick={() => fetchHomework(false, true)}
                     disabled={loadingHomework}
                     className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all active:scale-95 shadow-2xs"
-                    title="हालिया होमवर्क सूची रिफ्रेश करें"
+                    title={currentLang === 'en' ? 'Refresh recent homework list' : 'हालिया होमवर्क सूची रिफ्रेश करें'}
                   >
                     <i className={`fa-solid fa-rotate-right ${loadingHomework ? 'fa-spin text-blue-600' : ''}`}></i>
-                    <span>{loadingHomework ? 'रिफ्रेश हो रहा है...' : 'Refresh Feed'}</span>
+                    <span>
+                      {loadingHomework
+                        ? currentLang === 'en'
+                          ? 'Refreshing...'
+                          : 'रिफ्रेश हो रहा है...'
+                        : currentLang === 'en'
+                        ? 'Refresh Feed'
+                        : 'सूची रिफ्रेश करें'}
+                    </span>
                   </button>
                 </div>
 
@@ -15451,11 +15599,17 @@ export default function App() {
                     >
                       <i className="fa-solid fa-user-check mr-1.5 text-emerald-500"></i>
                       <span>
-                        केवल मेरे द्वारा दिए गए होमवर्क ({
-                          homeworkList.filter((h) =>
-                            (h.Teacher || '').toLowerCase().includes((teacherUser.Name || '').toLowerCase())
-                          ).length
-                        })
+                        {currentLang === 'en'
+                          ? `My Homework Only (${
+                              homeworkList.filter((h) =>
+                                (h.Teacher || '').toLowerCase().includes((teacherUser.Name || '').toLowerCase())
+                              ).length
+                            })`
+                          : `केवल मेरे द्वारा दिए गए होमवर्क (${
+                              homeworkList.filter((h) =>
+                                (h.Teacher || '').toLowerCase().includes((teacherUser.Name || '').toLowerCase())
+                              ).length
+                            })`}
                       </span>
                     </button>
                     <button
@@ -15468,7 +15622,11 @@ export default function App() {
                       }`}
                     >
                       <i className="fa-solid fa-users mr-1.5 text-blue-500"></i>
-                      <span>समस्त स्कूल होमवर्क ({homeworkList.length})</span>
+                      <span>
+                        {currentLang === 'en'
+                          ? `All School Homework (${homeworkList.length})`
+                          : `समस्त स्कूल होमवर्क (${homeworkList.length})`}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -15495,7 +15653,11 @@ export default function App() {
                       <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-slate-500 text-xs">
                         <i className="fa-solid fa-book-open text-2xl text-slate-300 mb-2 block"></i>
                         {teacherSubmissionsFilter === 'my'
-                          ? `आप (${teacherUser.Name}) द्वारा अभी कोई होमवर्क दर्ज नहीं है। आप टैब 1 (Upload Homework) से नया होमवर्क अपलोड कर सकते हैं।`
+                          ? currentLang === 'en'
+                            ? `No homework posted by you (${teacherUser.Name}) yet. Upload new homework from the Upload Homework tab.`
+                            : `आप (${teacherUser.Name}) द्वारा अभी कोई होमवर्क दर्ज नहीं है। आप नया होमवर्क अपलोड करें टैब से होमवर्क भेज सकते हैं।`
+                          : currentLang === 'en'
+                          ? 'No homework records found yet.'
                           : 'अभी कोई होमवर्क रिकॉर्ड दर्ज नहीं है।'}
                       </div>
                     );
@@ -15510,7 +15672,7 @@ export default function App() {
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-blue-950 text-sm">
-                              {hw.Subject} • Class {getClassName(hw.Class)}
+                              {hw.Subject} • {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(hw.Class)}
                             </span>
                             <div className="flex items-center gap-2">
                               <span className="text-[11px] text-slate-500 font-medium">{formatDate(hw.Date)}</span>
@@ -15518,7 +15680,7 @@ export default function App() {
                                 type="button"
                                 onClick={() => setHomeworkToDelete(hw)}
                                 className="text-slate-400 hover:text-rose-600 p-1 rounded-md hover:bg-rose-50 transition-colors cursor-pointer"
-                                title="यह होमवर्क हटाएं (Delete Homework)"
+                                title={currentLang === 'en' ? 'Delete this homework' : 'यह होमवर्क हटाएं'}
                               >
                                 <i className="fa-solid fa-trash-can text-xs"></i>
                               </button>
@@ -15527,7 +15689,8 @@ export default function App() {
                           <p className="text-xs text-slate-700 whitespace-pre-wrap">{hw.Homework_Detail}</p>
                           <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-[11px] text-slate-500">
                             <span>
-                              अध्यापक: <strong className="text-slate-700">{hw.Teacher || 'Faculty'}</strong>
+                              {currentLang === 'en' ? 'Teacher:' : 'अध्यापक:'}{' '}
+                              <strong className="text-slate-700">{hw.Teacher || (currentLang === 'en' ? 'Faculty' : 'अध्यापक')}</strong>
                             </span>
                             <div className="flex items-center gap-1.5">
                               <button
@@ -15537,21 +15700,21 @@ export default function App() {
                                   setTeacherPortalTab('tracker');
                                 }}
                                 className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer shadow-2xs transition-all active:scale-95"
-                                title="इस होमवर्क के छात्रों का कार्य चेक करें"
+                                title={currentLang === 'en' ? 'Check students for this homework' : 'इस होमवर्क के छात्रों का कार्य चेक करें'}
                               >
                                 <i className="fa-solid fa-list-check"></i>
-                                <span>चेक करें</span>
+                                <span>{currentLang === 'en' ? 'Check' : 'चेक करें'}</span>
                               </button>
                               <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-[10px]">
-                                {hw.Target_Type || 'Poori Class'}
+                                {hw.Target_Type || (currentLang === 'en' ? 'Whole Class' : 'पूरी कक्षा')}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setSelectedHomeworkDetail(hw)}
                                 className="px-2 py-0.5 rounded bg-slate-100 hover:bg-[#0c2340] hover:text-amber-300 text-slate-700 font-semibold transition-all cursor-pointer text-[10px]"
-                                title="विवरण देखें"
+                                title={currentLang === 'en' ? 'View details' : 'विवरण देखें'}
                               >
-                                विवरण
+                                {currentLang === 'en' ? 'Details' : 'विवरण'}
                               </button>
                             </div>
                           </div>
@@ -15636,7 +15799,11 @@ export default function App() {
                     ) : (
                       <span
                         className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5"
-                        title="मैनेजर डैशबोर्ड से अनुमति चालू होने पर ही टीचर QR हाजिरी स्कैनर उपयोग कर सकते हैं"
+                        title={
+                          currentLang === 'en'
+                            ? 'Teachers can use the QR attendance scanner only when enabled from the Manager dashboard'
+                            : 'मैनेजर डैशबोर्ड से अनुमति चालू होने पर ही टीचर QR हाजिरी स्कैनर उपयोग कर सकते हैं'
+                        }
                       >
                         <i className="fa-solid fa-lock text-slate-400"></i>
                         <span>{currentLang === 'en' ? 'QR Locked' : 'QR हाजिरी लॉक'}</span>
@@ -15696,7 +15863,7 @@ export default function App() {
                         fallback={
                           <div className="bg-white rounded-2xl p-10 text-center text-slate-500 font-bold border border-slate-200">
                             <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
-                            <span>क्लास हाजिरी रजिस्टर लोड हो रहा है...</span>
+                            <span>{currentLang === 'en' ? 'Loading class attendance register...' : 'क्लास हाजिरी रजिस्टर लोड हो रहा है...'}</span>
                           </div>
                         }
                       >
@@ -15728,7 +15895,7 @@ export default function App() {
                   <div>
                     <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
                       <i className="fa-solid fa-star text-purple-600"></i>
-                      <span>{currentLang === 'en' ? 'Student Behavior, Hygiene & Discipline' : 'छात्र आचरण, स्वच्छता व अनुशासन (Behavior Logs)'}</span>
+                      <span>{currentLang === 'en' ? 'Student Behavior, Hygiene & Discipline' : 'छात्र आचरण, स्वच्छता व अनुशासन'}</span>
                     </h3>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {currentLang === 'en'
@@ -15790,24 +15957,32 @@ export default function App() {
                   return (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div className="p-3.5 rounded-xl bg-white border border-slate-200">
-                        <div className="text-[11px] text-slate-500 font-medium">कुल आचरण लॉग्स</div>
+                        <div className="text-[11px] text-slate-500 font-medium">
+                          {currentLang === 'en' ? 'Total Behavior Logs' : 'कुल आचरण लॉग्स'}
+                        </div>
                         <div className="text-lg font-bold text-slate-800 mt-0.5">{manualBeh.length}</div>
                       </div>
 
                       <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <div className="text-[11px] text-emerald-700 font-medium">उत्कृष्ट / अनुशासित</div>
+                        <div className="text-[11px] text-emerald-700 font-medium">
+                          {currentLang === 'en' ? 'Excellent / Disciplined' : 'उत्कृष्ट / अनुशासित'}
+                        </div>
                         <div className="text-lg font-bold text-emerald-900 mt-0.5">
                           {manualBeh.filter((b) => b.Discipline && b.Uniform_clean && b.Nails_Clean && b.Is_Bathed).length}
                         </div>
                       </div>
 
                       <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
-                        <div className="text-[11px] text-amber-800 font-medium">सुधार अपेक्षित (Flagged)</div>
+                        <div className="text-[11px] text-amber-800 font-medium">
+                          {currentLang === 'en' ? 'Needs Improvement' : 'सुधार अपेक्षित'}
+                        </div>
                         <div className="text-lg font-bold text-amber-950 mt-0.5">{needsCareCount}</div>
                       </div>
 
                       <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
-                        <div className="text-[11px] text-blue-700 font-medium">साफ ड्रेस व स्नान</div>
+                        <div className="text-[11px] text-blue-700 font-medium">
+                          {currentLang === 'en' ? 'Clean Uniform & Bathed' : 'साफ ड्रेस व स्नान'}
+                        </div>
                         <div className="text-lg font-bold text-blue-900 mt-0.5">
                           {manualBeh.filter((b) => b.Is_Bathed && b.Uniform_clean).length}
                         </div>
@@ -15827,7 +16002,11 @@ export default function App() {
                         type="text"
                         value={behaviorSearch}
                         onChange={(e) => setBehaviorSearch(e.target.value)}
-                        placeholder="छात्र का नाम, ID या रिमार्क खोजें..."
+                        placeholder={
+                          currentLang === 'en'
+                            ? 'Search student name, ID or remark...'
+                            : 'छात्र का नाम, आईडी या रिमार्क खोजें...'
+                        }
                         className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
                       />
                       {behaviorSearch && (
@@ -15843,14 +16022,14 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Class Filter */}
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-slate-500">कक्षा:</span>
+                        <span className="text-xs text-slate-500">{currentLang === 'en' ? 'Class:' : 'कक्षा:'}</span>
                         {(() => {
                           const assignedList = parseAssignedClasses(teacherUser?.Assigned_Class);
                           if (assignedList.length === 1) {
                             return (
                               <div className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex items-center gap-1.5 shadow-2xs">
                                 <i className="fa-solid fa-lock text-amber-700"></i>
-                                <span>Class {getClassName(assignedList[0])}</span>
+                                <span>{currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(assignedList[0])}</span>
                               </div>
                             );
                           }
@@ -15862,11 +16041,17 @@ export default function App() {
                               className="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none font-medium"
                             >
                               <option value="all">
-                                {assignedList.length > 1 ? `मेरी समस्त कक्षाएं (${assignedList.length})` : 'समस्त कक्षाएं (All)'}
+                                {assignedList.length > 1
+                                  ? currentLang === 'en'
+                                    ? `All My Classes (${assignedList.length})`
+                                    : `मेरी समस्त कक्षाएं (${assignedList.length})`
+                                  : currentLang === 'en'
+                                  ? 'All Classes'
+                                  : 'समस्त कक्षाएं'}
                               </option>
                               {opts.map((c) => (
                                 <option key={c} value={c}>
-                                  Class {getClassName(c)}
+                                  {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(c)}
                                 </option>
                               ))}
                             </select>
@@ -15876,7 +16061,7 @@ export default function App() {
 
                       {/* Date Filter */}
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-slate-500">दिनांक:</span>
+                        <span className="text-xs text-slate-500">{currentLang === 'en' ? 'Date:' : 'दिनांक:'}</span>
                         <input
                           type="date"
                           value={behaviorDateFilter}
@@ -15887,7 +16072,7 @@ export default function App() {
                           <button
                             onClick={() => setBehaviorDateFilter('')}
                             className="text-xs text-slate-400 hover:text-slate-700 font-bold px-1"
-                            title="क्लियर करें"
+                            title={currentLang === 'en' ? 'Clear date filter' : 'तारीख हटाएं'}
                           >
                             ✕
                           </button>
@@ -15901,13 +16086,13 @@ export default function App() {
                     <table className="w-full text-left text-xs text-slate-700">
                       <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                         <tr>
-                          <th className="px-3 py-3">Student Name & ID</th>
-                          <th className="px-3 py-3">Class</th>
-                          <th className="px-3 py-3">Date</th>
-                          <th className="px-3 py-3 text-center">Cleanliness (स्नान/ड्रेस/नाखून)</th>
-                          <th className="px-3 py-3 text-center">Discipline & Manners</th>
-                          <th className="px-3 py-3">Remark</th>
-                          <th className="px-3 py-3 text-center">Action</th>
+                          <th className="px-3 py-3">{currentLang === 'en' ? 'Student Name & ID' : 'छात्र नाम व आईडी'}</th>
+                          <th className="px-3 py-3">{currentLang === 'en' ? 'Class' : 'कक्षा'}</th>
+                          <th className="px-3 py-3">{currentLang === 'en' ? 'Date' : 'दिनांक'}</th>
+                          <th className="px-3 py-3 text-center">{currentLang === 'en' ? 'Cleanliness' : 'स्वच्छता (स्नान/ड्रेस/नाखून)'}</th>
+                          <th className="px-3 py-3 text-center">{currentLang === 'en' ? 'Discipline & Manners' : 'अनुशासन व आचरण'}</th>
+                          <th className="px-3 py-3">{currentLang === 'en' ? 'Remark' : 'रिमार्क'}</th>
+                          <th className="px-3 py-3 text-center">{currentLang === 'en' ? 'Action' : 'कार्य'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 bg-white">
@@ -15979,7 +16164,9 @@ export default function App() {
                               <tr>
                                 <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
                                   <i className="fa-solid fa-star text-2xl mb-2 block text-purple-300"></i>
-                                  कोई आचरण या स्वच्छता लॉग नहीं मिला। ऊपर &ldquo;+ छात्र का आचरण दर्ज करें&rdquo; पर क्लिक करें।
+                                  {currentLang === 'en'
+                                    ? 'No behavior or hygiene logs found. Click "+ Add Behavior Note" above.'
+                                    : 'कोई आचरण या स्वच्छता लॉग नहीं मिला। ऊपर "+ छात्र का आचरण दर्ज करें" पर क्लिक करें।'}
                                 </td>
                               </tr>
                             );
@@ -16001,7 +16188,7 @@ export default function App() {
                                     />
                                     <div>
                                       <div className="font-bold text-slate-900">
-                                        {matchedStudent?.Student_Name || rec.Student_ID || 'Student'}
+                                        {matchedStudent?.Student_Name || rec.Student_ID || (currentLang === 'en' ? 'Student' : 'छात्र')}
                                       </div>
                                       <div className="text-[10px] text-slate-400 font-mono">
                                         ID: {rec.Student_ID}
@@ -16011,7 +16198,7 @@ export default function App() {
                                 </td>
 
                                 <td className="px-3 py-3 whitespace-nowrap font-semibold text-blue-900">
-                                  Class {getClassName(rec.Class || matchedStudent?.Class)}
+                                  {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(rec.Class || matchedStudent?.Class)}
                                 </td>
 
                                 <td className="px-3 py-3 text-slate-500 whitespace-nowrap">
@@ -16021,35 +16208,66 @@ export default function App() {
                                 <td className="px-3 py-3 text-center">
                                   <div className="flex items-center justify-center gap-1.5 text-[11px]">
                                     <span
-                                      title={rec.Is_Bathed ? 'स्नान किया (Bathed)' : 'स्नान नहीं किया'}
+                                      title={
+                                        rec.Is_Bathed
+                                          ? currentLang === 'en'
+                                            ? 'Bathed'
+                                            : 'स्नान किया'
+                                          : currentLang === 'en'
+                                          ? 'Not bathed'
+                                          : 'स्नान नहीं किया'
+                                      }
                                       className={`px-1.5 py-0.5 rounded ${
                                         rec.Is_Bathed ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-400 line-through'
                                       }`}
                                     >
-                                      🚿 स्नान
+                                      {currentLang === 'en' ? '🚿 Bathed' : '🚿 स्नान'}
                                     </span>
                                     <span
-                                      title={rec.Uniform_clean ? 'साफ ड्रेस (Clean Uniform)' : 'ड्रेस गंदी'}
+                                      title={
+                                        rec.Uniform_clean
+                                          ? currentLang === 'en'
+                                            ? 'Clean uniform'
+                                            : 'साफ ड्रेस'
+                                          : currentLang === 'en'
+                                          ? 'Unclean uniform'
+                                          : 'ड्रेस गंदी'
+                                      }
                                       className={`px-1.5 py-0.5 rounded ${
                                         rec.Uniform_clean ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400 line-through'
                                       }`}
                                     >
-                                      👕 ड्रेस
+                                      {currentLang === 'en' ? '👕 Uniform' : '👕 ड्रेस'}
                                     </span>
                                     <span
-                                      title={rec.Nails_Clean ? 'नाखून कटे (Nails Clean)' : 'नाखून बड़े'}
+                                      title={
+                                        rec.Nails_Clean
+                                          ? currentLang === 'en'
+                                            ? 'Clean nails'
+                                            : 'नाखून कटे'
+                                          : currentLang === 'en'
+                                          ? 'Long nails'
+                                          : 'नाखून बड़े'
+                                      }
                                       className={`px-1.5 py-0.5 rounded ${
                                         rec.Nails_Clean ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-400 line-through'
                                       }`}
                                     >
-                                      ✂️ नाखून
+                                      {currentLang === 'en' ? '✂️ Nails' : '✂️ नाखून'}
                                     </span>
                                   </div>
                                 </td>
 
                                 <td className="px-3 py-3 text-center">
                                   <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold text-[11px]">
-                                    {rec.Good_Manners || (rec.Discipline ? 'उत्कृष्ट' : 'सुधार आवश्यक')}
+                                    {rec.Good_Manners ||
+                                      (rec.Discipline
+                                        ? currentLang === 'en'
+                                          ? 'Excellent'
+                                          : 'उत्कृष्ट'
+                                        : currentLang === 'en'
+                                        ? 'Needs Improvement'
+                                        : 'सुधार आवश्यक')}
                                   </span>
                                 </td>
 
@@ -16068,7 +16286,7 @@ export default function App() {
                                     }}
                                     className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg text-xs border border-indigo-200 cursor-pointer"
                                   >
-                                    अपडेट करें
+                                    {currentLang === 'en' ? 'Update' : 'अपडेट करें'}
                                   </button>
                                 </td>
                               </tr>
@@ -16088,7 +16306,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-10 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
-                    <span>स्टाफ उपस्थिति पोर्टल लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading staff attendance portal...' : 'स्टाफ उपस्थिति पोर्टल लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16112,7 +16330,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>शिक्षक प्रदर्शन लीडरबोर्ड लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading teacher performance leaderboard...' : 'शिक्षक प्रदर्शन लीडरबोर्ड लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16141,7 +16359,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>साप्ताहिक पाठ्यक्रम ट्रैकर लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading weekly syllabus tracker...' : 'साप्ताहिक पाठ्यक्रम ट्रैकर लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16160,7 +16378,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>साप्ताहिक विषय टेस्ट ट्रैकर लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading weekly subject test tracker...' : 'साप्ताहिक विषय टेस्ट ट्रैकर लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16183,7 +16401,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>डिजिटल मार्कशीट व रिपोर्ट कार्ड लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading digital marksheet & report card...' : 'डिजिटल मार्कशीट व रिपोर्ट कार्ड लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16219,7 +16437,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>एग्जाम सीटिंग प्लान लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading exam seating plan...' : 'एग्जाम सीटिंग प्लान लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16242,7 +16460,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>मेरा टाइमटेबल लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading my timetable...' : 'मेरा टाइमटेबल लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16265,7 +16483,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>असाइनमेंट सूची लोड हो रही है...</span>
+                    <span>{currentLang === 'en' ? 'Loading assignments list...' : 'असाइनमेंट सूची लोड हो रही है...'}</span>
                   </div>
                 }
               >
@@ -16287,7 +16505,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 mr-2 text-2xl"></i>
-                    <span>फीस वसूली पैनल लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading fee recovery panel...' : 'फीस वसूली पैनल लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -16545,17 +16763,17 @@ export default function App() {
               : managerTab === 'users'
               ? `${filteredUsers.length}`
               : managerTab === 'staffAttendance'
-              ? 'लाइव'
+              ? currentLang === 'en' ? 'Live' : 'लाइव'
               : managerTab === 'vanTracking'
               ? 'GPS'
               : managerTab === 'attendance'
-              ? 'कैलेंडर'
+              ? currentLang === 'en' ? 'Calendar' : 'कैलेंडर'
               : managerTab === 'notices'
               ? `${schoolNotices.length}`
               : managerTab === 'autoTransport'
-              ? 'रूट्स'
+              ? currentLang === 'en' ? 'Routes' : 'रूट्स'
               : managerTab === 'teacherPerformance'
-              ? '100 Pts'
+              ? currentLang === 'en' ? '100 Pts' : '100 अंक'
               : managerTab === 'reportCards'
               ? 'PDF'
               : managerTab === 'hallPass'
@@ -16565,16 +16783,24 @@ export default function App() {
                   const pCnt = (academicsConfig.teacherProposals || []).filter(
                     (p) => p.sessionId === academicsConfig.activeSessionId && p.status === 'pending'
                   ).length;
-                  return pCnt > 0 ? `${pCnt} Pending · ${academicsConfig.activeSessionId}` : `ERP · ${academicsConfig.activeSessionId}`;
+                  return pCnt > 0
+                    ? currentLang === 'en'
+                      ? `${pCnt} Pending · ${academicsConfig.activeSessionId}`
+                      : `${pCnt} बाकी · ${academicsConfig.activeSessionId}`
+                    : `ERP · ${academicsConfig.activeSessionId}`;
                 })()
               : managerTab === 'teacherAssignments'
               ? managerAssignmentsSubmittedCount > 0
-                ? `${managerAssignmentsSubmittedCount} Review · Tasks`
-                : 'Assign & Track'
+                ? currentLang === 'en'
+                  ? `${managerAssignmentsSubmittedCount} Review · Tasks`
+                  : `${managerAssignmentsSubmittedCount} समीक्षा · कार्य`
+                : currentLang === 'en'
+                ? 'Assign & Track'
+                : 'सौंपें व देखें'
               : managerTab === 'parentReviews'
               ? `${parentReviewsList.length}`
               : managerTab === 'student_progress'
-              ? 'FLN 90d'
+              ? currentLang === 'en' ? 'FLN 90d' : 'FLN 90 दिन'
               : '';
 
           const pendingTeacherProposalsCount = (academicsConfig.teacherProposals || []).filter(
@@ -16596,7 +16822,11 @@ export default function App() {
               }}
               onOpenQrSearch={() => {
                 setQrScannerTarget('managerStudents');
-                setQrScannerSubtitle('प्रबंधक: छात्र खोजें (QR स्कैन, नाम, ID या मोबाइल द्वारा)');
+                setQrScannerSubtitle(
+                  currentLang === 'en'
+                    ? 'Manager: Find Student by QR scan, name, ID or mobile'
+                    : 'प्रबंधक: QR स्कैन, नाम, आईडी या मोबाइल से छात्र खोजें'
+                );
                 setQrScannerOpen(true);
               }}
               onOpenSheetSync={() => setSheetSyncModalOpen(true)}
@@ -16631,10 +16861,10 @@ export default function App() {
                   id="manager-left-wall-trigger"
                   onClick={() => setIsManagerMenuOpen(true)}
                   className="-ml-4 sm:-ml-6 lg:-ml-8 pl-4 sm:pl-5 pr-3.5 py-2.5 bg-[#4f46e5] bg-[linear-gradient(90deg,#4f46e5_0%,#7c3aed_100%)] hover:bg-[#4338ca] text-[#ffffff] font-extrabold text-xs sm:text-sm rounded-r-xl rounded-l-none flex items-center gap-2 shadow-md cursor-pointer transition-all whitespace-nowrap shrink-0"
-                  title="प्रबंधन मेन्यू खोलें"
+                  title={currentLang === 'en' ? 'Open Admin Menu' : 'प्रबंधन मेन्यू खोलें'}
                 >
                   <i className="fa-solid fa-ellipsis-vertical text-sm text-[#fde047]" aria-hidden="true"></i>
-                  <span>मेनू</span>
+                  <span>{currentLang === 'en' ? 'Menu' : 'मेनू'}</span>
                 </button>
 
                 {managerTab !== 'home' && (
@@ -16642,10 +16872,10 @@ export default function App() {
                     type="button"
                     onClick={() => handleSelectManagerTab('home')}
                     className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                    title="प्रबंधक होम पेज (5 कार्ड्स) पर वापस जाएं"
+                    title={currentLang === 'en' ? 'Back to Manager Home (5 Cards)' : 'प्रबंधक होम पेज (5 कार्ड) पर वापस जाएं'}
                   >
                     <i className="fa-solid fa-arrow-left text-[11px]" aria-hidden="true"></i>
-                    <span>होम पेज</span>
+                    <span>{currentLang === 'en' ? 'Home' : 'होम पेज'}</span>
                   </button>
                 )}
 
@@ -16654,7 +16884,7 @@ export default function App() {
                     <div className="min-w-0">
                       <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
                         <i className="fa-solid fa-house text-indigo-600" aria-hidden="true"></i>
-                        <span>प्रबंधक होम पेज (Manager Overview)</span>
+                        <span>{currentLang === 'en' ? 'Manager Overview' : 'प्रबंधक होम पेज'}</span>
                       </h2>
                     </div>
                   ) : (
@@ -16663,7 +16893,13 @@ export default function App() {
                         {activeMenuMeta && (
                           <i className={`${activeMenuMeta.iconClass} ${activeMenuMeta.accentText}`} aria-hidden="true"></i>
                         )}
-                        <span className="truncate">{activeMenuMeta?.title || managerTab}</span>
+                        <span className="truncate">
+                          {activeMenuMeta
+                            ? currentLang === 'en'
+                              ? activeMenuMeta.titleEn
+                              : activeMenuMeta.title
+                            : managerTab}
+                        </span>
                       </span>
                       {activeModuleBadge && (
                         <span className="text-xs font-bold text-indigo-600 tabular-nums whitespace-nowrap shrink-0">
@@ -16683,11 +16919,15 @@ export default function App() {
                     setSettingsHubOpen(true);
                   }}
                   className="px-2.5 sm:px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-[#0c2340] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  title="स्कूल प्रोफ़ाइल, समय, GPS, फ़ीस रेट, अधिकार व सिंक — सभी सेटिंग्स एक ही जगह"
+                  title={
+                    currentLang === 'en'
+                      ? 'School profile, timings, GPS, fee rates, permissions & sync — all settings in one place'
+                      : 'स्कूल प्रोफ़ाइल, समय, GPS, फ़ीस दर, अधिकार व सिंक — सभी सेटिंग्स एक ही जगह'
+                  }
                 >
                   <i className="fa-solid fa-sliders text-xs" aria-hidden="true"></i>
-                  <span className="inline sm:hidden">सेटिंग्स</span>
-                  <span className="hidden sm:inline">स्कूल सेटिंग्स</span>
+                  <span className="inline sm:hidden">{currentLang === 'en' ? 'Settings' : 'सेटिंग्स'}</span>
+                  <span className="hidden sm:inline">{currentLang === 'en' ? 'School Settings' : 'स्कूल सेटिंग्स'}</span>
                 </button>
 
                 <button
@@ -16697,24 +16937,32 @@ export default function App() {
                     setQuickQrAttendanceOpen(true);
                   }}
                   className="px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  title="QR कोड स्कैन करते ही तुरंत छात्र की हाजिरी दर्ज करें (केवल मैनेजर)"
+                  title={
+                    currentLang === 'en'
+                      ? 'Scan QR code to mark student attendance immediately (Manager only)'
+                      : 'QR कोड स्कैन करते ही तुरंत छात्र की हाजिरी दर्ज करें (केवल मैनेजर)'
+                  }
                 >
                   <i className="fa-solid fa-camera text-xs" aria-hidden="true"></i>
-                  <span className="hidden sm:inline">QR हाजिरी</span>
+                  <span className="hidden sm:inline">{currentLang === 'en' ? 'QR Attendance' : 'QR हाजिरी'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     setQrScannerTarget('managerStudents');
-                    setQrScannerSubtitle('प्रबंधक: छात्र खोजें (QR स्कैन, नाम, ID या मोबाइल द्वारा)');
+                    setQrScannerSubtitle(
+                      currentLang === 'en'
+                        ? 'Manager: Find Student by QR scan, name, ID or mobile'
+                        : 'प्रबंधक: QR स्कैन, नाम, आईडी या मोबाइल से छात्र खोजें'
+                    );
                     setQrScannerOpen(true);
                   }}
                   className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  title="छात्र खोजें / QR स्कैनर"
+                  title={currentLang === 'en' ? 'Find Student / QR Scanner' : 'छात्र खोजें / QR स्कैनर'}
                 >
                   <i className="fa-solid fa-qrcode text-xs" aria-hidden="true"></i>
-                  <span className="hidden sm:inline">QR खोजें</span>
+                  <span className="hidden sm:inline">{currentLang === 'en' ? 'Find QR' : 'QR खोजें'}</span>
                 </button>
               </div>
             </div>
@@ -16770,10 +17018,12 @@ export default function App() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-slate-900">
-                        आज के मुख्य कार्य (Quick Access)
+                        {currentLang === 'en' ? 'Quick Access' : 'आज के मुख्य कार्य'}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        तुरंत खोलने के लिए किसी भी कार्ड पर क्लिक करें
+                        {currentLang === 'en'
+                          ? 'Click any card to open instantly'
+                          : 'तुरंत खोलने के लिए किसी भी कार्ड पर क्लिक करें'}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -16784,19 +17034,27 @@ export default function App() {
                           setSettingsHubOpen(true);
                         }}
                         className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0c2340] text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
-                        title="स्कूल प्रोफ़ाइल, समय, GPS, फ़ीस, स्टाफ़, परीक्षा, वैन व बैकअप — पूरी ऐप की सेटिंग्स एक जगह"
+                        title={
+                          currentLang === 'en'
+                            ? 'School profile, timings, GPS, fees, staff, exams, transport & backup — all settings in one place'
+                            : 'स्कूल प्रोफ़ाइल, समय, GPS, फ़ीस, स्टाफ़, परीक्षा, वैन व बैकअप — पूरी ऐप की सेटिंग्स एक जगह'
+                        }
                       >
                         <i className="fa-solid fa-sliders text-[#0c2340]" aria-hidden="true"></i>
-                        <span>⚙️ पूरी ऐप सेटिंग्स</span>
+                        <span>{currentLang === 'en' ? 'All App Settings' : 'पूरी ऐप सेटिंग्स'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setParentAppQrModalOpen(true)}
                         className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1.5"
-                        title="नोटिस बोर्ड, फीस स्लिप और PTM के लिए Parent App QR Poster खोलें"
+                        title={
+                          currentLang === 'en'
+                            ? 'Open Parent App QR Poster for notice board, fee slips and PTM'
+                            : 'नोटिस बोर्ड, फीस स्लिप और PTM के लिए पैरेंट ऐप QR पोस्टर खोलें'
+                        }
                       >
                         <i className="fa-solid fa-qrcode text-amber-400"></i>
-                        <span>📱 Parent App QR Card</span>
+                        <span>{currentLang === 'en' ? 'Parent App QR Card' : 'पैरेंट ऐप QR कार्ड'}</span>
                       </button>
                       <button
                         type="button"
@@ -16813,7 +17071,11 @@ export default function App() {
                         {!isModuleEnabled(license, 'proAcademics') && (
                           <i className="fa-solid fa-lock text-amber-700 text-xs" aria-hidden="true"></i>
                         )}
-                        <span>👨‍🏫 मेरी क्लासेस / विषय सेट करें (Manager Teaching) →</span>
+                        <span>
+                          {currentLang === 'en'
+                            ? 'Set My Classes / Subjects →'
+                            : 'मेरी कक्षाएं / विषय सेट करें →'}
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -16856,17 +17118,17 @@ export default function App() {
                             </span>
                             <div className="min-w-0">
                               <div className="font-semibold text-xs sm:text-sm text-slate-900 truncate">
-                                {item.title}
+                                {currentLang === 'en' ? item.titleEn : item.title}
                               </div>
                               <div className="text-[11px] text-slate-500 truncate">
-                                {item.subtitle}
+                                {currentLang === 'en' ? item.subtitleEn : item.subtitle}
                               </div>
                             </div>
                           </div>
                           {isLockedShortcut ? (
                             <span className="text-[11px] font-bold text-amber-800 whitespace-nowrap shrink-0 flex items-center gap-1">
                               <i className="fa-solid fa-lock text-[10px]" aria-hidden="true"></i>
-                              <span>Pro</span>
+                              <span>{currentLang === 'en' ? 'Pro' : 'प्रो'}</span>
                             </span>
                           ) : (
                             <i
@@ -16896,23 +17158,33 @@ export default function App() {
                         type="text"
                         value={studentSearchTerm}
                         onChange={(e) => setStudentSearchTerm(e.target.value)}
-                        placeholder="Search name, mobile, roll..."
+                        placeholder={
+                          currentLang === 'en'
+                            ? 'Search name, mobile, roll...'
+                            : 'नाम, मोबाइल या रोल नंबर खोजें...'
+                        }
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 text-xs outline-none"
                       />
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
-                    <span className="text-xs text-slate-500 whitespace-nowrap">Filter Class:</span>
+                    <span className="text-xs text-slate-500 whitespace-nowrap">
+                      {currentLang === 'en' ? 'Filter Class:' : 'कक्षा चुनें:'}
+                    </span>
                     <select
                       value={studentClassFilter}
                       onChange={(e) => setStudentClassFilter(e.target.value)}
                       className="px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white outline-none w-full sm:w-auto font-semibold text-slate-800"
                     >
-                      <option value="all">All Classes ({students.length})</option>
+                      <option value="all">
+                        {currentLang === 'en'
+                          ? `All Classes (${students.length})`
+                          : `सभी कक्षाएं (${students.length})`}
+                      </option>
                       {classOptions.map((c) => (
                         <option key={c} value={c}>
-                          Class {getClassName(c)} ({classStudentCounts[c] ?? 0})
+                          {currentLang === 'en' ? 'Class' : 'कक्षा'} {getClassName(c)} ({classStudentCounts[c] ?? 0})
                         </option>
                       ))}
                     </select>
@@ -16922,17 +17194,22 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0c2340] text-amber-300 border border-[#0c2340] text-xs font-extrabold whitespace-nowrap shrink-0 shadow-xs"
                       title={
                         studentClassFilter === 'all'
-                          ? `सभी कक्षाओं में कुल ${selectedClassStudentCount} छात्र`
-                          : `Class ${getClassName(studentClassFilter)} में कुल ${selectedClassStudentCount} छात्र`
+                          ? currentLang === 'en'
+                            ? `Total ${selectedClassStudentCount} students across all classes`
+                            : `सभी कक्षाओं में कुल ${selectedClassStudentCount} छात्र`
+                          : currentLang === 'en'
+                          ? `Total ${selectedClassStudentCount} students in Class ${getClassName(studentClassFilter)}`
+                          : `कक्षा ${getClassName(studentClassFilter)} में कुल ${selectedClassStudentCount} छात्र`
                       }
                     >
                       <i className="fa-solid fa-users text-[11px] text-amber-400"></i>
                       <span>
-                        कुल छात्र: <span className="text-white tabular-nums">{selectedClassStudentCount}</span>
+                        {currentLang === 'en' ? 'Total:' : 'कुल छात्र:'}{' '}
+                        <span className="text-white tabular-nums">{selectedClassStudentCount}</span>
                       </span>
                       {studentSearchTerm.trim() !== '' && filteredStudents.length !== selectedClassStudentCount && (
                         <span className="text-[10px] font-bold text-blue-200 border-l border-white/20 pl-1.5 tabular-nums">
-                          दिख रहे: {filteredStudents.length}
+                          {currentLang === 'en' ? 'Shown:' : 'दिख रहे:'} {filteredStudents.length}
                         </span>
                       )}
                     </div>
@@ -16943,30 +17220,38 @@ export default function App() {
                       type="button"
                       onClick={() => setAddStudentModalOpen(true)}
                       className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 transition-colors"
-                      title="नया छात्र जोड़ें (Add New Student)"
+                      title={currentLang === 'en' ? 'Add New Student' : 'नया छात्र जोड़ें'}
                     >
                       <i className="fa-solid fa-user-plus"></i>
-                      <span>नया छात्र जोड़ें</span>
+                      <span>{currentLang === 'en' ? 'Add Student' : 'नया छात्र जोड़ें'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setBulkCsvImportModalOpen(true)}
                       className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                      title="CSV या Excel से एकसाथ कई छात्र जोड़ें"
+                      title={
+                        currentLang === 'en'
+                          ? 'Import multiple students from CSV or Excel'
+                          : 'CSV या Excel से एकसाथ कई छात्र जोड़ें'
+                      }
                     >
                       <i className="fa-solid fa-file-csv"></i>
-                      <span>CSV से जोड़ें</span>
+                      <span>{currentLang === 'en' ? 'Import CSV' : 'CSV से जोड़ें'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setBatchIdCardPrintOpen(true)}
                       className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                      title="चयनित कक्षा के सभी छात्रों के QR व ID कार्ड A4 पर प्रिंट करें"
+                      title={
+                        currentLang === 'en'
+                          ? 'Print QR & ID cards for all students of selected class on A4'
+                          : 'चयनित कक्षा के सभी छात्रों के QR व ID कार्ड A4 पर प्रिंट करें'
+                      }
                     >
                       <i className="fa-solid fa-id-card"></i>
-                      <span>ID कार्ड प्रिंट</span>
+                      <span>{currentLang === 'en' ? 'Print ID Cards' : 'ID कार्ड प्रिंट'}</span>
                     </button>
                   </div>
                 </div>
@@ -16984,7 +17269,7 @@ export default function App() {
                             : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        <span>सभी छात्र (All)</span>
+                        <span>{currentLang === 'en' ? 'All Students' : 'सभी छात्र'}</span>
                         <span className="px-1.5 py-0.2 rounded bg-white/15 text-[10px] tabular-nums">
                           {studentListFeeMonitoring.items.length}
                         </span>
@@ -16999,7 +17284,7 @@ export default function App() {
                             : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                         }`}
                       >
-                        <span>बकाया (Due)</span>
+                        <span>{currentLang === 'en' ? 'Due' : 'बकाया'}</span>
                         <span
                           className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${
                             studentFeeFilter === 'unpaid'
@@ -17020,7 +17305,7 @@ export default function App() {
                             : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                         }`}
                       >
-                        <span>जमा (Paid)</span>
+                        <span>{currentLang === 'en' ? 'Paid' : 'जमा'}</span>
                         <span
                           className={`px-1.5 py-0.2 rounded text-[10px] font-black tabular-nums ${
                             studentFeeFilter === 'paid'
@@ -17046,10 +17331,18 @@ export default function App() {
                             ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
                             : 'bg-white text-indigo-900 border-indigo-200 hover:bg-indigo-50'
                         }`}
-                        title="गाँव/रूट, 1 व 2+ माह बकाया, फ़ीस टाइप, बकाया रेंज और सॉर्टिंग खोलें"
+                        title={
+                          currentLang === 'en'
+                            ? 'Filter by village/route, overdue months, fee head, amount range & sorting'
+                            : 'गाँव/रूट, 1 व 2+ माह बकाया, फ़ीस प्रकार, बकाया रेंज और क्रम खोलें'
+                        }
                       >
                         <i className="fa-solid fa-sliders text-[11px]"></i>
-                        <span>एडवांस फ़िल्टर (गाँव / माह / फ़ीस टाइप / रेंज)</span>
+                        <span>
+                          {currentLang === 'en'
+                            ? 'Advanced Filters (Route / Months / Head / Range)'
+                            : 'एडवांस फ़िल्टर (गाँव / माह / फ़ीस प्रकार / रेंज)'}
+                        </span>
                         <i
                           className={`fa-solid ${
                             showStudentAdvancedFilters ? 'fa-chevron-up' : 'fa-chevron-down'
@@ -17061,11 +17354,12 @@ export default function App() {
                     <div className="flex items-center gap-2 self-start lg:self-auto">
                       {studentListFeeMonitoring.totalDueAmount > 0 && (
                         <div className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 font-extrabold text-[11px] tabular-nums">
-                          कुल बकाया: ₹{studentListFeeMonitoring.totalDueAmount.toLocaleString('en-IN')}
+                          {currentLang === 'en' ? 'Total Due:' : 'कुल बकाया:'} ₹{studentListFeeMonitoring.totalDueAmount.toLocaleString('en-IN')}
                         </div>
                       )}
                       <span className="text-[11px] font-bold text-slate-600 tabular-nums">
-                        दिख रहे: <span className="text-slate-900">{studentListFeeMonitoring.displayed.length}</span>
+                        {currentLang === 'en' ? 'Shown:' : 'दिख रहे:'}{' '}
+                        <span className="text-slate-900">{studentListFeeMonitoring.displayed.length}</span>
                       </span>
                     </div>
                   </div>
@@ -17074,7 +17368,9 @@ export default function App() {
                   {showStudentAdvancedFilters && (
                     <div className="pt-2.5 border-t border-slate-200/90 space-y-2.5 animate-fadeIn">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-slate-600 mr-1">माह बकाया अवधि:</span>
+                        <span className="text-[11px] font-bold text-slate-600 mr-1">
+                          {currentLang === 'en' ? 'Overdue Aging:' : 'माह बकाया अवधि:'}
+                        </span>
                         <button
                           type="button"
                           onClick={() => setStudentFeeFilter('overdue_1')}
@@ -17084,7 +17380,7 @@ export default function App() {
                               : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
                           }`}
                         >
-                          <span>1 माह / आंशिक</span>
+                          <span>{currentLang === 'en' ? '1 Month / Partial' : '1 माह / आंशिक'}</span>
                           <span className="px-1.5 rounded bg-black/10 text-[10px] font-black tabular-nums">
                             {studentListFeeMonitoring.overdue1Count}
                           </span>
@@ -17099,7 +17395,7 @@ export default function App() {
                               : 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
                           }`}
                         >
-                          <span>2+ माह बकाया</span>
+                          <span>{currentLang === 'en' ? '2+ Months Overdue' : '2+ माह बकाया'}</span>
                           <span className="px-1.5 rounded bg-black/10 text-[10px] font-black tabular-nums">
                             {studentListFeeMonitoring.overdue2PlusCount}
                           </span>
@@ -17113,14 +17409,14 @@ export default function App() {
                             value={studentSortBy}
                             onChange={(e) => setStudentSortBy(e.target.value as any)}
                             className="w-full text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
-                            aria-label="Sort students by fee or details"
+                            aria-label={currentLang === 'en' ? 'Sort students by fee or details' : 'छात्रों को क्रमबद्ध करें'}
                           >
-                            <option value="default">Sort: डिफ़ॉल्ट क्रम</option>
-                            <option value="due_desc">💰 सबसे ज़्यादा बकाया पहले (Highest Due)</option>
-                            <option value="overdue_desc">⏳ सबसे ज़्यादा माह बकाया (Most Overdue)</option>
-                            <option value="latest_paid">🕒 हाल ही में जमा रसीद (Latest Paid)</option>
-                            <option value="name_asc">🔤 नाम अनुसार (Name A–Z)</option>
-                            <option value="roll_asc">🔢 रोल नंबर (Roll No.)</option>
+                            <option value="default">{currentLang === 'en' ? 'Sort: Default Order' : 'क्रम: डिफ़ॉल्ट'}</option>
+                            <option value="due_desc">{currentLang === 'en' ? '💰 Highest Due First' : '💰 सबसे ज़्यादा बकाया पहले'}</option>
+                            <option value="overdue_desc">{currentLang === 'en' ? '⏳ Most Months Overdue' : '⏳ सबसे ज़्यादा माह बकाया'}</option>
+                            <option value="latest_paid">{currentLang === 'en' ? '🕒 Latest Paid Receipt' : '🕒 हाल ही में जमा रसीद'}</option>
+                            <option value="name_asc">{currentLang === 'en' ? '🔤 Name (A–Z)' : '🔤 नाम अनुसार (A–Z)'}</option>
+                            <option value="roll_asc">{currentLang === 'en' ? '🔢 Roll Number' : '🔢 रोल नंबर'}</option>
                           </select>
                         </div>
 
@@ -17130,9 +17426,13 @@ export default function App() {
                             value={studentVillageFilter}
                             onChange={(e) => setStudentVillageFilter(e.target.value)}
                             className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
-                            aria-label="Filter by village or van route"
+                            aria-label={currentLang === 'en' ? 'Filter by village or van route' : 'गाँव या वैन रूट से फ़िल्टर करें'}
                           >
-                            <option value="all">गाँव / रूट: सभी ({filteredStudents.length})</option>
+                            <option value="all">
+                              {currentLang === 'en'
+                                ? `Village / Route: All (${filteredStudents.length})`
+                                : `गाँव / रूट: सभी (${filteredStudents.length})`}
+                            </option>
                             {studentListFeeMonitoring.villageOptions.map((v) => (
                               <option key={v.key} value={v.key}>
                                 {v.label} ({v.count})
@@ -17147,14 +17447,14 @@ export default function App() {
                             value={studentFeeHeadFilter}
                             onChange={(e) => setStudentFeeHeadFilter(e.target.value as any)}
                             className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
-                            aria-label="Filter by unpaid fee head"
+                            aria-label={currentLang === 'en' ? 'Filter by unpaid fee head' : 'बकाया फ़ीस प्रकार से फ़िल्टर करें'}
                           >
-                            <option value="all">फीस टाइप: सभी हेड</option>
-                            <option value="tuition">📘 Monthly Tuition बकाया</option>
-                            <option value="exam">📝 Exam Fee बकाया / अपूर्ण</option>
-                            <option value="transport">🚐 Van / Transport बकाया</option>
-                            <option value="admission">🎓 Admission Fee बकाया</option>
-                            <option value="books">📚 Books / Stationery बकाया</option>
+                            <option value="all">{currentLang === 'en' ? 'Fee Head: All' : 'फ़ीस प्रकार: सभी'}</option>
+                            <option value="tuition">{currentLang === 'en' ? '📘 Monthly Tuition Due' : '📘 मासिक शिक्षण शुल्क बकाया'}</option>
+                            <option value="exam">{currentLang === 'en' ? '📝 Exam Fee Due' : '📝 परीक्षा शुल्क बकाया'}</option>
+                            <option value="transport">{currentLang === 'en' ? '🚐 Van / Transport Due' : '🚐 वैन / परिवहन शुल्क बकाया'}</option>
+                            <option value="admission">{currentLang === 'en' ? '🎓 Admission Fee Due' : '🎓 प्रवेश शुल्क बकाया'}</option>
+                            <option value="books">{currentLang === 'en' ? '📚 Books / Stationery Due' : '📚 पुस्तक / स्टेशनरी बकाया'}</option>
                           </select>
                         </div>
 
@@ -17164,12 +17464,12 @@ export default function App() {
                             value={studentAmountBracketFilter}
                             onChange={(e) => setStudentAmountBracketFilter(e.target.value as any)}
                             className="w-full text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
-                            aria-label="Filter by due amount range"
+                            aria-label={currentLang === 'en' ? 'Filter by due amount range' : 'बकाया राशि सीमा से फ़िल्टर करें'}
                           >
-                            <option value="all">बकाया रेंज: सभी राशियाँ</option>
-                            <option value="1_1000">₹1 – ₹1,000 (कम बकाया)</option>
-                            <option value="1001_3000">₹1,001 – ₹3,000 (मध्यम)</option>
-                            <option value="3000_plus">₹3,000+ (अधिक / Priority)</option>
+                            <option value="all">{currentLang === 'en' ? 'Due Range: All Amounts' : 'बकाया रेंज: सभी राशियाँ'}</option>
+                            <option value="1_1000">{currentLang === 'en' ? '₹1 – ₹1,000 (Low Due)' : '₹1 – ₹1,000 (कम बकाया)'}</option>
+                            <option value="1001_3000">{currentLang === 'en' ? '₹1,001 – ₹3,000 (Medium)' : '₹1,001 – ₹3,000 (मध्यम)'}</option>
+                            <option value="3000_plus">{currentLang === 'en' ? '₹3,000+ (High Priority)' : '₹3,000+ (उच्च प्राथमिकता)'}</option>
                           </select>
                         </div>
 
@@ -17185,10 +17485,10 @@ export default function App() {
                                 setStudentAmountBracketFilter('all');
                               }}
                               className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
-                              title="सभी सॉर्ट व फ़िल्टर रीसेट करें"
+                              title={currentLang === 'en' ? 'Reset all filters and sorting' : 'सभी सॉर्ट व फ़िल्टर रीसेट करें'}
                             >
                               <i className="fa-solid fa-rotate-left text-[10px]"></i>
-                              <span>रीसेट</span>
+                              <span>{currentLang === 'en' ? 'Reset' : 'रीसेट'}</span>
                             </button>
                           )}
                         </div>
@@ -17202,14 +17502,14 @@ export default function App() {
                   <table className="w-full text-left text-xs text-slate-700">
                     <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                       <tr>
-                        <th className="px-4 py-3">Adm / Roll</th>
-                        <th className="px-4 py-3">Student Name</th>
-                        <th className="px-4 py-3">Class</th>
-                        <th className="px-4 py-3">Father&apos;s Name</th>
-                        <th className="px-4 py-3">Parent Mobile</th>
-                        <th className="px-4 py-3">Village/Route</th>
-                        <th className="px-4 py-3 text-right">FEE DUE STATUS</th>
-                        <th className="px-4 py-3 text-center">Action</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Adm / Roll' : 'प्रवेश / रोल'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Student Name' : 'छात्र नाम'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Class' : 'कक्षा'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? "Father's Name" : 'पिता का नाम'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Parent Mobile' : 'मोबाइल नं.'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Village / Route' : 'गाँव / रूट'}</th>
+                        <th className="px-4 py-3 text-right">{currentLang === 'en' ? 'Fee Due Status' : 'फ़ीस स्थिति'}</th>
+                        <th className="px-4 py-3 text-center">{currentLang === 'en' ? 'Action' : 'कार्य'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
@@ -17217,13 +17517,15 @@ export default function App() {
                         <tr>
                           <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                             <i className="fa-solid fa-spinner fa-spin text-lg mr-2"></i>
-                            Loading student records...
+                            {currentLang === 'en' ? 'Loading student records...' : 'छात्र रिकॉर्ड लोड हो रहे हैं...'}
                           </td>
                         </tr>
                       ) : studentListFeeMonitoring.displayed.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                            No student records found matching your filters.
+                            {currentLang === 'en'
+                              ? 'No student records found matching your filters.'
+                              : 'फ़िल्टर के अनुसार कोई छात्र रिकॉर्ड नहीं मिला।'}
                           </td>
                         </tr>
                       ) : (
@@ -17245,7 +17547,7 @@ export default function App() {
                                 <td className="px-4 py-3 font-mono font-bold text-slate-900">
                                   #{s.Admission_Number || idx + 1}
                                   <span className="text-[10px] text-slate-400 block font-normal">
-                                    Roll: {s.Roll_Number || '—'}
+                                    {currentLang === 'en' ? 'Roll:' : 'रोल:'} {s.Roll_Number || '—'}
                                   </span>
                                 </td>
                                 <td className="px-4 py-3">
@@ -17260,13 +17562,13 @@ export default function App() {
                                       }`}
                                       title={
                                         isHeavyRed
-                                          ? '2+ Months Overdue'
+                                          ? currentLang === 'en' ? '2+ Months Overdue' : '2+ माह बकाया'
                                           : isAmberPartial
-                                          ? '1 Month / Partial Due'
-                                          : 'Paid / Cleared'
+                                          ? currentLang === 'en' ? '1 Month / Partial Due' : '1 माह / आंशिक बकाया'
+                                          : currentLang === 'en' ? 'Paid / Cleared' : 'जमा / पूर्ण'
                                       }
                                     ></span>
-                                    <span>{s.Student_Name || 'Unknown'}</span>
+                                    <span>{s.Student_Name || (currentLang === 'en' ? 'Unknown' : 'अज्ञात')}</span>
                                   </div>
                                   <div className="text-[10px] text-slate-400 font-mono pl-3.5">{s.Student_ID}</div>
                                 </td>
@@ -17294,7 +17596,7 @@ export default function App() {
                                           ? 'text-amber-900 bg-amber-100 border-amber-300'
                                           : 'text-emerald-800 bg-emerald-100 border-emerald-300'
                                       }`}
-                                      title={`Student ID: ${s.Student_ID} | Fee Collection Balance: ₹${balance}`}
+                                      title={`Student ID: ${s.Student_ID} | Balance: ₹${balance}`}
                                     >
                                       <i
                                         className={`fa-solid text-[11px] ${
@@ -17307,20 +17609,26 @@ export default function App() {
                                       ></i>
                                       <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.2 rounded bg-white/80">
                                         {isHeavyRed
-                                          ? `${overdueMonthsCount}M Overdue`
+                                          ? currentLang === 'en'
+                                            ? `${overdueMonthsCount}M Overdue`
+                                            : `${overdueMonthsCount} माह बकाया`
                                           : isAmberPartial
-                                          ? '1M / Partial'
-                                          : 'Paid'}
+                                          ? currentLang === 'en'
+                                            ? '1M / Partial'
+                                            : '1 माह / आंशिक'
+                                          : currentLang === 'en'
+                                          ? 'Paid'
+                                          : 'जमा'}
                                       </span>
                                       <span className="tabular-nums">
                                         {balance < 0
-                                          ? `Adv ₹${Math.abs(balance).toLocaleString('en-IN')}`
+                                          ? `${currentLang === 'en' ? 'Adv' : 'अग्रिम'} ₹${Math.abs(balance).toLocaleString('en-IN')}`
                                           : `₹${balance.toLocaleString('en-IN')}`}
                                       </span>
                                     </span>
                                     {latestPayDate && (
                                       <span className="text-[10px] text-slate-500 font-medium">
-                                        Last Paid: {formatDate(latestPayDate)}
+                                        {currentLang === 'en' ? 'Last Paid:' : 'अंतिम जमा:'} {formatDate(latestPayDate)}
                                       </span>
                                     )}
                                   </div>
@@ -17336,9 +17644,9 @@ export default function App() {
                                         setOpenStudentRowMenuId(null);
                                       }}
                                       className="px-2.5 py-1.5 bg-slate-100 hover:bg-[#0c2340] hover:text-amber-300 text-slate-800 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
-                                      title="छात्र का पूरा रिकॉर्ड देखें"
+                                      title={currentLang === 'en' ? 'View full student record' : 'छात्र का पूरा रिकॉर्ड देखें'}
                                     >
-                                      देखें
+                                      {currentLang === 'en' ? 'View' : 'देखें'}
                                     </button>
                                     <button
                                       type="button"
@@ -17348,10 +17656,10 @@ export default function App() {
                                         setOpenStudentRowMenuId(null);
                                       }}
                                       className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1"
-                                      title="इस छात्र की फ़ीस जमा करें"
+                                      title={currentLang === 'en' ? 'Collect fee for this student' : 'इस छात्र की फ़ीस जमा करें'}
                                     >
                                       <i className="fa-solid fa-indian-rupee-sign text-[10px]"></i>
-                                      <span>फ़ीस</span>
+                                      <span>{currentLang === 'en' ? 'Fee' : 'फ़ीस'}</span>
                                     </button>
                                     <div className="relative">
                                       <button
@@ -17362,8 +17670,8 @@ export default function App() {
                                           )
                                         }
                                         className="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 flex items-center justify-center text-xs font-black cursor-pointer"
-                                        title="अन्य विकल्प (Edit, हाजिरी, QR, Delete)"
-                                        aria-label="अन्य विकल्प"
+                                        title={currentLang === 'en' ? 'More options (Edit, Attendance, QR, Delete)' : 'अन्य विकल्प (संपादित, हाजिरी, QR, हटाएं)'}
+                                        aria-label={currentLang === 'en' ? 'More options' : 'अन्य विकल्प'}
                                       >
                                         ⋮
                                       </button>
@@ -17379,7 +17687,7 @@ export default function App() {
                                             className="w-full px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
                                           >
                                             <i className="fa-solid fa-pen-to-square w-3.5 text-amber-600"></i>
-                                            <span>संपादित करें (Edit)</span>
+                                            <span>{currentLang === 'en' ? 'Edit' : 'संपादित करें'}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -17392,7 +17700,7 @@ export default function App() {
                                             className="w-full px-3 py-1.5 text-[11px] font-bold text-purple-900 hover:bg-purple-50 flex items-center gap-2 cursor-pointer"
                                           >
                                             <i className="fa-solid fa-calendar-check w-3.5 text-purple-600"></i>
-                                            <span>हाजिरी कैलेंडर</span>
+                                            <span>{currentLang === 'en' ? 'Attendance Calendar' : 'हाजिरी कैलेंडर'}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -17403,7 +17711,7 @@ export default function App() {
                                             className="w-full px-3 py-1.5 text-[11px] font-bold text-blue-900 hover:bg-blue-50 flex items-center gap-2 cursor-pointer"
                                           >
                                             <i className="fa-solid fa-qrcode w-3.5 text-blue-600"></i>
-                                            <span>QR कोड कार्ड</span>
+                                            <span>{currentLang === 'en' ? 'QR Code Card' : 'QR कोड कार्ड'}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -17414,7 +17722,7 @@ export default function App() {
                                             className="w-full px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100"
                                           >
                                             <i className="fa-solid fa-trash-can w-3.5 text-rose-600"></i>
-                                            <span>हटाएं (Delete)</span>
+                                            <span>{currentLang === 'en' ? 'Delete' : 'हटाएं'}</span>
                                           </button>
                                         </div>
                                       )}
@@ -17445,7 +17753,7 @@ export default function App() {
                         type="text"
                         value={hwSearchTerm}
                         onChange={(e) => setHwSearchTerm(e.target.value)}
-                        placeholder="Search subject, details, teacher, student..."
+                        placeholder={currentLang === 'en' ? 'Search subject, details, teacher, student...' : 'विषय, विवरण, शिक्षक या छात्र खोजें...'}
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 text-xs outline-none"
                       />
                     </div>
@@ -17453,16 +17761,16 @@ export default function App() {
 
                   <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-500 whitespace-nowrap">Filter Class:</span>
+                      <span className="text-xs text-slate-500 whitespace-nowrap">{currentLang === 'en' ? 'Filter Class:' : 'कक्षा फ़िल्टर:'}</span>
                       <select
                         value={hwClassFilter}
                         onChange={(e) => setHwClassFilter(e.target.value)}
                         className="px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white outline-none"
                       >
-                        <option value="all">All Classes</option>
+                        <option value="all">{currentLang === 'en' ? 'All Classes' : 'सभी कक्षाएं'}</option>
                         {classOptions.map((c) => (
                           <option key={c} value={c}>
-                            Class {getClassName(c)}
+                            {currentLang === 'en' ? `Class ${getClassName(c)}` : `कक्षा ${getClassName(c)}`}
                           </option>
                         ))}
                       </select>
@@ -17480,10 +17788,14 @@ export default function App() {
                           id="th-hw-date-sort"
                           onClick={() => setHwDateSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
                           className="px-4 py-3 cursor-pointer select-none hover:bg-[#10316b] transition-colors group"
-                          title={`Sort by Date: currently ${hwDateSortOrder === 'asc' ? 'Ascending (oldest first)' : 'Descending (newest first)'}. Click to toggle.`}
+                          title={
+                            currentLang === 'en'
+                              ? `Sort by Date: currently ${hwDateSortOrder === 'asc' ? 'Ascending (oldest first)' : 'Descending (newest first)'}. Click to toggle.`
+                              : `तारीख के अनुसार क्रम: वर्तमान में ${hwDateSortOrder === 'asc' ? 'पुरानी पहले' : 'नई पहले'}। बदलने के लिए क्लिक करें।`
+                          }
                         >
                           <div className="flex items-center gap-1.5">
-                            <span>Date</span>
+                            <span>{currentLang === 'en' ? 'Date' : 'तारीख'}</span>
                             <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-blue-950/80 text-amber-300 text-[10px] group-hover:bg-blue-900 transition-colors">
                               <i
                                 className={`fa-solid ${
@@ -17498,12 +17810,12 @@ export default function App() {
                             </span>
                           </div>
                         </th>
-                        <th className="px-4 py-3">Class</th>
-                        <th className="px-4 py-3">Subject</th>
-                        <th className="px-4 py-3">Homework Detail</th>
-                        <th className="px-4 py-3">Target</th>
-                        <th className="px-4 py-3">Teacher</th>
-                        <th className="px-4 py-3 text-center">Action</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Class' : 'कक्षा'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Subject' : 'विषय'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Homework Detail' : 'होमवर्क विवरण'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Target' : 'लक्ष्य'}</th>
+                        <th className="px-4 py-3">{currentLang === 'en' ? 'Teacher' : 'शिक्षक'}</th>
+                        <th className="px-4 py-3 text-center">{currentLang === 'en' ? 'Action' : 'कार्यवाही'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
@@ -17511,13 +17823,13 @@ export default function App() {
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                             <i className="fa-solid fa-spinner fa-spin text-lg mr-2"></i>
-                            Loading homework submissions...
+                            {currentLang === 'en' ? 'Loading homework submissions...' : 'होमवर्क सूची लोड हो रही है...'}
                           </td>
                         </tr>
                       ) : filteredHomework.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                            No homework entries found matching filter criteria.
+                            {currentLang === 'en' ? 'No homework entries found matching filter criteria.' : 'फ़िल्टर के अनुसार कोई होमवर्क प्रविष्टि नहीं मिली।'}
                           </td>
                         </tr>
                       ) : (
@@ -17527,7 +17839,7 @@ export default function App() {
                               {formatDate(hw.Date)}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap font-bold text-blue-900">
-                              Class {getClassName(hw.Class)}
+                              {currentLang === 'en' ? `Class ${getClassName(hw.Class)}` : `कक्षा ${getClassName(hw.Class)}`}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap">
                               <span
@@ -17535,17 +17847,17 @@ export default function App() {
                                   hw.Subject
                                 )}`}
                               >
-                                {hw.Subject || 'General'}
+                                {hw.Subject || (currentLang === 'en' ? 'General' : 'सामान्य')}
                               </span>
                             </td>
                             <td className="px-4 py-3 max-w-xs truncate text-slate-800 font-medium">
                               {hw.Homework_Detail}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-[11px] text-slate-500">
-                              {hw.Target_Type || 'Poori Class'}
+                              {hw.Target_Type || (currentLang === 'en' ? 'Entire Class' : 'पूरी कक्षा')}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-[11px] text-slate-600">
-                              {hw.Teacher || 'Faculty'}
+                              {hw.Teacher || (currentLang === 'en' ? 'Faculty' : 'शिक्षक')}
                             </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
                               <div className="flex items-center justify-center gap-1.5">
@@ -17553,15 +17865,15 @@ export default function App() {
                                   type="button"
                                   onClick={() => setSelectedHomeworkDetail(hw)}
                                   className="px-2.5 py-1 bg-slate-100 hover:bg-[#0c2340] hover:text-amber-300 text-slate-700 rounded text-[11px] font-semibold transition-colors cursor-pointer"
-                                  title="होमवर्क विवरण देखें"
+                                  title={currentLang === 'en' ? 'View homework details' : 'होमवर्क विवरण देखें'}
                                 >
-                                  View Details
+                                  {currentLang === 'en' ? 'View Details' : 'विवरण देखें'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setHomeworkToDelete(hw)}
                                   className="px-2 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded text-[11px] font-semibold transition-colors cursor-pointer"
-                                  title="होमवर्क हटाएं (Delete Homework)"
+                                  title={currentLang === 'en' ? 'Delete Homework' : 'होमवर्क हटाएं'}
                                 >
                                   <i className="fa-solid fa-trash-can"></i>
                                 </button>
@@ -17590,7 +17902,7 @@ export default function App() {
                         type="text"
                         value={managerBehaviorSearch}
                         onChange={(e) => setManagerBehaviorSearch(e.target.value)}
-                        placeholder="Search Student ID, Remark, AI Guidance..."
+                        placeholder={currentLang === 'en' ? 'Search student ID, remark, guidance...' : 'छात्र ID, टिप्पणी या मार्गदर्शन खोजें...'}
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 text-xs outline-none"
                       />
                     </div>
@@ -17599,16 +17911,16 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-2.5">
                     {/* Class Filter */}
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-500 whitespace-nowrap">Class:</span>
+                      <span className="text-xs text-slate-500 whitespace-nowrap">{currentLang === 'en' ? 'Class:' : 'कक्षा:'}</span>
                       <select
                         value={managerBehaviorClassFilter}
                         onChange={(e) => setManagerBehaviorClassFilter(e.target.value)}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white outline-none"
                       >
-                        <option value="all">All Classes</option>
+                        <option value="all">{currentLang === 'en' ? 'All Classes' : 'सभी कक्षाएं'}</option>
                         {classOptions.map((c) => (
                           <option key={c} value={c}>
-                            Class {getClassName(c)}
+                            {currentLang === 'en' ? `Class ${getClassName(c)}` : `कक्षा ${getClassName(c)}`}
                           </option>
                         ))}
                       </select>
@@ -17616,13 +17928,13 @@ export default function App() {
 
                     {/* Date Filter */}
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs text-slate-500 whitespace-nowrap">Date:</span>
+                      <span className="text-xs text-slate-500 whitespace-nowrap">{currentLang === 'en' ? 'Date:' : 'तारीख:'}</span>
                       <select
                         value={managerBehaviorDateFilter}
                         onChange={(e) => setManagerBehaviorDateFilter(e.target.value)}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white outline-none"
                       >
-                        <option value="all">All Dates</option>
+                        <option value="all">{currentLang === 'en' ? 'All Dates' : 'सभी तारीखें'}</option>
                         {behaviorAvailableDates.map((d) => (
                           <option key={d} value={d}>
                             {d}
@@ -17637,7 +17949,11 @@ export default function App() {
                       type="button"
                       onClick={() => setManagerBehaviorSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors shadow-xs cursor-pointer"
-                      title={`Date order: currently ${managerBehaviorSortOrder === 'asc' ? 'Ascending (oldest first)' : 'Descending (newest first)'}. Click to toggle.`}
+                      title={
+                        currentLang === 'en'
+                          ? `Date order: currently ${managerBehaviorSortOrder === 'asc' ? 'Ascending (oldest first)' : 'Descending (newest first)'}. Click to toggle.`
+                          : `तारीख का क्रम: वर्तमान में ${managerBehaviorSortOrder === 'asc' ? 'पुरानी पहले' : 'नई पहले'}। बदलने के लिए क्लिक करें।`
+                      }
                     >
                       <i
                         className={`fa-solid ${
@@ -17646,7 +17962,7 @@ export default function App() {
                             : 'fa-arrow-down-wide-short text-amber-600'
                         }`}
                       ></i>
-                      <span>Date ({managerBehaviorSortOrder.toUpperCase()})</span>
+                      <span>{currentLang === 'en' ? `Date (${managerBehaviorSortOrder.toUpperCase()})` : `तारीख (${managerBehaviorSortOrder === 'asc' ? 'पुरानी पहले' : 'नई पहले'})`}</span>
                     </button>
 
                     {/* Record New Behavior Button */}
@@ -17654,13 +17970,17 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setQrScannerTarget(null);
-                        setQrScannerSubtitle('आचरण व अनुशासन दर्ज करने हेतु छात्र खोजें या स्कैन करें');
+                        setQrScannerSubtitle(
+                          currentLang === 'en'
+                            ? 'Search or scan a student QR code to log conduct & discipline'
+                            : 'आचरण व अनुशासन दर्ज करने हेतु छात्र खोजें या स्कैन करें'
+                        );
                         setQrScannerOpen(true);
                       }}
                       className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0c2340] hover:bg-blue-950 text-amber-300 text-xs font-bold transition-all shadow-xs cursor-pointer"
                     >
                       <i className="fa-solid fa-plus-circle text-amber-400"></i>
-                      <span>नया आचरण दर्ज करें</span>
+                      <span>{currentLang === 'en' ? 'Add Conduct Log' : 'नया आचरण दर्ज करें'}</span>
                     </button>
                   </div>
                 </div>
@@ -17668,11 +17988,11 @@ export default function App() {
                 {/* Manager Behavior Quick KPI Metric strip */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1">
                   <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-slate-500 font-bold uppercase block">Behavior Logs</span>
+                    <span className="text-[10px] text-slate-500 font-bold uppercase block">{currentLang === 'en' ? 'Behavior Logs' : 'आचरण रिकॉर्ड'}</span>
                     <span className="text-base font-extrabold text-slate-900">{filteredManagerBehavior.length}</span>
                   </div>
                   <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-rose-700 font-bold uppercase block">Needs Care</span>
+                    <span className="text-[10px] text-rose-700 font-bold uppercase block">{currentLang === 'en' ? 'Needs Care' : 'ध्यान आवश्यक'}</span>
                     <span className="text-base font-extrabold text-rose-900">
                       {
                         filteredManagerBehavior.filter(
@@ -17682,25 +18002,25 @@ export default function App() {
                     </span>
                   </div>
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-blue-700 font-bold uppercase block">Bathed</span>
+                    <span className="text-[10px] text-blue-700 font-bold uppercase block">{currentLang === 'en' ? 'Bathed' : 'स्नान किया'}</span>
                     <span className="text-base font-extrabold text-blue-900">
                       {filteredManagerBehavior.filter((b) => b.Is_Bathed).length}
                     </span>
                   </div>
                   <div className="bg-purple-50 border border-purple-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-purple-700 font-bold uppercase block">Nails Clean</span>
+                    <span className="text-[10px] text-purple-700 font-bold uppercase block">{currentLang === 'en' ? 'Nails Clean' : 'साफ़ नाखून'}</span>
                     <span className="text-base font-extrabold text-purple-900">
                       {filteredManagerBehavior.filter((b) => b.Nails_Clean).length}
                     </span>
                   </div>
                   <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-indigo-700 font-bold uppercase block">Clean Uniform</span>
+                    <span className="text-[10px] text-indigo-700 font-bold uppercase block">{currentLang === 'en' ? 'Clean Uniform' : 'साफ़ वर्दी'}</span>
                     <span className="text-base font-extrabold text-indigo-900">
                       {filteredManagerBehavior.filter((b) => b.Uniform_clean).length}
                     </span>
                   </div>
                   <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-center">
-                    <span className="text-[10px] text-amber-700 font-bold uppercase block">Disciplined</span>
+                    <span className="text-[10px] text-amber-700 font-bold uppercase block">{currentLang === 'en' ? 'Disciplined' : 'अनुशासित'}</span>
                     <span className="text-base font-extrabold text-amber-900">
                       {filteredManagerBehavior.filter((b) => b.Discipline).length}
                     </span>
@@ -17717,7 +18037,7 @@ export default function App() {
                           className="px-3.5 py-3 cursor-pointer select-none hover:bg-[#10316b] transition-colors"
                         >
                           <div className="flex items-center gap-1">
-                            <span>Date</span>
+                            <span>{currentLang === 'en' ? 'Date' : 'तारीख'}</span>
                             <i
                               className={`fa-solid ${
                                 managerBehaviorSortOrder === 'asc'
@@ -17727,14 +18047,14 @@ export default function App() {
                             ></i>
                           </div>
                         </th>
-                        <th className="px-3.5 py-3">Student & ID</th>
-                        <th className="px-3.5 py-3">Class</th>
-                        <th className="px-3.5 py-3 text-center">Attendance</th>
-                        <th className="px-3.5 py-3 text-center">Hygiene Check</th>
-                        <th className="px-3.5 py-3 text-center">Discipline</th>
-                        <th className="px-3.5 py-3">Remark / Note</th>
-                        <th className="px-3.5 py-3">AI Guidance</th>
-                        <th className="px-3.5 py-3 text-center">WhatsApp</th>
+                        <th className="px-3.5 py-3">{currentLang === 'en' ? 'Student & ID' : 'छात्र व ID'}</th>
+                        <th className="px-3.5 py-3">{currentLang === 'en' ? 'Class' : 'कक्षा'}</th>
+                        <th className="px-3.5 py-3 text-center">{currentLang === 'en' ? 'Attendance' : 'उपस्थिति'}</th>
+                        <th className="px-3.5 py-3 text-center">{currentLang === 'en' ? 'Hygiene Check' : 'स्वच्छता जांच'}</th>
+                        <th className="px-3.5 py-3 text-center">{currentLang === 'en' ? 'Discipline' : 'अनुशासन'}</th>
+                        <th className="px-3.5 py-3">{currentLang === 'en' ? 'Remark / Note' : 'टिप्पणी / नोट'}</th>
+                        <th className="px-3.5 py-3">{currentLang === 'en' ? 'Guidance' : 'मार्गदर्शन'}</th>
+                        <th className="px-3.5 py-3 text-center">{currentLang === 'en' ? 'WhatsApp' : 'व्हाट्सऐप'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
@@ -17742,13 +18062,13 @@ export default function App() {
                         <tr>
                           <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                             <i className="fa-solid fa-spinner fa-spin text-lg mr-2"></i>
-                            Loading student daily behavior records...
+                            {currentLang === 'en' ? 'Loading student daily behavior records...' : 'छात्रों के दैनिक आचरण रिकॉर्ड लोड हो रहे हैं...'}
                           </td>
                         </tr>
                       ) : filteredManagerBehavior.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
-                            No student behavior records found matching the criteria.
+                            {currentLang === 'en' ? 'No student behavior records found matching the criteria.' : 'फ़िल्टर के अनुसार कोई आचरण रिकॉर्ड नहीं मिला।'}
                           </td>
                         </tr>
                       ) : (
@@ -17792,7 +18112,7 @@ export default function App() {
                                   }`}
                                 >
                                   <i className={`fa-solid ${rec.Is_Present ? 'fa-check' : 'fa-xmark'}`}></i>
-                                  <span>{rec.Is_Present ? 'Present' : 'Absent'}</span>
+                                  <span>{rec.Is_Present ? (currentLang === 'en' ? 'Present' : 'उपस्थित') : (currentLang === 'en' ? 'Absent' : 'अनुपस्थित')}</span>
                                 </span>
                               </td>
 
@@ -17801,39 +18121,39 @@ export default function App() {
                                 {rec.Is_Present ? (
                                   <div className="flex flex-wrap items-center justify-center gap-1">
                                     <span
-                                      title={`Bathed: ${rec.Is_Bathed ? 'Yes' : 'No'}`}
+                                      title={currentLang === 'en' ? `Bathed: ${rec.Is_Bathed ? 'Yes' : 'No'}` : `स्नान: ${rec.Is_Bathed ? 'हाँ' : 'नहीं'}`}
                                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 ${
                                         rec.Is_Bathed ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-400 line-through'
                                       }`}
                                     >
                                       <i className="fa-solid fa-shower text-[9px]"></i>
-                                      <span>Bath</span>
+                                      <span>{currentLang === 'en' ? 'Bath' : 'स्नान'}</span>
                                     </span>
 
                                     <span
-                                      title={`Nails Clean: ${rec.Nails_Clean ? 'Yes' : 'No'}`}
+                                      title={currentLang === 'en' ? `Nails Clean: ${rec.Nails_Clean ? 'Yes' : 'No'}` : `साफ़ नाखून: ${rec.Nails_Clean ? 'हाँ' : 'नहीं'}`}
                                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 ${
                                         rec.Nails_Clean ? 'bg-purple-100 text-purple-800' : 'bg-slate-100 text-slate-400 line-through'
                                       }`}
                                     >
                                       <i className="fa-solid fa-hand text-[9px]"></i>
-                                      <span>Nails</span>
+                                      <span>{currentLang === 'en' ? 'Nails' : 'नाखून'}</span>
                                     </span>
 
                                     <span
-                                      title={`Uniform Clean: ${rec.Uniform_clean ? 'Yes' : 'No'}`}
+                                      title={currentLang === 'en' ? `Uniform Clean: ${rec.Uniform_clean ? 'Yes' : 'No'}` : `साफ़ वर्दी: ${rec.Uniform_clean ? 'हाँ' : 'नहीं'}`}
                                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 ${
                                         rec.Uniform_clean ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-400 line-through'
                                       }`}
                                     >
                                       <i className="fa-solid fa-shirt text-[9px]"></i>
-                                      <span>Uniform</span>
+                                      <span>{currentLang === 'en' ? 'Uniform' : 'वर्दी'}</span>
                                     </span>
                                   </div>
                                 ) : (
                                   <div className="text-center">
                                     <span className="text-[10px] text-slate-400 italic font-medium px-2 py-0.5 rounded bg-slate-50 border border-slate-200">
-                                      — लागू नहीं (अनुपस्थित) —
+                                      {currentLang === 'en' ? '— N/A (Absent) —' : '— लागू नहीं (अनुपस्थित) —'}
                                     </span>
                                   </div>
                                 )}
@@ -17850,7 +18170,7 @@ export default function App() {
                                     }`}
                                   >
                                     <i className={`fa-solid ${rec.Discipline ? 'fa-check' : 'fa-triangle-exclamation'}`}></i>
-                                    <span>{rec.Discipline ? 'Good' : 'Needs Care'}</span>
+                                    <span>{rec.Discipline ? (currentLang === 'en' ? 'Good' : 'अच्छा') : (currentLang === 'en' ? 'Needs Care' : 'ध्यान दें')}</span>
                                   </span>
                                 ) : (
                                   <span className="text-[11px] text-slate-400 font-medium italic">—</span>
@@ -17872,7 +18192,7 @@ export default function App() {
                                     {rec.Remark}
                                   </span>
                                 ) : (
-                                  <span className="text-slate-400 text-[11px]">Normal / None</span>
+                                  <span className="text-slate-400 text-[11px]">{currentLang === 'en' ? 'Normal / None' : 'सामान्य / कोई नहीं'}</span>
                                 )}
                               </td>
 
@@ -17893,17 +18213,27 @@ export default function App() {
 
                                     let msg = '';
                                     if (!rec.Is_Present) {
-                                      msg =
-                                        `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `*${getParentGreeting(schoolCfg)},*\n\n` +
-                                        `Please be informed that your ward *${studentName}* (ID: ${rec.Student_ID}) has been marked *Absent* on *${rec.Date}*.\n\n` +
-                                        `• *Status:* ❌ Absent (Conduct assessment is not applicable today.)\n` +
-                                        (rec.Remark ? `• *Note:* ${rec.Remark}\n` : '') +
-                                        `\n_(किसी आवश्यक कारणवश अनुपस्थिति होने पर कृपया विद्यालय कार्यालय को सूचित करें।)_\n` +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `_Warm Regards,_\n` +
-                                        `*Administration Office — ${schoolCfg.schoolDisplayName}*`;
+                                      msg = currentLang === 'en'
+                                        ? `*${schoolCfg.schoolName} — Daily Attendance Notice*\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `*${getParentGreeting(schoolCfg)},*\n\n` +
+                                          `Please be informed that your ward *${studentName}* (ID: ${rec.Student_ID}) has been marked *Absent* on *${rec.Date}*.\n\n` +
+                                          `• *Status:* Absent (Conduct assessment is not applicable today.)\n` +
+                                          (rec.Remark ? `• *Note:* ${rec.Remark}\n` : '') +
+                                          `\n_(If the absence is due to an urgent reason, please inform the school office.)_\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `_Warm Regards,_\n` +
+                                          `*Administration Office — ${schoolCfg.schoolDisplayName}*`
+                                        : `*${schoolCfg.schoolName} — दैनिक उपस्थिति सूचना*\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `*आदरणीय अभिभावक,*\n\n` +
+                                          `सूचित किया जाता है कि आपका पाल्य *${studentName}* (ID: ${rec.Student_ID}) दिनांक *${rec.Date}* को विद्यालय में *अनुपस्थित* दर्ज किया गया है।\n\n` +
+                                          `• *स्थिति:* अनुपस्थित (आज आचरण मूल्यांकन लागू नहीं है।)\n` +
+                                          (rec.Remark ? `• *नोट:* ${rec.Remark}\n` : '') +
+                                          `\n_(किसी आवश्यक कारणवश अनुपस्थिति होने पर कृपया विद्यालय कार्यालय को सूचित करें।)_\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `_सादर,_\n` +
+                                          `*प्रशासन कार्यालय — ${schoolCfg.schoolDisplayName}*`;
                                     } else {
                                       let pts = 0;
                                       if (rec.Is_Present) pts++;
@@ -17912,27 +18242,47 @@ export default function App() {
                                       if (rec.Uniform_clean) pts++;
                                       if (rec.Discipline) pts++;
 
-                                      msg =
-                                        `*${schoolCfg.schoolName} — Daily Behavior & Hygiene Report*\n` +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `*${getParentGreeting(schoolCfg)},*\n\n` +
-                                        `Please find today's conduct and hygiene report for your ward:\n\n` +
-                                        `👤 *Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
-                                        `📅 *Date:* ${rec.Date}\n` +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `• *Attendance:* ✅ Present\n` +
-                                        `• *Morning Hygiene:* ${rec.Is_Bathed ? '✅ Proper' : '⚠️ Needs Care'}\n` +
-                                        `• *Clean Nails:* ${rec.Nails_Clean ? '✅ Clean & Trimmed' : '⚠️ Needs Trimming'}\n` +
-                                        `• *School Uniform:* ${rec.Uniform_clean ? '✅ Clean & Neat' : '⚠️ Needs Attention'}\n` +
-                                        `• *Good Manners:* ${rec.Good_Manners || (rec.Discipline ? 'Respectful' : 'Needs guidance')}\n` +
-                                        `• *Classroom Discipline:* ${rec.Discipline ? '✅ Well Behaved' : '⚠️ Attention Needed'}\n` +
-                                        (rec.Remark ? `• *Teacher Remark:* ${rec.Remark}\n` : '') +
-                                        `🌟 *Overall Score:* ${pts}/5\n` +
-                                        `💡 *Guidance:* ${getBehaviorFeedback(rec)}\n\n` +
-                                        `_(बच्चे के उत्तम आचरण व स्वच्छता में आपके सहयोग के लिए धन्यवाद।)_\n` +
-                                        `━━━━━━━━━━━━━━━━━━━━━━\n` +
-                                        `_Warm Regards,_\n` +
-                                        `*Principal & Administration — ${schoolCfg.schoolDisplayName}*`;
+                                      msg = currentLang === 'en'
+                                        ? `*${schoolCfg.schoolName} — Daily Behavior & Hygiene Report*\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `*${getParentGreeting(schoolCfg)},*\n\n` +
+                                          `Please find today's conduct and hygiene report for your ward:\n\n` +
+                                          `*Student:* *${studentName}* (ID: ${rec.Student_ID})\n` +
+                                          `*Date:* ${rec.Date}\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `• *Attendance:* Present\n` +
+                                          `• *Morning Hygiene:* ${rec.Is_Bathed ? 'Proper' : 'Needs Care'}\n` +
+                                          `• *Clean Nails:* ${rec.Nails_Clean ? 'Clean & Trimmed' : 'Needs Trimming'}\n` +
+                                          `• *School Uniform:* ${rec.Uniform_clean ? 'Clean & Neat' : 'Needs Attention'}\n` +
+                                          `• *Good Manners:* ${rec.Good_Manners || (rec.Discipline ? 'Respectful' : 'Needs guidance')}\n` +
+                                          `• *Classroom Discipline:* ${rec.Discipline ? 'Well Behaved' : 'Attention Needed'}\n` +
+                                          (rec.Remark ? `• *Teacher Remark:* ${rec.Remark}\n` : '') +
+                                          `*Overall Score:* ${pts}/5\n` +
+                                          `*Guidance:* ${getBehaviorFeedback(rec)}\n\n` +
+                                          `_(Thank you for supporting your child's good conduct and hygiene.)_\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `_Warm Regards,_\n` +
+                                          `*Principal & Administration — ${schoolCfg.schoolDisplayName}*`
+                                        : `*${schoolCfg.schoolName} — दैनिक आचरण व स्वच्छता रिपोर्ट*\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `*आदरणीय अभिभावक,*\n\n` +
+                                          `आपके पाल्य की आज की आचरण व स्वच्छता रिपोर्ट प्रस्तुत है:\n\n` +
+                                          `*छात्र:* *${studentName}* (ID: ${rec.Student_ID})\n` +
+                                          `*तारीख:* ${rec.Date}\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `• *उपस्थिति:* उपस्थित\n` +
+                                          `• *प्रातः स्वच्छता:* ${rec.Is_Bathed ? 'उत्तम' : 'ध्यान आवश्यक'}\n` +
+                                          `• *नाखूनों की सफाई:* ${rec.Nails_Clean ? 'साफ़ व कटे हुए' : 'काटना आवश्यक'}\n` +
+                                          `• *स्कूल वर्दी:* ${rec.Uniform_clean ? 'साफ़ व व्यवस्थित' : 'ध्यान आवश्यक'}\n` +
+                                          `• *शिष्टाचार:* ${rec.Good_Manners || (rec.Discipline ? 'सम्मानजनक' : 'मार्गदर्शन आवश्यक')}\n` +
+                                          `• *कक्षा अनुशासन:* ${rec.Discipline ? 'उत्तम व्यवहार' : 'ध्यान आवश्यक'}\n` +
+                                          (rec.Remark ? `• *शिक्षक टिप्पणी:* ${rec.Remark}\n` : '') +
+                                          `*कुल अंक:* ${pts}/5\n` +
+                                          `*मार्गदर्शन:* ${getBehaviorFeedback(rec)}\n\n` +
+                                          `_(बच्चे के उत्तम आचरण व स्वच्छता में आपके सहयोग के लिए धन्यवाद।)_\n` +
+                                          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+                                          `_सादर,_\n` +
+                                          `*प्रधानाचार्य व प्रशासन — ${schoolCfg.schoolDisplayName}*`;
                                     }
 
                                     const encoded = encodeURIComponent(msg);
@@ -17942,10 +18292,10 @@ export default function App() {
                                     window.open(waUrl, '_blank');
                                   }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-xs cursor-pointer"
-                                  title="Send behavior report to parent via WhatsApp"
+                                  title={currentLang === 'en' ? 'Send behavior report to parent via WhatsApp' : 'अभिभावक को व्हाट्सऐप पर आचरण रिपोर्ट भेजें'}
                                 >
                                   <i className="fa-brands fa-whatsapp text-xs"></i>
-                                  <span>Send</span>
+                                  <span>{currentLang === 'en' ? 'Send' : 'भेजें'}</span>
                                 </button>
                                 {matchedStudent && (
                                   <button
@@ -17955,10 +18305,10 @@ export default function App() {
                                       setBehaviorModalOpen(true);
                                     }}
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0c2340] hover:bg-blue-950 text-amber-300 font-bold text-[11px] transition-colors shadow-xs cursor-pointer ml-1.5"
-                                    title="Update behavior or remarks"
+                                    title={currentLang === 'en' ? 'Update behavior or remarks' : 'आचरण या टिप्पणी बदलें'}
                                   >
                                     <i className="fa-solid fa-pen-to-square text-xs"></i>
-                                    <span>Edit</span>
+                                    <span>{currentLang === 'en' ? 'Edit' : 'बदलें'}</span>
                                   </button>
                                 )}
                               </td>
@@ -17978,7 +18328,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>शुल्क संग्रह व लेखा डैशबोर्ड लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Fee Collection & Accounts Dashboard...' : 'शुल्क संग्रह व लेखा डैशबोर्ड लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -17995,12 +18345,16 @@ export default function App() {
                   }}
                   onTriggerQRScan={() => {
                     setQrScannerTarget('managerFees');
-                    setQrScannerSubtitle('प्रबंधक: फीस रिकॉर्ड खोजने हेतु छात्र का क्यूआर कोड स्कैन करें');
+                    setQrScannerSubtitle(
+                      currentLang === 'en'
+                        ? 'Manager: Scan a student QR code to view fee records'
+                        : 'प्रबंधक: फीस रिकॉर्ड खोजने हेतु छात्र का क्यूआर कोड स्कैन करें'
+                    );
                     setQrScannerOpen(true);
                   }}
                   onRefreshFees={fetchFeeCollection}
                   loadingFees={loadingFees}
-                  managerName={managerUser?.Name || 'School Manager'}
+                  managerName={managerUser?.Name || (currentLang === 'en' ? 'School Manager' : 'स्कूल प्रबंधक')}
                   initialSelectedStudent={managerSelectedFeeStudent}
                   onClearBalance={(st) => {
                     const sId = String(st.Student_ID || '').toLowerCase();
@@ -18038,10 +18392,12 @@ export default function App() {
                   <div>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
                       <i className="fa-solid fa-id-card-clip text-amber-600"></i>
-                      <span>स्कूल स्टाफ व पासवर्ड प्रबंधन (Staff Directory)</span>
+                      <span>{currentLang === 'en' ? 'Staff Directory & Password Management' : 'स्कूल स्टाफ व पासवर्ड प्रबंधन'}</span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      नया स्टाफ जोड़ें, पासवर्ड बदलें और कक्षा/विषय व फीस वसूली अधिकार व्यवस्थित करें
+                      {currentLang === 'en'
+                        ? 'Add new staff, reset passwords, and manage class, subject & fee recovery permissions'
+                        : 'नया स्टाफ जोड़ें, पासवर्ड बदलें और कक्षा, विषय व फीस वसूली अधिकार व्यवस्थित करें'}
                     </p>
                   </div>
 
@@ -18052,7 +18408,7 @@ export default function App() {
                       className="px-3.5 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                     >
                       <i className="fa-solid fa-user-plus"></i>
-                      <span>➕ नया स्टाफ जोड़ें</span>
+                      <span>{currentLang === 'en' ? 'Add New Staff' : 'नया स्टाफ जोड़ें'}</span>
                     </button>
                     <button
                       onClick={fetchUsers}
@@ -18060,7 +18416,7 @@ export default function App() {
                       className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <i className={`fa-solid fa-rotate-right ${loadingUsers ? 'fa-spin' : ''}`}></i>
-                      <span>रिफ्रेश</span>
+                      <span>{currentLang === 'en' ? 'Refresh' : 'रिफ्रेश'}</span>
                     </button>
                   </div>
                 </div>
@@ -18068,23 +18424,23 @@ export default function App() {
                 {/* Staff Summary Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[11px] text-slate-500 font-medium block">कुल स्टाफ (Total)</span>
+                    <span className="text-[11px] text-slate-500 font-medium block">{currentLang === 'en' ? 'Total Staff' : 'कुल स्टाफ'}</span>
                     <span className="text-lg font-bold text-slate-900 tabular-nums">{usersList.length}</span>
                   </div>
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                    <span className="text-[11px] text-amber-800 font-medium block">प्रबंधक / एडमिन</span>
+                    <span className="text-[11px] text-amber-800 font-medium block">{currentLang === 'en' ? 'Managers / Admins' : 'प्रबंधक / एडमिन'}</span>
                     <span className="text-lg font-bold text-amber-900 tabular-nums">
                       {usersList.filter((u) => /manager|admin|principal|director|head/i.test(String(u.Designation || ''))).length}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                    <span className="text-[11px] text-blue-800 font-medium block">अध्यापक (Teachers)</span>
+                    <span className="text-[11px] text-blue-800 font-medium block">{currentLang === 'en' ? 'Teachers' : 'अध्यापक'}</span>
                     <span className="text-lg font-bold text-blue-900 tabular-nums">
                       {usersList.filter((u) => /teacher|faculty|instructor/i.test(String(u.Designation || ''))).length}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <span className="text-[11px] text-emerald-800 font-medium block">ड्राइवर / गार्ड / अन्य</span>
+                    <span className="text-[11px] text-emerald-800 font-medium block">{currentLang === 'en' ? 'Drivers / Guards / Other' : 'ड्राइवर / गार्ड / अन्य'}</span>
                     <span className="text-lg font-bold text-emerald-900 tabular-nums">
                       {usersList.filter((u) => !/manager|admin|principal|director|head|teacher|faculty/i.test(String(u.Designation || ''))).length}
                     </span>
@@ -18101,7 +18457,7 @@ export default function App() {
                       type="text"
                       value={staffSearchTerm}
                       onChange={(e) => setStaffSearchTerm(e.target.value)}
-                      placeholder="नाम, यूजरनेम, मोबाइल या ID से स्टाफ खोजें..."
+                      placeholder={currentLang === 'en' ? 'Search staff by name, username, mobile or ID...' : 'नाम, यूजरनेम, मोबाइल या ID से स्टाफ खोजें...'}
                       className="w-full pl-8 pr-3.5 py-2 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none"
                     />
                     {staffSearchTerm && (
@@ -18120,7 +18476,7 @@ export default function App() {
                       onChange={(e) => setStaffRoleFilter(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm bg-white"
                     >
-                      <option value="all">सभी पद ({usersList.length})</option>
+                      <option value="all">{currentLang === 'en' ? `All Roles (${usersList.length})` : `सभी पद (${usersList.length})`}</option>
                       {staffRoleOptions.map((role) => (
                         <option key={role} value={role}>
                           {role}
@@ -18135,7 +18491,7 @@ export default function App() {
                   {filteredUsers.length === 0 ? (
                     <div className="col-span-full text-center py-12 text-slate-400">
                       <i className="fa-solid fa-user-xmark text-4xl mb-2 text-slate-300 block"></i>
-                      कोई स्टाफ यूजर नहीं मिला
+                      {currentLang === 'en' ? 'No staff members found' : 'कोई स्टाफ यूजर नहीं मिला'}
                     </div>
                   ) : (
                     filteredUsers.map((user) => {
@@ -18231,7 +18587,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => openEditStaffModal(user)}
-                                title="एडिट करें / पासवर्ड बदलें"
+                                title={currentLang === 'en' ? 'Edit details / change password' : 'विवरण बदलें / पासवर्ड बदलें'}
                                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 flex items-center justify-center text-xs cursor-pointer transition-colors"
                               >
                                 <i className="fa-solid fa-pen-to-square"></i>
@@ -18239,7 +18595,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteStaffUser(user)}
-                                title="स्टाफ हटाएं"
+                                title={currentLang === 'en' ? 'Delete staff member' : 'स्टाफ हटाएं'}
                                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 flex items-center justify-center text-xs cursor-pointer transition-colors"
                               >
                                 <i className="fa-solid fa-trash"></i>
@@ -18250,7 +18606,7 @@ export default function App() {
                           {/* Compact Info Rows */}
                           <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400 text-[11px]">यूजरनेम / मोबाइल:</span>
+                              <span className="text-slate-400 text-[11px]">{currentLang === 'en' ? 'Username / Mobile:' : 'यूजरनेम / मोबाइल:'}</span>
                               <div className="flex items-center gap-2 font-medium text-slate-800 min-w-0">
                                 {user.Username && (
                                   <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-[11px] truncate max-w-[110px]">
@@ -18281,11 +18637,11 @@ export default function App() {
                             {/* Compact Assignment Summary */}
                             <div className="flex flex-wrap items-center gap-1.5 pt-1">
                               <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold">
-                                🏫 {userClasses.length > 0 ? userClasses.map((c) => getClassName(c)).join(', ') : 'कोई कक्षा नहीं'}
+                                {userClasses.length > 0 ? userClasses.map((c) => getClassName(c)).join(', ') : (currentLang === 'en' ? 'No Class Assigned' : 'कोई कक्षा नहीं')}
                               </span>
                               {userSubjects.length > 0 && (
                                 <span className="px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-violet-900 text-[11px] font-bold">
-                                  📘 {userSubjects.length} विषय
+                                  {currentLang === 'en' ? `${userSubjects.length} Subjects` : `${userSubjects.length} विषय`}
                                 </span>
                               )}
                               {currentStaffRole && (
@@ -18299,10 +18655,10 @@ export default function App() {
                                   }`}
                                 >
                                   {currentStaffRole === 'fee_incharge'
-                                    ? '💼 Fee Incharge'
+                                    ? (currentLang === 'en' ? 'Fee Incharge' : 'फीस प्रभारी')
                                     : currentStaffRole === 'class_teacher'
-                                    ? '💵 क्लास फीस'
-                                    : '🚫 फीस बंद'}
+                                    ? (currentLang === 'en' ? 'Class Fee' : 'कक्षा फीस')
+                                    : (currentLang === 'en' ? 'Fee Off' : 'फीस बंद')}
                                 </span>
                               )}
                             </div>
@@ -18319,7 +18675,7 @@ export default function App() {
                             >
                               <span className="flex items-center gap-1.5">
                                 <i className="fa-solid fa-sliders"></i>
-                                <span>कक्षा, विषय, फोटो व फीस रोल बदलें</span>
+                                <span>{currentLang === 'en' ? 'Edit Classes, Subjects, Photo & Fee Role' : 'कक्षा, विषय, फोटो व फीस रोल बदलें'}</span>
                               </span>
                               <i className={`fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-[10px]`}></i>
                             </button>
@@ -18330,14 +18686,14 @@ export default function App() {
                                 {/* Class Assignment */}
                                 <div className="space-y-1.5">
                                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                                    <span>असाइन कक्षाएं ({userClasses.length}):</span>
+                                    <span>{currentLang === 'en' ? `Assigned Classes (${userClasses.length}):` : `असाइन कक्षाएं (${userClasses.length}):`}</span>
                                     {userClasses.length > 0 && (
                                       <button
                                         type="button"
                                         onClick={() => handleAssignClassToUser(user.User_ID || user.Username, [], user.Name)}
                                         className="text-[10px] text-rose-600 hover:underline font-semibold cursor-pointer"
                                       >
-                                        सब हटाएं
+                                        {currentLang === 'en' ? 'Clear All' : 'सब हटाएं'}
                                       </button>
                                     )}
                                   </div>
@@ -18387,7 +18743,7 @@ export default function App() {
                                   return (
                                     <div className="pt-2 border-t border-slate-100 space-y-1.5">
                                       <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                                        <span>फीस वसूली रोल (ON / OFF):</span>
+                                        <span>{currentLang === 'en' ? 'Fee Recovery Role:' : 'फीस वसूली अधिकार:'}</span>
                                         {isSavingThis && <i className="fa-solid fa-circle-notch fa-spin text-blue-700 text-[11px]"></i>}
                                       </div>
                                       <div className="grid grid-cols-3 gap-1">
@@ -18401,7 +18757,7 @@ export default function App() {
                                               : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                                           }`}
                                         >
-                                          🚫 बंद
+                                          {currentLang === 'en' ? 'Off' : 'बंद'}
                                         </button>
                                         <button
                                           type="button"
@@ -18413,7 +18769,7 @@ export default function App() {
                                               : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                                           }`}
                                         >
-                                          🏫 क्लास
+                                          {currentLang === 'en' ? 'Class' : 'कक्षा'}
                                         </button>
                                         <button
                                           type="button"
@@ -18425,7 +18781,7 @@ export default function App() {
                                               : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                                           }`}
                                         >
-                                          💼 Incharge
+                                          {currentLang === 'en' ? 'Incharge' : 'प्रभारी'}
                                         </button>
                                       </div>
                                     </div>
@@ -18435,14 +18791,14 @@ export default function App() {
                                 {/* Subjects, Department & Photo */}
                                 <div className="pt-2 border-t border-slate-100 space-y-2">
                                   <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                                    <span>असाइन विषय ({userSubjects.length}):</span>
+                                    <span>{currentLang === 'en' ? `Assigned Subjects (${userSubjects.length}):` : `असाइन विषय (${userSubjects.length}):`}</span>
                                     {userSubjects.length > 0 && (
                                       <button
                                         type="button"
                                         onClick={() => handleSaveTeacherProfile(user, { assigned_subjects: '' })}
                                         className="text-[10px] text-rose-600 hover:underline font-semibold cursor-pointer"
                                       >
-                                        सब हटाएं
+                                        {currentLang === 'en' ? 'Clear All' : 'सब हटाएं'}
                                       </button>
                                     )}
                                   </div>
@@ -18473,7 +18829,7 @@ export default function App() {
                                       onChange={(e) => handleSaveTeacherProfile(user, { department: e.target.value })}
                                       className="px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-medium bg-white text-slate-700 outline-none cursor-pointer"
                                     >
-                                      <option value="">🏢 विभाग चुनें...</option>
+                                      <option value="">{currentLang === 'en' ? 'Select Department...' : 'विभाग चुनें...'}</option>
                                       {TEACHER_DEPARTMENT_OPTIONS.map((dept) => (
                                         <option key={dept} value={dept}>
                                           {dept}
@@ -18484,7 +18840,9 @@ export default function App() {
                                     <div className="flex items-center gap-1.5">
                                       <label className="flex-1 px-2 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 text-[11px] font-bold text-center cursor-pointer">
                                         <i className="fa-solid fa-camera mr-1"></i>
-                                        {user.Teacher_Photo ? 'फोटो बदलें' : 'फोटो अपलोड'}
+                                        {user.Teacher_Photo
+                                          ? (currentLang === 'en' ? 'Change Photo' : 'फोटो बदलें')
+                                          : (currentLang === 'en' ? 'Upload Photo' : 'फोटो अपलोड')}
                                         <input
                                           type="file"
                                           accept="image/*"
@@ -18497,7 +18855,11 @@ export default function App() {
                                               const compressed = await resizeTeacherPhotoToDataUrl(f);
                                               await handleSaveTeacherProfile(user, { teacher_photo: compressed });
                                             } catch {
-                                              setSyncToastMessage('⚠️ फोटो प्रोसेस करने में त्रुटि हुई');
+                                              setSyncToastMessage(
+                                                currentLang === 'en'
+                                                  ? 'Error processing photo'
+                                                  : 'फोटो प्रोसेस करने में त्रुटि हुई'
+                                              );
                                               setTimeout(() => setSyncToastMessage(null), 3000);
                                             }
                                           }}
@@ -18508,7 +18870,7 @@ export default function App() {
                                           type="button"
                                           onClick={() => handleSaveTeacherProfile(user, { teacher_photo: '' })}
                                           className="px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
-                                          title="फोटो हटाएं"
+                                          title={currentLang === 'en' ? 'Remove photo' : 'फोटो हटाएं'}
                                         >
                                           ✕
                                         </button>
@@ -18533,9 +18895,17 @@ export default function App() {
                         <div>
                           <h4 className="font-extrabold text-sm sm:text-base flex items-center gap-2">
                             <i className={`fa-solid ${staffFormMode === 'add' ? 'fa-user-plus' : 'fa-user-pen'} text-amber-300`}></i>
-                            <span>{staffFormMode === 'add' ? 'नया स्टाफ जोड़ें (Add Staff)' : 'स्टाफ विवरण व पासवर्ड बदलें'}</span>
+                            <span>
+                              {staffFormMode === 'add'
+                                ? (currentLang === 'en' ? 'Add Staff Member' : 'नया स्टाफ जोड़ें')
+                                : (currentLang === 'en' ? 'Edit Staff & Reset Password' : 'स्टाफ विवरण व पासवर्ड बदलें')}
+                            </span>
                           </h4>
-                          <p className="text-[11px] text-blue-100/80">सीधे ऐप व Google Sheet (Users) में सेव होगा</p>
+                          <p className="text-[11px] text-blue-100/80">
+                            {currentLang === 'en'
+                              ? 'Saved directly to the app and Users sheet'
+                              : 'सीधे ऐप व यूज़र शीट में सेव होगा'}
+                          </p>
                         </div>
                         <button
                           type="button"
@@ -18549,52 +18919,60 @@ export default function App() {
                       <form onSubmit={handleSaveStaffUser} className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">स्टाफ का पूरा नाम *</label>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              {currentLang === 'en' ? 'Full Name *' : 'स्टाफ का पूरा नाम *'}
+                            </label>
                             <input
                               type="text"
                               value={staffFormState.Name}
                               onChange={(e) => setStaffFormState((p) => ({ ...p, Name: e.target.value }))}
-                              placeholder="जैसे: Mohammad Salik"
+                              placeholder={currentLang === 'en' ? 'e.g. Mohammad Salik' : 'जैसे: मोहम्मद सालिक'}
                               className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm outline-none"
                               required
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">पद / भूमिका (Designation) *</label>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              {currentLang === 'en' ? 'Role / Designation *' : 'पद / भूमिका *'}
+                            </label>
                             <select
                               value={staffFormState.Designation}
                               onChange={(e) => setStaffFormState((p) => ({ ...p, Designation: e.target.value }))}
                               className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm bg-white outline-none"
                             >
-                              <option value="Teacher">Teacher (अध्यापक)</option>
-                              <option value="Principal">Principal (प्रधानाचार्य)</option>
-                              <option value="Manager">Manager (प्रबंधक)</option>
-                              <option value="Driver">Driver (वैन ड्राइवर)</option>
-                              <option value="Guard">Guard (गेटकीपर)</option>
-                              <option value="Accountant">Accountant / Clerk</option>
-                              <option value="Admin">Admin</option>
+                              <option value="Teacher">{currentLang === 'en' ? 'Teacher' : 'अध्यापक'}</option>
+                              <option value="Principal">{currentLang === 'en' ? 'Principal' : 'प्रधानाचार्य'}</option>
+                              <option value="Manager">{currentLang === 'en' ? 'Manager' : 'प्रबंधक'}</option>
+                              <option value="Driver">{currentLang === 'en' ? 'Driver' : 'वैन ड्राइवर'}</option>
+                              <option value="Guard">{currentLang === 'en' ? 'Guard' : 'गेटकीपर'}</option>
+                              <option value="Accountant">{currentLang === 'en' ? 'Accountant / Clerk' : 'लेखाकार / क्लर्क'}</option>
+                              <option value="Admin">{currentLang === 'en' ? 'Admin' : 'एडमिन'}</option>
                             </select>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">मोबाइल नंबर *</label>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              {currentLang === 'en' ? 'Mobile Number *' : 'मोबाइल नंबर *'}
+                            </label>
                             <input
                               type="tel"
                               value={staffFormState.Mobile_number}
                               onChange={(e) => setStaffFormState((p) => ({ ...p, Mobile_number: e.target.value }))}
-                              placeholder="10-अंकीय मोबाइल नंबर"
+                              placeholder={currentLang === 'en' ? '10-digit mobile number' : '10-अंकीय मोबाइल नंबर'}
                               className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm outline-none"
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">लॉगिन यूजरनेम (Username) *</label>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              {currentLang === 'en' ? 'Login Username *' : 'लॉगिन यूजरनेम *'}
+                            </label>
                             <input
                               type="text"
                               value={staffFormState.Username}
                               onChange={(e) => setStaffFormState((p) => ({ ...p, Username: e.target.value }))}
-                              placeholder="जैसे: salik या guard1"
+                              placeholder={currentLang === 'en' ? 'e.g. salik or guard1' : 'जैसे: salik या guard1'}
                               className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm font-mono outline-none"
                             />
                           </div>
@@ -18603,14 +18981,20 @@ export default function App() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
-                              {staffFormMode === 'add' ? 'लॉगिन पासवर्ड *' : 'नया पासवर्ड (खाली छोड़ें तो पुराना रहेगा)'}
+                              {staffFormMode === 'add'
+                                ? (currentLang === 'en' ? 'Login Password *' : 'लॉगिन पासवर्ड *')
+                                : (currentLang === 'en' ? 'New Password (leave blank to keep old)' : 'नया पासवर्ड (खाली छोड़ें तो पुराना रहेगा)')}
                             </label>
                             <div className="relative">
                               <input
                                 type={showStaffFormPassword ? 'text' : 'password'}
                                 value={staffFormState.Password}
                                 onChange={(e) => setStaffFormState((p) => ({ ...p, Password: e.target.value }))}
-                                placeholder={staffFormMode === 'add' ? 'पासवर्ड बनाएं' : 'बदलने हेतु नया पासवर्ड लिखें'}
+                                placeholder={
+                                  staffFormMode === 'add'
+                                    ? (currentLang === 'en' ? 'Create password' : 'पासवर्ड बनाएं')
+                                    : (currentLang === 'en' ? 'Enter new password to change' : 'बदलने हेतु नया पासवर्ड लिखें')
+                                }
                                 className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm outline-none"
                               />
                               <button
@@ -18623,13 +19007,15 @@ export default function App() {
                             </div>
                           </div>
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">विभाग (Department)</label>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              {currentLang === 'en' ? 'Department' : 'विभाग'}
+                            </label>
                             <select
                               value={staffFormState.Department}
                               onChange={(e) => setStaffFormState((p) => ({ ...p, Department: e.target.value }))}
                               className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-800 text-xs sm:text-sm bg-white outline-none"
                             >
-                              <option value="">चुनें...</option>
+                              <option value="">{currentLang === 'en' ? 'Select...' : 'चुनें...'}</option>
                               {TEACHER_DEPARTMENT_OPTIONS.map((dept) => (
                                 <option key={dept} value={dept}>
                                   {dept}
@@ -18651,7 +19037,7 @@ export default function App() {
                             onClick={() => setStaffFormModalOpen(false)}
                             className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                           >
-                            रद्द करें
+                            {currentLang === 'en' ? 'Cancel' : 'रद्द करें'}
                           </button>
                           <button
                             type="submit"
@@ -18659,7 +19045,11 @@ export default function App() {
                             className="px-5 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-amber-300 text-xs font-extrabold cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
                           >
                             {staffFormSaving && <i className="fa-solid fa-spinner fa-spin"></i>}
-                            <span>{staffFormMode === 'add' ? 'स्टाफ जोड़ें व सेव करें' : 'बदलाव सेव करें'}</span>
+                            <span>
+                              {staffFormMode === 'add'
+                                ? (currentLang === 'en' ? 'Add & Save Staff' : 'स्टाफ जोड़ें व सेव करें')
+                                : (currentLang === 'en' ? 'Save Changes' : 'बदलाव सेव करें')}
+                            </span>
                           </button>
                         </div>
                       </form>
@@ -18676,9 +19066,13 @@ export default function App() {
                           <i className="fa-solid fa-triangle-exclamation"></i>
                         </div>
                         <div>
-                          <h4 className="font-extrabold text-sm text-slate-900">स्टाफ रिकॉर्ड हटाएं?</h4>
+                          <h4 className="font-extrabold text-sm text-slate-900">
+                            {currentLang === 'en' ? 'Delete Staff Record?' : 'स्टाफ रिकॉर्ड हटाएं?'}
+                          </h4>
                           <p className="text-xs text-slate-500">
-                            "{confirmDeleteStaffUser.Name}" ({confirmDeleteStaffUser.Designation}) को लॉगिन सूची से हटाया जाएगा।
+                            {currentLang === 'en'
+                              ? `"${confirmDeleteStaffUser.Name}" (${confirmDeleteStaffUser.Designation}) will be removed from the login directory.`
+                              : `"${confirmDeleteStaffUser.Name}" (${confirmDeleteStaffUser.Designation}) को लॉगिन सूची से हटाया जाएगा।`}
                           </p>
                         </div>
                       </div>
@@ -18688,14 +19082,14 @@ export default function App() {
                           onClick={() => setConfirmDeleteStaffUser(null)}
                           className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
-                          नहीं, रहने दें
+                          {currentLang === 'en' ? 'No, Keep' : 'नहीं, रहने दें'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteStaffUser(confirmDeleteStaffUser)}
                           className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
                         >
-                          हाँ, हटाएं
+                          {currentLang === 'en' ? 'Yes, Delete' : 'हाँ, हटाएं'}
                         </button>
                       </div>
                     </div>
@@ -18710,7 +19104,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>स्टाफ उपस्थिति रजिस्टर लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Staff Attendance Register...' : 'स्टाफ उपस्थिति रजिस्टर लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -18734,7 +19128,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>वैन लाइव GPS ट्रैकर लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Van Live GPS Tracker...' : 'वैन लाइव GPS ट्रैकर लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -18754,10 +19148,12 @@ export default function App() {
                   <div>
                     <h3 className="font-black text-lg text-slate-900 flex items-center gap-2">
                       <i className="fa-solid fa-calendar-check text-emerald-600"></i>
-                      <span>उपस्थिति व अनुपस्थित छात्र अलर्ट हब (Attendance & Absent Alerts)</span>
+                      <span>{currentLang === 'en' ? 'Attendance & Absent Alerts Hub' : 'उपस्थिति व अनुपस्थित छात्र अलर्ट हब'}</span>
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      कक्षावार छात्रों की मासिक हाजिरी कैलेंडर देखें अथवा आज के अनुपस्थित छात्रों को 1-क्लिक में WhatsApp सूचना भेजें।
+                      {currentLang === 'en'
+                        ? "View each class's monthly attendance calendar or send 1-click WhatsApp alerts for absent students today."
+                        : 'कक्षावार छात्रों का मासिक हाजिरी कैलेंडर देखें अथवा आज के अनुपस्थित छात्रों को 1-क्लिक में व्हाट्सऐप सूचना भेजें।'}
                     </p>
                   </div>
 
@@ -18770,10 +19166,10 @@ export default function App() {
                         setBulkAttendanceModalOpen(true);
                       }}
                       className="px-3.5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
-                      title="किसी भी कक्षा की पूरी हाजिरी व आचरण रजिस्टर खोलें"
+                      title={currentLang === 'en' ? 'Open full class attendance & conduct register' : 'किसी भी कक्षा की पूरी हाजिरी व आचरण रजिस्टर खोलें'}
                     >
                       <i className="fa-solid fa-users-viewfinder text-amber-300"></i>
-                      <span>📋 क्लास हाजिरी रजिस्टर</span>
+                      <span>{currentLang === 'en' ? 'Class Attendance Register' : 'कक्षा हाजिरी रजिस्टर'}</span>
                     </button>
 
                     <button
@@ -18788,7 +19184,7 @@ export default function App() {
                       }`}
                     >
                       <i className="fa-solid fa-calendar-days"></i>
-                      <span>मासिक कैलेंडर व्यू</span>
+                      <span>{currentLang === 'en' ? 'Monthly Calendar' : 'मासिक कैलेंडर व्यू'}</span>
                     </button>
 
                     <button
@@ -18803,7 +19199,7 @@ export default function App() {
                       }`}
                     >
                       <i className="fa-solid fa-user-xmark"></i>
-                      <span>अनुपस्थित छात्र (WhatsApp)</span>
+                      <span>{currentLang === 'en' ? 'Absent Alerts' : 'अनुपस्थित सूचना'}</span>
                     </button>
                   </div>
                 </div>
@@ -18817,10 +19213,12 @@ export default function App() {
                       }`}
                     ></i>
                     <span className="font-bold text-slate-800">
-                      टीचर QR हाजिरी अनुमति:
+                      {currentLang === 'en' ? 'Teacher QR Attendance:' : 'टीचर QR हाजिरी अनुमति:'}
                     </span>
                     <span className={`font-black ${teacherQrAttendanceAllowed ? 'text-emerald-700' : 'text-rose-700'}`}>
-                      {teacherQrAttendanceAllowed ? 'चालू (सभी कक्षाओं के लिए खुला)' : 'बंद'}
+                      {teacherQrAttendanceAllowed
+                        ? (currentLang === 'en' ? 'Active (Open for all classes)' : 'चालू (सभी कक्षाओं के लिए खुला)')
+                        : (currentLang === 'en' ? 'Off' : 'बंद')}
                     </span>
                   </div>
                   <button
@@ -18834,7 +19232,11 @@ export default function App() {
                     } ${teacherQrAttendanceToggleBusy ? 'opacity-60 cursor-wait' : ''}`}
                   >
                     <i className={`fa-solid ${teacherQrAttendanceAllowed ? 'fa-toggle-on' : 'fa-toggle-off'}`}></i>
-                    <span>{teacherQrAttendanceAllowed ? 'बंद करें (Turn OFF)' : 'चालू करें (Turn ON)'}</span>
+                    <span>
+                      {teacherQrAttendanceAllowed
+                        ? (currentLang === 'en' ? 'Turn OFF' : 'बंद करें')
+                        : (currentLang === 'en' ? 'Turn ON' : 'चालू करें')}
+                    </span>
                   </button>
                 </div>
 
@@ -18843,7 +19245,7 @@ export default function App() {
                   fallback={
                     <div className="bg-white rounded-3xl p-10 text-center text-slate-500 font-bold border border-slate-200">
                       <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
-                      <span>उपस्थिति व अनुपस्थित हब लोड हो रहा है...</span>
+                      <span>{currentLang === 'en' ? 'Loading Attendance & Absent Hub...' : 'उपस्थिति व अनुपस्थित हब लोड हो रहा है...'}</span>
                     </div>
                   }
                 >
@@ -18910,7 +19312,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>ऑटो व रूट फीस प्रबंधन लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Auto & Route Fees Manager...' : 'ऑटो व रूट फीस प्रबंधन लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -18927,13 +19329,13 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>शिक्षक प्रदर्शन ट्रैकिंग व लीडरबोर्ड लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Teacher Performance & Leaderboard...' : 'शिक्षक प्रदर्शन ट्रैकिंग व लीडरबोर्ड लोड हो रहा है...'}</span>
                   </div>
                 }
               >
                 <TeacherPerformanceDashboard
                   users={usersList}
-                  managerName={managerUser?.Name || 'प्रबंधक / प्रधानाचार्य'}
+                  managerName={managerUser?.Name || (currentLang === 'en' ? 'Manager / Principal' : 'प्रबंधक / प्रधानाचार्य')}
                   homeworkList={homeworkList}
                   homeworkTrackerList={hwTrackerList}
                   staffAttendanceList={staffAttendanceList}
@@ -18954,7 +19356,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>डिजिटल मार्कशीट व रिपोर्ट कार्ड सिस्टम लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Digital Report Cards System...' : 'डिजिटल मार्कशीट व रिपोर्ट कार्ड सिस्टम लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -18974,7 +19376,7 @@ export default function App() {
                   onWorkflowUpdated={(snap) => setReportCardWorkflow(snap)}
                   currentUser={{
                     id: managerUser?.User_ID || 'MANAGER',
-                    name: managerUser?.Name || 'प्रबंधक / प्रधानाचार्य',
+                    name: managerUser?.Name || (currentLang === 'en' ? 'Manager / Principal' : 'प्रबंधक / प्रधानाचार्य'),
                     role: 'Manager',
                   }}
                   isManager={true}
@@ -18990,7 +19392,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 mr-2 text-2xl"></i>
-                    <span>विद्यार्थी प्रगति व 90-दिन FLN ट्रैकर लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Student Progress & 90-Day FLN Tracker...' : 'विद्यार्थी प्रगति व 90-दिन FLN ट्रैकर लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -19003,7 +19405,7 @@ export default function App() {
                   isManager={true}
                   currentUser={{
                     id: managerUser?.User_ID || 'MANAGER',
-                    name: managerUser?.Name || 'प्रबंधक / प्रधानाचार्य',
+                    name: managerUser?.Name || (currentLang === 'en' ? 'Manager / Principal' : 'प्रबंधक / प्रधानाचार्य'),
                     role: 'Manager',
                   }}
                 />
@@ -19016,7 +19418,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>परीक्षा हॉल पास जनरेटर लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Exam Hall Pass Generator...' : 'परीक्षा हॉल पास जनरेटर लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -19027,7 +19429,7 @@ export default function App() {
                   onConfigChange={setHallPassConfig}
                   getClassName={getClassName}
                   getStudentPhoto={getStudentPhoto}
-                  managerName={managerUser?.Name || 'प्रबंधक / प्रधानाचार्य'}
+                  managerName={managerUser?.Name || (currentLang === 'en' ? 'Manager / Principal' : 'प्रबंधक / प्रधानाचार्य')}
                   users={usersList}
                   disabledClassKeys={academicsConfig.disabledClassKeys || []}
                 />
@@ -19040,7 +19442,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>पैरेंट रिव्यू व मार्केटिंग स्टूडियो लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Parent Reviews & Marketing Studio...' : 'पैरेंट रिव्यू व मार्केटिंग स्टूडियो लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -19061,7 +19463,7 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>Academics व टाइमटेबल मॉड्यूल लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Academics & Timetable Module...' : 'शिक्षा व टाइमटेबल मॉड्यूल लोड हो रहा है...'}</span>
                   </div>
                 }
               >
@@ -19076,7 +19478,7 @@ export default function App() {
                   staffAttendanceList={staffAttendanceList}
                   classMap={classMap}
                   getClassName={getClassName}
-                  managerName={managerUser?.Name || 'प्रबंधक'}
+                  managerName={managerUser?.Name || (currentLang === 'en' ? 'Manager' : 'प्रबंधक')}
                   managerUser={managerUser}
                   initialSubTab={academicsInitialSubTab}
                   onPromoteStudentsApplied={handleApplyAcademicOverridesToStudents}
@@ -19090,14 +19492,14 @@ export default function App() {
                 fallback={
                   <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
                     <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>टीचर असाइनमेंट मॉड्यूल लोड हो रहा है...</span>
+                    <span>{currentLang === 'en' ? 'Loading Teacher Assignments Module...' : 'टीचर असाइनमेंट मॉड्यूल लोड हो रहा है...'}</span>
                   </div>
                 }
               >
                 <ManagerTeacherAssignmentsView
                   config={academicsConfig}
                   users={usersList}
-                  managerName={managerUser?.Name || 'प्रबंधक'}
+                  managerName={managerUser?.Name || (currentLang === 'en' ? 'Manager' : 'प्रबंधक')}
                   onSaveConfig={handleSaveAcademicsConfig}
                   onRefreshFromServer={handleRefreshAcademicsFromSheet}
                   onOpenTimetableInbox={() => {

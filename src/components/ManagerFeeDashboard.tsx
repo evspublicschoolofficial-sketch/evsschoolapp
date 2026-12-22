@@ -69,6 +69,56 @@ import {
   syncAllUpiBackupToSheet,
 } from '../utils/upiFeeHelper';
 import { openWhatsappAlert, buildFeeDueReminderMessage } from '../utils/whatsappReminders';
+import { useLanguage } from '../contexts/LanguageContext';
+
+const LEDGER_FEE_TYPE_DISPLAY_MAP: Record<string, { en: string; hi: string }> = {
+  'Monthly Tuition Fee (मासिक शिक्षण शुल्क)': { en: 'Monthly Tuition Fee', hi: 'मासिक शिक्षण शुल्क' },
+  'Advance Fee Deposit (अग्रिम शुल्क जमा)': { en: 'Advance Fee Deposit', hi: 'अग्रिम शुल्क जमा' },
+  'Admission Fee (प्रवेश शुल्क)': { en: 'Admission Fee', hi: 'प्रवेश शुल्क' },
+  'Examination Fee (परीक्षा शुल्क)': { en: 'Examination Fee', hi: 'परीक्षा शुल्क' },
+  'Annual Charges (वार्षिक शुल्क)': { en: 'Annual Charges', hi: 'वार्षिक शुल्क' },
+  'Transportation / Bus Fee (वाहन शुल्क)': { en: 'Transportation / Bus Fee', hi: 'वाहन शुल्क' },
+  'Books & Stationery (पुस्तकालय / पुस्तकें)': { en: 'Books & Stationery', hi: 'पुस्तकालय / पुस्तकें' },
+  'School Uniform Fee (यूनिफॉर्म)': { en: 'School Uniform Fee', hi: 'यूनिफॉर्म शुल्क' },
+  'Late Fee / Fine (विलंब शुल्क)': { en: 'Late Fee / Fine', hi: 'विलंब शुल्क / जुर्माना' },
+  'Miscellaneous / Other (अन्य)': { en: 'Miscellaneous / Other', hi: 'विविध / अन्य' },
+};
+
+const LEDGER_MONTH_HI_MAP: Record<string, string> = {
+  January: 'जनवरी',
+  February: 'फ़रवरी',
+  March: 'मार्च',
+  April: 'अप्रैल',
+  May: 'मई',
+  June: 'जून',
+  July: 'जुलाई',
+  August: 'अगस्त',
+  September: 'सितंबर',
+  October: 'अक्टूबर',
+  November: 'नवंबर',
+  December: 'दिसंबर',
+  'Quarter 1 (Apr-Jun)': 'तिमाही 1 (अप्रैल–जून)',
+  'Quarter 2 (Jul-Sep)': 'तिमाही 2 (जुलाई–सितंबर)',
+  'Quarter 3 (Oct-Dec)': 'तिमाही 3 (अक्टूबर–दिसंबर)',
+  'Quarter 4 (Jan-Mar)': 'तिमाही 4 (जनवरी–मार्च)',
+  'Full Academic Session': 'संपूर्ण शैक्षणिक सत्र',
+  'Advance Deposit': 'अग्रिम जमा',
+};
+
+const formatLedgerFeeType = (val: string, isEn: boolean): string => {
+  const mapped = LEDGER_FEE_TYPE_DISPLAY_MAP[val];
+  if (mapped) return isEn ? mapped.en : mapped.hi;
+  const cleanEn = String(val || '').split('(')[0].trim();
+  if (isEn) return cleanEn || val;
+  const m = String(val || '').match(/\(([^)]+)\)/);
+  return m ? m[1].trim() : val;
+};
+
+const formatLedgerMonth = (val: string, isEn: boolean): string => {
+  if (!val) return '';
+  if (isEn) return val;
+  return LEDGER_MONTH_HI_MAP[val] || val;
+};
 
 // Academic session months mapping (April through March)
 const ACADEMIC_MONTHS = [
@@ -237,6 +287,7 @@ const extractMonthInfo = (
 
 // Custom tooltip for fee collection trends chart
 const TrendsTooltip: React.FC<any> = ({ active, payload, label }) => {
+  const { isEn } = useLanguage();
   if (active && payload && payload.length) {
     const data = payload[0]?.payload || {};
     return (
@@ -247,14 +298,14 @@ const TrendsTooltip: React.FC<any> = ({ active, payload, label }) => {
             <span>{data.monthFull || label}</span>
           </span>
           <span className="text-[10px] text-slate-300 bg-white/10 px-2 py-0.5 rounded-md font-mono">
-            {data.receiptCount || 0} रसीदें
+            {data.receiptCount || 0} {isEn ? 'receipts' : 'रसीदें'}
           </span>
         </div>
         <div className="space-y-1">
           <div className="flex items-center justify-between text-emerald-400">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span>जमा वसूली (Paid):</span>
+              <span>{isEn ? 'Collected:' : 'जमा वसूली:'}</span>
             </span>
             <span className="font-extrabold font-mono text-[13px]">
               ₹{(data.collected || 0).toLocaleString('en-IN')}
@@ -263,7 +314,7 @@ const TrendsTooltip: React.FC<any> = ({ active, payload, label }) => {
           <div className="flex items-center justify-between text-slate-300">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-              <span>कुल देय (Billed):</span>
+              <span>{isEn ? 'Total Billed:' : 'कुल देय:'}</span>
             </span>
             <span className="font-medium font-mono">
               ₹{(data.totalBilled || 0).toLocaleString('en-IN')}
@@ -272,7 +323,7 @@ const TrendsTooltip: React.FC<any> = ({ active, payload, label }) => {
           <div className="flex items-center justify-between text-rose-400">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-rose-400"></span>
-              <span>शेष बकाया (Due):</span>
+              <span>{isEn ? 'Pending Due:' : 'शेष बकाया:'}</span>
             </span>
             <span className="font-medium font-mono">
               ₹{(data.balance || 0).toLocaleString('en-IN')}
@@ -280,12 +331,12 @@ const TrendsTooltip: React.FC<any> = ({ active, payload, label }) => {
           </div>
         </div>
         <div className="pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
-          <span>वसूली दक्षता:</span>
+          <span>{isEn ? 'Recovery Rate:' : 'वसूली दक्षता:'}</span>
           <span className="font-bold text-emerald-300">{data.recoveryRate || 0}%</span>
         </div>
         {data.topMode && (
           <div className="text-[10px] text-slate-400 flex items-center justify-between">
-            <span>प्रमुख माध्यम:</span>
+            <span>{isEn ? 'Top Mode:' : 'प्रमुख माध्यम:'}</span>
             <span className="font-medium text-amber-300">{data.topMode}</span>
           </div>
         )}
@@ -359,6 +410,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
   externalJumpTarget = null,
   onOpenSettingsHub,
 }) => {
+  const { isEn } = useLanguage();
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [selectedStudent, setSelectedStudent] = useState<StudentRecordForScan | null>(initialSelectedStudent);
@@ -609,7 +661,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       });
 
       if (!verifyRes.success) {
-        setUpiActionBanner(`⚠️ सत्यापन विफल: ${verifyRes.error || 'Error'}`);
+        setUpiActionBanner(isEn ? `⚠️ Verification failed: ${verifyRes.error || 'Error'}` : `⚠️ सत्यापन विफल: ${verifyRes.error || 'त्रुटि'}`);
         return;
       }
 
@@ -645,7 +697,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       setUpiPayments(latest);
       setUpiActionBanner(
         verifyRes.sheetSynced
-          ? `✅ ${pay.studentName} के ₹${Number(pay.amount).toLocaleString('en-IN')} सत्यापित होकर पक्की रसीद #${receiptNo} व Google Sheet ('UPI_Payments' + 'Fee_Collection') में सेव हो गई!`
+          ? isEn
+            ? `✅ ₹${Number(pay.amount).toLocaleString('en-IN')} for ${pay.studentName} verified and saved as receipt #${receiptNo} in Google Sheet ('UPI_Payments' + 'Fee_Collection')!`
+            : `✅ ${pay.studentName} के ₹${Number(pay.amount).toLocaleString('en-IN')} सत्यापित होकर पक्की रसीद #${receiptNo} व Google Sheet ('UPI_Payments' + 'Fee_Collection') में सेव हो गई!`
+          : isEn
+          ? `✅ Receipt #${receiptNo} issued for ${pay.studentName} (₹${Number(pay.amount).toLocaleString('en-IN')})! (UPI_Payments Sheet backup: ${verifyRes.sheetError || 'Deploy updated Apps Script'})`
           : `✅ ${pay.studentName} के ₹${Number(pay.amount).toLocaleString('en-IN')} की रसीद #${receiptNo} जारी हो गई! (UPI_Payments Sheet बैकअप: ${verifyRes.sheetError || 'नया Apps Script Deploy करें'})`
       );
       setTimeout(() => setUpiActionBanner(null), 6000);
@@ -661,7 +717,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       const verifyRes = await verifyUpiPaymentOnServer({
         id: pay.id,
         status: 'Rejected',
-        managerNote: rejectReason.trim() || 'UTR / भुगतान विवरण मेल नहीं खाया',
+        managerNote: rejectReason.trim() || (isEn ? 'UTR / payment details did not match' : 'UTR / भुगतान विवरण मेल नहीं खाया'),
         verifiedBy: managerName,
       });
       if (verifyRes.success) {
@@ -669,7 +725,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
         setRejectReason('');
         const latest = await fetchUpiPaymentsFromServer();
         setUpiPayments(latest);
-        setUpiActionBanner(`❌ ${pay.studentName} (UTR: ${pay.utrNumber}) अस्वीकृत किया गया।`);
+        setUpiActionBanner(
+          isEn
+            ? `❌ ${pay.studentName} (UTR: ${pay.utrNumber}) rejected.`
+            : `❌ ${pay.studentName} (UTR: ${pay.utrNumber}) अस्वीकृत किया गया।`
+        );
         setTimeout(() => setUpiActionBanner(null), 5000);
       }
     } finally {
@@ -801,11 +861,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     const paid = editAmountPaid.trim() === '' ? 0 : parseFloat(editAmountPaid);
 
     if (isNaN(total) || total < 0) {
-      setEditError('कुल देय राशि अमान्य है।');
+      setEditError(isEn ? 'Total payable amount is invalid.' : 'कुल देय राशि अमान्य है।');
       return;
     }
     if (isNaN(paid) || paid < 0) {
-      setEditError('कृपया वैध जमा राशि दर्ज करें।');
+      setEditError(isEn ? 'Please enter a valid paid amount.' : 'कृपया वैध जमा राशि दर्ज करें।');
       return;
     }
 
@@ -830,7 +890,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       }
       setEditingFee(null);
     } catch (err: any) {
-      setEditError(err.message || 'त्रुटि: रिकॉर्ड अपडेट नहीं हो सका।');
+      setEditError(err.message || (isEn ? 'Error: Could not update record.' : 'त्रुटि: रिकॉर्ड अपडेट नहीं हो सका।'));
     } finally {
       setEditIsSubmitting(false);
     }
@@ -872,7 +932,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     if (!reversingFee || !onReverseFee) return;
     const cleanReason = reverseReason.trim();
     if (cleanReason.length < 3) {
-      setReverseError('कृपया रसीद रिवर्स करने का स्पष्ट कारण लिखें (कम से कम 3 अक्षर)।');
+      setReverseError(isEn ? 'Please enter a clear reversal reason (at least 3 characters).' : 'कृपया रसीद रिवर्स करने का स्पष्ट कारण लिखें (कम से कम 3 अक्षर)।');
       return;
     }
     setReverseError(null);
@@ -885,10 +945,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
         }
         setReversingFee(null);
       } else {
-        setReverseError('रसीद रिवर्स नहीं हो सकी। कृपया पुनः प्रयास करें।');
+        setReverseError(isEn ? 'Could not reverse receipt. Please try again.' : 'रसीद रिवर्स नहीं हो सकी। कृपया पुनः प्रयास करें।');
       }
     } catch (err: any) {
-      setReverseError(err?.message || 'रसीद रिवर्स करने में त्रुटि हुई।');
+      setReverseError(err?.message || (isEn ? 'Error reversing receipt.' : 'रसीद रिवर्स करने में त्रुटि हुई।'));
     } finally {
       setReverseIsSubmitting(false);
     }
@@ -940,11 +1000,15 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     const admAmt = parseFloat(splitAdmAmount);
 
     if (!Number.isFinite(admAmt) || admAmt <= 0) {
-      setSplitError('कृपया Admission Fee की सही राशि दर्ज करें (₹1 या अधिक)।');
+      setSplitError(isEn ? 'Please enter a valid Admission Fee amount (₹1 or more).' : 'कृपया प्रवेश शुल्क की सही राशि दर्ज करें (₹1 या अधिक)।');
       return;
     }
     if (admAmt > origPaid) {
-      setSplitError(`Admission राशि रसीद में जमा कुल ₹${origPaid.toLocaleString('en-IN')} से अधिक नहीं हो सकती।`);
+      setSplitError(
+        isEn
+          ? `Admission amount cannot exceed total receipt amount of ₹${origPaid.toLocaleString('en-IN')}.`
+          : `प्रवेश शुल्क राशि रसीद में जमा कुल ₹${origPaid.toLocaleString('en-IN')} से अधिक नहीं हो सकती।`
+      );
       return;
     }
 
@@ -958,7 +1022,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     const isFullAdmission = admAmt >= origPaid;
 
     if (!isFullAdmission && !addRecordFn) {
-      setSplitError('सिस्टम में नई रसीद जोड़ने का हैंडलर उपलब्ध नहीं है।');
+      setSplitError(isEn ? 'Handler for creating a new receipt is not available.' : 'सिस्टम में नई रसीद जोड़ने का हैंडलर उपलब्ध नहीं है।');
       return;
     }
 
@@ -992,7 +1056,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           Net_Payable: tuitionNet,
           Amount_Paid: remTuitionPaid,
           Balance_Amount: tuitionNet - remTuitionPaid,
-          Notes: `${splittingFee.Notes ? splittingFee.Notes + ' • ' : ''}₹${admAmt} Admission अलग किया गया`,
+          Notes: `${splittingFee.Notes ? splittingFee.Notes + ' • ' : ''}${isEn ? `₹${admAmt} Admission Fee separated` : `₹${admAmt} प्रवेश शुल्क अलग किया गया`}`,
         };
         await onEditFee(updatedTuition, origReceiptNo);
 
@@ -1020,7 +1084,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           Balance_Amount: Math.max(0, admTotal - admAmt),
           Payment_Mode: splittingFee.Payment_Mode || 'Cash',
           Received_By: splittingFee.Received_By || managerName,
-          Notes: `Lumpsum रसीद #${origReceiptNo} से अलग किया गया प्रवेश शुल्क`,
+          Notes: isEn
+            ? `Admission Fee separated from lumpsum receipt #${origReceiptNo}`
+            : `लमसम रसीद #${origReceiptNo} से अलग किया गया प्रवेश शुल्क`,
         };
         await addRecordFn!(admRecord, false);
       }
@@ -1030,7 +1096,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
         setEditingFee(null);
       }
     } catch (err: any) {
-      setSplitError(err?.message || 'रसीद विभाजन में त्रुटि हुई।');
+      setSplitError(err?.message || (isEn ? 'Error splitting receipt.' : 'रसीद विभाजन में त्रुटि हुई।'));
     } finally {
       setSplitIsSubmitting(false);
     }
@@ -1471,30 +1537,47 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
       /\D/g,
       ''
     );
-    const studentName = selectedStudent.Student_Name || 'छात्र';
+    const studentName = selectedStudent.Student_Name || (isEn ? 'Student' : 'छात्र');
     const className = getClassName(selectedStudent.Class);
+    const schoolName = getSchoolConfig().schoolDisplayName;
 
-    const message =
-      `*${getSchoolConfig().schoolDisplayName} - छात्र फीस स्टेटमेंट*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `👤 *विद्यार्थी:* ${studentName}\n` +
-      `🆔 *छात्र ID:* ${selectedStudent.Student_ID || 'N/A'}\n` +
-      `🏫 *कक्षा:* ${className} | रोल नंबर: ${selectedStudent.Roll_Number || 'N/A'}\n` +
-      `👨‍👦 *अभिभावक:* ${selectedStudent.Father_Name || '—'}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `💰 *सत्र कुल देय:* ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')}\n` +
-      `✅ *कुल जमा राशि:* ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}\n` +
-      `⚠️ *वर्तमान शेष बकाया:* ₹${studentFeeSummary.balance.toLocaleString('en-IN')}\n` +
-      `📄 *रसीदों की संख्या:* ${studentFeeSummary.count}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `${
-        studentFeeSummary.isDue
-          ? `⚠️ *सूचना:* कृपया विद्यालय में समय पर बकाया फीस (₹${studentFeeSummary.balance.toLocaleString(
-              'en-IN'
-            )}) जमा कराना सुनिश्चित करें।`
-          : `🎉 *धन्यवाद:* आपके बच्चे का समस्त शुल्क पूर्ण रूप से चुकता है।`
-      }\n` +
-      `_${getSchoolConfig().schoolDisplayName} कार्यालय_`;
+    const message = isEn
+      ? `*${schoolName} - Student Fee Statement*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `👤 *Student:* ${studentName}\n` +
+        `🆔 *Student ID:* ${selectedStudent.Student_ID || 'N/A'}\n` +
+        `🏫 *Class:* ${className} | Roll No: ${selectedStudent.Roll_Number || 'N/A'}\n` +
+        `👨‍👦 *Guardian:* ${selectedStudent.Father_Name || '—'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `💰 *Session Total Due:* ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')}\n` +
+        `✅ *Total Paid:* ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}\n` +
+        `⚠️ *Current Balance Due:* ₹${studentFeeSummary.balance.toLocaleString('en-IN')}\n` +
+        `📄 *Total Receipts:* ${studentFeeSummary.count}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `${
+          studentFeeSummary.isDue
+            ? `⚠️ *Notice:* Please deposit the pending fee (₹${studentFeeSummary.balance.toLocaleString('en-IN')}) at the school office on time.`
+            : `🎉 *Thank you:* All fees for your child are fully paid.`
+        }\n` +
+        `_${schoolName} Office_`
+      : `*${schoolName} - छात्र फीस स्टेटमेंट*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `👤 *विद्यार्थी:* ${studentName}\n` +
+        `🆔 *छात्र ID:* ${selectedStudent.Student_ID || 'N/A'}\n` +
+        `🏫 *कक्षा:* ${className} | रोल नंबर: ${selectedStudent.Roll_Number || 'N/A'}\n` +
+        `👨‍👦 *अभिभावक:* ${selectedStudent.Father_Name || '—'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `💰 *सत्र कुल देय:* ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')}\n` +
+        `✅ *कुल जमा राशि:* ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}\n` +
+        `⚠️ *वर्तमान शेष बकाया:* ₹${studentFeeSummary.balance.toLocaleString('en-IN')}\n` +
+        `📄 *रसीदों की संख्या:* ${studentFeeSummary.count}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `${
+          studentFeeSummary.isDue
+            ? `⚠️ *सूचना:* कृपया विद्यालय में समय पर बकाया फीस (₹${studentFeeSummary.balance.toLocaleString('en-IN')}) जमा कराना सुनिश्चित करें।`
+            : `🎉 *धन्यवाद:* आपके बच्चे का समस्त शुल्क पूर्ण रूप से चुकता है।`
+        }\n` +
+        `_${schoolName} कार्यालय_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl =
@@ -1514,24 +1597,41 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
     const parentMobile = String(matchedStudent?.Parent_Mobile || '').replace(/\D/g, '');
 
     const schoolCfg = getSchoolConfig();
-    const message =
-      `*${schoolCfg.schoolName} (${schoolCfg.schoolDisplayName})*\n` +
-      `*आधिकारिक फीस भुगतान रसीद (Official Fee Receipt)*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `📄 *रसीद सं:* ${fee.Receipt_Number || 'REC-N/A'}\n` +
-      `📅 *भुगतान दिनांक:* ${formatDate(fee.Date)}\n` +
-      `👤 *छात्र:* ${studentName} (ID: ${fee.Student_ID})\n` +
-      `🏫 *कक्षा:* ${className}\n` +
-      `🏷️ *शुल्क प्रकार:* ${fee.Fee_Type || 'मासिक शिक्षण शुल्क'}\n` +
-      `🗓️ *अवधि / माह:* ${fee.Month || 'Current'}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `💵 *कुल शुल्क राशि:* ₹${(fee.Total_Amount || 0).toLocaleString('en-IN')}\n` +
-      `✅ *जमा की गई राशि:* ₹${(fee.Amount_Paid || 0).toLocaleString('en-IN')}\n` +
-      `⚠️ *शेष बकाया राशि:* ₹${(fee.Balance_Amount || 0).toLocaleString('en-IN')}\n` +
-      `💳 *भुगतान माध्यम:* ${fee.Payment_Mode || 'Cash'}\n` +
-      `✍️ *प्राप्तकर्ता:* ${fee.Received_By || managerName}\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `_शुल्क भुगतान के लिए धन्यवाद। ${schoolCfg.schoolDisplayName}_`;
+    const message = isEn
+      ? `*${schoolCfg.schoolName} (${schoolCfg.schoolDisplayName})*\n` +
+        `*Official Fee Payment Receipt*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📄 *Receipt No:* ${fee.Receipt_Number || 'REC-N/A'}\n` +
+        `📅 *Payment Date:* ${formatDate(fee.Date)}\n` +
+        `👤 *Student:* ${studentName} (ID: ${fee.Student_ID})\n` +
+        `🏫 *Class:* ${className}\n` +
+        `🏷️ *Fee Type:* ${formatLedgerFeeType(fee.Fee_Type || 'Monthly Tuition Fee', true)}\n` +
+        `🗓️ *Period / Month:* ${fee.Month || 'Current'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `💵 *Total Fee Amount:* ₹${(fee.Total_Amount || 0).toLocaleString('en-IN')}\n` +
+        `✅ *Amount Paid:* ₹${(fee.Amount_Paid || 0).toLocaleString('en-IN')}\n` +
+        `⚠️ *Balance Due:* ₹${(fee.Balance_Amount || 0).toLocaleString('en-IN')}\n` +
+        `💳 *Payment Mode:* ${fee.Payment_Mode || 'Cash'}\n` +
+        `✍️ *Received By:* ${fee.Received_By || managerName}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_Thank you for the fee payment. ${schoolCfg.schoolDisplayName}_`
+      : `*${schoolCfg.schoolName} (${schoolCfg.schoolDisplayName})*\n` +
+        `*आधिकारिक फीस भुगतान रसीद*\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `📄 *रसीद सं:* ${fee.Receipt_Number || 'REC-N/A'}\n` +
+        `📅 *भुगतान दिनांक:* ${formatDate(fee.Date)}\n` +
+        `👤 *छात्र:* ${studentName} (ID: ${fee.Student_ID})\n` +
+        `🏫 *कक्षा:* ${className}\n` +
+        `🏷️ *शुल्क प्रकार:* ${formatLedgerFeeType(fee.Fee_Type || 'मासिक शिक्षण शुल्क', false)}\n` +
+        `🗓️ *अवधि / माह:* ${fee.Month || 'Current'}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `💵 *कुल शुल्क राशि:* ₹${(fee.Total_Amount || 0).toLocaleString('en-IN')}\n` +
+        `✅ *जमा की गई राशि:* ₹${(fee.Amount_Paid || 0).toLocaleString('en-IN')}\n` +
+        `⚠️ *शेष बकाया राशि:* ₹${(fee.Balance_Amount || 0).toLocaleString('en-IN')}\n` +
+        `💳 *भुगतान माध्यम:* ${fee.Payment_Mode || 'Cash'}\n` +
+        `✍️ *प्राप्तकर्ता:* ${fee.Received_By || managerName}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `_शुल्क भुगतान के लिए धन्यवाद। ${schoolCfg.schoolDisplayName}_`;
 
     const encoded = encodeURIComponent(message);
     const waUrl =
@@ -1558,17 +1658,19 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold tracking-wider uppercase">
-                  मैनेजर फीस एवं एकाउंट्स हब
+                  {isEn ? 'Manager Fee & Accounts Hub' : 'मैनेजर फीस एवं एकाउंट्स हब'}
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                  Live Sheets Sync
+                  {isEn ? 'Live Sheets Sync' : 'लाइव शीट सिंक'}
                 </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-0.5">
-                छात्र फीस प्रबंधन एवं क्यूआर इतिहास
+                {isEn ? 'Student Fee Management & QR History' : 'छात्र फीस प्रबंधन एवं क्यूआर इतिहास'}
               </h2>
               <p className="text-xs text-slate-300 mt-0.5">
-                किसी भी बच्चे का क्यूआर स्कैन करके या नाम डालकर फीस का इतिहास देखें, नई फीस जमा करें और व्हाट्सएप रसीद भेजें
+                {isEn
+                  ? 'Scan any student QR or search by name to view fee history, collect new fees, and send WhatsApp receipts'
+                  : 'किसी भी बच्चे का क्यूआर स्कैन करके या नाम डालकर फीस का इतिहास देखें, नई फीस जमा करें और व्हाट्सएप रसीद भेजें'}
               </p>
             </div>
           </div>
@@ -1581,7 +1683,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-600 text-white font-black rounded-xl text-xs flex items-center gap-2 shadow-md cursor-pointer transition-all active:scale-95"
             >
               <i className="fa-solid fa-plus-circle text-amber-300 text-base"></i>
-              <span>+ नई फ़ीस जमा करें</span>
+              <span>{isEn ? '+ Collect Fee' : '+ नई फ़ीस जमा करें'}</span>
             </button>
 
             <button
@@ -1591,10 +1693,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 setFamilyModalOpen(true);
               }}
               className="px-3.5 py-2.5 bg-indigo-500/80 hover:bg-indigo-500 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 border border-indigo-300/40 shadow-sm"
-              title="मोबाइल नंबर से एक परिवार के सभी बच्चों की कुल फीस देखें व 1 जगह से जमा करें"
+              title={isEn ? 'View & collect fees for all siblings in a family by mobile number' : 'मोबाइल नंबर से एक परिवार के सभी बच्चों की कुल फीस देखें व 1 जगह से जमा करें'}
             >
               <i className="fa-solid fa-people-roof text-amber-300"></i>
-              <span>परिवार फीस</span>
+              <span>{isEn ? 'Family Fee' : 'परिवार फीस'}</span>
             </button>
 
             <button
@@ -1605,10 +1707,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   ? 'bg-amber-400 text-slate-950 shadow-md ring-2 ring-amber-300'
                   : 'bg-white/10 hover:bg-white/20 text-white'
               }`}
-              title="मासिक फीस वसूली ट्रेंड्स एवं सारांश चार्ट देखें"
+              title={isEn ? 'View monthly fee collection trends and summary chart' : 'मासिक फीस वसूली ट्रेंड्स एवं सारांश चार्ट देखें'}
             >
               <i className="fa-solid fa-chart-line text-sm text-amber-300"></i>
-              <span>मासिक ट्रेंड्स</span>
+              <span>{isEn ? 'Monthly Trends' : 'मासिक ट्रेंड्स'}</span>
             </button>
 
             {/* Single Settings Hub Button (with fallback dropdown if standalone) */}
@@ -1617,10 +1719,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 type="button"
                 onClick={() => onOpenSettingsHub('fees_setup')}
                 className="px-3.5 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all border bg-white/10 hover:bg-white/20 text-amber-200 border-white/20"
-                title="फ़ीस मास्टर, UPI QR, गाँव रूट और स्कूल सेटिंग्स खोलें"
+                title={isEn ? 'Open Fee Master, UPI QR, village routes, and school settings' : 'फ़ीस मास्टर, UPI QR, गाँव रूट और स्कूल सेटिंग्स खोलें'}
               >
                 <i className="fa-solid fa-sliders"></i>
-                <span>फ़ीस व स्कूल सेटिंग्स</span>
+                <span>{isEn ? 'Fee & School Settings' : 'फ़ीस व स्कूल सेटिंग्स'}</span>
               </button>
             ) : (
               <div className="relative">
@@ -1632,10 +1734,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md'
                       : 'bg-white/10 hover:bg-white/20 text-amber-200 border-white/20'
                   }`}
-                  title="फीस मास्टर, UPI QR और Apps Script सेटिंग्स"
+                  title={isEn ? 'Fee Master, UPI QR, and Apps Script settings' : 'फीस मास्टर, UPI QR और Apps Script सेटिंग्स'}
                 >
                   <i className="fa-solid fa-gear"></i>
-                  <span>फीस सेटिंग्स</span>
+                  <span>{isEn ? 'Fee Settings' : 'फीस सेटिंग्स'}</span>
                   <i className={`fa-solid fa-chevron-${showFeeSettingsMenu ? 'up' : 'down'} text-[10px]`}></i>
                 </button>
 
@@ -1650,7 +1752,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       className="w-full px-3 py-2.5 rounded-xl hover:bg-amber-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
                     >
                       <i className="fa-solid fa-sliders text-amber-600 w-4 text-center"></i>
-                      <span>फीस मास्टर सेटिंग्स (Class Fees)</span>
+                      <span>{isEn ? 'Fee Master Settings (Class Fees)' : 'फीस मास्टर सेटिंग्स'}</span>
                     </button>
                     <button
                       type="button"
@@ -1662,7 +1764,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       className="w-full px-3 py-2.5 rounded-xl hover:bg-emerald-50 text-left text-xs font-black text-slate-900 flex items-center gap-2.5 cursor-pointer"
                     >
                       <i className="fa-solid fa-qrcode text-emerald-600 w-4 text-center"></i>
-                      <span>UPI QR पेमेंट सेटिंग्स</span>
+                      <span>{isEn ? 'UPI QR Payment Settings' : 'UPI QR पेमेंट सेटिंग्स'}</span>
                     </button>
                     <button
                       type="button"
@@ -1673,7 +1775,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       className="w-full px-3 py-2.5 rounded-xl hover:bg-indigo-50 text-left text-xs font-bold text-slate-800 flex items-center gap-2.5 cursor-pointer border-t border-slate-100 pt-2.5"
                     >
                       <i className="fa-solid fa-code text-indigo-600 w-4 text-center"></i>
-                      <span>ऑटो मासिक फीस (Apps Script)</span>
+                      <span>{isEn ? 'Auto Monthly Fee (Apps Script)' : 'ऑटो मासिक फीस (Apps Script)'}</span>
                     </button>
                   </div>
                 )}
@@ -1685,10 +1787,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               onClick={onRefreshFees}
               disabled={loadingFees}
               className="px-3 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-              title="Refresh Fee Records"
+              title={isEn ? 'Refresh Fee Records' : 'फीस रिकॉर्ड रीफ्रेश करें'}
             >
               <i className={`fa-solid fa-rotate-right ${loadingFees ? 'fa-spin' : ''}`}></i>
-              <span className="hidden sm:inline">Refresh</span>
+              <span className="hidden sm:inline">{isEn ? 'Refresh' : 'रीफ्रेश'}</span>
             </button>
           </div>
         </div>
@@ -1707,21 +1809,21 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }
             }}
             className="bg-white/5 hover:bg-white/15 backdrop-blur-xs p-3 rounded-2xl border border-white/10 hover:border-amber-400/50 cursor-pointer transition-all duration-200 hover:scale-[1.02] active:scale-98 group shadow-sm flex flex-col justify-between"
-            title="क्लिक करें: सीधे 'समस्त स्कूल लेजर' पर जाएं"
+            title={isEn ? 'Click to jump directly to All School Ledger' : "क्लिक करें: सीधे 'समस्त स्कूल लेजर' पर जाएं"}
           >
             <div className="flex items-center justify-between">
               <div className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold group-hover:text-amber-200 transition-colors">
-                कुल स्कूल रसीदें (Total Receipts)
+                {isEn ? 'Total Receipts' : 'कुल स्कूल रसीदें'}
               </div>
               <span className="text-[9px] text-amber-300 bg-amber-400/20 px-1.5 py-0.5 rounded font-bold group-hover:bg-amber-400 group-hover:text-slate-950 transition-colors flex items-center gap-1">
-                <span>लेजर</span>
+                <span>{isEn ? 'Ledger' : 'लेजर'}</span>
                 <i className="fa-solid fa-arrow-down text-[8px]"></i>
               </span>
             </div>
             <div className="text-lg sm:text-xl font-black text-amber-300 mt-1 flex items-baseline justify-between">
               <span>{schoolFeeTotals.totalReceipts}</span>
               <span className="text-[10px] font-bold text-slate-300 group-hover:text-amber-200 flex items-center gap-1">
-                <span>देखें</span>
+                <span>{isEn ? 'View' : 'देखें'}</span>
                 <i className="fa-solid fa-chevron-right text-[8px]"></i>
               </span>
             </div>
@@ -1729,7 +1831,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
           <div className="bg-white/5 backdrop-blur-xs p-3 rounded-2xl border border-white/10 flex flex-col justify-between">
             <div className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold">
-              प्राप्त कुल राशि (Total Collected)
+              {isEn ? 'Total Collected' : 'प्राप्त कुल राशि'}
             </div>
             <div className="text-lg sm:text-xl font-black text-emerald-300 mt-1">
               ₹{schoolFeeTotals.collected.toLocaleString('en-IN')}
@@ -1738,7 +1840,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
           <div className="bg-white/5 backdrop-blur-xs p-3 rounded-2xl border border-white/10 flex flex-col justify-between">
             <div className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold">
-              अपेक्षित कुल बकाया (Pending Dues)
+              {isEn ? 'Pending Dues' : 'अपेक्षित कुल बकाया'}
             </div>
             <div className="text-lg sm:text-xl font-black text-rose-300 mt-1">
               ₹{schoolFeeTotals.balance.toLocaleString('en-IN')}
@@ -1749,10 +1851,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           <div className="bg-white/5 backdrop-blur-xs p-3 rounded-2xl border border-white/10 flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <div className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold">
-                कुल अग्रिम जमा (TOTAL ADVANCE FEE)
+                {isEn ? 'Total Advance Fee' : 'कुल अग्रिम जमा'}
               </div>
               <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-purple-400/25 text-purple-200 border border-purple-400/40">
-                Advance
+                {isEn ? 'Advance' : 'अग्रिम'}
               </span>
             </div>
             <div className="text-lg sm:text-xl font-black text-purple-300 mt-1">
@@ -1772,19 +1874,19 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }
             }}
             className="col-span-2 sm:col-span-1 bg-amber-400/15 hover:bg-amber-400/25 backdrop-blur-xs p-3 rounded-2xl border border-amber-300/35 hover:border-amber-300 cursor-pointer transition-all duration-200 flex flex-col justify-between shadow-sm"
-            title="क्लिक करें: फीस माफी वाले सभी छात्रों की पूरी सूची देखें"
+            title={isEn ? 'Click to view all students with fee waivers or monthly discounts' : 'क्लिक करें: फीस माफी वाले सभी छात्रों की पूरी सूची देखें'}
           >
             <div className="flex items-center justify-between gap-1">
               <div className="text-[10px] text-amber-200 uppercase tracking-wider font-semibold">
-                माफी / मासिक छूट
+                {isEn ? 'Waivers / Discounts' : 'माफी / मासिक छूट'}
               </div>
               <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
-                {waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents} छात्र
+                {waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents} {isEn ? 'students' : 'छात्र'}
               </span>
             </div>
             <div className="text-lg sm:text-xl font-black text-amber-300 mt-1 flex items-baseline justify-between gap-1">
               <span>₹{(waivedSummary.totalWaivedAmountTillDate + discountedSummary.totalDiscountTillDate).toLocaleString('en-IN')}</span>
-              <span className="text-[10px] font-bold text-amber-200">सूची →</span>
+              <span className="text-[10px] font-bold text-amber-200">{isEn ? 'List →' : 'सूची →'}</span>
             </div>
           </div>
         </div>
@@ -1795,14 +1897,20 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 font-bold text-amber-200 flex items-center gap-1.5">
               <i className="fa-solid fa-calendar-check"></i>
               <span>
-                {monthTriggerSummary.currentMonthName} {monthTriggerSummary.currentYear} ऑटो-ट्रिगर: {monthTriggerSummary.triggeredStudentsCount} छात्र · ₹{monthTriggerSummary.totalTriggeredAmount.toLocaleString('en-IN')}
+                {isEn
+                  ? `${monthTriggerSummary.currentMonthName} ${monthTriggerSummary.currentYear} Auto-Trigger: ${monthTriggerSummary.triggeredStudentsCount} students · ₹${monthTriggerSummary.totalTriggeredAmount.toLocaleString('en-IN')}`
+                  : `${formatLedgerMonth(monthTriggerSummary.currentMonthName, false)} ${monthTriggerSummary.currentYear} ऑटो-ट्रिगर: ${monthTriggerSummary.triggeredStudentsCount} छात्र · ₹${monthTriggerSummary.totalTriggeredAmount.toLocaleString('en-IN')}`}
               </span>
             </span>
             <span className="px-2 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 font-semibold text-[11px]">
-              ✓ इस माह जमा: {monthTriggerSummary.paidThisMonthCount} छात्र (₹{monthTriggerSummary.collectedThisMonthFromTrigger.toLocaleString('en-IN')})
+              {isEn
+                ? `✓ Paid this month: ${monthTriggerSummary.paidThisMonthCount} students (₹${monthTriggerSummary.collectedThisMonthFromTrigger.toLocaleString('en-IN')})`
+                : `✓ इस माह जमा: ${monthTriggerSummary.paidThisMonthCount} छात्र (₹${monthTriggerSummary.collectedThisMonthFromTrigger.toLocaleString('en-IN')})`}
             </span>
             <span className="px-2 py-1 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 font-semibold text-[11px]">
-              ⏳ इस माह बाकी: {monthTriggerSummary.pendingThisMonthCount} छात्र (₹{monthTriggerSummary.pendingThisMonthFromTrigger.toLocaleString('en-IN')})
+              {isEn
+                ? `⏳ Pending this month: ${monthTriggerSummary.pendingThisMonthCount} students (₹${monthTriggerSummary.pendingThisMonthFromTrigger.toLocaleString('en-IN')})`
+                : `⏳ इस माह बाकी: ${monthTriggerSummary.pendingThisMonthCount} छात्र (₹${monthTriggerSummary.pendingThisMonthFromTrigger.toLocaleString('en-IN')})`}
             </span>
           </div>
 
@@ -1814,12 +1922,16 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               setActiveViewMode('classRegister');
             }}
             className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 font-bold text-[11px] flex items-center justify-between lg:justify-start gap-2 cursor-pointer transition-colors shrink-0"
-            title="वे छात्र जिनकी पूरे सत्र में अभी तक ₹0 फीस जमा हुई है"
+            title={isEn ? 'Students who have paid ₹0 across the entire session so far' : 'वे छात्र जिनकी पूरे सत्र में अभी तक ₹0 फीस जमा हुई है'}
           >
             <span>
-              🚫 अभी तक ₹0 जमा: <strong>{monthTriggerSummary.neverPaidCount} छात्र</strong> (₹{monthTriggerSummary.neverPaidTotalDue.toLocaleString('en-IN')} बकाया)
+              {isEn ? (
+                <>🚫 ₹0 Paid so far: <strong>{monthTriggerSummary.neverPaidCount} students</strong> (₹{monthTriggerSummary.neverPaidTotalDue.toLocaleString('en-IN')} due)</>
+              ) : (
+                <>🚫 अभी तक ₹0 जमा: <strong>{monthTriggerSummary.neverPaidCount} छात्र</strong> (₹{monthTriggerSummary.neverPaidTotalDue.toLocaleString('en-IN')} बकाया)</>
+              )}
             </span>
-            <span className="text-amber-300 font-black">क्लास रजिस्टर →</span>
+            <span className="text-amber-300 font-black">{isEn ? 'Class Register →' : 'क्लास रजिस्टर →'}</span>
           </button>
         </div>
       </div>
@@ -1836,7 +1948,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="छात्र का नाम, आईडी (e.g. 57dd106d), रोल नंबर, या मोबाइल नंबर लिखें..."
+              placeholder={isEn ? 'Search student name, ID (e.g. 57dd106d), roll no, or mobile...' : 'छात्र का नाम, आईडी (जैसे 57dd106d), रोल नंबर, या मोबाइल नंबर लिखें...'}
               className="w-full pl-10 pr-10 py-3 rounded-2xl border border-slate-300 focus:border-blue-900 focus:ring-2 focus:ring-blue-900/20 text-xs sm:text-sm outline-none bg-slate-50/70 focus:bg-white transition-all shadow-2xs"
             />
             {searchTerm && (
@@ -1855,10 +1967,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             type="button"
             onClick={onTriggerQRScan}
             className="px-4 py-3 bg-amber-400 hover:bg-amber-500 text-slate-950 font-black rounded-2xl text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95 shrink-0"
-            title="Scan QR Code"
+            title={isEn ? 'Scan QR Code' : 'QR कोड स्कैन करें'}
           >
             <i className="fa-solid fa-camera"></i>
-            <span>QR कोड स्कैन</span>
+            <span>{isEn ? 'Scan QR' : 'QR कोड स्कैन'}</span>
           </button>
 
           {/* Clean 5-Tab Main Navigation Bar (Class Register & All School Ledger stay front-and-center) */}
@@ -1873,7 +1985,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }`}
             >
               <i className="fa-solid fa-user-graduate text-xs"></i>
-              <span>💵 फ़ीस जमा व खाता</span>
+              <span>{isEn ? '💵 Fees & Account' : '💵 फ़ीस जमा व खाता'}</span>
             </button>
 
             <button
@@ -1886,7 +1998,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }`}
             >
               <i className="fa-solid fa-table-list text-xs"></i>
-              <span>📒 क्लास रजिस्टर (लेजर मिलान)</span>
+              <span>{isEn ? '📒 Class Register' : '📒 क्लास रजिस्टर'}</span>
             </button>
 
             <button
@@ -1899,7 +2011,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }`}
             >
               <i className="fa-solid fa-book text-xs"></i>
-              <span>📚 समस्त स्कूल लेजर</span>
+              <span>{isEn ? '📚 School Ledger' : '📚 समस्त स्कूल लेजर'}</span>
             </button>
 
             <button
@@ -1912,7 +2024,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }`}
             >
               <i className="fa-solid fa-headset text-xs"></i>
-              <span>📞 बकाया वसूली, वादे व छूट</span>
+              <span>{isEn ? '📞 Recovery, Promises & Waivers' : '📞 बकाया वसूली, वादे व छूट'}</span>
               {urgentPromisesCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
                   {urgentPromisesCount}
@@ -1930,7 +2042,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               }`}
             >
               <i className="fa-solid fa-mobile-screen-button text-xs"></i>
-              <span>📱 UPI सत्यापन</span>
+              <span>{isEn ? '📱 UPI Verify' : '📱 UPI सत्यापन'}</span>
               {pendingUpiCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black tabular-nums">
                   {pendingUpiCount}
@@ -1948,8 +2060,17 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 <div className="font-bold text-indigo-950 flex items-center gap-2">
                   <i className="fa-solid fa-people-roof text-indigo-600"></i>
                   <span>
-                    परिवार मिलान ({searchBarMatchedFamilies[0].fatherName} • 📱 {searchBarMatchedFamilies[0].displayMobile} •{' '}
-                    {searchBarMatchedFamilies[0].members.length} बच्चे): कुल बकाया{' '}
+                    {isEn ? (
+                      <>
+                        Family Match ({searchBarMatchedFamilies[0].fatherName} • 📱 {searchBarMatchedFamilies[0].displayMobile} •{' '}
+                        {searchBarMatchedFamilies[0].members.length} children): Total Due{' '}
+                      </>
+                    ) : (
+                      <>
+                        परिवार मिलान ({searchBarMatchedFamilies[0].fatherName} • 📱 {searchBarMatchedFamilies[0].displayMobile} •{' '}
+                        {searchBarMatchedFamilies[0].members.length} बच्चे): कुल बकाया{' '}
+                      </>
+                    )}
                     <strong className="text-rose-700">₹{searchBarMatchedFamilies[0].totalDue.toLocaleString('en-IN')}</strong>
                   </span>
                 </div>
@@ -1964,7 +2085,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     }}
                     className="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-bold text-[11px] cursor-pointer"
                   >
-                    सभी बच्चे देखें
+                    {isEn ? 'View All Children' : 'सभी बच्चे देखें'}
                   </button>
                   <button
                     type="button"
@@ -1975,18 +2096,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     }}
                     className="px-2.5 py-1 rounded-lg bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-black text-[11px] cursor-pointer"
                   >
-                    1 जगह से फीस जमा करें →
+                    {isEn ? 'Collect Together →' : '1 जगह से फीस जमा करें →'}
                   </button>
                 </div>
               </div>
             )}
             <div className="text-[11px] font-bold text-slate-500 flex items-center justify-between px-1">
-              <span>खोज परिणाम ({filteredStudents.length} छात्र मिले)</span>
-              <span>छात्र पर क्लिक करके उसका पूरा फीस इतिहास देखें</span>
+              <span>{isEn ? `Search Results (${filteredStudents.length} found)` : `खोज परिणाम (${filteredStudents.length} छात्र मिले)`}</span>
+              <span>{isEn ? 'Click a student to view complete fee history' : 'छात्र पर क्लिक करके उसका पूरा फीस इतिहास देखें'}</span>
             </div>
             {filteredStudents.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-400">
-                '{searchTerm}' से मिलता-जुलता कोई छात्र नहीं मिला
+                {isEn ? `No student found matching '${searchTerm}'` : `'${searchTerm}' से मिलता-जुलता कोई छात्र नहीं मिला`}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
@@ -2045,7 +2166,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             }`}
           >
             <i className="fa-solid fa-user-graduate"></i>
-            <span>👤 एक छात्र फ़ीस इतिहास</span>
+            <span>{isEn ? '👤 Single Student Fee History' : '👤 एक छात्र फ़ीस इतिहास'}</span>
           </button>
           <button
             type="button"
@@ -2057,7 +2178,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             }`}
           >
             <i className="fa-solid fa-people-roof"></i>
-            <span>👨‍👧‍👦 पूरा परिवार / मोबाइल फ़ीस</span>
+            <span>{isEn ? '👨‍👧‍👦 Family / Mobile Fees' : '👨‍👧‍👦 पूरा परिवार / मोबाइल फ़ीस'}</span>
           </button>
         </div>
       )}
@@ -2075,7 +2196,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             }`}
           >
             <i className="fa-solid fa-headset"></i>
-            <span>📞 कॉल व बकाया वसूली कतार</span>
+            <span>{isEn ? '📞 Call & Dues Recovery Queue' : '📞 कॉल व बकाया वसूली कतार'}</span>
           </button>
           <button
             type="button"
@@ -2087,7 +2208,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             }`}
           >
             <i className="fa-solid fa-handshake"></i>
-            <span>🤝 फ़ीस वादे ({feePromises.filter((p) => p.status === 'Pending').length})</span>
+            <span>{isEn ? `🤝 Fee Promises (${feePromises.filter((p) => p.status === 'Pending').length})` : `🤝 फ़ीस वादे (${feePromises.filter((p) => p.status === 'Pending').length})`}</span>
           </button>
           <button
             type="button"
@@ -2099,7 +2220,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             }`}
           >
             <i className="fa-solid fa-hand-holding-heart"></i>
-            <span>🎁 माफ़ी व मासिक छूट ({waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents})</span>
+            <span>
+              {isEn
+                ? `🎁 Waivers & Monthly Discounts (${waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents})`
+                : `🎁 माफ़ी व मासिक छूट (${waivedSummary.totalWaivedStudents + discountedSummary.totalDiscountedStudents})`}
+            </span>
           </button>
         </div>
       )}
@@ -2113,17 +2238,19 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold uppercase tracking-wider">
-                    Executive Analytics
+                    {isEn ? 'Executive Analytics' : 'वित्तीय विश्लेषण'}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-bold">
-                    Recharts Live Trends
+                    {isEn ? 'Live Trends' : 'लाइव ट्रेंड्स'}
                   </span>
                 </div>
                 <h3 className="text-xl sm:text-2xl font-black mt-1 text-white">
-                  मासिक फीस वसूली विश्लेषण एवं वित्तीय ट्रेंड्स
+                  {isEn ? 'Monthly Fee Collection Analysis & Financial Trends' : 'मासिक फीस वसूली विश्लेषण एवं वित्तीय ट्रेंड्स'}
                 </h3>
                 <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-                  संपूर्ण विद्यालय के मासिक शुल्क संग्रहण, कुल देय एवं शेष बकाया का क्रमिक विश्लेषण। रेखा ग्राफ (Line Chart) के माध्यम से प्रत्येक माह की वित्तीय प्रगति का अवलोकन करें।
+                  {isEn
+                    ? 'Chronological analysis of monthly fee collection, total billed, and pending dues across the school. Track financial progress month by month with the line chart.'
+                    : 'संपूर्ण विद्यालय के मासिक शुल्क संग्रहण, कुल देय एवं शेष बकाया का क्रमिक विश्लेषण। रेखा ग्राफ के माध्यम से प्रत्येक माह की वित्तीय प्रगति का अवलोकन करें।'}
                 </p>
               </div>
 
@@ -2133,10 +2260,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   type="button"
                   onClick={() => window.print()}
                   className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors border border-white/10"
-                  title="Print Summary Report"
+                  title={isEn ? 'Print Summary Report' : 'सारांश रिपोर्ट प्रिंट करें'}
                 >
                   <i className="fa-solid fa-print"></i>
-                  <span>प्रिंट सारांश</span>
+                  <span>{isEn ? 'Print Summary' : 'प्रिंट सारांश'}</span>
                 </button>
                 <button
                   type="button"
@@ -2144,7 +2271,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer transition-all shadow-md active:scale-95"
                 >
                   <i className="fa-solid fa-plus-circle text-amber-300"></i>
-                  <span>+ नई फीस जमा</span>
+                  <span>{isEn ? '+ Collect Fee' : '+ नई फीस जमा'}</span>
                 </button>
               </div>
             </div>
@@ -2154,41 +2281,41 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               {/* Total Collected */}
               <div className="bg-white/5 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10">
                 <span className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold block">
-                  कुल संचित वसूली (Total Paid)
+                  {isEn ? 'Total Collected' : 'कुल संचित वसूली'}
                 </span>
                 <span className="text-xl sm:text-2xl font-black text-emerald-300 mt-1 block">
                   ₹{trendsKPIs.totalCollected.toLocaleString('en-IN')}
                 </span>
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  कुल {trendsKPIs.totalReceipts} रसीदें दर्ज
+                  {isEn ? `${trendsKPIs.totalReceipts} receipts recorded` : `कुल ${trendsKPIs.totalReceipts} रसीदें दर्ज`}
                 </span>
               </div>
 
               {/* Peak Collection Month */}
               <div className="bg-white/5 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10">
                 <span className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold block">
-                  उच्चतम वसूली माह (Peak Month)
+                  {isEn ? 'Peak Month' : 'उच्चतम वसूली माह'}
                 </span>
                 <span className="text-xl sm:text-2xl font-black text-amber-300 mt-1 block truncate">
                   {trendsKPIs.peakMonth ? trendsKPIs.peakMonth.name : '—'}
                 </span>
                 <span className="text-[10px] text-amber-200/80 mt-0.5 block">
                   {trendsKPIs.peakMonth
-                    ? `₹${trendsKPIs.peakMonth.amount.toLocaleString('en-IN')} (${trendsKPIs.peakMonth.receipts} रसीदें)`
-                    : 'कोई रिकॉर्ड नहीं'}
+                    ? `₹${trendsKPIs.peakMonth.amount.toLocaleString('en-IN')} (${trendsKPIs.peakMonth.receipts} ${isEn ? 'receipts' : 'रसीदें'})`
+                    : (isEn ? 'No records' : 'कोई रिकॉर्ड नहीं')}
                 </span>
               </div>
 
               {/* Average Monthly */}
               <div className="bg-white/5 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10">
                 <span className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold block">
-                  औसत मासिक संग्रह (Avg Monthly)
+                  {isEn ? 'Avg Monthly' : 'औसत मासिक संग्रह'}
                 </span>
                 <span className="text-xl sm:text-2xl font-black text-sky-300 mt-1 block">
                   ₹{trendsKPIs.avgMonthly.toLocaleString('en-IN')}
                 </span>
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  सक्रिय {trendsKPIs.activeMonthsCount} महीनों का औसत
+                  {isEn ? `Average across ${trendsKPIs.activeMonthsCount} active months` : `सक्रिय ${trendsKPIs.activeMonthsCount} महीनों का औसत`}
                 </span>
               </div>
 
@@ -2196,7 +2323,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="bg-white/5 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold block">
-                    वसूली दर (Recovery %)
+                    {isEn ? 'Recovery Rate' : 'वसूली दर'}
                   </span>
                   <span className="text-[9px] px-1.5 py-0.2 rounded font-extrabold uppercase bg-emerald-500/30 text-emerald-300 border border-emerald-400/30">
                     {trendsKPIs.overallRecovery}%
@@ -2216,14 +2343,14 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               {/* Top Payment Mode */}
               <div className="bg-white/5 backdrop-blur-xs p-3.5 rounded-2xl border border-white/10 col-span-2 lg:col-span-1">
                 <span className="text-[10px] text-slate-300 uppercase tracking-wider font-semibold block">
-                  प्रमुख भुगतान माध्यम (Top Mode)
+                  {isEn ? 'Top Payment Mode' : 'प्रमुख भुगतान माध्यम'}
                 </span>
                 <span className="text-xl sm:text-2xl font-black text-purple-300 mt-1 block flex items-center gap-1.5">
                   <i className="fa-solid fa-money-bill-transfer text-base text-purple-400"></i>
                   <span>{trendsKPIs.topOverallMode}</span>
                 </span>
                 <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  अधिकांश अभिभावकों की पसंद
+                  {isEn ? 'Most preferred by parents' : 'अधिकांश अभिभावकों की पसंद'}
                 </span>
               </div>
             </div>
@@ -2235,7 +2362,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-bold text-slate-600 mr-1 flex items-center gap-1">
                 <i className="fa-solid fa-sliders text-amber-600 text-[11px]"></i>
-                <span>चार्ट मेट्रिक्स:</span>
+                <span>{isEn ? 'Chart Metrics:' : 'चार्ट मेट्रिक्स:'}</span>
               </span>
               <button
                 type="button"
@@ -2246,7 +2373,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
-                समस्त वित्तीय आंकड़े (All)
+                {isEn ? 'All Financials' : 'समस्त वित्तीय आंकड़े'}
               </button>
               <button
                 type="button"
@@ -2257,7 +2384,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
-                केवल वसूली ट्रेंड (Paid)
+                {isEn ? 'Collection Only' : 'केवल वसूली ट्रेंड'}
               </button>
               <button
                 type="button"
@@ -2268,7 +2395,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
-                वसूली बनाम बकाया (Paid vs Due)
+                {isEn ? 'Paid vs Due' : 'वसूली बनाम बकाया'}
               </button>
             </div>
 
@@ -2284,9 +2411,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       ? 'bg-slate-900 text-white'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
-                  title="शैक्षणिक सत्र के सभी 12 माह दिखाएं"
+                  title={isEn ? 'Show all 12 months of the academic session' : 'शैक्षणिक सत्र के सभी 12 माह दिखाएं'}
                 >
-                  पूरा सत्र (12 माह)
+                  {isEn ? 'Full Session (12m)' : 'पूरा सत्र (12 माह)'}
                 </button>
                 <button
                   type="button"
@@ -2296,9 +2423,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       ? 'bg-slate-900 text-white'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
-                  title="केवल वही माह जिनमें फीस जमा हुई है"
+                  title={isEn ? 'Show only months with fee transactions' : 'केवल वही माह जिनमें फीस जमा हुई है'}
                 >
-                  सक्रिय माह (Active Only)
+                  {isEn ? 'Active Months' : 'सक्रिय माह'}
                 </button>
               </div>
 
@@ -2309,10 +2436,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   onChange={(e) => setTrendsClassFilter(e.target.value)}
                   className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white outline-none font-semibold text-slate-800"
                 >
-                  <option value="all">कक्षा: All Classes</option>
+                  <option value="all">{isEn ? 'Class: All Classes' : 'कक्षा: सभी कक्षाएँ'}</option>
                   {trendsClassOptions.map((c) => (
                     <option key={c} value={c}>
-                      कक्षा: {getClassName(c)}
+                      {isEn ? 'Class' : 'कक्षा'}: {getClassName(c)}
                     </option>
                   ))}
                 </select>
@@ -2329,12 +2456,14 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h4 className="text-base font-black text-slate-900">
-                    मासिक फीस वसूली प्रवृत्ति रेखा (Fee Collection Trend Chart)
+                    {isEn ? 'Fee Collection Trend Chart' : 'मासिक फीस वसूली प्रवृत्ति रेखा'}
                   </h4>
                   <span className="text-[11px] text-slate-500">
                     {trendsClassFilter === 'all'
-                      ? 'समस्त कक्षाओं के लिए मासिक संग्रहण प्रगति'
-                      : `कक्षा ${getClassName(trendsClassFilter)} के लिए मासिक संग्रहण प्रगति`}
+                      ? (isEn ? 'Monthly collection progress across all classes' : 'समस्त कक्षाओं के लिए मासिक संग्रहण प्रगति')
+                      : (isEn
+                          ? `Monthly collection progress for Class ${getClassName(trendsClassFilter)}`
+                          : `कक्षा ${getClassName(trendsClassFilter)} के लिए मासिक संग्रहण प्रगति`)}
                   </span>
                 </div>
               </div>
@@ -2343,18 +2472,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-emerald-200"></span>
-                  <span className="font-semibold text-slate-700">जमा वसूली (Paid)</span>
+                  <span className="font-semibold text-slate-700">{isEn ? 'Collected (Paid)' : 'जमा वसूली'}</span>
                 </div>
                 {trendsMetricFilter === 'all' && (
                   <div className="flex items-center gap-1.5">
                     <span className="w-3 h-1 bg-slate-900 border-t-2 border-dashed border-slate-900"></span>
-                    <span className="font-semibold text-slate-700">कुल देय (Billed)</span>
+                    <span className="font-semibold text-slate-700">{isEn ? 'Total Billed' : 'कुल देय'}</span>
                   </div>
                 )}
                 {(trendsMetricFilter === 'all' || trendsMetricFilter === 'collectionVsDue') && (
                   <div className="flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded-full bg-rose-500 ring-2 ring-rose-200"></span>
-                    <span className="font-semibold text-slate-700">शेष बकाया (Due)</span>
+                    <span className="font-semibold text-slate-700">{isEn ? 'Pending Due' : 'शेष बकाया'}</span>
                   </div>
                 )}
               </div>
@@ -2403,7 +2532,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   <Line
                     type="monotone"
                     dataKey="collected"
-                    name="फीस वसूली (Collection ₹)"
+                    name={isEn ? 'Collection (₹)' : 'फीस वसूली (₹)'}
                     stroke="#10b981"
                     strokeWidth={3}
                     dot={{ r: 5, fill: '#10b981', stroke: '#ffffff', strokeWidth: 2 }}
@@ -2413,7 +2542,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <Line
                       type="monotone"
                       dataKey="totalBilled"
-                      name="कुल देय शुल्क (Total Billed ₹)"
+                      name={isEn ? 'Total Billed (₹)' : 'कुल देय शुल्क (₹)'}
                       stroke="#0c2340"
                       strokeWidth={2}
                       strokeDasharray="4 4"
@@ -2424,7 +2553,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <Line
                       type="monotone"
                       dataKey="balance"
-                      name="शेष बकाया (Pending Due ₹)"
+                      name={isEn ? 'Pending Due (₹)' : 'शेष बकाया (₹)'}
                       stroke="#f43f5e"
                       strokeWidth={2}
                       dot={{ r: 4, fill: '#f43f5e', stroke: '#ffffff', strokeWidth: 1 }}
@@ -2437,10 +2566,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div className="flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100">
               <span className="flex items-center gap-1.5">
                 <i className="fa-solid fa-circle-info text-amber-500"></i>
-                <span>चार्ट के किसी भी बिंदु (Point) पर होवर करके उस माह का विस्तृत विवरण देखें।</span>
+                <span>{isEn ? 'Hover over any point on the chart to inspect that month in detail.' : 'चार्ट के किसी भी बिंदु पर होवर करके उस माह का विस्तृत विवरण देखें।'}</span>
               </span>
               <span className="font-mono text-[11px] text-slate-400">
-                कुल {monthlyTrendsData.length} माह विश्लेषित
+                {isEn ? `${monthlyTrendsData.length} months analyzed` : `कुल ${monthlyTrendsData.length} माह विश्लेषित`}
               </span>
             </div>
           </div>
@@ -2454,16 +2583,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h4 className="text-base font-black text-slate-900">
-                    मासिक विवरण एवं वित्तीय संतुलन तालिका (Monthly Breakdown Table)
+                    {isEn ? 'Monthly Breakdown Table' : 'मासिक विवरण एवं वित्तीय संतुलन तालिका'}
                   </h4>
                   <span className="text-[11px] text-slate-500">
-                    प्रत्येक शैक्षणिक माह का शुल्क संग्रहण, देय राशि, वसूली दक्षता एवं माह-दर-माह वृद्धि
+                    {isEn
+                      ? 'Fee collection, billed totals, recovery efficiency, and month-over-month growth'
+                      : 'प्रत्येक शैक्षणिक माह का शुल्क संग्रहण, देय राशि, वसूली दक्षता एवं माह-दर-माह वृद्धि'}
                   </span>
                 </div>
               </div>
 
               <div className="text-xs text-slate-500">
-                सक्रिय लेनदेन माह: <strong>{trendsKPIs.activeMonthsCount}</strong>
+                {isEn ? 'Active transaction months: ' : 'सक्रिय लेनदेन माह: '}<strong>{trendsKPIs.activeMonthsCount}</strong>
               </div>
             </div>
 
@@ -2471,15 +2602,15 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <table className="w-full text-left text-xs text-slate-700">
                 <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                   <tr>
-                    <th className="px-4 py-3">माह (Month)</th>
-                    <th className="px-3 py-3 text-center">रसीदें</th>
-                    <th className="px-4 py-3 text-right">जमा वसूली (Paid ₹)</th>
-                    <th className="px-4 py-3 text-right">कुल देय (Billed ₹)</th>
-                    <th className="px-4 py-3 text-right">शुद्ध बकाया (Net Due ₹)</th>
-                    <th className="px-3.5 py-3 text-center">वसूली दक्षता (Efficiency %)</th>
-                    <th className="px-3.5 py-3 text-center">वृद्धि दर (Trend)</th>
-                    <th className="px-3.5 py-3">प्रमुख माध्यम</th>
-                    <th className="px-3 py-3 text-center">लेजर देखें</th>
+                    <th className="px-4 py-3">{isEn ? 'Month' : 'माह'}</th>
+                    <th className="px-3 py-3 text-center">{isEn ? 'Receipts' : 'रसीदें'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Paid (₹)' : 'जमा वसूली (₹)'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Billed (₹)' : 'कुल देय (₹)'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Net Due (₹)' : 'शुद्ध बकाया (₹)'}</th>
+                    <th className="px-3.5 py-3 text-center">{isEn ? 'Efficiency %' : 'वसूली दक्षता %'}</th>
+                    <th className="px-3.5 py-3 text-center">{isEn ? 'Trend' : 'वृद्धि दर'}</th>
+                    <th className="px-3.5 py-3">{isEn ? 'Top Mode' : 'प्रमुख माध्यम'}</th>
+                    <th className="px-3 py-3 text-center">{isEn ? 'Ledger' : 'लेजर देखें'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
@@ -2537,7 +2668,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           {m.balance === 0 && m.totalBilled > 0 ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <i className="fa-solid fa-circle-check text-[10px]"></i>
-                              <span>₹0 (Cleared)</span>
+                              <span>{isEn ? '₹0 (Cleared)' : '₹0 (पूर्ण चुकता)'}</span>
                             </span>
                           ) : m.balance > 0 ? (
                             <span className="text-rose-700 font-extrabold">
@@ -2616,9 +2747,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 setActiveViewMode('allLedger');
                               }}
                               className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 rounded-lg font-bold text-[10px] cursor-pointer transition-colors"
-                              title={`${m.monthFull} की समस्त रसीदें देखें`}
+                              title={isEn ? `View all receipts for ${m.monthFull}` : `${m.monthFull} की समस्त रसीदें देखें`}
                             >
-                              रसीदें ({m.receiptCount}) →
+                              {isEn ? `Receipts (${m.receiptCount}) →` : `रसीदें (${m.receiptCount}) →`}
                             </button>
                           ) : (
                             <span className="text-slate-300 text-[10px]">—</span>
@@ -2632,7 +2763,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 {/* Table Footer with Summary Totals */}
                 <tfoot className="bg-slate-100 text-slate-900 font-extrabold text-xs border-t-2 border-slate-300">
                   <tr>
-                    <td className="px-4 py-3">सत्र कुल योग (Session Total)</td>
+                    <td className="px-4 py-3">{isEn ? 'Session Total' : 'सत्र कुल योग'}</td>
                     <td className="px-3 py-3 text-center font-mono font-bold text-blue-900">
                       {trendsKPIs.totalReceipts}
                     </td>
@@ -2661,7 +2792,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         }}
                         className="text-blue-900 font-bold hover:underline text-[10px] cursor-pointer"
                       >
-                        पूर्ण लेजर →
+                        {isEn ? 'Full Ledger →' : 'पूर्ण लेजर →'}
                       </button>
                     </td>
                   </tr>
@@ -2704,39 +2835,39 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         {selectedStudent.Student_Name}
                       </h3>
                       <span className="px-3 py-1 rounded-xl bg-[#0c2340] text-amber-300 font-extrabold text-xs">
-                        Class {getClassName(selectedStudent.Class)}
+                        {isEn ? 'Class' : 'कक्षा'} {getClassName(selectedStudent.Class)}
                       </span>
                       {selectedStudent.Roll_Number && (
                         <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold text-xs border border-slate-200">
-                          Roll #{selectedStudent.Roll_Number}
+                          {isEn ? 'Roll' : 'रोल'} #{selectedStudent.Roll_Number}
                         </span>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-y-1 gap-x-3 text-xs text-slate-600 pt-0.5">
                       <div>
-                        <span className="text-slate-400">Student ID:</span>{' '}
+                        <span className="text-slate-400">{isEn ? 'Student ID:' : 'छात्र आईडी:'}</span>{' '}
                         <span className="font-mono font-bold text-blue-950">{selectedStudent.Student_ID}</span>
                       </div>
                       <span className="text-slate-300">•</span>
                       <div>
-                        <span className="text-slate-400">Adm No:</span>{' '}
+                        <span className="text-slate-400">{isEn ? 'Adm No:' : 'प्रवेश सं.:'}</span>{' '}
                         <span className="font-semibold text-slate-800">
                           {selectedStudent.Admission_Number || '—'}
                         </span>
                       </div>
                       <span className="text-slate-300">•</span>
                       <div>
-                        <span className="text-slate-400">पिता का नाम:</span>{' '}
+                        <span className="text-slate-400">{isEn ? "Father's Name:" : 'पिता का नाम:'}</span>{' '}
                         <span className="font-semibold text-slate-800">
                           {selectedStudent.Father_Name || '—'}
                         </span>
                       </div>
                       <span className="text-slate-300">•</span>
                       <div className="flex items-center gap-1">
-                        <span className="text-slate-400">सत्र प्रारंभ माह:</span>{' '}
+                        <span className="text-slate-400">{isEn ? 'Session Start Month:' : 'सत्र प्रारंभ माह:'}</span>{' '}
                         <span className="font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 text-[11px]">
-                          {selectedStudent.Session_Start_Month || 'April'}
+                          {formatLedgerMonth(selectedStudent.Session_Start_Month || 'April', isEn)}
                         </span>
                       </div>
                     </div>
@@ -2766,17 +2897,17 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl text-xs flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95"
                   >
                     <i className="fa-solid fa-plus-circle text-amber-300 text-sm"></i>
-                    <span>+ इस छात्र की फीस जमा करें</span>
+                    <span>{isEn ? '+ Collect Student Fee' : '+ इस छात्र की फीस जमा करें'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleShareFeeStatement}
                     className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl text-xs flex items-center gap-1.5 border border-emerald-300 cursor-pointer transition-colors shadow-2xs"
-                    title="Send Statement via WhatsApp"
+                    title={isEn ? 'Send Statement via WhatsApp' : 'व्हाट्सएप पर फीस विवरण भेजें'}
                   >
                     <i className="fa-brands fa-whatsapp text-emerald-600 text-sm"></i>
-                    <span>व्हाट्सएप विवरण</span>
+                    <span>{isEn ? 'WhatsApp Statement' : 'व्हाट्सएप विवरण'}</span>
                   </button>
 
                   {studentFeeSummary.isDue && (
@@ -2801,10 +2932,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         });
                       }}
                       className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
-                      title="बकाया फीस जमा करने हेतु अभिभावक को 1-क्लिक रिमाइंडर भेजें"
+                      title={isEn ? 'Send 1-click due reminder on WhatsApp' : 'बकाया फीस जमा करने हेतु अभिभावक को 1-क्लिक रिमाइंडर भेजें'}
                     >
                       <i className="fa-brands fa-whatsapp text-sm"></i>
-                      <span>बकाया रिमाइंडर</span>
+                      <span>{isEn ? 'Due Reminder' : 'बकाया रिमाइंडर'}</span>
                     </button>
                   )}
 
@@ -2816,20 +2947,20 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       setActiveViewMode('promises');
                     }}
                     className="px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold rounded-xl text-xs flex items-center gap-1.5 border border-indigo-200 cursor-pointer transition-colors shadow-2xs"
-                    title="अभिभावक द्वारा बताई गई फीस जमा करने की तारीख (वादा) मैन्युअली दर्ज करें"
+                    title={isEn ? 'Record a payment promise date from the parent' : 'अभिभावक द्वारा बताई गई फीस जमा करने की तारीख (वादा) मैन्युअली दर्ज करें'}
                   >
                     <i className="fa-solid fa-handshake text-indigo-600 text-sm"></i>
-                    <span>🤝 वादा जोड़ें</span>
+                    <span>{isEn ? '🤝 Add Promise' : '🤝 वादा जोड़ें'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handlePrintStatement}
                     className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 border border-slate-300 cursor-pointer transition-colors"
-                    title="Print Statement"
+                    title={isEn ? 'Print Statement' : 'स्टेटमेंट प्रिंट करें'}
                   >
                     <i className="fa-solid fa-print text-xs"></i>
-                    <span>प्रिंट</span>
+                    <span>{isEn ? 'Print' : 'प्रिंट'}</span>
                   </button>
                 </div>
               </div>
@@ -2840,13 +2971,15 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   <div>
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-[11px] text-slate-500 font-bold block">
-                        सत्र देय ({studentFeeSummary.currentMonth} तक)
+                        {isEn
+                          ? `Session Due (till ${studentFeeSummary.currentMonth})`
+                          : `सत्र देय (${formatLedgerMonth(studentFeeSummary.currentMonth, false)} तक)`}
                       </span>
                       {studentFeeSummary.monthlyTuition > 0 && (
                         <span className="text-[10px] font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
                           {studentFeeSummary.monthlyDiscount > 0
-                            ? `₹${studentFeeSummary.netMonthlyTuition}/माह (-₹${studentFeeSummary.monthlyDiscount} छूट)`
-                            : `₹${studentFeeSummary.monthlyTuition}/माह`}
+                            ? `₹${studentFeeSummary.netMonthlyTuition}/${isEn ? 'mo' : 'माह'} (-₹${studentFeeSummary.monthlyDiscount} ${isEn ? 'off' : 'छूट'})`
+                            : `₹${studentFeeSummary.monthlyTuition}/${isEn ? 'mo' : 'माह'}`}
                         </span>
                       )}
                     </div>
@@ -2855,29 +2988,29 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     </span>
                     {studentFeeSummary.elapsedMonths > 0 && (
                       <span className="text-[10px] text-indigo-700 font-medium block mt-1">
-                        {studentFeeSummary.elapsedMonths} माह × ₹{studentFeeSummary.monthlyTuition} (₹{(studentFeeSummary.monthlyTuition * studentFeeSummary.elapsedMonths).toLocaleString('en-IN')})
-                        {studentFeeSummary.monthlyDiscount > 0 ? ` - छूट ₹${(studentFeeSummary.monthlyDiscount * studentFeeSummary.elapsedMonths).toLocaleString('en-IN')}` : ''}
-                        {studentFeeSummary.admissionFee > 0 ? ` + प्रवेश ₹${studentFeeSummary.admissionFee.toLocaleString('en-IN')}` : ''}
-                        {studentFeeSummary.otherBilledFees > 0 ? ` + पुस्तकें/अन्य ₹${studentFeeSummary.otherBilledFees.toLocaleString('en-IN')}` : ''}
+                        {studentFeeSummary.elapsedMonths} {isEn ? 'mo' : 'माह'} × ₹{studentFeeSummary.monthlyTuition} (₹{(studentFeeSummary.monthlyTuition * studentFeeSummary.elapsedMonths).toLocaleString('en-IN')})
+                        {studentFeeSummary.monthlyDiscount > 0 ? ` - ${isEn ? 'Disc' : 'छूट'} ₹${(studentFeeSummary.monthlyDiscount * studentFeeSummary.elapsedMonths).toLocaleString('en-IN')}` : ''}
+                        {studentFeeSummary.admissionFee > 0 ? ` + ${isEn ? 'Adm' : 'प्रवेश'} ₹${studentFeeSummary.admissionFee.toLocaleString('en-IN')}` : ''}
+                        {studentFeeSummary.otherBilledFees > 0 ? ` + ${isEn ? 'Books/Other' : 'पुस्तकें/अन्य'} ₹${studentFeeSummary.otherBilledFees.toLocaleString('en-IN')}` : ''}
                       </span>
                     )}
                   </div>
                   <span className="text-[10px] text-slate-400 mt-1 pt-1 border-t border-slate-100 block">
-                    पूर्ण 12 माह सत्र: ₹{(studentFeeSummary.fullYearFee || (studentFeeSummary.monthlyTuition * 12 + (studentFeeSummary.admissionFee || 0))).toLocaleString('en-IN')}
+                    {isEn ? 'Full 12-mo session: ' : 'पूर्ण 12 माह सत्र: '}₹{(studentFeeSummary.fullYearFee || (studentFeeSummary.monthlyTuition * 12 + (studentFeeSummary.admissionFee || 0))).toLocaleString('en-IN')}
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 shadow-2xs flex flex-col justify-between">
                   <div>
                     <span className="text-[11px] text-emerald-700 font-bold block">
-                      कुल जमा राशि (Total Paid)
+                      {isEn ? 'Total Paid' : 'कुल जमा राशि'}
                     </span>
                     <span className="text-xl sm:text-2xl font-black text-emerald-900 mt-1 block">
                       ₹{studentFeeSummary.totalPaid.toLocaleString('en-IN')}
                     </span>
                   </div>
                   <span className="text-[10px] text-emerald-700 mt-1 pt-1 border-t border-emerald-200/50 block">
-                    कुल {studentFeeSummary.count} रसीदें जारी
+                    {isEn ? `${studentFeeSummary.count} receipts issued` : `कुल ${studentFeeSummary.count} रसीदें जारी`}
                   </span>
                 </div>
 
@@ -2902,10 +3035,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         }`}
                       >
                         {studentFeeSummary.isAdvance
-                          ? 'अग्रिम जमा (ADVANCE)'
+                          ? (isEn ? 'Advance Balance' : 'अग्रिम जमा')
                           : studentFeeSummary.isDue
-                          ? `वर्तमान बकाया (${studentFeeSummary.currentMonth} तक)`
-                          : 'बकाया स्थिति (STATUS)'}
+                          ? (isEn
+                              ? `Current Due (till ${studentFeeSummary.currentMonth})`
+                              : `वर्तमान बकाया (${formatLedgerMonth(studentFeeSummary.currentMonth, false)} तक)`)
+                          : (isEn ? 'Fee Status' : 'बकाया स्थिति')}
                       </span>
                       <span
                         className={`text-[9px] px-1.5 py-0.2 rounded font-extrabold uppercase ${
@@ -2916,7 +3051,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             : 'bg-emerald-200 text-emerald-900'
                         }`}
                       >
-                        {studentFeeSummary.isAdvance ? 'ADVANCE' : studentFeeSummary.isDue ? 'PENDING' : 'CLEARED'}
+                        {studentFeeSummary.isAdvance
+                          ? (isEn ? 'ADVANCE' : 'अग्रिम')
+                          : studentFeeSummary.isDue
+                          ? (isEn ? 'PENDING' : 'बकाया')
+                          : (isEn ? 'CLEARED' : 'पूर्ण')}
                       </span>
                     </div>
                     <span
@@ -2936,25 +3075,29 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   <span className="text-[10px] opacity-80 mt-1 pt-1 border-t border-slate-200/50 block">
                     {studentFeeSummary.isDue
                       ? studentFeeSummary.totalDiscount > 0
-                        ? `देय ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')} - छूट ₹${studentFeeSummary.totalDiscount.toLocaleString('en-IN')} - जमा ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}`
-                        : `देय ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')} - जमा ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}`
+                        ? (isEn
+                            ? `Due ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')} - Disc ₹${studentFeeSummary.totalDiscount.toLocaleString('en-IN')} - Paid ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}`
+                            : `देय ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')} - छूट ₹${studentFeeSummary.totalDiscount.toLocaleString('en-IN')} - जमा ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}`)
+                        : (isEn
+                            ? `Due ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')} - Paid ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}`
+                            : `देय ₹${studentFeeSummary.totalFee.toLocaleString('en-IN')} - जमा ₹${studentFeeSummary.totalPaid.toLocaleString('en-IN')}`)
                       : studentFeeSummary.isAdvance
-                      ? 'भविष्य के शुल्क में समायोजित'
-                      : 'सभी देय शुल्क पूर्ण चुकता'}
+                      ? (isEn ? 'Adjusted in future fees' : 'भविष्य के शुल्क में समायोजित')
+                      : (isEn ? 'All due fees fully paid' : 'सभी देय शुल्क पूर्ण चुकता')}
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-2xs flex flex-col justify-between">
                   <div>
                     <span className="text-[11px] text-slate-500 font-medium block">
-                      कुल रसीदें / विशेष छूट
+                      {isEn ? 'Receipts / Discounts' : 'कुल रसीदें / विशेष छूट'}
                     </span>
                     <span className="text-xl sm:text-2xl font-black text-slate-800 mt-1 block">
-                      {studentFeeSummary.count} रसीदें
+                      {studentFeeSummary.count} {isEn ? 'receipts' : 'रसीदें'}
                     </span>
                     {studentFeeSummary.totalDiscount > 0 && (
                       <div className="mt-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-block">
-                        छूट / रियायत: -₹{studentFeeSummary.totalDiscount.toLocaleString('en-IN')}
+                        {isEn ? 'Discount: ' : 'छूट / रियायत: '}-₹{studentFeeSummary.totalDiscount.toLocaleString('en-IN')}
                       </div>
                     )}
                   </div>
@@ -2965,7 +3108,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       onClick={() => onClearBalance(selectedStudent, studentFeeSummary.balance)}
                       className="text-[11px] font-bold text-rose-700 hover:text-rose-900 hover:underline cursor-pointer text-left pt-1"
                     >
-                      बकाया हटाकर ₹0 करें →
+                      {isEn ? 'Clear balance to ₹0 →' : 'बकाया हटाकर ₹0 करें →'}
                     </button>
                   )}
                 </div>
@@ -2976,10 +3119,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
                   <span className="font-black text-slate-800 flex items-center gap-1.5">
                     <i className="fa-solid fa-layer-group text-blue-900"></i>
-                    <span>मद-वार फीस स्थिति (Fee Head Category-Wise Breakdown)</span>
+                    <span>{isEn ? 'Fee Head Category-Wise Breakdown' : 'मद-वार फीस स्थिति'}</span>
                   </span>
                   <span className="text-[11px] text-slate-400 font-medium">
-                    प्रत्येक शुल्क मद (Admission, Tuition, Books) अलग-अलग खाते में सुरक्षित
+                    {isEn
+                      ? 'Each fee head (Admission, Tuition, Books) is tracked separately'
+                      : 'प्रत्येक शुल्क मद (प्रवेश, शिक्षण, पुस्तकें) अलग-अलग खाते में सुरक्षित'}
                   </span>
                 </div>
 
@@ -2989,10 +3134,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <div>
                       <div className="text-[11px] font-bold text-amber-950 flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                        <span>प्रवेश शुल्क (Admission Fee)</span>
+                        <span>{isEn ? 'Admission Fee' : 'प्रवेश शुल्क'}</span>
                       </div>
                       <div className="text-xs text-amber-900 mt-0.5">
-                        मानक देय: <strong>₹{studentFeeSummary.admissionFee.toLocaleString('en-IN')}</strong> • जमा: <strong>₹{(studentFeeSummary.admissionPaid || 0).toLocaleString('en-IN')}</strong>
+                        {isEn ? 'Standard: ' : 'मानक देय: '}<strong>₹{studentFeeSummary.admissionFee.toLocaleString('en-IN')}</strong> • {isEn ? 'Paid: ' : 'जमा: '}<strong>₹{(studentFeeSummary.admissionPaid || 0).toLocaleString('en-IN')}</strong>
                       </div>
                     </div>
                     <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
@@ -3003,10 +3148,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         : 'bg-slate-100 text-slate-700 border-slate-300'
                     }`}>
                       {(studentFeeSummary.admissionDue || 0) <= 0 && studentFeeSummary.admissionFee > 0
-                        ? 'पूर्ण चुकता'
+                        ? (isEn ? 'Paid' : 'पूर्ण चुकता')
                         : (studentFeeSummary.admissionDue || 0) > 0
-                        ? `बकाया ₹${(studentFeeSummary.admissionDue || 0).toLocaleString('en-IN')}`
-                        : 'कोई देय नहीं / ₹0'}
+                        ? (isEn ? `Due ₹${(studentFeeSummary.admissionDue || 0).toLocaleString('en-IN')}` : `बकाया ₹${(studentFeeSummary.admissionDue || 0).toLocaleString('en-IN')}`)
+                        : (isEn ? 'N/A / ₹0' : 'कोई देय नहीं / ₹0')}
                     </span>
                   </div>
 
@@ -3015,14 +3160,16 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <div>
                       <div className="text-[11px] font-bold text-blue-950 flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                        <span>मासिक शिक्षण शुल्क ({studentFeeSummary.elapsedMonths} माह)</span>
+                        <span>{isEn ? `Monthly Tuition (${studentFeeSummary.elapsedMonths} mo)` : `मासिक शिक्षण शुल्क (${studentFeeSummary.elapsedMonths} माह)`}</span>
                       </div>
                       <div className="text-xs text-blue-900 mt-0.5">
-                        देय: <strong>₹{(studentFeeSummary.tuitionBilled ?? (studentFeeSummary.monthlyTuition * studentFeeSummary.elapsedMonths)).toLocaleString('en-IN')}</strong> • जमा: <strong>₹{(studentFeeSummary.tuitionPaid || 0).toLocaleString('en-IN')}</strong>
+                        {isEn ? 'Billed: ' : 'देय: '}<strong>₹{(studentFeeSummary.tuitionBilled ?? (studentFeeSummary.monthlyTuition * studentFeeSummary.elapsedMonths)).toLocaleString('en-IN')}</strong> • {isEn ? 'Paid: ' : 'जमा: '}<strong>₹{(studentFeeSummary.tuitionPaid || 0).toLocaleString('en-IN')}</strong>
                       </div>
                       {studentFeeSummary.monthlyDiscount > 0 && (
                         <div className="text-[10px] font-bold text-amber-800 mt-0.5">
-                          🎁 मासिक छूट: -₹{studentFeeSummary.monthlyDiscount}/माह (नेट ₹{studentFeeSummary.netMonthlyTuition}/माह)
+                          {isEn
+                            ? `🎁 Monthly Discount: -₹${studentFeeSummary.monthlyDiscount}/mo (Net ₹${studentFeeSummary.netMonthlyTuition}/mo)`
+                            : `🎁 मासिक छूट: -₹${studentFeeSummary.monthlyDiscount}/माह (नेट ₹${studentFeeSummary.netMonthlyTuition}/माह)`}
                         </div>
                       )}
                     </div>
@@ -3034,10 +3181,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         : 'bg-rose-100 text-rose-800 border-rose-300'
                     }`}>
                       {isStudentFeeExempt(selectedStudent) && (studentFeeSummary.tuitionDue || 0) <= 0
-                        ? 'ट्यूशन माफ (₹0 Auto)'
+                        ? (isEn ? 'Waived (₹0 Auto)' : 'ट्यूशन माफ (₹0 Auto)')
                         : (studentFeeSummary.tuitionDue || 0) <= 0
-                        ? 'पूर्ण चुकता'
-                        : `बकाया ₹${(studentFeeSummary.tuitionDue || 0).toLocaleString('en-IN')}`}
+                        ? (isEn ? 'Paid' : 'पूर्ण चुकता')
+                        : (isEn ? `Due ₹${(studentFeeSummary.tuitionDue || 0).toLocaleString('en-IN')}` : `बकाया ₹${(studentFeeSummary.tuitionDue || 0).toLocaleString('en-IN')}`)}
                     </span>
                   </div>
 
@@ -3047,10 +3194,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       <div>
                         <div className="text-[11px] font-bold text-purple-950 flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-purple-600"></span>
-                          <span>पुस्तकें / परीक्षा (1×/2×/3×) / अन्य</span>
+                          <span>{isEn ? 'Books / Exam (1×/2×/3×) / Other' : 'पुस्तकें / परीक्षा (1×/2×/3×) / अन्य'}</span>
                         </div>
                         <div className="text-xs text-purple-900 mt-0.5">
-                          बिल: <strong>₹{studentFeeSummary.otherBilledFees.toLocaleString('en-IN')}</strong>
+                          {isEn ? 'Billed: ' : 'बिल: '}<strong>₹{studentFeeSummary.otherBilledFees.toLocaleString('en-IN')}</strong>
                           {studentFeeSummary.itemizedOtherFees?.length > 0 && (
                             <span className="text-[10px] text-purple-700 block truncate max-w-[200px]" title={studentFeeSummary.itemizedOtherFees.map(f => `${f.type}: ₹${f.paid}/${f.amount}`).join(' • ')}>
                               {studentFeeSummary.itemizedOtherFees.map(f => `${f.type}: ₹${f.paid}/${f.amount}`).join(' • ')}
@@ -3066,10 +3213,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           : 'bg-rose-100 text-rose-800 border-rose-300'
                       }`}>
                         {studentFeeSummary.otherBilledFees === 0
-                          ? 'कोई अतिरिक्त बकाया नहीं'
+                          ? (isEn ? 'No extra due' : 'कोई अतिरिक्त बकाया नहीं')
                           : (studentFeeSummary.itemizedOtherFees.reduce((acc, f) => acc + f.balance, 0) <= 0)
-                          ? 'पूर्ण चुकता'
-                          : `बकाया ₹${studentFeeSummary.itemizedOtherFees.reduce((acc, f) => acc + f.balance, 0).toLocaleString('en-IN')}`}
+                          ? (isEn ? 'Paid' : 'पूर्ण चुकता')
+                          : (isEn
+                              ? `Due ₹${studentFeeSummary.itemizedOtherFees.reduce((acc, f) => acc + f.balance, 0).toLocaleString('en-IN')}`
+                              : `बकाया ₹${studentFeeSummary.itemizedOtherFees.reduce((acc, f) => acc + f.balance, 0).toLocaleString('en-IN')}`)}
                       </span>
                     </div>
                     {studentFeeSummary.headStatus && (
@@ -3081,11 +3230,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             ? 'bg-amber-100 text-amber-800 border-amber-300'
                             : 'bg-white text-slate-600 border-slate-200'
                         }`}>
-                          📚 Books: {studentFeeSummary.headStatus.books.isPaid
-                            ? 'जमा ✓'
+                          {isEn ? '📚 Books: ' : '📚 पुस्तकें: '}{studentFeeSummary.headStatus.books.isPaid
+                            ? (isEn ? 'Paid ✓' : 'जमा ✓')
                             : studentFeeSummary.headStatus.books.isPartial
-                            ? `शेष ₹${studentFeeSummary.headStatus.books.remaining}`
-                            : 'लंबित'}
+                            ? (isEn ? `Due ₹${studentFeeSummary.headStatus.books.remaining}` : `शेष ₹${studentFeeSummary.headStatus.books.remaining}`)
+                            : (isEn ? 'Pending' : 'लंबित')}
                         </span>
                         <span className={`px-1.5 py-0.5 rounded font-bold border ${
                           studentFeeSummary.headStatus.exam.isFullYearPaid
@@ -3094,10 +3243,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             ? 'bg-indigo-100 text-indigo-900 border-indigo-300'
                             : 'bg-white text-slate-600 border-slate-200'
                         }`}>
-                          📝 Exam:{' '}
+                          {isEn ? '📝 Exam: ' : '📝 परीक्षा: '}
                           {studentFeeSummary.headStatus.exam.isFullYearPaid
-                            ? 'तीनों टर्म जमा (3× ✓)'
-                            : `1st ${studentFeeSummary.headStatus.exam.term1Paid ? '✓' : '—'} | 2nd ${studentFeeSummary.headStatus.exam.term2Paid ? '✓' : '—'} | 3rd ${studentFeeSummary.headStatus.exam.term3Paid ? '✓' : '—'}`}
+                            ? (isEn ? 'All 3 Terms Paid (3× ✓)' : 'तीनों टर्म जमा (3× ✓)')
+                            : isEn
+                            ? `1st ${studentFeeSummary.headStatus.exam.term1Paid ? '✓' : '—'} | 2nd ${studentFeeSummary.headStatus.exam.term2Paid ? '✓' : '—'} | 3rd ${studentFeeSummary.headStatus.exam.term3Paid ? '✓' : '—'}`
+                            : `प्रथम ${studentFeeSummary.headStatus.exam.term1Paid ? '✓' : '—'} | द्वितीय ${studentFeeSummary.headStatus.exam.term2Paid ? '✓' : '—'} | तृतीय ${studentFeeSummary.headStatus.exam.term3Paid ? '✓' : '—'}`}
                         </span>
                       </div>
                     )}
@@ -3111,12 +3262,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
                     <i className="fa-solid fa-clock-rotate-left text-amber-600"></i>
                     <span>
-                      {selectedStudent.Student_Name} का संपूर्ण फीस भुगतान इतिहास (Payment Records)
+                      {isEn
+                        ? `${selectedStudent.Student_Name}'s Complete Fee Payment History`
+                        : `${selectedStudent.Student_Name} का संपूर्ण फीस भुगतान इतिहास`}
                     </span>
                   </h4>
 
                   <span className="text-xs text-slate-500">
-                    कुल <strong>{studentFeeRecords.length}</strong> भुगतान रिकॉर्ड उपलब्ध
+                    {isEn ? (
+                      <>Total <strong>{studentFeeRecords.length}</strong> payment records</>
+                    ) : (
+                      <>कुल <strong>{studentFeeRecords.length}</strong> भुगतान रिकॉर्ड उपलब्ध</>
+                    )}
                   </span>
                 </div>
 
@@ -3124,10 +3281,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 space-y-3">
                     <i className="fa-solid fa-receipt text-3xl text-slate-300 block"></i>
                     <div className="font-bold text-slate-700 text-sm">
-                      इस छात्र के लिए अभी कोई फीस भुगतान दर्ज नहीं है
+                      {isEn ? 'No fee payments recorded for this student yet' : 'इस छात्र के लिए अभी कोई फीस भुगतान दर्ज नहीं है'}
                     </div>
                     <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                      पहली फीस रसीद बनाने के लिए नीचे दिए गए बटन पर क्लिक करें। रसीद बनाते ही छात्र के खाते में जमा जुड़ जाएगा।
+                      {isEn
+                        ? 'Click the button below to create the first fee receipt. Payments update the student balance immediately.'
+                        : 'पहली फीस रसीद बनाने के लिए नीचे दिए गए बटन पर क्लिक करें। रसीद बनाते ही छात्र के खाते में जमा जुड़ जाएगा।'}
                     </p>
                     <button
                       type="button"
@@ -3135,7 +3294,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       className="px-4 py-2 bg-[#0c2340] text-amber-300 font-bold rounded-xl text-xs hover:bg-[#10316b] cursor-pointer inline-flex items-center gap-2 shadow-sm"
                     >
                       <i className="fa-solid fa-plus-circle text-amber-400"></i>
-                      <span>+ इस छात्र की पहली फीस रसीद बनाएं</span>
+                      <span>{isEn ? '+ Create First Fee Receipt' : '+ इस छात्र की पहली फीस रसीद बनाएं'}</span>
                     </button>
                   </div>
                 ) : (
@@ -3143,18 +3302,18 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <table className="w-full text-left text-xs text-slate-700">
                       <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                         <tr>
-                          <th className="px-3.5 py-3">Receipt No</th>
-                          <th className="px-3.5 py-3">Date</th>
-                          <th className="px-3.5 py-3">Fee Type</th>
-                          <th className="px-3.5 py-3">Month / Duration</th>
-                          <th className="px-3.5 py-3 text-right">Total Fee</th>
-                          <th className="px-3.5 py-3 text-right">Discount</th>
-                          <th className="px-3.5 py-3 text-right">Paid (₹)</th>
-                          <th className="px-3.5 py-3 text-right">Balance</th>
-                          <th className="px-3.5 py-3">Payment Mode</th>
-                          <th className="px-3.5 py-3">Received By</th>
-                          <th className="px-3.5 py-3">Remarks</th>
-                          <th className="px-3.5 py-3 text-center">Actions</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Receipt No' : 'रसीद सं.'}</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Date' : 'तिथि'}</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Fee Type' : 'शुल्क प्रकार'}</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Month / Duration' : 'माह / अवधि'}</th>
+                          <th className="px-3.5 py-3 text-right">{isEn ? 'Total Fee' : 'कुल शुल्क'}</th>
+                          <th className="px-3.5 py-3 text-right">{isEn ? 'Discount' : 'छूट'}</th>
+                          <th className="px-3.5 py-3 text-right">{isEn ? 'Paid (₹)' : 'जमा (₹)'}</th>
+                          <th className="px-3.5 py-3 text-right">{isEn ? 'Balance' : 'शेष'}</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Payment Mode' : 'माध्यम'}</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Received By' : 'प्राप्तकर्ता'}</th>
+                          <th className="px-3.5 py-3">{isEn ? 'Remarks' : 'टिप्पणी'}</th>
+                          <th className="px-3.5 py-3 text-center">{isEn ? 'Actions' : 'कार्य'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200 bg-white">
@@ -3243,7 +3402,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               <td className="px-3.5 py-3 text-slate-600">
                                 {isReversed ? (
                                   <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-900 border border-rose-200">
-                                    रिवर्स: {fee.Reversal_Reason || 'Admin द्वारा रिवर्स'}
+                                    {isEn ? 'Reversed: ' : 'रिवर्स: '}{fee.Reversal_Reason || (isEn ? 'Reversed by Admin' : 'प्रबंधक द्वारा रिवर्स')}
                                   </span>
                                 ) : fee.Remarks || fee.Notes ? (
                                   <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -3262,20 +3421,20 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       if (st) setPrintingReceiptRecord({ student: st, fee });
                                     }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-900 hover:bg-blue-800 text-amber-300 font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                    title="आधिकारिक रसीद प्रिंट / PDF करें"
+                                    title={isEn ? 'Print / PDF Official Receipt' : 'आधिकारिक रसीद प्रिंट / PDF करें'}
                                   >
                                     <i className="fa-solid fa-print text-xs"></i>
-                                    <span>प्रिंट</span>
+                                    <span>{isEn ? 'Print' : 'प्रिंट'}</span>
                                   </button>
                                   {!isReversed && (
                                     <button
                                       type="button"
                                       onClick={() => handleShareSingleReceipt(fee)}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                      title="Share WhatsApp Receipt with Parent"
+                                      title={isEn ? 'Share WhatsApp Receipt with Parent' : 'अभिभावक को व्हाट्सएप रसीद भेजें'}
                                     >
                                       <i className="fa-brands fa-whatsapp text-xs"></i>
-                                      <span>Receipt</span>
+                                      <span>{isEn ? 'Receipt' : 'रसीद'}</span>
                                     </button>
                                   )}
                                   {onEditFee && !isReversed && (
@@ -3283,10 +3442,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       type="button"
                                       onClick={() => handleStartEditFee(fee)}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                      title="इस फीस प्रविष्टि को संपादित करें (Edit Fee)"
+                                      title={isEn ? 'Edit Fee Entry' : 'इस फीस प्रविष्टि को संपादित करें'}
                                     >
                                       <i className="fa-solid fa-pen-to-square text-xs"></i>
-                                      <span>एडिट</span>
+                                      <span>{isEn ? 'Edit' : 'एडिट'}</span>
                                     </button>
                                   )}
                                   {onEditFee && !isReversed && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
@@ -3294,10 +3453,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       type="button"
                                       onClick={() => handleStartSplitFee(fee)}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                      title="इस रसीद में से Admission Fee अलग करें"
+                                      title={isEn ? 'Split Admission Fee out of this receipt' : 'इस रसीद में से प्रवेश शुल्क अलग करें'}
                                     >
                                       <i className="fa-solid fa-scissors text-xs"></i>
-                                      <span>एडमिशन अलग करें</span>
+                                      <span>{isEn ? 'Split Adm' : 'एडमिशन अलग करें'}</span>
                                     </button>
                                   )}
                                   {onReverseFee && !isReversed && (
@@ -3305,10 +3464,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       type="button"
                                       onClick={() => handleStartReverseFee(fee)}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                      title="कारण लिखकर रसीद रद्द / रिवर्स करें (Cancel / Safe Reverse)"
+                                      title={isEn ? 'Cancel / Safe Reverse with reason' : 'कारण लिखकर रसीद रद्द / रिवर्स करें'}
                                     >
                                       <i className="fa-solid fa-rotate-left text-xs"></i>
-                                      <span>रद्द / रिवर्स</span>
+                                      <span>{isEn ? 'Reverse' : 'रद्द / रिवर्स'}</span>
                                     </button>
                                   )}
                                   {onDeleteFee && !isReversed && (
@@ -3316,10 +3475,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                       type="button"
                                       onClick={() => handleDeleteFeeClick(fee)}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                      title="इस फीस प्रविष्टि को हटाएं (Delete Fee)"
+                                      title={isEn ? 'Delete Fee Entry' : 'इस फीस प्रविष्टि को हटाएं'}
                                     >
                                       <i className="fa-solid fa-trash-can text-xs"></i>
-                                      <span>हटाएं</span>
+                                      <span>{isEn ? 'Delete' : 'हटाएं'}</span>
                                     </button>
                                   )}
                                 </div>
@@ -3340,10 +3499,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-800">
-                  किसी भी छात्र की फीस देखने हेतु नाम या QR स्कैन करें
+                  {isEn ? 'Search a student name or scan QR to view fee details' : 'किसी भी छात्र की फीस देखने हेतु नाम या QR स्कैन करें'}
                 </h3>
                 <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
-                  ऊपर दिए गए सर्च बार में छात्र का नाम, आईडी या रोल नंबर टाइप करें अथवा '📷 QR स्कैन करें' बटन से बच्चे के आई-कार्ड का क्यूआर कोड स्कैन करें।
+                  {isEn
+                    ? "Type the student's name, ID, or roll number in the search bar above, or tap 'Scan QR' to scan their ID card."
+                    : "ऊपर दिए गए सर्च बार में छात्र का नाम, आईडी या रोल नंबर टाइप करें अथवा 'QR स्कैन करें' बटन से बच्चे के आई-कार्ड का क्यूआर कोड स्कैन करें।"}
                 </p>
               </div>
 
@@ -3354,7 +3515,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold rounded-xl text-xs cursor-pointer flex items-center gap-2 transition-colors shadow-2xs"
                 >
                   <i className="fa-solid fa-chart-line text-emerald-700"></i>
-                  <span>मासिक फीस ट्रेंड्स सारांश देखें</span>
+                  <span>{isEn ? 'View Monthly Fee Trends' : 'मासिक फीस ट्रेंड्स सारांश देखें'}</span>
                 </button>
 
                 <button
@@ -3363,7 +3524,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   className="px-4 py-2.5 bg-amber-400 hover:bg-amber-500 text-slate-950 font-black rounded-xl text-xs flex items-center gap-2 shadow-xs cursor-pointer"
                 >
                   <i className="fa-solid fa-qrcode"></i>
-                  <span>QR कोड स्कैन करें</span>
+                  <span>{isEn ? 'Scan QR Code' : 'QR कोड स्कैन करें'}</span>
                 </button>
 
                 <button
@@ -3372,7 +3533,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   className="px-4 py-2.5 bg-[#0c2340] text-amber-300 font-bold rounded-xl text-xs hover:bg-[#10316b] cursor-pointer flex items-center gap-2"
                 >
                   <i className="fa-solid fa-plus-circle"></i>
-                  <span>+ नई फीस जमा करें</span>
+                  <span>{isEn ? '+ Collect Fee' : '+ नई फीस जमा करें'}</span>
                 </button>
               </div>
 
@@ -3380,7 +3541,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               {students.length > 0 && (
                 <div className="pt-6 border-t border-slate-200/80 max-w-xl mx-auto">
                   <span className="text-[11px] font-bold text-slate-400 block mb-2">
-                    त्वरित छात्र चयन (Quick Student Select):
+                    {isEn ? 'Quick Student Select:' : 'त्वरित छात्र चयन:'}
                   </span>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     {students.slice(0, 6).map((st) => (
@@ -3413,13 +3574,13 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 type="text"
                 value={ledgerSearch}
                 onChange={(e) => setLedgerSearch(e.target.value)}
-                placeholder="रसीद संख्या, छात्र आईडी, शुल्क प्रकार से खोजें..."
+                placeholder={isEn ? 'Search receipt no, student ID, fee type...' : 'रसीद संख्या, छात्र आईडी, शुल्क प्रकार से खोजें...'}
                 className="w-full pl-8 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-blue-900"
               />
             </div>
 
             <div className="text-xs text-slate-500">
-              कुल रसीदें: <strong>{filteredAllLedger.length}</strong>
+              {isEn ? 'Total Receipts: ' : 'कुल रसीदें: '}<strong>{filteredAllLedger.length}</strong>
             </div>
           </div>
 
@@ -3427,26 +3588,26 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <table className="w-full text-left text-xs text-slate-700">
               <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="px-3.5 py-3">Receipt No</th>
-                  <th className="px-3.5 py-3">Date</th>
-                  <th className="px-3.5 py-3">Student Name & ID</th>
-                  <th className="px-3.5 py-3">Fee Type</th>
-                  <th className="px-3.5 py-3">Month</th>
-                  <th className="px-3.5 py-3 text-right">Total Fee</th>
-                  <th className="px-3.5 py-3 text-right">Discount</th>
-                  <th className="px-3.5 py-3 text-right">Paid</th>
-                  <th className="px-3.5 py-3 text-right">Balance</th>
-                  <th className="px-3.5 py-3">Mode</th>
-                  <th className="px-3.5 py-3">Received By</th>
-                  <th className="px-3.5 py-3">Remarks</th>
-                  <th className="px-3.5 py-3 text-center">Action</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Receipt No' : 'रसीद सं.'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Date' : 'तिथि'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Student Name & ID' : 'छात्र नाम व आईडी'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Fee Type' : 'शुल्क प्रकार'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Month' : 'माह'}</th>
+                  <th className="px-3.5 py-3 text-right">{isEn ? 'Total Fee' : 'कुल शुल्क'}</th>
+                  <th className="px-3.5 py-3 text-right">{isEn ? 'Discount' : 'छूट'}</th>
+                  <th className="px-3.5 py-3 text-right">{isEn ? 'Paid' : 'जमा'}</th>
+                  <th className="px-3.5 py-3 text-right">{isEn ? 'Balance' : 'शेष'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Mode' : 'माध्यम'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Received By' : 'प्राप्तकर्ता'}</th>
+                  <th className="px-3.5 py-3">{isEn ? 'Remarks' : 'टिप्पणी'}</th>
+                  <th className="px-3.5 py-3 text-center">{isEn ? 'Action' : 'कार्य'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
                 {filteredAllLedger.length === 0 ? (
                   <tr>
                     <td colSpan={13} className="text-center py-10 text-slate-400">
-                      कोई फीस रिकॉर्ड नहीं मिला
+                      {isEn ? 'No fee records found' : 'कोई फीस रिकॉर्ड नहीं मिला'}
                     </td>
                   </tr>
                 ) : (
@@ -3563,7 +3724,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         <td className="px-3.5 py-2.5 text-slate-600">
                           {isReversed ? (
                             <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-900 border border-rose-200">
-                              रिवर्स: {fee.Reversal_Reason || 'Admin द्वारा रिवर्स'}
+                              {isEn ? 'Reversed: ' : 'रिवर्स: '}{fee.Reversal_Reason || (isEn ? 'Reversed by Admin' : 'प्रबंधक द्वारा रिवर्स')}
                             </span>
                           ) : fee.Remarks || fee.Notes ? (
                             <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
@@ -3582,20 +3743,20 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 if (st) setPrintingReceiptRecord({ student: st, fee });
                               }}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-900 hover:bg-blue-800 text-amber-300 font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                              title="आधिकारिक रसीद प्रिंट / PDF करें"
+                              title={isEn ? 'Print / PDF Official Receipt' : 'आधिकारिक रसीद प्रिंट / PDF करें'}
                             >
                               <i className="fa-solid fa-print text-xs"></i>
-                              <span>प्रिंट</span>
+                              <span>{isEn ? 'Print' : 'प्रिंट'}</span>
                             </button>
                             {!isReversed && (
                               <button
                                 type="button"
                                 onClick={() => handleShareSingleReceipt(fee)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                title="Share WhatsApp Receipt"
+                                title={isEn ? 'Share WhatsApp Receipt' : 'व्हाट्सएप रसीद भेजें'}
                               >
                                 <i className="fa-brands fa-whatsapp text-xs"></i>
-                                <span>रसीद</span>
+                                <span>{isEn ? 'Receipt' : 'रसीद'}</span>
                               </button>
                             )}
                             {onEditFee && !isReversed && (
@@ -3603,10 +3764,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 type="button"
                                 onClick={() => handleStartEditFee(fee)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                title="इस फीस प्रविष्टि को संपादित करें (Edit Fee)"
+                                title={isEn ? 'Edit Fee Entry' : 'इस फीस प्रविष्टि को संपादित करें'}
                               >
                                 <i className="fa-solid fa-pen-to-square text-xs"></i>
-                                <span>एडिट</span>
+                                <span>{isEn ? 'Edit' : 'एडिट'}</span>
                               </button>
                             )}
                             {onEditFee && !isReversed && !isAdmissionFeeRecord(fee.Fee_Type) && (Number(fee.Amount_Paid) || 0) > 0 && (
@@ -3614,10 +3775,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 type="button"
                                 onClick={() => handleStartSplitFee(fee)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                title="इस रसीद में से Admission Fee अलग करें"
+                                title={isEn ? 'Split Admission Fee out of this receipt' : 'इस रसीद में से प्रवेश शुल्क अलग करें'}
                               >
                                 <i className="fa-solid fa-scissors text-xs"></i>
-                                <span>एडमिशन अलग</span>
+                                <span>{isEn ? 'Split Adm' : 'एडमिशन अलग'}</span>
                               </button>
                             )}
                             {onReverseFee && !isReversed && (
@@ -3625,10 +3786,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 type="button"
                                 onClick={() => handleStartReverseFee(fee)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                title="कारण लिखकर रसीद रद्द / रिवर्स करें (Cancel / Safe Reverse)"
+                                title={isEn ? 'Cancel / Safe Reverse with reason' : 'कारण लिखकर रसीद रद्द / रिवर्स करें'}
                               >
                                 <i className="fa-solid fa-rotate-left text-xs"></i>
-                                <span>रद्द / रिवर्स</span>
+                                <span>{isEn ? 'Reverse' : 'रद्द / रिवर्स'}</span>
                               </button>
                             )}
                             {onDeleteFee && !isReversed && (
@@ -3636,10 +3797,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 type="button"
                                 onClick={() => handleDeleteFeeClick(fee)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
-                                title="इस फीस प्रविष्टि को हटाएं (Delete Fee)"
+                                title={isEn ? 'Delete Fee Entry' : 'इस फीस प्रविष्टि को हटाएं'}
                               >
                                 <i className="fa-solid fa-trash-can text-xs"></i>
-                                <span>हटाएं</span>
+                                <span>{isEn ? 'Delete' : 'हटाएं'}</span>
                               </button>
                             )}
                           </div>
@@ -3680,18 +3841,20 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div>
               <h3 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
                 <i className="fa-solid fa-mobile-screen-button text-emerald-600"></i>
-                <span>अभिभावक UPI भुगतान सत्यापन कतार (Online Fee Verification)</span>
+                <span>{isEn ? 'Parent UPI Payment Verification Queue' : 'अभिभावक UPI भुगतान सत्यापन कतार'}</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                अभिभावकों द्वारा Parent Portal से भेजे गए UTR नंबर व स्क्रीनशॉट जांचें और 1-क्लिक में पक्की रसीद जारी करें।
+                {isEn
+                  ? 'Verify UTR numbers and screenshots submitted from the Parent Portal and issue official receipts in 1 click.'
+                  : 'अभिभावकों द्वारा पैरेंट पोर्टल से भेजे गए UTR नंबर व स्क्रीनशॉट जांचें और 1-क्लिक में पक्की रसीद जारी करें।'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="text-xs px-3 py-1.5 rounded-xl bg-white border border-slate-200 font-semibold text-slate-700">
-                स्कूल UPI ID:{' '}
+                {isEn ? 'School UPI ID:' : 'स्कूल UPI ID:'}{' '}
                 <span className="font-mono font-bold text-[#0c2340]">
-                  {upiSettings.upiId || 'सेट नहीं है'}
+                  {upiSettings.upiId || (isEn ? 'Not set' : 'सेट नहीं है')}
                 </span>
               </div>
               <button
@@ -3704,18 +3867,22 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     const syncRes = await syncAllUpiBackupToSheet(upiSettings, upiPayments);
                     setUpiActionBanner(
                       syncRes.sheetSynced
-                        ? `✅ सभी ${upiPayments.length} UPI रिकॉर्ड व सेटिंग्स Google Sheet ('UPI_Payments' व 'UPI_Settings') में बैकअप हो गए!`
-                        : `⚠️ बैकअप Google Sheet में नहीं जा सका: ${syncRes.sheetError || 'कृपया नया Apps Script कोड Deploy करें'}`
+                        ? isEn
+                          ? `✅ All ${upiPayments.length} UPI records and settings backed up to Google Sheet ('UPI_Payments' & 'UPI_Settings')!`
+                          : `✅ सभी ${upiPayments.length} UPI रिकॉर्ड व सेटिंग्स Google Sheet ('UPI_Payments' व 'UPI_Settings') में बैकअप हो गए!`
+                        : isEn
+                          ? `⚠️ Backup could not sync to Google Sheet: ${syncRes.sheetError || 'Please deploy the updated Apps Script code'}`
+                          : `⚠️ बैकअप Google Sheet में नहीं जा सका: ${syncRes.sheetError || 'कृपया नया Apps Script कोड डिप्लॉय करें'}`
                     );
                   } finally {
                     setSyncingUpiBackup(false);
                   }
                 }}
                 className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
-                title="सभी UPI पेमेंट्स और सेटिंग्स को Google Sheet में बैकअप करें"
+                title={isEn ? 'Back up all UPI payments and settings to Google Sheet' : 'सभी UPI पेमेंट्स और सेटिंग्स को Google Sheet में बैकअप करें'}
               >
                 <i className={`fa-solid ${syncingUpiBackup ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}`}></i>
-                <span>{syncingUpiBackup ? 'सिंक...' : 'Sheet बैकअप'}</span>
+                <span>{syncingUpiBackup ? (isEn ? 'Syncing...' : 'सिंक...') : (isEn ? 'Sheet Backup' : 'शीट बैकअप')}</span>
               </button>
               <button
                 type="button"
@@ -3748,7 +3915,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   link.click();
                 }}
                 className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                title="CSV फाइल डाउनलोड करें"
+                title={isEn ? 'Download CSV file' : 'CSV फाइल डाउनलोड करें'}
               >
                 <i className="fa-solid fa-file-csv text-emerald-700"></i>
                 <span>CSV</span>
@@ -3762,7 +3929,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <i className="fa-solid fa-gear"></i>
-                <span>UPI QR सेटिंग्स</span>
+                <span>{isEn ? 'UPI QR Settings' : 'UPI QR सेटिंग्स'}</span>
               </button>
             </div>
           </div>
@@ -3790,12 +3957,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     : upiPayments.filter((p) => p.status === st).length;
                 const label =
                   st === 'Pending'
-                    ? 'लंबित (Pending)'
+                    ? (isEn ? 'Pending' : 'लंबित')
                     : st === 'Approved'
-                    ? 'स्वीकृत (Approved)'
+                    ? (isEn ? 'Approved' : 'स्वीकृत')
                     : st === 'Rejected'
-                    ? 'अस्वीकृत (Rejected)'
-                    : 'सभी (All)';
+                    ? (isEn ? 'Rejected' : 'अस्वीकृत')
+                    : (isEn ? 'All' : 'सभी');
                 return (
                   <button
                     key={st}
@@ -3819,7 +3986,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 type="text"
                 value={upiSearchTerm}
                 onChange={(e) => setUpiSearchTerm(e.target.value)}
-                placeholder="UTR नंबर या छात्र खोजें..."
+                placeholder={isEn ? 'Search UTR number or student...' : 'UTR नंबर या छात्र खोजें...'}
                 className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-blue-900"
               />
             </div>
@@ -3830,10 +3997,14 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div className="p-12 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-300 text-slate-500">
               <i className="fa-solid fa-circle-check text-4xl text-emerald-500 mb-2"></i>
               <div className="font-bold text-slate-800 text-sm">
-                इस श्रेणी में कोई ऑनलाइन UPI भुगतान अनुरोध नहीं है
+                {isEn
+                  ? 'No online UPI payment requests in this category'
+                  : 'इस श्रेणी में कोई ऑनलाइन UPI भुगतान अनुरोध नहीं है'}
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                जब अभिभावक Parent Portal से फीस जमा करके UTR दर्ज करेंगे, तो यहाँ तुरंत दिखाई देगा।
+                {isEn
+                  ? 'When parents pay fees and submit a UTR from the Parent Portal, it will appear here immediately.'
+                  : 'जब अभिभावक पैरेंट पोर्टल से फीस जमा करके UTR दर्ज करेंगे, तो यहाँ तुरंत दिखाई देगा।'}
               </p>
             </div>
           ) : (
@@ -3863,24 +4034,24 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             {pay.studentName}
                           </h4>
                           <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-bold text-[11px]">
-                            Class {pay.className || (matchedStudent ? getClassName(matchedStudent.Class) : 'N/A')}
+                            {isEn ? 'Class' : 'कक्षा'} {pay.className || (matchedStudent ? getClassName(matchedStudent.Class) : 'N/A')}
                           </span>
                           <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-600">
                             ID: {pay.studentId}
                           </span>
                           {pay.status === 'Pending' && (
                             <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950 font-black text-[10px]">
-                              ⏳ सत्यापन लंबित
+                              {isEn ? '⏳ Verification Pending' : '⏳ सत्यापन लंबित'}
                             </span>
                           )}
                           {pay.status === 'Approved' && (
                             <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-black text-[10px]">
-                              ✅ स्वीकृत · #{pay.receiptNumber}
+                              {isEn ? `✅ Approved · #${pay.receiptNumber}` : `✅ स्वीकृत · #${pay.receiptNumber}`}
                             </span>
                           )}
                           {pay.status === 'Rejected' && (
                             <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-900 font-black text-[10px]">
-                              ❌ अस्वीकृत
+                              {isEn ? '❌ Rejected' : '❌ अस्वीकृत'}
                             </span>
                           )}
                         </div>
@@ -3891,7 +4062,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           </span>
                           <span className="text-slate-300">·</span>
                           <span>
-                            {pay.feeType} ({pay.month})
+                            {formatLedgerFeeType(pay.feeType, isEn)} ({formatLedgerMonth(pay.month, isEn)})
                           </span>
                           <span className="text-slate-300">·</span>
                           <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
@@ -3904,11 +4075,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         </div>
 
                         <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
-                          {pay.payerName && <span>भेजने वाला: <b>{pay.payerName}</b></span>}
-                          {pay.parentMobile && <span>फ़ोन: <b>{pay.parentMobile}</b></span>}
-                          {pay.notes && <span>नोट: "{pay.notes}"</span>}
+                          {pay.payerName && <span>{isEn ? 'Sender:' : 'भेजने वाला:'} <b>{pay.payerName}</b></span>}
+                          {pay.parentMobile && <span>{isEn ? 'Phone:' : 'फ़ोन:'} <b>{pay.parentMobile}</b></span>}
+                          {pay.notes && <span>{isEn ? 'Note:' : 'नोट:'} &quot;{pay.notes}&quot;</span>}
                           {pay.managerNote && (
-                            <span className="text-rose-700 font-bold">कार्यालय टिप्पणी: {pay.managerNote}</span>
+                            <span className="text-rose-700 font-bold">{isEn ? 'Office Note:' : 'कार्यालय टिप्पणी:'} {pay.managerNote}</span>
                           )}
                         </div>
                       </div>
@@ -3922,7 +4093,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                           >
                             <i className="fa-regular fa-image text-indigo-600"></i>
-                            <span>स्क्रीनशॉट देखें</span>
+                            <span>{isEn ? 'View Screenshot' : 'स्क्रीनशॉट देखें'}</span>
                           </button>
                         )}
 
@@ -3935,7 +4106,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                             >
                               <i className={`fa-solid ${isProcessing ? 'fa-spinner fa-spin' : 'fa-check-double'}`}></i>
-                              <span>अप्रूव व रसीद जारी करें</span>
+                              <span>{isEn ? 'Approve & Issue Receipt' : 'अप्रूव व रसीद जारी करें'}</span>
                             </button>
 
                             <button
@@ -3943,10 +4114,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               disabled={isProcessing}
                               onClick={() => handleApproveUpiSubmission(pay, true)}
                               className="px-3 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-                              title="अप्रूव करके WhatsApp रसीद भी भेजें"
+                              title={isEn ? 'Approve and send WhatsApp receipt' : 'अप्रूव करके व्हाट्सएप रसीद भी भेजें'}
                             >
                               <i className="fa-brands fa-whatsapp text-emerald-400"></i>
-                              <span>अप्रूव + WhatsApp</span>
+                              <span>{isEn ? 'Approve + WhatsApp' : 'अप्रूव + व्हाट्सएप'}</span>
                             </button>
 
                             <button
@@ -3958,7 +4129,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               }}
                               className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 font-bold text-xs cursor-pointer transition-colors"
                             >
-                              ✕ अस्वीकार
+                              {isEn ? '✕ Reject' : '✕ अस्वीकार'}
                             </button>
                           </>
                         )}
@@ -3972,7 +4143,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           type="text"
                           value={rejectReason}
                           onChange={(e) => setRejectReason(e.target.value)}
-                          placeholder="अस्वीकार करने का कारण लिखें (उदा. बैंक में यह UTR प्राप्त नहीं हुआ)..."
+                          placeholder={isEn ? 'Enter rejection reason (e.g., UTR not received in bank)...' : 'अस्वीकार करने का कारण लिखें (उदा. बैंक में यह UTR प्राप्त नहीं हुआ)...'}
                           className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 outline-none focus:border-rose-600"
                         />
                         <div className="flex items-center gap-2 shrink-0">
@@ -3982,14 +4153,14 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             disabled={isProcessing}
                             className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
                           >
-                            पुष्टि करें (Reject)
+                            {isEn ? 'Confirm Reject' : 'पुष्टि करें'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setRejectingUpiId(null)}
                             className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
                           >
-                            रद्द
+                            {isEn ? 'Cancel' : 'रद्द'}
                           </button>
                         </div>
                       </div>
@@ -4011,17 +4182,29 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-black uppercase">
-                    Tuition Fee Waiver Only
+                    {isEn ? 'Tuition Fee Waiver Only' : 'केवल शिक्षण शुल्क माफी'}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                    Google Sheet (&apos;Fee_Waivers&apos; टैब) + Server 2-Way Synced
+                    {isEn
+                      ? "Google Sheet ('Fee_Waivers' tab) + Server 2-Way Synced"
+                      : "Google Sheet ('Fee_Waivers' टैब) + सर्वर 2-वे सिंक"}
                   </span>
                 </div>
                 <h3 className="text-lg sm:text-xl font-black mt-1">
-                  🎁 केवल ट्यूशन फीस माफी वाले छात्रों की सूची व कुल माफ शुल्क हिसाब
+                  {isEn
+                    ? '🎁 Tuition Fee Waiver Directory & Total Waived Summary'
+                    : '🎁 केवल ट्यूशन फीस माफी वाले छात्रों की सूची व कुल माफ शुल्क हिसाब'}
                 </h3>
                 <p className="text-xs text-blue-200 mt-0.5">
-                  माफी वाले छात्रों की <strong>केवल मासिक ट्यूशन फीस ₹0</strong> रहेगी (Pending Dues में नहीं जुड़ेगी)। एडमिशन, एग्जाम, बुक्स व ऑटो आदि अन्य सभी फीस पूरी ली जाएंगी।
+                  {isEn ? (
+                    <>
+                      For waived students, <strong>only monthly tuition fee remains ₹0</strong> (excluded from pending dues). Admission, exam, books, transport, and other fees still apply in full.
+                    </>
+                  ) : (
+                    <>
+                      माफी वाले छात्रों की <strong>केवल मासिक ट्यूशन फीस ₹0</strong> रहेगी (बकाया शुल्क में नहीं जुड़ेगी)। एडमिशन, एग्जाम, बुक्स व ऑटो आदि अन्य सभी फीस पूरी ली जाएंगी।
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -4035,15 +4218,19 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   setSyncingWaiversSheet(false);
                   setWaiverSyncMsg(
                     res.sheetSynced
-                      ? `✅ Google Sheet ('Fee_Waivers' टैब) से ${res.total} रिकॉर्ड सफलतापूर्वक सिंक हो गए!`
-                      : `✅ सर्वर व फोन मेमोरी सिंक हो गई (${res.total} रिकॉर्ड)। Sheet 2-Way सिंक के लिए Apps Script अपडेट करें।`
+                      ? isEn
+                        ? `✅ Successfully synced ${res.total} records with Google Sheet ('Fee_Waivers' tab)!`
+                        : `✅ Google Sheet ('Fee_Waivers' टैब) से ${res.total} रिकॉर्ड सफलतापूर्वक सिंक हो गए!`
+                      : isEn
+                        ? `✅ Server and device memory synced (${res.total} records). Update Apps Script for 2-way Sheet sync.`
+                        : `✅ सर्वर व फोन मेमोरी सिंक हो गई (${res.total} रिकॉर्ड)। शीट 2-वे सिंक के लिए Apps Script अपडेट करें।`
                   );
                   setTimeout(() => setWaiverSyncMsg(null), 5000);
                 }}
                 className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <i className={`fa-solid fa-cloud-arrow-up ${syncingWaiversSheet ? 'fa-spin' : ''}`}></i>
-                <span>{syncingWaiversSheet ? 'सिंक हो रहा है...' : 'Google Sheet में सिंक करें'}</span>
+                <span>{syncingWaiversSheet ? (isEn ? 'Syncing...' : 'सिंक हो रहा है...') : (isEn ? 'Sync to Google Sheet' : 'Google Sheet में सिंक करें')}</span>
               </button>
             </div>
 
@@ -4056,49 +4243,51 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="bg-white/10 border border-white/15 rounded-2xl p-3.5">
                 <div className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">
-                  कुल ट्यूशन माफी छात्र
+                  {isEn ? 'Total Waived Students' : 'कुल ट्यूशन माफी छात्र'}
                 </div>
                 <div className="text-2xl font-black text-amber-300 mt-0.5 tabular-nums">
-                  {waivedSummary.totalWaivedStudents} बच्चे
+                  {isEn ? `${waivedSummary.totalWaivedStudents} students` : `${waivedSummary.totalWaivedStudents} बच्चे`}
                 </div>
                 <div className="text-[11px] text-blue-100 mt-0.5">
-                  कुल {students.length} छात्रों में से
+                  {isEn ? `Out of ${students.length} students` : `कुल ${students.length} छात्रों में से`}
                 </div>
               </div>
 
               <div className="bg-white/10 border border-white/15 rounded-2xl p-3.5">
                 <div className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">
-                  अब तक माफ ट्यूशन फीस
+                  {isEn ? 'Tuition Waived Till Date' : 'अब तक माफ ट्यूशन फीस'}
                 </div>
                 <div className="text-2xl font-black text-emerald-300 mt-0.5 tabular-nums">
                   ₹{waivedSummary.totalWaivedAmountTillDate.toLocaleString('en-IN')}
                 </div>
                 <div className="text-[11px] text-blue-100 mt-0.5">
-                  केवल मासिक ट्यूशन माफ (एडमिशन/एग्जाम लागू)
+                  {isEn ? 'Monthly tuition only (admission/exam apply)' : 'केवल मासिक ट्यूशन माफ (एडमिशन/एग्जाम लागू)'}
                 </div>
               </div>
 
               <div className="bg-white/10 border border-white/15 rounded-2xl p-3.5">
                 <div className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">
-                  पूरे सत्र (12 माह) ट्यूशन माफ
+                  {isEn ? 'Full Session (12 mo) Waived' : 'पूरे सत्र (12 माह) ट्यूशन माफ'}
                 </div>
                 <div className="text-2xl font-black text-white mt-0.5 tabular-nums">
                   ₹{waivedSummary.totalAnnualWaivedAmount.toLocaleString('en-IN')}
                 </div>
                 <div className="text-[11px] text-blue-100 mt-0.5">
-                  वार्षिक अनुमानित ट्यूशन छूट
+                  {isEn ? 'Estimated annual tuition concession' : 'वार्षिक अनुमानित ट्यूशन छूट'}
                 </div>
               </div>
 
               <div className="bg-white/10 border border-white/15 rounded-2xl p-3.5">
                 <div className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">
-                  स्थायी मासिक छूट (₹50/₹100/Custom)
+                  {isEn ? 'Permanent Monthly Discount' : 'स्थायी मासिक छूट'}
                 </div>
                 <div className="text-2xl font-black text-amber-300 mt-0.5 tabular-nums">
-                  {discountedSummary.totalDiscountedStudents} छात्र
+                  {isEn ? `${discountedSummary.totalDiscountedStudents} students` : `${discountedSummary.totalDiscountedStudents} छात्र`}
                 </div>
                 <div className="text-[11px] text-blue-100 mt-0.5">
-                  अब तक छूट ₹{discountedSummary.totalDiscountTillDate.toLocaleString('en-IN')} • ₹{discountedSummary.totalMonthlySavings.toLocaleString('en-IN')}/माह
+                  {isEn
+                    ? `Saved till date ₹${discountedSummary.totalDiscountTillDate.toLocaleString('en-IN')} • ₹${discountedSummary.totalMonthlySavings.toLocaleString('en-IN')}/mo`
+                    : `अब तक छूट ₹${discountedSummary.totalDiscountTillDate.toLocaleString('en-IN')} • ₹${discountedSummary.totalMonthlySavings.toLocaleString('en-IN')}/माह`}
                 </div>
               </div>
             </div>
@@ -4107,8 +4296,17 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           {/* Storage Location Info Banner */}
           <div className="px-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <strong className="text-slate-900">💾 रिकॉर्ड कहाँ सेव होता है?</strong>{' '}
-              Google Sheet के <strong>&apos;Fee_Waivers&apos;</strong> टैब + सर्वर बैकअप + फोन मेमोरी में सुरक्षित होता है (साथ ही <em>Students</em> टैब में <code>Fee_Waiver</code> और <code>Monthly_Discount</code> भी पढ़ा जाता है)।
+              {isEn ? (
+                <>
+                  <strong className="text-slate-900">💾 Where are records saved?</strong>{' '}
+                  Saved in the Google Sheet <strong>&apos;Fee_Waivers&apos;</strong> tab + server backup + device memory (also reads <code>Fee_Waiver</code> and <code>Monthly_Discount</code> from the <em>Students</em> tab).
+                </>
+              ) : (
+                <>
+                  <strong className="text-slate-900">💾 रिकॉर्ड कहाँ सेव होता है?</strong>{' '}
+                  Google Sheet के <strong>&apos;Fee_Waivers&apos;</strong> टैब + सर्वर बैकअप + फोन मेमोरी में सुरक्षित होता है (साथ ही <em>Students</em> टैब में <code>Fee_Waiver</code> और <code>Monthly_Discount</code> भी पढ़ा जाता है)।
+                </>
+              )}
             </div>
           </div>
 
@@ -4117,10 +4315,16 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
                 <i className="fa-solid fa-user-plus text-amber-700"></i>
-                <span>नया छात्र 100% ट्यूशन माफी या मासिक छूट (₹50 / ₹100 / कस्टम) में जोड़ें</span>
+                <span>
+                  {isEn
+                    ? 'Add student to 100% tuition waiver or monthly discount (₹50 / ₹100 / custom)'
+                    : 'नया छात्र 100% ट्यूशन माफी या मासिक छूट (₹50 / ₹100 / कस्टम) में जोड़ें'}
+                </span>
               </div>
               <span className="text-[11px] text-amber-800">
-                टैग करते ही Google Sheet व हर महीने फीस कलेक्शन में ऑटो-छूट लागू होगी
+                {isEn
+                  ? 'Auto-applies to Google Sheet and monthly fee collection as soon as tagged'
+                  : 'टैग करते ही Google Sheet व हर महीने फीस कलेक्शन में ऑटो-छूट लागू होगी'}
               </span>
             </div>
 
@@ -4130,7 +4334,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 type="text"
                 value={waiverSearchQuery}
                 onChange={(e) => setWaiverSearchQuery(e.target.value)}
-                placeholder="छात्र का नाम, आईडी या क्लास लिखकर ट्यूशन माफी या ₹50/₹100 मासिक छूट जोड़ें..."
+                placeholder={isEn ? 'Search student name, ID, or class to add waiver or monthly discount...' : 'छात्र का नाम, आईडी या क्लास लिखकर ट्यूशन माफी या ₹50/₹100 मासिक छूट जोड़ें...'}
                 className="w-full pl-9 pr-8 py-2.5 rounded-xl border border-amber-300 bg-white text-xs outline-none focus:border-blue-900"
               />
               {waiverSearchQuery && (
@@ -4159,34 +4363,34 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           <span>{cand.Student_Name}</span>
                           {existingMoDisc > 0 && (
                             <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                              ₹{existingMoDisc}/माह
+                              ₹{existingMoDisc}/{isEn ? 'mo' : 'माह'}
                             </span>
                           )}
                         </div>
                         <div className="text-[10px] text-slate-500 truncate">
-                          Class {getClassName(cand.Class)} • ID: {cand.Student_ID} • पिता: {cand.Father_Name || '—'}
+                          {isEn ? 'Class' : 'कक्षा'} {getClassName(cand.Class)} • ID: {cand.Student_ID} • {isEn ? 'Father:' : 'पिता:'} {cand.Father_Name || '—'}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
-                            tagStudentMonthlyDiscount(cand.Student_ID, 50, 'स्थायी मासिक छूट ₹50/माह');
+                            tagStudentMonthlyDiscount(cand.Student_ID, 50, isEn ? 'Permanent monthly discount ₹50/mo' : 'स्थायी मासिक छूट ₹50/माह');
                             setWaiverSearchQuery('');
                           }}
                           className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-[10px] border border-amber-300 cursor-pointer"
                         >
-                          +₹50/माह
+                          +₹50/{isEn ? 'mo' : 'माह'}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            tagStudentMonthlyDiscount(cand.Student_ID, 100, 'स्थायी मासिक छूट ₹100/माह');
+                            tagStudentMonthlyDiscount(cand.Student_ID, 100, isEn ? 'Permanent monthly discount ₹100/mo' : 'स्थायी मासिक छूट ₹100/माह');
                             setWaiverSearchQuery('');
                           }}
                           className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-[10px] border border-amber-300 cursor-pointer"
                         >
-                          +₹100/माह
+                          +₹100/{isEn ? 'mo' : 'माह'}
                         </button>
                         <div className="flex items-center gap-1">
                           <input
@@ -4205,23 +4409,27 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               const amt = Math.max(0, Math.round(Number(customVal) || 0));
-                              tagStudentMonthlyDiscount(cand.Student_ID, amt, amt > 0 ? `स्थायी मासिक छूट ₹${amt}/माह` : '');
+                              tagStudentMonthlyDiscount(
+                                cand.Student_ID,
+                                amt,
+                                amt > 0 ? (isEn ? `Permanent monthly discount ₹${amt}/mo` : `स्थायी मासिक छूट ₹${amt}/माह`) : ''
+                              );
                               setWaiverSearchQuery('');
                             }}
                             className="px-2 py-1 rounded-lg bg-[#0c2340] text-amber-300 font-bold text-[10px] cursor-pointer"
                           >
-                            सेट
+                            {isEn ? 'Set' : 'सेट'}
                           </button>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
-                            tagStudentWaiver(cand.Student_ID, true, 'Tuition Fee Waived (केवल ट्यूशन फीस माफ)');
+                            tagStudentWaiver(cand.Student_ID, true, isEn ? 'Tuition Fee Waived Only' : 'केवल ट्यूशन फीस माफ');
                             setWaiverSearchQuery('');
                           }}
                           className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] cursor-pointer"
                         >
-                          +100% माफ
+                          {isEn ? '+100% Waive' : '+100% माफ'}
                         </button>
                       </div>
                     </div>
@@ -4238,29 +4446,37 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center text-xs">
                   🎁
                 </span>
-                <span>स्थायी मासिक ट्यूशन छूट वाले छात्र (₹50 / ₹100 / कस्टम प्रति माह)</span>
+                <span>
+                  {isEn
+                    ? 'Students with Permanent Monthly Tuition Discount (₹50 / ₹100 / Custom)'
+                    : 'स्थायी मासिक ट्यूशन छूट वाले छात्र (₹50 / ₹100 / कस्टम प्रति माह)'}
+                </span>
               </h4>
               <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                कुल {discountedSummary.totalDiscountedStudents} छात्र • ₹{discountedSummary.totalMonthlySavings.toLocaleString('en-IN')}/माह बचत
+                {isEn
+                  ? `Total ${discountedSummary.totalDiscountedStudents} students • ₹${discountedSummary.totalMonthlySavings.toLocaleString('en-IN')}/mo savings`
+                  : `कुल ${discountedSummary.totalDiscountedStudents} छात्र • ₹${discountedSummary.totalMonthlySavings.toLocaleString('en-IN')}/माह बचत`}
               </span>
             </div>
 
             {discountedSummary.discountedStudents.length === 0 ? (
               <div className="text-center py-6 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500 text-xs">
-                अभी किसी भी छात्र पर स्थायी ₹50/₹100 मासिक छूट सेट नहीं है। ऊपर सर्च बॉक्स से 1 क्लिक में जोड़ें।
+                {isEn
+                  ? 'No student has a permanent monthly discount set yet. Add one in 1 click using the search box above.'
+                  : 'अभी किसी भी छात्र पर स्थायी ₹50/₹100 मासिक छूट सेट नहीं है। ऊपर सर्च बॉक्स से 1 क्लिक में जोड़ें।'}
               </div>
             ) : (
               <div className="overflow-x-auto rounded-2xl border border-amber-200 bg-white">
                 <table className="w-full text-left text-xs text-slate-700">
                   <thead className="bg-amber-900 text-amber-100 uppercase tracking-wider text-[10px]">
                     <tr>
-                      <th className="px-4 py-2.5">छात्र (Student)</th>
-                      <th className="px-4 py-2.5">क्लास / माह</th>
-                      <th className="px-4 py-2.5 text-right">मूल ट्यूशन</th>
-                      <th className="px-4 py-2.5 text-right">मासिक छूट</th>
-                      <th className="px-4 py-2.5 text-right">नेट ट्यूशन</th>
-                      <th className="px-4 py-2.5 text-right">अब तक कुल छूट</th>
-                      <th className="px-4 py-2.5 text-center">बदलें / हटाएं</th>
+                      <th className="px-4 py-2.5">{isEn ? 'Student' : 'छात्र'}</th>
+                      <th className="px-4 py-2.5">{isEn ? 'Class / Period' : 'क्लास / माह'}</th>
+                      <th className="px-4 py-2.5 text-right">{isEn ? 'Base Tuition' : 'मूल ट्यूशन'}</th>
+                      <th className="px-4 py-2.5 text-right">{isEn ? 'Monthly Discount' : 'मासिक छूट'}</th>
+                      <th className="px-4 py-2.5 text-right">{isEn ? 'Net Tuition' : 'नेट ट्यूशन'}</th>
+                      <th className="px-4 py-2.5 text-right">{isEn ? 'Total Saved' : 'अब तक कुल छूट'}</th>
+                      <th className="px-4 py-2.5 text-center">{isEn ? 'Change / Remove' : 'बदलें / हटाएं'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-amber-100">
@@ -4269,7 +4485,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         <td className="px-4 py-2.5">
                           <div className="font-bold text-slate-900">{d.student.Student_Name}</div>
                           <div className="text-[10px] text-slate-500 font-mono">
-                            {d.student.Student_ID} • पिता: {d.student.Father_Name || '—'}
+                            {d.student.Student_ID} • {isEn ? 'Father:' : 'पिता:'} {d.student.Father_Name || '—'}
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
@@ -4277,19 +4493,19 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             {getClassName(d.student.Class)}
                           </span>
                           <div className="text-[10px] text-slate-500 mt-0.5">
-                            {d.startMonth} → {d.currentMonth} ({d.elapsedMonths} माह)
+                            {formatLedgerMonth(d.startMonth, isEn)} → {formatLedgerMonth(d.currentMonth, isEn)} ({d.elapsedMonths} {isEn ? 'mo' : 'माह'})
                           </div>
                         </td>
                         <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
-                          ₹{d.grossMonthlyTuition.toLocaleString('en-IN')}/माह
+                          ₹{d.grossMonthlyTuition.toLocaleString('en-IN')}/{isEn ? 'mo' : 'माह'}
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums">
                           <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-black border border-amber-300">
-                            -₹{d.monthlyDiscount.toLocaleString('en-IN')}/माह
+                            -₹{d.monthlyDiscount.toLocaleString('en-IN')}/{isEn ? 'mo' : 'माह'}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-right font-black text-emerald-700 tabular-nums">
-                          ₹{d.netMonthlyTuition.toLocaleString('en-IN')}/माह
+                          ₹{d.netMonthlyTuition.toLocaleString('en-IN')}/{isEn ? 'mo' : 'माह'}
                         </td>
                         <td className="px-4 py-2.5 text-right font-bold text-slate-800 tabular-nums">
                           ₹{d.discountTillDate.toLocaleString('en-IN')}
@@ -4298,7 +4514,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => tagStudentMonthlyDiscount(d.student.Student_ID, 50, 'स्थायी मासिक छूट ₹50/माह')}
+                              onClick={() => tagStudentMonthlyDiscount(d.student.Student_ID, 50, isEn ? 'Permanent monthly discount ₹50/mo' : 'स्थायी मासिक छूट ₹50/माह')}
                               className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
                                 d.monthlyDiscount === 50 ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]' : 'bg-white text-slate-700 border-slate-300'
                               }`}
@@ -4307,7 +4523,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => tagStudentMonthlyDiscount(d.student.Student_ID, 100, 'स्थायी मासिक छूट ₹100/माह')}
+                              onClick={() => tagStudentMonthlyDiscount(d.student.Student_ID, 100, isEn ? 'Permanent monthly discount ₹100/mo' : 'स्थायी मासिक छूट ₹100/माह')}
                               className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
                                 d.monthlyDiscount === 100 ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]' : 'bg-white text-slate-700 border-slate-300'
                               }`}
@@ -4319,7 +4535,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               onClick={() => tagStudentMonthlyDiscount(d.student.Student_ID, 0, '')}
                               className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[10px] font-bold cursor-pointer"
                             >
-                              हटाएं
+                              {isEn ? 'Remove' : 'हटाएं'}
                             </button>
                           </div>
                         </td>
@@ -4335,9 +4551,15 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
           {waivedSummary.waivedStudents.length === 0 ? (
             <div className="text-center py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-slate-500">
               <i className="fa-solid fa-hand-holding-heart text-4xl mb-3 text-amber-400"></i>
-              <p className="font-bold text-sm text-slate-700">अभी कोई भी छात्र 100% ट्यूशन फीस माफी सूची में नहीं है</p>
+              <p className="font-bold text-sm text-slate-700">
+                {isEn
+                  ? 'No students are currently in the 100% tuition fee waiver list'
+                  : 'अभी कोई भी छात्र 100% ट्यूशन फीस माफी सूची में नहीं है'}
+              </p>
               <p className="text-xs mt-1">
-                ऊपर दिए गए सर्च बॉक्स से किसी भी छात्र को 1 क्लिक में &quot;100% माफ&quot; टैग कर सकते हैं।
+                {isEn
+                  ? 'Use the search box above to tag any student with "100% Waive" in 1 click.'
+                  : 'ऊपर दिए गए सर्च बॉक्स से किसी भी छात्र को 1 क्लिक में "100% माफ" टैग कर सकते हैं।'}
               </p>
             </div>
           ) : (
@@ -4345,14 +4567,14 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <table className="w-full text-left text-xs text-slate-700">
                 <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
                   <tr>
-                    <th className="px-4 py-3">छात्र (Student)</th>
-                    <th className="px-4 py-3">क्लास / सत्र</th>
-                    <th className="px-4 py-3">माफी स्थिति</th>
-                    <th className="px-4 py-3 text-right">मासिक ट्यूशन माफ</th>
-                    <th className="px-4 py-3 text-right">अन्य फीस (एडमिशन/एग्जाम/बुक्स)</th>
-                    <th className="px-4 py-3 text-right">अब तक कुल माफ</th>
-                    <th className="px-4 py-3 text-right">पूरा सत्र (12 माह)</th>
-                    <th className="px-4 py-3 text-center">कार्रवाई</th>
+                    <th className="px-4 py-3">{isEn ? 'Student' : 'छात्र'}</th>
+                    <th className="px-4 py-3">{isEn ? 'Class / Session' : 'क्लास / सत्र'}</th>
+                    <th className="px-4 py-3">{isEn ? 'Waiver Status' : 'माफी स्थिति'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Monthly Tuition Waived' : 'मासिक ट्यूशन माफ'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Other Fees (Adm/Exam/Books)' : 'अन्य फीस (एडमिशन/एग्जाम/बुक्स)'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Waived Till Date' : 'अब तक कुल माफ'}</th>
+                    <th className="px-4 py-3 text-right">{isEn ? 'Full Session (12 mo)' : 'पूरा सत्र (12 माह)'}</th>
+                    <th className="px-4 py-3 text-center">{isEn ? 'Action' : 'कार्रवाई'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -4361,7 +4583,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-900">{w.student.Student_Name}</div>
                         <div className="text-[10px] text-slate-500 font-mono">
-                          {w.student.Student_ID} • पिता: {w.student.Father_Name || '—'}
+                          {w.student.Student_ID} • {isEn ? 'Father:' : 'पिता:'} {w.student.Father_Name || '—'}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -4369,7 +4591,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           {getClassName(w.student.Class)}
                         </span>
                         <div className="text-[10px] text-slate-500 mt-1">
-                          {w.startMonth} → {w.currentMonth} ({w.elapsedMonths} माह)
+                          {formatLedgerMonth(w.startMonth, isEn)} → {formatLedgerMonth(w.currentMonth, isEn)} ({w.elapsedMonths} {isEn ? 'mo' : 'माह'})
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -4377,7 +4599,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           {w.reason}
                         </span>
                         <div className="text-[10px] text-slate-500 mt-1">
-                          ट्यूशन Pending Dues में ₹0
+                          {isEn ? 'Tuition ₹0 in pending dues' : 'ट्यूशन बकाया शुल्क में ₹0'}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
@@ -4385,17 +4607,21 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           ₹{w.tuitionWaivedTillDate.toLocaleString('en-IN')}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          ₹{w.monthlyTuitionRate}/माह × {w.elapsedMonths}
+                          ₹{w.monthlyTuitionRate}/{isEn ? 'mo' : 'माह'} × {w.elapsedMonths}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
                         <div className="font-bold text-slate-800">
-                          देय ₹{w.otherChargedFees.toLocaleString('en-IN')}
+                          {isEn ? 'Due' : 'देय'} ₹{w.otherChargedFees.toLocaleString('en-IN')}
                         </div>
                         <div className={`text-[10px] font-semibold ${w.remainingDueOnOtherFees > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
                           {w.remainingDueOnOtherFees > 0
-                            ? `जमा ₹${w.totalPaidByStudent.toLocaleString('en-IN')} • शेष ₹${w.remainingDueOnOtherFees.toLocaleString('en-IN')}`
-                            : `जमा ₹${w.totalPaidByStudent.toLocaleString('en-IN')} (चुकता ✓)`}
+                            ? isEn
+                              ? `Paid ₹${w.totalPaidByStudent.toLocaleString('en-IN')} • Due ₹${w.remainingDueOnOtherFees.toLocaleString('en-IN')}`
+                              : `जमा ₹${w.totalPaidByStudent.toLocaleString('en-IN')} • शेष ₹${w.remainingDueOnOtherFees.toLocaleString('en-IN')}`
+                            : isEn
+                              ? `Paid ₹${w.totalPaidByStudent.toLocaleString('en-IN')} (Clear ✓)`
+                              : `जमा ₹${w.totalPaidByStudent.toLocaleString('en-IN')} (चुकता ✓)`}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">
@@ -4411,9 +4637,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           type="button"
                           onClick={() => tagStudentWaiver(w.student.Student_ID, false, '')}
                           className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-bold cursor-pointer transition-colors"
-                          title="फीस माफी हटाएं"
+                          title={isEn ? 'Remove fee waiver' : 'फीस माफी हटाएं'}
                         >
-                          हटाएं
+                          {isEn ? 'Remove' : 'हटाएं'}
                         </button>
                       </td>
                     </tr>
@@ -4447,7 +4673,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             fallback={
               <div className="p-8 text-center rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-bold">
                 <i className="fa-solid fa-circle-notch fa-spin mr-2 text-blue-900"></i>
-                फीस वसूली CRM लोड हो रहा है...
+                {isEn ? 'Loading Fee Recovery CRM...' : 'फीस वसूली CRM लोड हो रहा है...'}
               </div>
             }
           >
@@ -4490,17 +4716,22 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-black uppercase">
-                    Family Fee Counter
+                    {isEn ? 'Family Fee Counter' : 'पारिवारिक शुल्क काउंटर'}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                    {allFamilyGroups.filter((f) => f.members.length > 1).length} मल्टी-चाइल्ड परिवार
+                    {allFamilyGroups.filter((f) => f.members.length > 1).length}{' '}
+                    {isEn ? 'Multi-child families' : 'मल्टी-चाइल्ड परिवार'}
                   </span>
                 </div>
                 <h3 className="text-lg sm:text-xl font-black mt-1">
-                  मोबाइल नंबर से सभी बच्चों की कुल फीस देखें व एक जगह से जमा करें
+                  {isEn
+                    ? 'View total fees for all children by mobile number and collect in one place'
+                    : 'मोबाइल नंबर से सभी बच्चों की कुल फीस देखें व एक जगह से जमा करें'}
                 </h3>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  अभिभावक का 10 अंकों का मोबाइल नंबर, पिता का नाम या किसी बच्चे का नाम लिखें — एक साथ सभी बच्चों की फीस व संयुक्त रसीद पाएं।
+                  {isEn
+                    ? "Enter the parent's 10-digit mobile number, father's name, or any child's name to view combined dues and issue one receipt."
+                    : 'अभिभावक का 10 अंकों का मोबाइल नंबर, पिता का नाम या किसी बच्चे का नाम लिखें — एक साथ सभी बच्चों की फीस व संयुक्त रसीद पाएं।'}
                 </p>
               </div>
               {activeSelectedFamily && (
@@ -4513,7 +4744,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs flex items-center gap-2 shadow-md cursor-pointer shrink-0"
                 >
                   <i className="fa-solid fa-layer-group text-amber-300"></i>
-                  <span>एक जगह से फीस जमा करें</span>
+                  <span>{isEn ? 'Collect Combined Fee' : 'एक जगह से फीस जमा करें'}</span>
                 </button>
               )}
             </div>
@@ -4529,7 +4760,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     setFamilySearchQuery(e.target.value);
                     setSelectedFamilyKey('');
                   }}
-                  placeholder="मोबाइल नंबर (उदा. 9876543210), पिता का नाम या बच्चे का नाम डालें..."
+                  placeholder={
+                    isEn
+                      ? "Enter mobile number (e.g. 9876543210), father's name, or child's name..."
+                      : 'मोबाइल नंबर (उदा. 9876543210), पिता का नाम या बच्चे का नाम डालें...'
+                  }
                   className="w-full pl-10 pr-8 py-2.5 rounded-xl bg-white text-slate-900 placeholder-slate-400 text-xs sm:text-sm font-bold outline-none focus:ring-2 focus:ring-amber-400"
                 />
                 {familySearchQuery && (
@@ -4553,7 +4788,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       : 'text-slate-200 hover:bg-white/10'
                   }`}
                 >
-                  2+ बच्चे वाले ({allFamilyGroups.filter((f) => f.members.length > 1).length})
+                  {isEn ? '2+ Children' : '2+ बच्चे वाले'} ({allFamilyGroups.filter((f) => f.members.length > 1).length})
                 </button>
                 <button
                   type="button"
@@ -4564,7 +4799,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       : 'text-slate-200 hover:bg-white/10'
                   }`}
                 >
-                  बकाया वाले ({allFamilyGroups.filter((f) => f.totalDue > 0).length})
+                  {isEn ? 'With Dues' : 'बकाया वाले'} ({allFamilyGroups.filter((f) => f.totalDue > 0).length})
                 </button>
                 <button
                   type="button"
@@ -4575,7 +4810,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       : 'text-slate-200 hover:bg-white/10'
                   }`}
                 >
-                  सभी ({allFamilyGroups.length})
+                  {isEn ? 'All' : 'सभी'} ({allFamilyGroups.length})
                 </button>
               </div>
             </div>
@@ -4586,7 +4821,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             <div className="lg:col-span-5 space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
               {filteredFamilies.length === 0 ? (
                 <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-xs text-slate-500">
-                  इस फ़िल्टर/खोज से कोई परिवार नहीं मिला। ऊपर 'सभी' बटन दबाकर या सही मोबाइल नंबर डालकर देखें।
+                  {isEn
+                    ? 'No family matched this filter or search. Click "All" above or enter a valid mobile number.'
+                    : "इस फ़िल्टर/खोज से कोई परिवार नहीं मिला। ऊपर 'सभी' बटन दबाकर या सही मोबाइल नंबर डालकर देखें।"}
                 </div>
               ) : (
                 filteredFamilies.slice(0, 60).map((fam) => {
@@ -4609,7 +4846,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               📱 {fam.displayMobile}
                             </span>
                             <span className="px-2 py-0.2 rounded-full bg-indigo-100 text-indigo-900 text-[10px] font-black">
-                              {fam.members.length} बच्चे
+                              {fam.members.length} {isEn ? 'children' : 'बच्चे'}
                             </span>
                           </div>
                           <div className="font-black text-slate-900 text-sm truncate mt-0.5">
@@ -4617,7 +4854,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-[10px] text-slate-500 block">कुल बकाया</span>
+                          <span className="text-[10px] text-slate-500 block">{isEn ? 'Total Due' : 'कुल बकाया'}</span>
                           <span
                             className={`font-black text-sm tabular-nums ${
                               fam.totalDue > 0 ? 'text-rose-700' : 'text-emerald-700'
@@ -4653,14 +4890,16 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="px-2.5 py-0.5 rounded-full bg-[#0c2340] text-amber-300 text-[11px] font-black">
-                          {activeSelectedFamily.members.length} बच्चे जुड़े हैं
+                          {isEn
+                            ? `${activeSelectedFamily.members.length} children linked`
+                            : `${activeSelectedFamily.members.length} बच्चे जुड़े हैं`}
                         </span>
                         <span className="font-mono text-xs font-bold text-slate-700">
                           📱 {activeSelectedFamily.displayMobile}
                         </span>
                       </div>
                       <h4 className="text-lg font-black text-slate-900 mt-1">
-                        अभिभावक: {activeSelectedFamily.fatherName}
+                        {isEn ? 'Parent:' : 'अभिभावक:'} {activeSelectedFamily.fatherName}
                       </h4>
                     </div>
 
@@ -4674,7 +4913,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
                       >
                         <i className="fa-solid fa-indian-rupee-sign"></i>
-                        <span>एक जगह से फीस जमा करें</span>
+                        <span>{isEn ? 'Collect Combined Fee' : 'एक जगह से फीस जमा करें'}</span>
                       </button>
 
                       {activeSelectedFamily.displayMobile !== 'N/A' && (
@@ -4695,7 +4934,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           className="px-3.5 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
                         >
                           <i className="fa-brands fa-whatsapp text-sm"></i>
-                          <span>परिवार रिमाइंडर</span>
+                          <span>{isEn ? 'Family Reminder' : 'परिवार रिमाइंडर'}</span>
                         </button>
                       )}
                     </div>
@@ -4706,11 +4945,13 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[10px] text-slate-500 font-bold block">
-                          सत्र देय ({activeSelectedFamily.currentMonth} तक)
+                          {isEn
+                            ? `Session Due (till ${formatLedgerMonth(activeSelectedFamily.currentMonth, true)})`
+                            : `सत्र देय (${formatLedgerMonth(activeSelectedFamily.currentMonth, false)} तक)`}
                         </span>
                         {activeSelectedFamily.totalNetMonthlyTuition > 0 && (
                           <span className="text-[9px] font-bold text-blue-900 bg-blue-100 px-1.5 py-0.2 rounded">
-                            ₹{activeSelectedFamily.totalNetMonthlyTuition.toLocaleString('en-IN')}/माह
+                            ₹{activeSelectedFamily.totalNetMonthlyTuition.toLocaleString('en-IN')}/{isEn ? 'mo' : 'माह'}
                             {activeSelectedFamily.totalMonthlyDiscount > 0 ? ` (-₹${activeSelectedFamily.totalMonthlyDiscount})` : ''}
                           </span>
                         )}
@@ -4719,40 +4960,46 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         ₹{activeSelectedFamily.totalBilled.toLocaleString('en-IN')}
                       </strong>
                       <span className="text-[10px] text-indigo-700 block mt-0.5">
-                        ट्यूशन ₹{activeSelectedFamily.totalTuitionBilled.toLocaleString('en-IN')}
-                        {activeSelectedFamily.totalAdmissionFee > 0 ? ` + प्रवेश ₹${activeSelectedFamily.totalAdmissionFee.toLocaleString('en-IN')}` : ''}
-                        {activeSelectedFamily.totalOtherBilled > 0 ? ` + अन्य ₹${activeSelectedFamily.totalOtherBilled.toLocaleString('en-IN')}` : ''}
+                        {isEn ? 'Tuition' : 'ट्यूशन'} ₹{activeSelectedFamily.totalTuitionBilled.toLocaleString('en-IN')}
+                        {activeSelectedFamily.totalAdmissionFee > 0 ? ` + ${isEn ? 'Adm' : 'प्रवेश'} ₹${activeSelectedFamily.totalAdmissionFee.toLocaleString('en-IN')}` : ''}
+                        {activeSelectedFamily.totalOtherBilled > 0 ? ` + ${isEn ? 'Other' : 'अन्य'} ₹${activeSelectedFamily.totalOtherBilled.toLocaleString('en-IN')}` : ''}
                       </span>
                     </div>
                     <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
-                      <span className="text-[10px] text-emerald-700 font-bold block">कुल जमा राशि</span>
+                      <span className="text-[10px] text-emerald-700 font-bold block">{isEn ? 'Total Paid' : 'कुल जमा राशि'}</span>
                       <strong className="text-base font-black text-emerald-900 tabular-nums mt-0.5 block">
                         ₹{activeSelectedFamily.totalPaid.toLocaleString('en-IN')}
                       </strong>
                       <span className="text-[10px] text-emerald-700 block mt-0.5">
-                        कुल {activeSelectedFamily.members.reduce((s, m) => s + (m.metrics.receiptsCount || 0), 0)} रसीदें जारी
+                        {isEn
+                          ? `${activeSelectedFamily.members.reduce((s, m) => s + (m.metrics.receiptsCount || 0), 0)} receipts issued`
+                          : `कुल ${activeSelectedFamily.members.reduce((s, m) => s + (m.metrics.receiptsCount || 0), 0)} रसीदें जारी`}
                       </span>
                     </div>
                     <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200">
-                      <span className="text-[10px] text-amber-800 font-bold block">कुल छूट / रियायत</span>
+                      <span className="text-[10px] text-amber-800 font-bold block">{isEn ? 'Total Discount' : 'कुल छूट / रियायत'}</span>
                       <strong className="text-base font-black text-amber-900 tabular-nums mt-0.5 block">
                         ₹{activeSelectedFamily.totalDiscount.toLocaleString('en-IN')}
                       </strong>
                       {activeSelectedFamily.totalAdvance > 0 && (
                         <span className="text-[10px] text-purple-700 font-bold block mt-0.5">
-                          अग्रिम: -₹{activeSelectedFamily.totalAdvance.toLocaleString('en-IN')}
+                          {isEn ? 'Advance:' : 'अग्रिम:'} -₹{activeSelectedFamily.totalAdvance.toLocaleString('en-IN')}
                         </span>
                       )}
                     </div>
                     <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300">
                       <span className="text-[10px] text-rose-800 font-bold block">
-                        वर्तमान बकाया ({activeSelectedFamily.currentMonth} तक)
+                        {isEn
+                          ? `Current Due (till ${formatLedgerMonth(activeSelectedFamily.currentMonth, true)})`
+                          : `वर्तमान बकाया (${formatLedgerMonth(activeSelectedFamily.currentMonth, false)} तक)`}
                       </span>
                       <strong className={`text-lg font-black tabular-nums mt-0.5 block ${activeSelectedFamily.totalDue > 0 ? 'text-rose-900' : 'text-emerald-800'}`}>
                         ₹{activeSelectedFamily.totalDue.toLocaleString('en-IN')}
                       </strong>
                       <span className="text-[10px] text-rose-700 block mt-0.5">
-                        देय ₹{activeSelectedFamily.totalBilled.toLocaleString('en-IN')} - जमा ₹{activeSelectedFamily.totalPaid.toLocaleString('en-IN')}
+                        {isEn
+                          ? `Due ₹${activeSelectedFamily.totalBilled.toLocaleString('en-IN')} - Paid ₹${activeSelectedFamily.totalPaid.toLocaleString('en-IN')}`
+                          : `देय ₹${activeSelectedFamily.totalBilled.toLocaleString('en-IN')} - जमा ₹${activeSelectedFamily.totalPaid.toLocaleString('en-IN')}`}
                       </span>
                     </div>
                   </div>
@@ -4760,9 +5007,15 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   {/* All Children List for This Family */}
                   <div className="space-y-3">
                     <div className="text-xs font-black text-slate-800 flex items-center justify-between">
-                      <span>इस मोबाइल नंबर से जुड़े सभी बच्चे ({activeSelectedFamily.members.length})</span>
+                      <span>
+                        {isEn
+                          ? `All children linked to this mobile number (${activeSelectedFamily.members.length})`
+                          : `इस मोबाइल नंबर से जुड़े सभी बच्चे (${activeSelectedFamily.members.length})`}
+                      </span>
                       <span className="text-[11px] font-medium text-slate-500">
-                        प्रत्येक बच्चे की सिंगल-स्टूडेंट की तरह {activeSelectedFamily.currentMonth} तक की गणना
+                        {isEn
+                          ? `Calculated per child till ${formatLedgerMonth(activeSelectedFamily.currentMonth, true)}`
+                          : `प्रत्येक बच्चे की सिंगल-स्टूडेंट की तरह ${formatLedgerMonth(activeSelectedFamily.currentMonth, false)} तक की गणना`}
                       </span>
                     </div>
 
@@ -4783,44 +5036,47 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                                 {getClassName(st.Class)}
                               </span>
                               <span className="font-mono text-[10px] text-slate-500">
-                                ID: {st.Student_ID} {st.Roll_Number ? `• रोल: ${st.Roll_Number}` : ''}
+                                ID: {st.Student_ID} {st.Roll_Number ? `• ${isEn ? 'Roll:' : 'रोल:'} ${st.Roll_Number}` : ''}
                               </span>
                               {isStudentFeeExempt(st) && (
                                 <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                  ट्यूशन माफ
+                                  {isEn ? 'Tuition Waived' : 'ट्यूशन माफ'}
                                 </span>
                               )}
                             </div>
 
                             <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-8">
                               <span>
-                                सत्र देय ({m.currentMonth} तक): <strong className="text-slate-900">₹{m.metrics.totalSessionFee.toLocaleString('en-IN')}</strong>
+                                {isEn
+                                  ? `Session Due (till ${formatLedgerMonth(m.currentMonth, true)}):`
+                                  : `सत्र देय (${formatLedgerMonth(m.currentMonth, false)} तक):`}{' '}
+                                <strong className="text-slate-900">₹{m.metrics.totalSessionFee.toLocaleString('en-IN')}</strong>
                                 <span className="text-indigo-700 font-medium">
-                                  {' '}({m.elapsedMonths} माह × ₹{(m.metrics.monthlyTuition || 0).toLocaleString('en-IN')}
-                                  {(m.metrics.admissionFee || 0) > 0 ? ` + प्रवेश ₹${m.metrics.admissionFee!.toLocaleString('en-IN')}` : ''}
-                                  {(m.metrics.otherBilledFees || 0) > 0 ? ` + अन्य ₹${m.metrics.otherBilledFees!.toLocaleString('en-IN')}` : ''})
+                                  {' '}({m.elapsedMonths} {isEn ? 'mo' : 'माह'} × ₹{(m.metrics.monthlyTuition || 0).toLocaleString('en-IN')}
+                                  {(m.metrics.admissionFee || 0) > 0 ? ` + ${isEn ? 'Adm' : 'प्रवेश'} ₹${m.metrics.admissionFee!.toLocaleString('en-IN')}` : ''}
+                                  {(m.metrics.otherBilledFees || 0) > 0 ? ` + ${isEn ? 'Other' : 'अन्य'} ₹${m.metrics.otherBilledFees!.toLocaleString('en-IN')}` : ''})
                                 </span>
                               </span>
                               <span>·</span>
                               <span className="text-emerald-700 font-bold">
-                                जमा: ₹{m.metrics.totalPaid.toLocaleString('en-IN')}
+                                {isEn ? 'Paid:' : 'जमा:'} ₹{m.metrics.totalPaid.toLocaleString('en-IN')}
                               </span>
                               {(m.metrics.totalDiscount || 0) > 0 && (
                                 <>
                                   <span>·</span>
                                   <span className="text-amber-700 font-bold">
-                                    छूट: -₹{m.metrics.totalDiscount.toLocaleString('en-IN')}
+                                    {isEn ? 'Discount:' : 'छूट:'} -₹{m.metrics.totalDiscount.toLocaleString('en-IN')}
                                   </span>
                                 </>
                               )}
                               {(m.metrics.admissionDue || 0) > 0 && (
                                 <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                                  प्रवेश बकाया: ₹{m.metrics.admissionDue}
+                                  {isEn ? 'Adm Due:' : 'प्रवेश बकाया:'} ₹{m.metrics.admissionDue}
                                 </span>
                               )}
                               {(m.metrics.tuitionDue || 0) > 0 && (
                                 <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 text-[10px] font-bold">
-                                  ट्यूशन बकाया: ₹{m.metrics.tuitionDue}
+                                  {isEn ? 'Tuition Due:' : 'ट्यूशन बकाया:'} ₹{m.metrics.tuitionDue}
                                 </span>
                               )}
                             </div>
@@ -4829,7 +5085,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-8 sm:pl-0">
                             <div className="text-right">
                               <span className="text-[10px] text-slate-500 block">
-                                {m.advanceAmount > 0 ? 'अग्रिम जमा' : 'शेष बकाया'}
+                                {m.advanceAmount > 0 ? (isEn ? 'Advance Credit' : 'अग्रिम जमा') : (isEn ? 'Balance Due' : 'शेष बकाया')}
                               </span>
                               <strong
                                 className={`text-sm font-black tabular-nums ${
@@ -4851,7 +5107,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               onClick={() => onOpenAddFeeModal(st.Student_ID)}
                               className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-black text-[11px] cursor-pointer whitespace-nowrap"
                             >
-                              + फीस जमा करें
+                              {isEn ? '+ Collect Fee' : '+ फीस जमा करें'}
                             </button>
 
                             <button
@@ -4862,7 +5118,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                               }}
                               className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] cursor-pointer whitespace-nowrap"
                             >
-                              इतिहास
+                              {isEn ? 'History' : 'इतिहास'}
                             </button>
                           </div>
                         </div>
@@ -4872,7 +5128,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
               ) : (
                 <div className="p-12 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-300 text-slate-500 text-xs">
-                  बाईं ओर सूची से किसी परिवार को चुनें या ऊपर मोबाइल नंबर लिखें।
+                  {isEn
+                    ? 'Select a family from the list on the left or enter a mobile number above.'
+                    : 'बाईं ओर सूची से किसी परिवार को चुनें या ऊपर मोबाइल नंबर लिखें।'}
                 </div>
               )}
             </div>
@@ -4892,10 +5150,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-amber-300 leading-tight">
-                    फीस रसीद संपादित करें (Edit Fee Receipt)
+                    {isEn ? 'Edit Fee Receipt' : 'फीस रसीद संपादित करें'}
                   </h3>
                   <p className="text-[11px] text-slate-300">
-                    रसीद संख्या: <span className="font-mono text-amber-200">#{editingFee.Receipt_Number}</span>
+                    {isEn ? 'Receipt No:' : 'रसीद संख्या:'}{' '}
+                    <span className="font-mono text-amber-200">#{editingFee.Receipt_Number}</span>
                   </p>
                 </div>
               </div>
@@ -4920,7 +5179,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               {!isAdmissionFeeRecord(editingFee.Fee_Type) && (Number(editingFee.Amount_Paid) || 0) > 0 && (
                 <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-bold text-indigo-950">
-                    ✂️ क्या इस लमसम/ट्यूशन रसीद में Admission Fee भी जुड़ी हुई थी?
+                    {isEn
+                      ? '✂️ Was Admission Fee included in this lumpsum/tuition receipt?'
+                      : '✂️ क्या इस लमसम/ट्यूशन रसीद में प्रवेश शुल्क भी जुड़ा हुआ था?'}
                   </span>
                   <button
                     type="button"
@@ -4928,7 +5189,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-black text-[11px] cursor-pointer flex items-center gap-1"
                   >
                     <i className="fa-solid fa-scissors"></i>
-                    <span>Admission अलग करें (Split)</span>
+                    <span>{isEn ? 'Split Admission Fee' : 'प्रवेश शुल्क अलग करें'}</span>
                   </button>
                 </div>
               )}
@@ -4946,7 +5207,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         <div className="font-bold text-slate-900 text-sm">{matched?.Student_Name || editingFee.Student_ID}</div>
                         <div className="text-[11px] text-slate-500">
                           ID: <span className="font-mono text-slate-700 font-bold">{editingFee.Student_ID}</span>
-                          {matched?.Class && <span> • कक्षा: {getClassName(matched.Class)}</span>}
+                          {matched?.Class && <span> • {isEn ? 'Class:' : 'कक्षा:'} {getClassName(matched.Class)}</span>}
                         </div>
                       </div>
                     </div>
@@ -4958,7 +5219,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    रसीद संख्या (Receipt No) <span className="text-rose-500">*</span>
+                    {isEn ? 'Receipt No' : 'रसीद संख्या'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -4971,7 +5232,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    भुगतान तिथि (Date) <span className="text-rose-500">*</span>
+                    {isEn ? 'Payment Date' : 'भुगतान तिथि'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="date"
@@ -4987,7 +5248,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    शुल्क प्रकार (Fee Type) <span className="text-rose-500">*</span>
+                    {isEn ? 'Fee Type' : 'शुल्क प्रकार'} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={editFeeType}
@@ -5000,28 +5261,34 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     }}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-800 outline-none bg-white font-medium"
                   >
-                    <option value="Monthly Tuition Fee (मासिक शिक्षण शुल्क)">Monthly Tuition Fee (मासिक शिक्षण शुल्क)</option>
-                    <option value="Advance Fee Deposit (अग्रिम शुल्क जमा)">Advance Fee Deposit (अग्रिम शुल्क जमा)</option>
-                    <option value="Admission Fee (प्रवेश शुल्क)">Admission Fee (प्रवेश शुल्क)</option>
-                    <option value="Examination Fee (परीक्षा शुल्क)">Examination Fee (परीक्षा शुल्क)</option>
-                    <option value="Annual Charges (वार्षिक शुल्क)">Annual Charges (वार्षिक शुल्क)</option>
-                    <option value="Transportation / Bus Fee (वाहन शुल्क)">Transportation / Bus Fee (वाहन शुल्क)</option>
-                    <option value="Books & Stationery (पुस्तकालय / पुस्तकें)">Books & Stationery (पुस्तकालय / पुस्तकें)</option>
-                    <option value="School Uniform Fee (यूनिफॉर्म)">School Uniform Fee (यूनिफॉर्म)</option>
-                    <option value="Late Fee / Fine (विलंब शुल्क)">Late Fee / Fine (विलंब शुल्क)</option>
-                    <option value="Miscellaneous / Other (अन्य)">Miscellaneous / Other (अन्य)</option>
+                    {[
+                      'Monthly Tuition Fee (मासिक शिक्षण शुल्क)',
+                      'Advance Fee Deposit (अग्रिम शुल्क जमा)',
+                      'Admission Fee (प्रवेश शुल्क)',
+                      'Examination Fee (परीक्षा शुल्क)',
+                      'Annual Charges (वार्षिक शुल्क)',
+                      'Transportation / Bus Fee (वाहन शुल्क)',
+                      'Books & Stationery (पुस्तकालय / पुस्तकें)',
+                      'School Uniform Fee (यूनिफॉर्म)',
+                      'Late Fee / Fine (विलंब शुल्क)',
+                      'Miscellaneous / Other (अन्य)',
+                    ].map((ft) => (
+                      <option key={ft} value={ft}>
+                        {formatLedgerFeeType(ft, isEn)}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    माह / अवधि (Fee Month) <span className="text-rose-500">*</span>
+                    {isEn ? 'Fee Month / Period' : 'माह / अवधि'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={editMonth}
                     onChange={(e) => setEditMonth(e.target.value)}
-                    placeholder="e.g. September, Quarter 1"
+                    placeholder={isEn ? 'e.g. September, Quarter 1' : 'उदा. सितंबर, तिमाही 1'}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-800 outline-none bg-white font-medium"
                   />
                 </div>
@@ -5031,9 +5298,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    कुल देय (Total Amount ₹){' '}
+                    {isEn ? 'Total Amount (₹)' : 'कुल देय (₹)'}{' '}
                     <span className="text-[10px] text-slate-400 font-normal">
-                      {(editFeeType.toLowerCase().includes('advance') || editFeeType.includes('अग्रिम')) ? '(अग्रिम में ₹0)' : ''}
+                      {(editFeeType.toLowerCase().includes('advance') || editFeeType.includes('अग्रिम'))
+                        ? (isEn ? '(₹0 for advance)' : '(अग्रिम में ₹0)')
+                        : ''}
                     </span>
                   </label>
                   <input
@@ -5049,7 +5318,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-emerald-800 mb-1">
-                    जमा राशि (Amount Paid ₹) <span className="text-rose-500">*</span>
+                    {isEn ? 'Amount Paid (₹)' : 'जमा राशि (₹)'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="number"
@@ -5064,7 +5333,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {editCalculatedBalance < 0 ? 'अग्रिम जमा (Advance ₹)' : 'शेष बकाया (Balance Due ₹)'}
+                    {editCalculatedBalance < 0
+                      ? (isEn ? 'Advance Credit (₹)' : 'अग्रिम जमा (₹)')
+                      : (isEn ? 'Balance Due (₹)' : 'शेष बकाया (₹)')}
                   </label>
                   <div
                     className={`w-full px-3 py-1.5 rounded-lg border text-sm font-black flex items-center justify-between ${
@@ -5089,7 +5360,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                           : 'bg-rose-200 text-rose-900'
                       }`}
                     >
-                      {editCalculatedBalance < 0 ? 'Advance' : editCalculatedBalance === 0 ? 'Clear' : 'Due'}
+                      {editCalculatedBalance < 0
+                        ? (isEn ? 'Advance' : 'अग्रिम')
+                        : editCalculatedBalance === 0
+                        ? (isEn ? 'Clear' : 'चुकता')
+                        : (isEn ? 'Due' : 'बाकी')}
                     </span>
                   </div>
                 </div>
@@ -5099,23 +5374,23 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    भुगतान माध्यम (Payment Mode)
+                    {isEn ? 'Payment Mode' : 'भुगतान माध्यम'}
                   </label>
                   <select
                     value={editPaymentMode}
                     onChange={(e) => setEditPaymentMode(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-800 outline-none bg-white font-medium"
                   >
-                    <option value="Cash">Cash (नकद)</option>
-                    <option value="UPI / Online">UPI / PhonePe / Paytm / GPay</option>
-                    <option value="Bank Transfer">Bank Transfer / NEFT / IMPS</option>
-                    <option value="Cheque">Cheque / Demand Draft</option>
+                    <option value="Cash">{isEn ? 'Cash' : 'नकद'}</option>
+                    <option value="UPI / Online">{isEn ? 'UPI / PhonePe / Paytm / GPay' : 'UPI / ऑनलाइन'}</option>
+                    <option value="Bank Transfer">{isEn ? 'Bank Transfer / NEFT / IMPS' : 'बैंक ट्रांसफर'}</option>
+                    <option value="Cheque">{isEn ? 'Cheque / Demand Draft' : 'चेक / डिमांड ड्राफ्ट'}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    प्राप्तकर्ता (Received By)
+                    {isEn ? 'Received By' : 'प्राप्तकर्ता'}
                   </label>
                   <input
                     type="text"
@@ -5134,7 +5409,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   disabled={editIsSubmitting}
                   className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
-                  रद्द करें (Cancel)
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
@@ -5144,12 +5419,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   {editIsSubmitting ? (
                     <>
                       <i className="fa-solid fa-circle-notch fa-spin"></i>
-                      <span>अपडेट हो रहा है...</span>
+                      <span>{isEn ? 'Updating...' : 'अपडेट हो रहा है...'}</span>
                     </>
                   ) : (
                     <>
                       <i className="fa-solid fa-floppy-disk"></i>
-                      <span>अपडेट सेव करें (Save Changes)</span>
+                      <span>{isEn ? 'Save Changes' : 'अपडेट सेव करें'}</span>
                     </>
                   )}
                 </button>
@@ -5170,10 +5445,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-amber-300 leading-tight">
-                    रसीद से Admission Fee अलग करें (Split Receipt)
+                    {isEn ? 'Split Admission Fee from Receipt' : 'रसीद से प्रवेश शुल्क अलग करें'}
                   </h3>
                   <p className="text-[11px] text-indigo-200">
-                    रसीद #{splittingFee.Receipt_Number} • कुल जमा ₹{(Number(splittingFee.Amount_Paid) || 0).toLocaleString('en-IN')}
+                    {isEn ? 'Receipt' : 'रसीद'} #{splittingFee.Receipt_Number} • {isEn ? 'Total Paid' : 'कुल जमा'} ₹{(Number(splittingFee.Amount_Paid) || 0).toLocaleString('en-IN')}
                   </p>
                 </div>
               </div>
@@ -5214,18 +5489,24 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-600">
-                        वर्तमान रसीद: <strong>{splittingFee.Fee_Type}</strong> ({splittingFee.Month || '—'}) • जमा: <strong>₹{origPaid.toLocaleString('en-IN')}</strong>
+                        {isEn ? 'Current receipt:' : 'वर्तमान रसीद:'}{' '}
+                        <strong>{formatLedgerFeeType(splittingFee.Fee_Type, isEn)}</strong> ({formatLedgerMonth(splittingFee.Month || '—', isEn)}) • {isEn ? 'Paid:' : 'जमा:'} <strong>₹{origPaid.toLocaleString('en-IN')}</strong>
                       </div>
                       {headSt && (
                         <div className="text-[11px] font-bold text-indigo-900">
-                          प्रवेश शुल्क स्थिति: मानक ₹{headSt.admission.standardFee.toLocaleString('en-IN')} • बाकी ₹{headSt.admission.remaining.toLocaleString('en-IN')}
+                          {isEn
+                            ? `Admission status: Standard ₹${headSt.admission.standardFee.toLocaleString('en-IN')} • Due ₹${headSt.admission.remaining.toLocaleString('en-IN')}`
+                            : `प्रवेश शुल्क स्थिति: मानक ₹${headSt.admission.standardFee.toLocaleString('en-IN')} • बाकी ₹${headSt.admission.remaining.toLocaleString('en-IN')}`}
                         </div>
                       )}
                     </div>
 
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">
-                        इस रसीद में से Admission Fee कितनी थी? (₹) <span className="text-rose-500">*</span>
+                        {isEn
+                          ? 'How much of this receipt was Admission Fee? (₹)'
+                          : 'इस रसीद में से प्रवेश शुल्क कितना था? (₹)'}{' '}
+                        <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="number"
@@ -5242,37 +5523,61 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     {!isFullAdm && (
                       <div>
                         <label className="block font-bold text-slate-700 mb-1">
-                          बची हुई Tuition राशि (₹{remTuition.toLocaleString('en-IN')}) के लिए माह (Month Label):
+                          {isEn
+                            ? `Month label for remaining Tuition (₹${remTuition.toLocaleString('en-IN')}):`
+                            : `बची हुई ट्यूशन राशि (₹${remTuition.toLocaleString('en-IN')}) के लिए माह लेबल:`}
                         </label>
                         <input
                           type="text"
                           value={splitTuitionMonth}
                           onChange={(e) => setSplitTuitionMonth(e.target.value)}
-                          placeholder="जैसे: May, June या Multi-Month Tuition"
+                          placeholder={isEn ? 'e.g. May, June or Multi-Month Tuition' : 'जैसे: May, June या Multi-Month Tuition'}
                           className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none focus:border-indigo-700"
                         />
                         <p className="text-[10px] text-slate-500 mt-1">
-                          यदि इस बच्चे की अप्रैल की फीस नहीं थी और आप अप्रैल से जुड़ा लेबल हटाना चाहते हैं, तो यहाँ सही महीना लिख दें।
+                          {isEn
+                            ? 'If this student did not owe April tuition and you want to clear the April label, enter the correct month here.'
+                            : 'यदि इस बच्चे की अप्रैल की फीस नहीं थी और आप अप्रैल से जुड़ा लेबल हटाना चाहते हैं, तो यहाँ सही महीना लिख दें।'}
                         </p>
                       </div>
                     )}
 
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
-                      <div className="font-black text-emerald-950">सेव होने के बाद परिणाम:</div>
+                      <div className="font-black text-emerald-950">
+                        {isEn ? 'Result after saving:' : 'सेव होने के बाद परिणाम:'}
+                      </div>
                       {isFullAdm ? (
                         <div className="text-[11px] text-emerald-900">
-                          • यह पूरी रसीद (#{splittingFee.Receipt_Number}) <strong>Admission Fee (₹{admVal.toLocaleString('en-IN')})</strong> में बदल जाएगी — April/Tuition से अपने आप हट जाएगी!
+                          {isEn ? (
+                            <>
+                              • This entire receipt (#{splittingFee.Receipt_Number}) will convert to <strong>Admission Fee (₹{admVal.toLocaleString('en-IN')})</strong> and be removed from April/Tuition automatically!
+                            </>
+                          ) : (
+                            <>
+                              • यह पूरी रसीद (#{splittingFee.Receipt_Number}) <strong>प्रवेश शुल्क (₹{admVal.toLocaleString('en-IN')})</strong> में बदल जाएगी — अप्रैल/ट्यूशन से अपने आप हट जाएगी!
+                            </>
+                          )}
                         </div>
                       ) : (
                         <>
                           <div className="text-[11px] text-emerald-900">
-                            1. रसीद #{splittingFee.Receipt_Number}: <strong>Tuition ₹{remTuition.toLocaleString('en-IN')}</strong> रह जाएगी।
+                            {isEn ? (
+                              <>1. Receipt #{splittingFee.Receipt_Number}: keeps <strong>Tuition ₹{remTuition.toLocaleString('en-IN')}</strong>.</>
+                            ) : (
+                              <>1. रसीद #{splittingFee.Receipt_Number}: <strong>ट्यूशन ₹{remTuition.toLocaleString('en-IN')}</strong> रह जाएगी।</>
+                            )}
                           </div>
                           <div className="text-[11px] text-emerald-900">
-                            2. नई प्रविष्टि #{splittingFee.Receipt_Number}-ADM: <strong>Admission Fee ₹{admVal.toLocaleString('en-IN')}</strong> दर्ज होगी।
+                            {isEn ? (
+                              <>2. New entry #{splittingFee.Receipt_Number}-ADM: records <strong>Admission Fee ₹{admVal.toLocaleString('en-IN')}</strong>.</>
+                            ) : (
+                              <>2. नई प्रविष्टि #{splittingFee.Receipt_Number}-ADM: <strong>प्रवेश शुल्क ₹{admVal.toLocaleString('en-IN')}</strong> दर्ज होगी।</>
+                            )}
                           </div>
                           <div className="text-[10px] font-bold text-emerald-800 pt-0.5">
-                            कुल जमा राशि वही (₹{origPaid.toLocaleString('en-IN')}) रहेगी — केवल Admission व Tuition का हिसाब सही हो जाएगा!
+                            {isEn
+                              ? `Total paid remains unchanged (₹${origPaid.toLocaleString('en-IN')}) — only the Admission and Tuition split is corrected!`
+                              : `कुल जमा राशि वही (₹${origPaid.toLocaleString('en-IN')}) रहेगी — केवल प्रवेश व ट्यूशन का हिसाब सही हो जाएगा!`}
                           </div>
                         </>
                       )}
@@ -5285,7 +5590,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         disabled={splitIsSubmitting}
                         className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
                       >
-                        रद्द करें
+                        {isEn ? 'Cancel' : 'रद्द करें'}
                       </button>
                       <button
                         type="submit"
@@ -5293,7 +5598,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                         className="px-5 py-2 rounded-xl bg-indigo-900 hover:bg-indigo-950 text-amber-300 font-black shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         <i className={`fa-solid ${splitIsSubmitting ? 'fa-spinner fa-spin' : 'fa-check'}`}></i>
-                        <span>{splitIsSubmitting ? 'अपडेट हो रहा है...' : 'Admission अलग कर सेव करें'}</span>
+                        <span>{splitIsSubmitting ? (isEn ? 'Updating...' : 'अपडेट हो रहा है...') : (isEn ? 'Split & Save Admission Fee' : 'प्रवेश शुल्क अलग कर सेव करें')}</span>
                       </button>
                     </div>
                   </>
@@ -5316,10 +5621,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold leading-tight">
-                    फीस रसीद स्थायी रूप से हटाएं
+                    {isEn ? 'Permanently Delete Fee Receipt' : 'फीस रसीद स्थायी रूप से हटाएं'}
                   </h3>
                   <p className="text-[11px] text-rose-100">
-                    Delete Fee Receipt Confirmation
+                    {isEn ? 'Delete Fee Receipt Confirmation' : 'रसीद हटाने की पुष्टि'}
                   </p>
                 </div>
               </div>
@@ -5335,7 +5640,9 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             {/* Modal Body */}
             <div className="p-5 space-y-4">
               <p className="text-xs text-slate-700 leading-relaxed">
-                क्या आप वाकई इस फीस रसीद को स्थायी रूप से हटाना चाहते हैं? यह प्रविष्टि लेजर, रिपोर्ट और छात्र के फीस बैलेंस से हटा दी जाएगी।
+                {isEn
+                  ? "Are you sure you want to permanently delete this fee receipt? It will be removed from the ledger, reports, and the student's fee balance."
+                  : 'क्या आप वाकई इस फीस रसीद को स्थायी रूप से हटाना चाहते हैं? यह प्रविष्टि लेजर, रिपोर्ट और छात्र के फीस बैलेंस से हटा दी जाएगी।'}
               </p>
 
               <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl space-y-2 text-xs">
@@ -5344,30 +5651,30 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   return (
                     <>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500 font-medium">छात्र का नाम:</span>
+                        <span className="text-slate-500 font-medium">{isEn ? 'Student Name:' : 'छात्र का नाम:'}</span>
                         <span className="font-bold text-slate-900">{matched?.Student_Name || deletingFee.Student_ID}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500 font-medium">छात्र ID:</span>
+                        <span className="text-slate-500 font-medium">{isEn ? 'Student ID:' : 'छात्र ID:'}</span>
                         <span className="font-mono font-bold text-slate-700">{deletingFee.Student_ID}</span>
                       </div>
                     </>
                   );
                 })()}
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">रसीद सं (Receipt No):</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Receipt No:' : 'रसीद संख्या:'}</span>
                   <span className="font-mono font-bold text-rose-800">#{deletingFee.Receipt_Number}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">जमा राशि (Amount Paid):</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Amount Paid:' : 'जमा राशि:'}</span>
                   <span className="font-bold text-emerald-800 text-sm">₹{Number(deletingFee.Amount_Paid || 0).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">माह / शुल्क प्रकार:</span>
-                  <span className="font-medium text-slate-800">{deletingFee.Month || '—'} • {deletingFee.Fee_Type || 'Tuition'}</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Month / Fee Type:' : 'माह / शुल्क प्रकार:'}</span>
+                  <span className="font-medium text-slate-800">{formatLedgerMonth(deletingFee.Month || '—', isEn)} • {formatLedgerFeeType(deletingFee.Fee_Type || 'Monthly Tuition Fee (मासिक शिक्षण शुल्क)', isEn)}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">भुगतान तिथि:</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Payment Date:' : 'भुगतान तिथि:'}</span>
                   <span className="font-medium text-slate-700">{formatDate(deletingFee.Date)}</span>
                 </div>
               </div>
@@ -5380,7 +5687,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   disabled={deleteIsSubmitting}
                   className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
-                  रद्द करें (Cancel)
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="button"
@@ -5391,12 +5698,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   {deleteIsSubmitting ? (
                     <>
                       <i className="fa-solid fa-circle-notch fa-spin"></i>
-                      <span>हटाया जा रहा है...</span>
+                      <span>{isEn ? 'Deleting...' : 'हटाया जा रहा है...'}</span>
                     </>
                   ) : (
                     <>
                       <i className="fa-solid fa-trash-can"></i>
-                      <span>हाँ, स्थायी रूप से हटाएं</span>
+                      <span>{isEn ? 'Yes, Delete Permanently' : 'हाँ, स्थायी रूप से हटाएं'}</span>
                     </>
                   )}
                 </button>
@@ -5416,8 +5723,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   <i className="fa-solid fa-rotate-left"></i>
                 </div>
                 <div>
-                  <h3 className="text-base font-bold">रसीद सुरक्षित रिवर्स करें (Safe Reverse)</h3>
-                  <p className="text-[11px] text-orange-100">ऑडिट लॉग सुरक्षित रहेगा व बकाया सही रीकन्साइल होगा</p>
+                  <h3 className="text-base font-bold">{isEn ? 'Safe Reverse Receipt' : 'रसीद सुरक्षित रिवर्स करें'}</h3>
+                  <p className="text-[11px] text-orange-100">
+                    {isEn ? 'Audit log stays intact and dues reconcile automatically' : 'ऑडिट लॉग सुरक्षित रहेगा व बकाया सही रीकन्साइल होगा'}
+                  </p>
                 </div>
               </div>
               <button
@@ -5438,39 +5747,55 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               )}
 
               <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs text-orange-950 leading-relaxed">
-                यह रसीद स्थायी रूप से डिलीट नहीं होगी बल्कि <strong>REVERSED</strong> के रूप में चिह्नित होगी ताकि पूरा ऑडिट इतिहास बना रहे और कुल वसूली व छात्र का बकाया अपने आप समायोजित हो जाए।
+                {isEn ? (
+                  <>
+                    This receipt will not be permanently deleted; it will be marked <strong>REVERSED</strong> so the full audit history is preserved and total collections and student dues adjust automatically.
+                  </>
+                ) : (
+                  <>
+                    यह रसीद स्थायी रूप से डिलीट नहीं होगी बल्कि <strong>REVERSED</strong> के रूप में चिह्नित होगी ताकि पूरा ऑडिट इतिहास बना रहे और कुल वसूली व छात्र का बकाया अपने आप समायोजित हो जाए।
+                  </>
+                )}
               </div>
 
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">रसीद सं (Receipt No):</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Receipt No:' : 'रसीद संख्या:'}</span>
                   <span className="font-mono font-bold text-orange-900">#{reversingFee.Receipt_Number}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">छात्र ID:</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Student ID:' : 'छात्र ID:'}</span>
                   <span className="font-mono font-bold text-slate-800">{reversingFee.Student_ID}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">जमा राशि:</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Amount Paid:' : 'जमा राशि:'}</span>
                   <span className="font-bold text-emerald-800">₹{Number(reversingFee.Amount_Paid || 0).toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 font-medium">माध्यम / तिथि:</span>
+                  <span className="text-slate-500 font-medium">{isEn ? 'Mode / Date:' : 'माध्यम / तिथि:'}</span>
                   <span className="font-medium text-slate-700">{reversingFee.Payment_Mode || 'Cash'} • {formatDate(reversingFee.Date)}</span>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  रद्द / रिवर्स करने का कारण (अनिवार्य / Audit Reason) *
+                  {isEn ? 'Reason for reversal (Required for audit) *' : 'रद्द / रिवर्स करने का कारण (ऑडिट हेतु अनिवार्य) *'}
                 </label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
-                  {[
-                    'गलत छात्र के खाते में दर्ज',
-                    'डुप्लीकेट रसीद',
-                    'गलत राशि दर्ज हो गई',
-                    'चेक / UPI भुगतान विफल',
-                  ].map((preset) => (
+                  {(isEn
+                    ? [
+                        'Entered in wrong student account',
+                        'Duplicate receipt',
+                        'Incorrect amount entered',
+                        'Cheque / UPI payment failed',
+                      ]
+                    : [
+                        'गलत छात्र के खाते में दर्ज',
+                        'डुप्लीकेट रसीद',
+                        'गलत राशि दर्ज हो गई',
+                        'चेक / UPI भुगतान विफल',
+                      ]
+                  ).map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -5489,7 +5814,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   rows={3}
                   value={reverseReason}
                   onChange={(e) => setReverseReason(e.target.value)}
-                  placeholder="जैसे: गलत छात्र के खाते में चढ़ गई / डुप्लीकेट रसीद / चेक बाउंस..."
+                  placeholder={isEn ? 'e.g. Entered in wrong account / Duplicate receipt / Cheque bounced...' : 'जैसे: गलत छात्र के खाते में चढ़ गई / डुप्लीकेट रसीद / चेक बाउंस...'}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-orange-600"
                   required
                 />
@@ -5502,7 +5827,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   disabled={reverseIsSubmitting}
                   className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
@@ -5512,12 +5837,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   {reverseIsSubmitting ? (
                     <>
                       <i className="fa-solid fa-circle-notch fa-spin"></i>
-                      <span>रिवर्स हो रहा है...</span>
+                      <span>{isEn ? 'Reversing...' : 'रिवर्स हो रहा है...'}</span>
                     </>
                   ) : (
                     <>
                       <i className="fa-solid fa-rotate-left"></i>
-                      <span>हाँ, रसीद रिवर्स करें</span>
+                      <span>{isEn ? 'Yes, Reverse Receipt' : 'हाँ, रसीद रिवर्स करें'}</span>
                     </>
                   )}
                 </button>
@@ -5548,10 +5873,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-amber-300">
-                    मासिक फीस ऑटो-जेनरेशन (Google Apps Script Trigger)
+                    {isEn ? 'Monthly Fee Auto-Generation (Google Apps Script Trigger)' : 'मासिक फीस ऑटो-जेनरेशन (Google Apps Script ट्रिगर)'}
                   </h3>
                   <p className="text-[11px] text-blue-200">
-                    हर महीने की 1 तारीख को सक्रिय छात्रों के खाते में मासिक फीस स्वतः जोड़ने हेतु कोड
+                    {isEn
+                      ? 'Code to automatically add monthly tuition dues for active students on the 1st of every month'
+                      : 'हर महीने की 1 तारीख को सक्रिय छात्रों के खाते में मासिक फीस स्वतः जोड़ने हेतु कोड'}
                   </p>
                 </div>
               </div>
@@ -5573,17 +5900,27 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     <span>generateMonthlyDues()</span>
                   </div>
                   <p className="text-[11px] text-amber-900 leading-relaxed">
-                    यह फ़ंक्शन हर महीने की 1 तारीख को टाइम-ड्रिवन ट्रिगर से अपने आप चलता है और 'Students' शीट से सभी नॉन-फ्री छात्रों का मासिक बिल तैयार करता है।
+                    {isEn
+                      ? "Runs automatically via a time-driven trigger on the 1st of every month and prepares monthly dues for all non-waived students from the 'Students' sheet."
+                      : "यह फ़ंक्शन हर महीने की 1 तारीख को टाइम-ड्रिवन ट्रिगर से अपने आप चलता है और 'Students' शीट से सभी नॉन-फ्री छात्रों का मासिक बिल तैयार करता है।"}
                   </p>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
                   <div className="font-bold text-emerald-950 flex items-center gap-1.5 mb-1">
                     <i className="fa-solid fa-graduation-cap text-emerald-600"></i>
-                    <span>ट्यूशन फीस माफी छात्र सुरक्षा</span>
+                    <span>{isEn ? 'Tuition Fee Waiver Protection' : 'ट्यूशन फीस माफी छात्र सुरक्षा'}</span>
                   </div>
                   <p className="text-[11px] text-emerald-900 leading-relaxed">
-                    जिन छात्रों पर &apos;Fee_Waivers&apos; टैब या &apos;RTE&apos; टैग है, उनकी <strong>केवल मासिक ट्यूशन फीस ₹0</strong> रहती है और Pending Dues में नहीं जुड़ती। एडमिशन, एग्जाम, बुक्स, ऑटो आदि अन्य सभी फीस पूरी ली जाती हैं।
+                    {isEn ? (
+                      <>
+                        For students tagged in &apos;Fee_Waivers&apos; or &apos;RTE&apos;, <strong>only monthly tuition fee stays ₹0</strong> and is excluded from pending dues. Admission, exam, books, transport, and other fees still apply in full.
+                      </>
+                    ) : (
+                      <>
+                        जिन छात्रों पर &apos;Fee_Waivers&apos; टैब या &apos;RTE&apos; टैग है, उनकी <strong>केवल मासिक ट्यूशन फीस ₹0</strong> रहती है और बकाया शुल्क में नहीं जुड़ती। एडमिशन, एग्जाम, बुक्स, ऑटो आदि अन्य सभी फीस पूरी ली जाती हैं।
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -5592,18 +5929,22 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
               <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
                   <i className="fa-solid fa-list-ol text-blue-900"></i>
-                  <span>गूगल शीट में सेटअप करने के 3 आसान कदम:</span>
+                  <span>{isEn ? '3 simple steps to set up in Google Sheets:' : 'गूगल शीट में सेटअप करने के 3 आसान कदम:'}</span>
                 </div>
                 <ol className="list-decimal list-inside space-y-1.5 text-[11px] text-slate-700 pl-1">
-                  <li>
-                    अपनी Google Sheet खोलें और ऊपर मेन्यू में <strong>Extensions &gt; Apps Script</strong> पर क्लिक करें।
-                  </li>
-                  <li>
-                    नीचे दिए गए नीले बटन <strong>"Apps Script कोड कॉपी करें"</strong> पर क्लिक करें और Apps Script एडिटर में पेस्ट कर दें।
-                  </li>
-                  <li>
-                    एडिटर में <code>installMonthlyFeeTrigger</code> फंक्शन चुनकर <strong>Run</strong> दबाएँ (यह हर 1 तारीख को रात 1 बजे का ऑटो ट्रिगर सक्रिय कर देगा)।
-                  </li>
+                  {isEn ? (
+                    <>
+                      <li>Open your Google Sheet and click <strong>Extensions &gt; Apps Script</strong> from the top menu.</li>
+                      <li>Click the blue <strong>&quot;Copy Full Apps Script Code&quot;</strong> button below and paste it into the Apps Script editor.</li>
+                      <li>Select the <code>installMonthlyFeeTrigger</code> function in the editor and click <strong>Run</strong> (activates the 1 AM auto-trigger on the 1st of every month).</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>अपनी Google Sheet खोलें और ऊपर मेन्यू में <strong>Extensions &gt; Apps Script</strong> पर क्लिक करें।</li>
+                      <li>नीचे दिए गए नीले बटन <strong>&quot;पूरा Apps Script कोड कॉपी करें&quot;</strong> पर क्लिक करें और Apps Script एडिटर में पेस्ट कर दें।</li>
+                      <li>एडिटर में <code>installMonthlyFeeTrigger</code> फंक्शन चुनकर <strong>Run</strong> दबाएँ (यह हर 1 तारीख को रात 1 बजे का ऑटो ट्रिगर सक्रिय कर देगा)।</li>
+                    </>
+                  )}
                 </ol>
               </div>
 
@@ -5612,7 +5953,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-slate-700 flex items-center gap-1.5">
                     <i className="fa-solid fa-file-code text-indigo-700"></i>
-                    <span>Code.gs (Apps Script कोड)</span>
+                    <span>{isEn ? 'Code.gs (Apps Script Code)' : 'Code.gs (Apps Script कोड)'}</span>
                   </span>
                   <button
                     type="button"
@@ -5635,7 +5976,11 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                     className="px-3 py-1 bg-blue-900 hover:bg-blue-800 text-amber-300 font-bold text-xs rounded-lg flex items-center gap-1.5 shadow-2xs cursor-pointer"
                   >
                     <i className={`fa-solid ${appsScriptCopied ? 'fa-check text-emerald-300' : 'fa-copy'}`}></i>
-                    <span>{appsScriptCopied ? 'कोड कॉपी हो गया! ✓' : 'पूरा Apps Script कोड कॉपी करें'}</span>
+                    <span>
+                      {appsScriptCopied
+                        ? (isEn ? 'Code Copied! ✓' : 'कोड कॉपी हो गया! ✓')
+                        : (isEn ? 'Copy Full Apps Script Code' : 'पूरा Apps Script कोड कॉपी करें')}
+                    </span>
                   </button>
                 </div>
                 <pre className="p-3.5 bg-slate-950 text-emerald-400 font-mono text-[10px] rounded-2xl max-h-56 overflow-y-auto leading-relaxed border border-slate-800">
@@ -5650,7 +5995,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 onClick={() => setShowAppsScriptModal(false)}
                 className="px-5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
               >
-                बंद करें (Close)
+                {isEn ? 'Close' : 'बंद करें'}
               </button>
             </div>
           </div>
@@ -5683,10 +6028,10 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-white">
-                    स्कूल UPI QR पेमेंट सेटिंग्स
+                    {isEn ? 'School UPI QR Payment Settings' : 'स्कूल UPI QR पेमेंट सेटिंग्स'}
                   </h3>
                   <p className="text-[11px] text-amber-200">
-                    Parent Portal में लाइव शुल्क भुगतान QR कोड सक्रिय करें
+                    {isEn ? 'Enable live fee payment QR code in the Parent Portal' : 'पैरेंट पोर्टल में लाइव शुल्क भुगतान QR कोड सक्रिय करें'}
                   </p>
                 </div>
               </div>
@@ -5709,8 +6054,12 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   setShowUpiSettingsModal(false);
                   setUpiActionBanner(
                     res.sheetSynced
-                      ? `✅ स्कूल UPI सेटिंग्स (${res.settings.upiId}) सर्वर व Google Sheet ('UPI_Settings') में सेव हो गईं!`
-                      : `✅ UPI सेटिंग्स ऐप सर्वर पर सेव हो गईं। (Sheet बैकअप: ${res.sheetError || 'नया Apps Script Deploy करें'})`
+                      ? isEn
+                        ? `✅ School UPI settings (${res.settings.upiId}) saved to server and Google Sheet ('UPI_Settings')!`
+                        : `✅ स्कूल UPI सेटिंग्स (${res.settings.upiId}) सर्वर व Google Sheet ('UPI_Settings') में सेव हो गईं!`
+                      : isEn
+                        ? `✅ UPI settings saved on app server. (Sheet backup: ${res.sheetError || 'Deploy updated Apps Script'})`
+                        : `✅ UPI सेटिंग्स ऐप सर्वर पर सेव हो गईं। (शीट बैकअप: ${res.sheetError || 'नया Apps Script डिप्लॉय करें'})`
                   );
                 } finally {
                   setSavingUpiSettings(false);
@@ -5720,23 +6069,27 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             >
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  स्कूल UPI ID (VPA) <span className="text-rose-500">*</span>
+                  {isEn ? 'School UPI ID (VPA)' : 'स्कूल UPI ID (VPA)'} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   value={upiSettingsForm.upiId}
                   onChange={(e) => setUpiSettingsForm({ ...upiSettingsForm, upiId: e.target.value })}
-                  placeholder="उदा. evspublicschool@sbi या 9876543210@ybl"
+                  placeholder={isEn ? 'e.g. evspublicschool@sbi or 9876543210@ybl' : 'उदा. evspublicschool@sbi या 9876543210@ybl'}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-sm outline-none focus:border-blue-900"
                 />
                 <span className="text-[11px] text-slate-500 block mt-0.5">
-                  इसे भरते ही अभिभावकों को उनकी बकाया राशि के साथ डायनामिक QR कोड व UPI Pay बटन दिखने लगेगा।
+                  {isEn
+                    ? 'Once set, parents will see a dynamic QR code and UPI Pay button pre-filled with their dues.'
+                    : 'इसे भरते ही अभिभावकों को उनकी बकाया राशि के साथ डायनामिक QR कोड व UPI Pay बटन दिखने लगेगा।'}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">खाता / स्कूल नाम (Payee Name)</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Account / Payee Name' : 'खाता / स्कूल नाम'}
+                  </label>
                   <input
                     type="text"
                     value={upiSettingsForm.payeeName}
@@ -5747,19 +6100,23 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">बैंक का नाम (Optional)</label>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isEn ? 'Bank Name (Optional)' : 'बैंक का नाम (वैकल्पिक)'}
+                  </label>
                   <input
                     type="text"
                     value={upiSettingsForm.bankName || ''}
                     onChange={(e) => setUpiSettingsForm({ ...upiSettingsForm, bankName: e.target.value })}
-                    placeholder="उदा. State Bank of India"
+                    placeholder={isEn ? 'e.g. State Bank of India' : 'उदा. भारतीय स्टेट बैंक'}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-blue-900"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">अभिभावकों के लिए निर्देश (Instructions)</label>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isEn ? 'Instructions for Parents' : 'अभिभावकों के लिए निर्देश'}
+                </label>
                 <textarea
                   rows={2}
                   value={upiSettingsForm.instructions || ''}
@@ -5770,7 +6127,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  वैकल्पिक बैंक QR फोटो अपलोड करें (Optional Static QR)
+                  {isEn ? 'Upload Static Bank QR Image (Optional)' : 'वैकल्पिक बैंक QR फोटो अपलोड करें'}
                 </label>
                 <input
                   type="file"
@@ -5797,7 +6154,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                       onClick={() => setUpiSettingsForm({ ...upiSettingsForm, staticQrImage: '' })}
                       className="text-rose-600 font-bold text-xs hover:underline cursor-pointer"
                     >
-                      फोटो हटाएं
+                      {isEn ? 'Remove Image' : 'फोटो हटाएं'}
                     </button>
                   </div>
                 )}
@@ -5809,14 +6166,16 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
                   onClick={() => setShowUpiSettingsModal(false)}
                   className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
                   disabled={savingUpiSettings}
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:opacity-50"
                 >
-                  {savingUpiSettings ? 'सेव हो रहा है...' : '✓ UPI सेटिंग्स सेव करें'}
+                  {savingUpiSettings
+                    ? (isEn ? 'Saving...' : 'सेव हो रहा है...')
+                    : (isEn ? '✓ Save UPI Settings' : '✓ UPI सेटिंग्स सेव करें')}
                 </button>
               </div>
             </form>
@@ -5835,7 +6194,7 @@ export const ManagerFeeDashboard: React.FC<ManagerFeeDashboardProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 bg-[#0c2340] text-white flex items-center justify-between shrink-0">
-              <span className="font-bold text-xs">भुगतान स्क्रीनशॉट (Parent Payment Proof)</span>
+              <span className="font-bold text-xs">{isEn ? 'Parent Payment Proof Screenshot' : 'भुगतान स्क्रीनशॉट'}</span>
               <button
                 type="button"
                 onClick={() => setUpiScreenshotPreview(null)}

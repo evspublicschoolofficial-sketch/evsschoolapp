@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getLocalDateYMD, getLocalTimestamp } from '../utils/localTime';
 import { SchoolUser, SyllabusTopicRecord } from '../types';
-import { ACADEMIC_MONTHS, getDefaultAcademicMonth } from '../utils/teacherPerformanceEngine';
+import { ACADEMIC_MONTHS, formatAcademicMonthLabel, getDefaultAcademicMonth } from '../utils/teacherPerformanceEngine';
 import { getAppsScriptUrl } from '../utils/busTrackingService';
 import { directGetFromSheet, dualSyncWriteToSheet } from '../utils/sheetDirectSync';
 import {
@@ -9,6 +9,7 @@ import {
   isClassDisabledForSchool,
   loadLocalAcademicsConfig,
 } from '../utils/academicsHelper';
+import { useLanguage } from '../contexts/LanguageContext';
 
 const SCHOOL_SYLLABUS_CLASSES = [
   'Play',
@@ -132,6 +133,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
   onSyllabusUpdated,
   disabledClassKeys,
 }) => {
+  const { isEn } = useLanguage();
   const [localDisabledKeys, setLocalDisabledKeys] = useState<string[]>(
     () => loadLocalAcademicsConfig().disabledClassKeys || []
   );
@@ -167,7 +169,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
   const [formChapter, setFormChapter] = useState<string>('');
   const [formTopic, setFormTopic] = useState<string>('');
   const [formClass, setFormClass] = useState<string>(currentUser?.Assigned_Class || 'Class 5');
-  const [formSubject, setFormSubject] = useState<string>('गणित (Mathematics)');
+  const [formSubject, setFormSubject] = useState<string>(isEn ? 'Mathematics' : 'गणित');
   const [formWeekNumber, setFormWeekNumber] = useState<number>(1);
   const [formPlannedDate, setFormPlannedDate] = useState<string>(getLocalDateYMD());
   const [formTargetDate, setFormTargetDate] = useState<string>(getLocalDateYMD());
@@ -195,7 +197,11 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
   const handleSyncSyllabusFromSheet = async (showBanner = true) => {
     setIsRefreshingSheet(true);
     if (showBanner) {
-      setSyncStatus('🔄 Google Sheet "Syllabus_Tracker" से 2-Way सिंक हो रहा है...');
+      setSyncStatus(
+        isEn
+          ? '🔄 Syncing 2-way with Google Sheet "Syllabus_Tracker"...'
+          : '🔄 Google Sheet "Syllabus_Tracker" से 2-Way सिंक हो रहा है...'
+      );
     }
     try {
       const activeUrl = getAppsScriptUrl();
@@ -205,7 +211,11 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
       const directExisting = await directGetFromSheet('getSyllabusTracker', activeUrl);
       if (!directExisting.ok) {
         if (showBanner) {
-          setSyncStatus(`⚠️ Google Sheet से कनेक्ट नहीं हो सका: ${directExisting.error || 'Apps Script जांचें'}`);
+          setSyncStatus(
+            isEn
+              ? `⚠️ Could not connect to Google Sheet: ${directExisting.error || 'Check Apps Script'}`
+              : `⚠️ Google Sheet से कनेक्ट नहीं हो सका: ${directExisting.error || 'Apps Script जांचें'}`
+          );
           setTimeout(() => setSyncStatus(null), 6000);
         }
         setIsRefreshingSheet(false);
@@ -247,7 +257,11 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
       for (let i = 0; i < toPush.length; i++) {
         const top = toPush[i];
         if (showBanner) {
-          setSyncStatus(`🔄 Google Sheet में भेजा जा रहा है... (${i + 1}/${toPush.length})`);
+          setSyncStatus(
+            isEn
+              ? `🔄 Sending to Google Sheet... (${i + 1}/${toPush.length})`
+              : `🔄 Google Sheet में भेजा जा रहा है... (${i + 1}/${toPush.length})`
+          );
         }
         const wr = await dualSyncWriteToSheet({
           apiPath: '/api/syllabus-tracker',
@@ -294,22 +308,42 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
       const sheetCount = Math.max(sheetIds.size + pushed, refreshed.length);
       if (showBanner) {
         if (failed > 0) {
-          setSyncStatus(`⚠️ ${pushed} टॉपिक Sheet में गए, पर ${failed} में त्रुटि: ${lastError || 'Code.gs जांचें'}`);
+          setSyncStatus(
+            isEn
+              ? `⚠️ ${pushed} topics synced to Sheet, ${failed} failed: ${lastError || 'Check Code.gs'}`
+              : `⚠️ ${pushed} टॉपिक Sheet में गए, पर ${failed} में त्रुटि: ${lastError || 'Code.gs जांचें'}`
+          );
           setTimeout(() => setSyncStatus(null), 9000);
         } else if (pushed > 0) {
-          setSyncStatus(`✅ 2-Way सिंक पूर्ण! ${pushed} लंबित टॉपिक Google Sheet "Syllabus_Tracker" में सुरक्षित हो गए!`);
+          setSyncStatus(
+            isEn
+              ? `✅ 2-Way sync complete! ${pushed} pending topics saved to Google Sheet "Syllabus_Tracker".`
+              : `✅ 2-Way सिंक पूर्ण! ${pushed} लंबित टॉपिक Google Sheet "Syllabus_Tracker" में सुरक्षित हो गए!`
+          );
           setTimeout(() => setSyncStatus(null), 5000);
         } else if (sheetCount > 0) {
-          setSyncStatus(`🔄 Google Sheet "Syllabus_Tracker" से सभी ${sheetCount} टॉपिक सिंक हो चुके हैं!`);
+          setSyncStatus(
+            isEn
+              ? `🔄 All ${sheetCount} topics are synced with Google Sheet "Syllabus_Tracker".`
+              : `🔄 Google Sheet "Syllabus_Tracker" से सभी ${sheetCount} टॉपिक सिंक हो चुके हैं!`
+          );
           setTimeout(() => setSyncStatus(null), 3500);
         } else {
-          setSyncStatus('🔄 Google Sheet कनेक्टेड है! अभी कोई नया टॉपिक नहीं है — "+ नया पाठ्यक्रम लक्ष्य" जोड़ें।');
+          setSyncStatus(
+            isEn
+              ? '🔄 Google Sheet connected! No topics yet — click "+ Add Weekly Goal".'
+              : '🔄 Google Sheet कनेक्टेड है! अभी कोई नया टॉपिक नहीं है — "+ नया वीकली लक्ष्य जोड़ें"।'
+          );
           setTimeout(() => setSyncStatus(null), 4000);
         }
       }
     } catch {
       if (showBanner) {
-        setSyncStatus('⚠️ नेटवर्क त्रुटि: Google Sheet से सिंक नहीं हो सका');
+        setSyncStatus(
+          isEn
+            ? '⚠️ Network error: Could not sync with Google Sheet'
+            : '⚠️ नेटवर्क त्रुटि: Google Sheet से सिंक नहीं हो सका'
+        );
         setTimeout(() => setSyncStatus(null), 5000);
       }
     }
@@ -477,10 +511,18 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
         overrideUrl: activeUrl,
       });
       if (!wr.sheetSynced) {
-        setSyncStatus(`⚠️ स्थिति ऐप में बदली, पर Google Sheet में नहीं: ${wr.sheetError || 'Apps Script जांचें'}`);
+        setSyncStatus(
+          isEn
+            ? `⚠️ Updated locally, but failed to sync to Google Sheet: ${wr.sheetError || 'Check Apps Script'}`
+            : `⚠️ स्थिति ऐप में बदली, पर Google Sheet में नहीं: ${wr.sheetError || 'Apps Script जांचें'}`
+        );
         setTimeout(() => setSyncStatus(null), 7000);
       } else {
-        setSyncStatus(`स्थिति अपडेट: ${nextStatus === 'Completed' ? '✅ पूर्ण (Google Sheet सिंक्ड)' : nextStatus === 'In_Progress' ? '🔄 प्रगति पर' : '⏳ लंबित'}`);
+        setSyncStatus(
+          isEn
+            ? `Status updated: ${nextStatus === 'Completed' ? '✅ Completed (Synced to Google Sheet)' : nextStatus === 'In_Progress' ? '🔄 In Progress' : '⏳ Pending'}`
+            : `स्थिति अपडेट: ${nextStatus === 'Completed' ? '✅ पूर्ण (Google Sheet सिंक्ड)' : nextStatus === 'In_Progress' ? '🔄 प्रगति पर' : '⏳ लंबित'}`
+        );
         setTimeout(() => setSyncStatus(null), 3000);
       }
     }
@@ -493,7 +535,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
 
     setIsSubmitting(true);
     const teacherObj = targetTeacherObj || allTeachers.find((t) => t.User_ID === selectedTeacherId) || currentUser;
-    const teacherName = teacherObj?.Name || teacherObj?.Username || 'शिक्षक';
+    const teacherName = teacherObj?.Name || teacherObj?.Username || (isEn ? 'Teacher' : 'शिक्षक');
     const resolvedTeacherId = (!isManager && (currentUser?.User_ID || currentUser?.Username))
       ? (currentUser.User_ID || currentUser.Username)
       : (teacherObj?.User_ID || teacherObj?.Username || selectedTeacherId);
@@ -507,7 +549,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
       subject: formSubject,
       month: selectedMonth,
       week_number: formWeekNumber,
-      week_label: `सप्ताह ${formWeekNumber}`,
+      week_label: isEn ? `Week ${formWeekNumber}` : `सप्ताह ${formWeekNumber}`,
       chapter_title: formChapter.trim(),
       topic_description: formTopic.trim(),
       planned_date: formPlannedDate,
@@ -542,10 +584,18 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
       overrideUrl: activeUrl,
     });
     if (!wr.sheetSynced) {
-      setSyncStatus(`⚠️ लक्ष्य ऐप में जुड़ा, लेकिन Google Sheet में नहीं गया (${wr.sheetError || 'Apps Script जांचें'})`);
+      setSyncStatus(
+        isEn
+          ? `⚠️ Goal added locally, but not synced to Google Sheet (${wr.sheetError || 'Check Apps Script'})`
+          : `⚠️ लक्ष्य ऐप में जुड़ा, लेकिन Google Sheet में नहीं गया (${wr.sheetError || 'Apps Script जांचें'})`
+      );
       setTimeout(() => setSyncStatus(null), 8000);
     } else {
-      setSyncStatus('✅ साप्ताहिक पाठ्यक्रम लक्ष्य Google Sheet "Syllabus_Tracker" में सुरक्षित!');
+      setSyncStatus(
+        isEn
+          ? '✅ Weekly syllabus goal saved to Google Sheet "Syllabus_Tracker"!'
+          : '✅ साप्ताहिक पाठ्यक्रम लक्ष्य Google Sheet "Syllabus_Tracker" में सुरक्षित!'
+      );
       setTimeout(() => setSyncStatus(null), 4000);
     }
 
@@ -559,7 +609,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
 
   // Delete topic
   const handleDeleteTopic = async (id: string) => {
-    if (!confirm('क्या आप इस पाठ्यक्रम लक्ष्य को हटाना चाहते हैं?')) return;
+    if (!confirm(isEn ? 'Are you sure you want to delete this syllabus goal?' : 'क्या आप इस पाठ्यक्रम लक्ष्य को हटाना चाहते हैं?')) return;
     const filtered = topics.filter((t) => t.id !== id);
     setTopics(filtered);
     saveLocalSyllabusTopics(filtered);
@@ -573,10 +623,18 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
       overrideUrl: activeUrl,
     });
     if (!wr.sheetSynced) {
-      setSyncStatus(`⚠️ लक्ष्य ऐप से हटा, पर Google Sheet से नहीं: ${wr.sheetError || 'Apps Script जांचें'}`);
+      setSyncStatus(
+        isEn
+          ? `⚠️ Deleted locally, but not from Google Sheet: ${wr.sheetError || 'Check Apps Script'}`
+          : `⚠️ लक्ष्य ऐप से हटा, पर Google Sheet से नहीं: ${wr.sheetError || 'Apps Script जांचें'}`
+      );
       setTimeout(() => setSyncStatus(null), 7000);
     } else {
-      setSyncStatus('✅ लक्ष्य ऐप व Google Sheet दोनों से हटा दिया गया');
+      setSyncStatus(
+        isEn
+          ? '✅ Deleted from both app and Google Sheet'
+          : '✅ लक्ष्य ऐप व Google Sheet दोनों से हटा दिया गया'
+      );
       setTimeout(() => setSyncStatus(null), 3000);
     }
   };
@@ -589,17 +647,28 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-black text-[10px] tracking-wider uppercase border border-amber-400/30">
-                📚 पैरामीटर 1 • वेटेज 30 अंक
+                {isEn ? '📚 Parameter 1 • Weight 30 Pts' : '📚 पैरामीटर 1 • वेटेज 30 अंक'}
               </span>
-              <span className="text-slate-300 text-xs font-semibold">Weekly Syllabus Goal Planner</span>
+              <span className="text-slate-300 text-xs font-semibold">
+                {isEn ? 'Weekly Syllabus Goal Planner' : 'साप्ताहिक पाठ्यक्रम योजनाकार'}
+              </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white mt-1 flex items-center gap-2">
               <i className="fa-solid fa-book-open-reader text-amber-400"></i>
-              <span>साप्ताहिक पाठ्यक्रम प्रगति ट्रैकर (Syllabus Tracker)</span>
+              <span>{isEn ? 'Weekly Syllabus Progress Tracker' : 'साप्ताहिक पाठ्यक्रम प्रगति ट्रैकर'}</span>
             </h2>
             <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-              शिक्षक प्रत्येक सप्ताह के निर्धारित पाठ (Chapters) व टॉपिक्स दर्ज करें और पूर्ण होने पर 1-क्लिक से स्थिति बदलें। 
-              माह के अंत में पाठ्यक्रम पूर्णता प्रतिशत के आधार पर स्वतः <strong>30 में से अंक</strong> लीडरबोर्ड में जुड़ते हैं।
+              {isEn ? (
+                <>
+                  Teachers enter weekly chapters and topics and mark them done with 1 click.
+                  At month end, <strong>score out of 30</strong> is automatically added to the leaderboard based on completion percentage.
+                </>
+              ) : (
+                <>
+                  शिक्षक प्रत्येक सप्ताह के निर्धारित पाठ व टॉपिक्स दर्ज करें और पूर्ण होने पर 1-क्लिक से स्थिति बदलें।
+                  माह के अंत में पाठ्यक्रम पूर्णता प्रतिशत के आधार पर स्वतः <strong>30 में से अंक</strong> लीडरबोर्ड में जुड़ते हैं।
+                </>
+              )}
             </p>
           </div>
 
@@ -609,10 +678,10 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
               onClick={() => handleSyncSyllabusFromSheet(true)}
               disabled={isRefreshingSheet}
               className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm rounded-xl border border-white/25 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
-              title="Google Sheet (Syllabus_Tracker) से 2-Way सिंक करें"
+              title={isEn ? '2-Way sync with Google Sheet (Syllabus_Tracker)' : 'Google Sheet (Syllabus_Tracker) से 2-Way सिंक करें'}
             >
               <i className={`fa-solid fa-arrows-rotate ${isRefreshingSheet ? 'fa-spin' : ''}`}></i>
-              <span>{isRefreshingSheet ? 'सिंक हो रहा है...' : 'Sheet सिंक'}</span>
+              <span>{isRefreshingSheet ? (isEn ? 'Syncing...' : 'सिंक हो रहा है...') : (isEn ? 'Sync Sheet' : 'Sheet सिंक')}</span>
             </button>
 
             <button
@@ -625,14 +694,14 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
               className="px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer transform active:scale-95"
             >
               <i className="fa-solid fa-plus-circle text-base"></i>
-              <span>+ नया वीकली लक्ष्य जोड़ें</span>
+              <span>{isEn ? '+ Add Weekly Goal' : '+ नया वीकली लक्ष्य जोड़ें'}</span>
             </button>
 
             {onClose && (
               <button
                 onClick={onClose}
                 className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl border border-white/20 transition-all cursor-pointer"
-                title="बंद करें"
+                title={isEn ? 'Close' : 'बंद करें'}
               >
                 <i className="fa-solid fa-xmark text-lg"></i>
               </button>
@@ -643,30 +712,30 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
         {/* 2. Monthly Summary Progress Meter (Out of 30 Points) */}
         <div className="mt-5 pt-5 border-t border-white/15 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">कुल नियोजित टॉपिक्स</span>
+            <span className="text-slate-300 block text-[11px]">{isEn ? 'Total Planned Topics' : 'कुल नियोजित टॉपिक्स'}</span>
             <strong className="text-white text-lg font-black font-mono">
-              {monthlyMetrics.totalPlanned} टॉपिक्स
+              {monthlyMetrics.totalPlanned} {isEn ? 'Topics' : 'टॉपिक्स'}
             </strong>
           </div>
 
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">पूर्ण किए गए टॉपिक्स</span>
+            <span className="text-slate-300 block text-[11px]">{isEn ? 'Completed Topics' : 'पूर्ण किए गए टॉपिक्स'}</span>
             <strong className="text-emerald-300 text-lg font-black font-mono">
-              {monthlyMetrics.completed} पूर्ण ✅
+              {monthlyMetrics.completed} {isEn ? 'Done ✅' : 'पूर्ण ✅'}
             </strong>
           </div>
 
           <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <span className="text-slate-300 block text-[11px]">पाठ्यक्रम प्रगति दर</span>
+            <span className="text-slate-300 block text-[11px]">{isEn ? 'Completion Rate' : 'पाठ्यक्रम प्रगति दर'}</span>
             <strong className="text-amber-300 text-lg font-black font-mono">
               {monthlyMetrics.completionPercent}%
             </strong>
           </div>
 
           <div className="bg-amber-400 text-slate-950 rounded-xl p-3 shadow-md">
-            <span className="text-slate-900 block text-[11px] font-bold">मासिक प्रदर्शन अंक (Score)</span>
+            <span className="text-slate-900 block text-[11px] font-bold">{isEn ? 'Monthly Score' : 'मासिक प्रदर्शन अंक'}</span>
             <strong className="text-xl font-black font-mono">
-              {monthlyMetrics.syllabusScore} / 30 अंक
+              {monthlyMetrics.syllabusScore} / 30 {isEn ? 'Pts' : 'अंक'}
             </strong>
           </div>
         </div>
@@ -699,7 +768,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
         <div className="flex flex-wrap items-center gap-2.5">
           {isManager && (
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-1">शिक्षक चुनें:</label>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Select Teacher:' : 'शिक्षक चुनें:'}</label>
               <select
                 value={selectedTeacherId}
                 onChange={(e) => setSelectedTeacherId(e.target.value)}
@@ -707,7 +776,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
               >
                 {allTeachers.map((t) => (
                   <option key={t.User_ID} value={t.User_ID}>
-                    {t.Name} ({t.Assigned_Class || 'शिक्षक'})
+                    {t.Name} ({t.Assigned_Class || (isEn ? 'Teacher' : 'शिक्षक')})
                   </option>
                 ))}
               </select>
@@ -715,7 +784,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
           )}
 
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 mb-1">माह (Month):</label>
+            <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Month:' : 'माह:'}</label>
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
@@ -723,45 +792,45 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
             >
               {ACADEMIC_MONTHS.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {m.label}
+                  {formatAcademicMonthLabel(m.key, isEn)}
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 mb-1">सप्ताह (Week):</label>
+            <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Week:' : 'सप्ताह:'}</label>
             <select
               value={selectedWeek}
               onChange={(e) => setSelectedWeek(parseInt(e.target.value, 10))}
               className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer"
             >
-              <option value={0}>समस्त सप्ताह (All Weeks)</option>
-              <option value={1}>सप्ताह 1 (दिन 1 से 7)</option>
-              <option value={2}>सप्ताह 2 (दिन 8 से 14)</option>
-              <option value={3}>सप्ताह 3 (दिन 15 से 21)</option>
-              <option value={4}>सप्ताह 4 (दिन 22 से 28)</option>
-              <option value={5}>सप्ताह 5 (दिन 29 से 31)</option>
+              <option value={0}>{isEn ? 'All Weeks' : 'समस्त सप्ताह'}</option>
+              <option value={1}>{isEn ? 'Week 1 (Days 1–7)' : 'सप्ताह 1 (दिन 1 से 7)'}</option>
+              <option value={2}>{isEn ? 'Week 2 (Days 8–14)' : 'सप्ताह 2 (दिन 8 से 14)'}</option>
+              <option value={3}>{isEn ? 'Week 3 (Days 15–21)' : 'सप्ताह 3 (दिन 15 से 21)'}</option>
+              <option value={4}>{isEn ? 'Week 4 (Days 22–28)' : 'सप्ताह 4 (दिन 22 से 28)'}</option>
+              <option value={5}>{isEn ? 'Week 5 (Days 29–31)' : 'सप्ताह 5 (दिन 29 से 31)'}</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 mb-1">स्थिति (Status):</label>
+            <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Status:' : 'स्थिति:'}</label>
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value as any)}
               className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 cursor-pointer"
             >
-              <option value="all">सभी स्थितियाँ</option>
-              <option value="Completed">✅ पूर्ण (Completed)</option>
-              <option value="In_Progress">🔄 प्रगति पर (In Progress)</option>
-              <option value="Pending">⏳ लंबित (Pending)</option>
+              <option value="all">{isEn ? 'All Statuses' : 'सभी स्थितियाँ'}</option>
+              <option value="Completed">{isEn ? '✅ Completed' : '✅ पूर्ण'}</option>
+              <option value="In_Progress">{isEn ? '🔄 In Progress' : '🔄 प्रगति पर'}</option>
+              <option value="Pending">{isEn ? '⏳ Pending' : '⏳ लंबित'}</option>
             </select>
           </div>
         </div>
 
         <div className="text-xs font-bold text-slate-500 text-right">
-          कुल: <span className="text-blue-900 font-black">{activeTeacherTopics.length}</span> टॉपिक्स प्रदर्शित
+          {isEn ? 'Total:' : 'कुल:'} <span className="text-blue-900 font-black">{activeTeacherTopics.length}</span> {isEn ? 'topics shown' : 'टॉपिक्स प्रदर्शित'}
         </div>
       </div>
 
@@ -771,15 +840,19 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
           <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto text-xl">
             <i className="fa-solid fa-list-check"></i>
           </div>
-          <h4 className="text-sm font-bold text-slate-700">इस माह/सप्ताह के लिए कोई पाठ्यक्रम लक्ष्य नहीं मिला</h4>
+          <h4 className="text-sm font-bold text-slate-700">
+            {isEn ? 'No syllabus goals found for this month/week' : 'इस माह/सप्ताह के लिए कोई पाठ्यक्रम लक्ष्य नहीं मिला'}
+          </h4>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            शिक्षक ऊपर दिए गए "+ नया वीकली लक्ष्य जोड़ें" बटन पर क्लिक करके अपने इस सप्ताह के पाठ व टॉपिक निर्धारित करें।
+            {isEn
+              ? 'Click "+ Add Weekly Goal" above to plan chapters and topics for this week.'
+              : 'ऊपर दिए गए "+ नया वीकली लक्ष्य जोड़ें" बटन पर क्लिक करके अपने इस सप्ताह के पाठ व टॉपिक निर्धारित करें।'}
           </p>
           <button
             onClick={() => setShowAddModal(true)}
             className="px-4 py-2 bg-blue-900 text-amber-300 text-xs font-bold rounded-xl shadow-xs cursor-pointer hover:bg-blue-800"
           >
-            + पहला वीकली लक्ष्य जोड़ें
+            {isEn ? '+ Add First Weekly Goal' : '+ पहला वीकली लक्ष्य जोड़ें'}
           </button>
         </div>
       ) : (
@@ -818,11 +891,11 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                         {topic.class_name} • {topic.subject}
                       </span>
                       <span className="text-[11px] font-bold text-slate-500">
-                        {topic.week_label || `सप्ताह ${topic.week_number}`}
+                        {topic.week_label || (isEn ? `Week ${topic.week_number}` : `सप्ताह ${topic.week_number}`)}
                       </span>
                       {topic.target_completion_date && (
                         <span className="text-[10px] text-slate-500">
-                          लक्ष्य तिथि: <strong>{topic.target_completion_date}</strong>
+                          {isEn ? 'Target Date:' : 'लक्ष्य तिथि:'} <strong>{topic.target_completion_date}</strong>
                         </span>
                       )}
                     </div>
@@ -836,7 +909,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
 
                     {isCompleted && topic.completed_date && (
                       <span className="text-[10px] text-emerald-700 font-bold block mt-1">
-                        🎯 पूर्णता तिथि: {topic.completed_date}
+                        {isEn ? `🎯 Completed Date: ${topic.completed_date}` : `🎯 पूर्णता तिथि: ${topic.completed_date}`}
                       </span>
                     )}
                   </div>
@@ -852,9 +925,9 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                         ? 'bg-slate-800 text-white shadow-xs'
                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                     }`}
-                    title="लंबित मार्क करें"
+                    title={isEn ? 'Mark Pending' : 'लंबित मार्क करें'}
                   >
-                    ⏳ लंबित
+                    {isEn ? '⏳ Pending' : '⏳ लंबित'}
                   </button>
 
                   <button
@@ -865,9 +938,9 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                     }`}
-                    title="प्रगति पर मार्क करें"
+                    title={isEn ? 'Mark In Progress' : 'प्रगति पर मार्क करें'}
                   >
-                    🔄 प्रगति पर
+                    {isEn ? '🔄 In Progress' : '🔄 प्रगति पर'}
                   </button>
 
                   <button
@@ -878,17 +951,17 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                         ? 'bg-emerald-600 text-white shadow-md'
                         : 'bg-white text-emerald-700 border border-emerald-300 hover:bg-emerald-50'
                     }`}
-                    title="पूर्ण मार्क करें (अंक सीधे बढ़ेंगे)"
+                    title={isEn ? 'Mark Done (adds directly to score)' : 'पूर्ण मार्क करें (अंक सीधे बढ़ेंगे)'}
                   >
                     <i className="fa-solid fa-check"></i>
-                    <span>पूर्ण (Done)</span>
+                    <span>{isEn ? 'Done' : 'पूर्ण'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleDeleteTopic(topic.id)}
                     className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                    title="हटाएं"
+                    title={isEn ? 'Delete' : 'हटाएं'}
                   >
                     <i className="fa-solid fa-trash-can text-xs"></i>
                   </button>
@@ -906,10 +979,12 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
             <div className="bg-gradient-to-r from-[#0c2340] to-[#163a6f] text-white p-5 flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block mb-0.5">
-                  📚 साप्ताहिक पाठ्यक्रम योजना
+                  {isEn ? '📚 Weekly Syllabus Plan' : '📚 साप्ताहिक पाठ्यक्रम योजना'}
                 </span>
                 <h3 className="text-base sm:text-lg font-black text-white">
-                  {editingTopicId ? 'पाठ्यक्रम लक्ष्य संशोधित करें' : 'नया साप्ताहिक लक्ष्य जोड़ें (Set Weekly Goal)'}
+                  {editingTopicId
+                    ? (isEn ? 'Edit Syllabus Goal' : 'पाठ्यक्रम लक्ष्य संशोधित करें')
+                    : (isEn ? 'Add Weekly Syllabus Goal' : 'नया साप्ताहिक लक्ष्य जोड़ें')}
                 </h3>
               </div>
               <button
@@ -924,7 +999,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
             <form onSubmit={handleSaveTopicGoal} className="p-5 space-y-4 flex-1 overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">कक्षा (Class):</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{isEn ? 'Class:' : 'कक्षा:'}</label>
                   <select
                     value={formClass}
                     onChange={(e) => setFormClass(e.target.value)}
@@ -943,12 +1018,12 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">विषय (Subject):</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{isEn ? 'Subject:' : 'विषय:'}</label>
                   <input
                     type="text"
                     value={formSubject}
                     onChange={(e) => setFormSubject(e.target.value)}
-                    placeholder="उदा. गणित / विज्ञान / हिंदी"
+                    placeholder={isEn ? 'e.g. Math / Science / Hindi' : 'उदा. गणित / विज्ञान / हिंदी'}
                     required
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                   />
@@ -957,22 +1032,22 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">सप्ताह का चयन (Week):</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{isEn ? 'Select Week:' : 'सप्ताह का चयन:'}</label>
                   <select
                     value={formWeekNumber}
                     onChange={(e) => setFormWeekNumber(parseInt(e.target.value, 10))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                   >
-                    <option value={1}>सप्ताह 1 (1 से 7 तारीख)</option>
-                    <option value={2}>सप्ताह 2 (8 से 14 तारीख)</option>
-                    <option value={3}>सप्ताह 3 (15 से 21 तारीख)</option>
-                    <option value={4}>सप्ताह 4 (22 से 28 तारीख)</option>
-                    <option value={5}>सप्ताह 5 (29 से 31 तारीख)</option>
+                    <option value={1}>{isEn ? 'Week 1 (Days 1–7)' : 'सप्ताह 1 (1 से 7 तारीख)'}</option>
+                    <option value={2}>{isEn ? 'Week 2 (Days 8–14)' : 'सप्ताह 2 (8 से 14 तारीख)'}</option>
+                    <option value={3}>{isEn ? 'Week 3 (Days 15–21)' : 'सप्ताह 3 (15 से 21 तारीख)'}</option>
+                    <option value={4}>{isEn ? 'Week 4 (Days 22–28)' : 'सप्ताह 4 (22 से 28 तारीख)'}</option>
+                    <option value={5}>{isEn ? 'Week 5 (Days 29–31)' : 'सप्ताह 5 (29 से 31 तारीख)'}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">लक्ष्य पूर्णता तिथि:</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{isEn ? 'Target Completion Date:' : 'लक्ष्य पूर्णता तिथि:'}</label>
                   <input
                     type="date"
                     value={formTargetDate}
@@ -985,13 +1060,13 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  पाठ / चैप्टर का नाम (Chapter Title):
+                  {isEn ? 'Chapter Title:' : 'पाठ / चैप्टर का नाम:'}
                 </label>
                 <input
                   type="text"
                   value={formChapter}
                   onChange={(e) => setFormChapter(e.target.value)}
-                  placeholder="उदा. Chapter 4: भिन्न (Fractions)"
+                  placeholder={isEn ? 'e.g. Chapter 4: Fractions' : 'उदा. पाठ 4: भिन्न'}
                   required
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                 />
@@ -999,12 +1074,12 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  टॉपिक / अभ्यास का विस्तृत विवरण (Topics to Cover):
+                  {isEn ? 'Topics to Cover:' : 'टॉपिक / अभ्यास का विस्तृत विवरण:'}
                 </label>
                 <textarea
                   value={formTopic}
                   onChange={(e) => setFormTopic(e.target.value)}
-                  placeholder="उदा. अभ्यास 4.1 और 4.2 - भिन्नों का परिचय, सम-विषम भिन्न पहचान और गृहकार्य अभ्यास"
+                  placeholder={isEn ? 'e.g. Exercise 4.1 and 4.2 — intro to fractions, practice problems' : 'उदा. अभ्यास 4.1 और 4.2 - भिन्नों का परिचय, सम-विषम भिन्न पहचान और गृहकार्य अभ्यास'}
                   rows={3}
                   required
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs text-slate-800"
@@ -1017,7 +1092,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                   onClick={() => setShowAddModal(false)}
                   className="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 font-bold text-xs hover:bg-slate-100 cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
@@ -1025,7 +1100,7 @@ export const TeacherSyllabusPlanner: React.FC<TeacherSyllabusPlannerProps> = ({
                   className="px-5 py-2 bg-gradient-to-r from-blue-900 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 text-amber-300 font-black text-xs rounded-xl shadow-md cursor-pointer flex items-center gap-1.5"
                 >
                   <i className="fa-solid fa-cloud-arrow-up"></i>
-                  <span>{isSubmitting ? 'सुरक्षित हो रहा है...' : 'लक्ष्य सुरक्षित करें'}</span>
+                  <span>{isSubmitting ? (isEn ? 'Saving...' : 'सुरक्षित हो रहा है...') : (isEn ? 'Save Goal' : 'लक्ष्य सुरक्षित करें')}</span>
                 </button>
               </div>
             </form>

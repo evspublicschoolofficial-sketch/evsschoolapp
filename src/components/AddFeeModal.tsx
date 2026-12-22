@@ -26,7 +26,95 @@ import {
   ACADEMIC_SESSION_MONTHS,
 } from '../utils/feeMaster';
 import { FeeCollectionRecord } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
 export type { FeeCollectionRecord };
+
+const FEE_TYPE_DISPLAY_MAP: Record<string, { en: string; hi: string }> = {
+  'Monthly Tuition Fee (मासिक शिक्षण शुल्क)': { en: 'Monthly Tuition Fee', hi: 'मासिक शिक्षण शुल्क' },
+  'Advance Fee Deposit (अग्रिम शुल्क जमा)': { en: 'Advance Fee Deposit', hi: 'अग्रिम शुल्क जमा' },
+  'Admission Fee (प्रवेश शुल्क)': { en: 'Admission Fee', hi: 'प्रवेश शुल्क' },
+  'Examination Fee (परीक्षा शुल्क)': { en: 'Examination Fee', hi: 'परीक्षा शुल्क' },
+  'Annual Charges (वार्षिक शुल्क)': { en: 'Annual Charges', hi: 'वार्षिक शुल्क' },
+  'Transportation / Bus Fee (वाहन शुल्क)': { en: 'Transportation / Bus Fee', hi: 'वाहन शुल्क' },
+  'Books & Stationery (पुस्तकालय / पुस्तकें)': { en: 'Books & Stationery', hi: 'पुस्तकालय / पुस्तकें' },
+  'School Uniform Fee (यूनिफॉर्म)': { en: 'School Uniform Fee', hi: 'यूनिफॉर्म शुल्क' },
+  'Late Fee / Fine (विलंब शुल्क)': { en: 'Late Fee / Fine', hi: 'विलंब शुल्क / जुर्माना' },
+  'Miscellaneous / Other (अन्य)': { en: 'Miscellaneous / Other', hi: 'विविध / अन्य' },
+};
+
+const MONTH_HI_MAP: Record<string, string> = {
+  January: 'जनवरी',
+  February: 'फ़रवरी',
+  March: 'मार्च',
+  April: 'अप्रैल',
+  May: 'मई',
+  June: 'जून',
+  July: 'जुलाई',
+  August: 'अगस्त',
+  September: 'सितंबर',
+  October: 'अक्टूबर',
+  November: 'नवंबर',
+  December: 'दिसंबर',
+};
+
+const PERIOD_DISPLAY_MAP: Record<string, { en: string; hi: string }> = {
+  'Quarter 1 (Apr-Jun)': { en: 'Quarter 1 (Apr–Jun)', hi: 'तिमाही 1 (अप्रैल–जून)' },
+  'Quarter 2 (Jul-Sep)': { en: 'Quarter 2 (Jul–Sep)', hi: 'तिमाही 2 (जुलाई–सितंबर)' },
+  'Quarter 3 (Oct-Dec)': { en: 'Quarter 3 (Oct–Dec)', hi: 'तिमाही 3 (अक्टूबर–दिसंबर)' },
+  'Quarter 4 (Jan-Mar)': { en: 'Quarter 4 (Jan–Mar)', hi: 'तिमाही 4 (जनवरी–मार्च)' },
+  'Full Academic Session': { en: 'Full Academic Session', hi: 'संपूर्ण शैक्षणिक सत्र' },
+  'सत्र 2026-27 (प्रवेश शुल्क / Annual)': { en: 'Session 2026-27 (Admission / Annual)', hi: 'सत्र 2026-27 (प्रवेश शुल्क)' },
+  'एकमुश्त (One-Time Admission)': { en: 'One-Time Admission', hi: 'एकमुश्त प्रवेश शुल्क' },
+  'सत्र 2026-27 (पुस्तक सेट / Books Set)': { en: 'Session 2026-27 (Books Set)', hi: 'सत्र 2026-27 (पुस्तक सेट)' },
+  'एकमुश्त (One-Time)': { en: 'One-Time', hi: 'एकमुश्त' },
+  '1st Term Exam (प्रथम टर्म / तिमाही - 1×)': { en: '1st Term Exam (Quarterly - 1×)', hi: 'प्रथम टर्म परीक्षा (तिमाही - 1×)' },
+  '2nd Term Exam (द्वितीय टर्म / छमाही - 1×)': { en: '2nd Term Exam (Half-Yearly - 1×)', hi: 'द्वितीय टर्म परीक्षा (छमाही - 1×)' },
+  '3rd / Annual Exam (वार्षिक परीक्षा - 1×)': { en: '3rd / Annual Exam (1×)', hi: 'तृतीय / वार्षिक परीक्षा (1×)' },
+  '2 Terms Exam: 1st + 2nd Term (दो टर्म एक साथ - 2×)': { en: '2 Terms Exam: 1st + 2nd Term (2×)', hi: 'दो टर्म परीक्षा: प्रथम + द्वितीय (2×)' },
+  '2 Terms Exam: 2nd + 3rd Term (दो टर्म एक साथ - 2×)': { en: '2 Terms Exam: 2nd + 3rd Term (2×)', hi: 'दो टर्म परीक्षा: द्वितीय + तृतीय (2×)' },
+  '2 Terms Exam: 1st + 3rd Term (दो टर्म एक साथ - 2×)': { en: '2 Terms Exam: 1st + 3rd Term (2×)', hi: 'दो टर्म परीक्षा: प्रथम + तृतीय (2×)' },
+  'Full Year Exam (तीनों टर्म एक साथ / 3× All 3 Terms)': { en: 'Full Year Exam (All 3 Terms - 3×)', hi: 'पूरे साल की परीक्षा (तीनों टर्म - 3×)' },
+  'Remaining Terms Exam (बचे हुए टर्म एक साथ)': { en: 'Remaining Terms Exam', hi: 'बचे हुए टर्म की परीक्षा' },
+  'Half-Yearly Exam (छमाही परीक्षा)': { en: 'Half-Yearly Exam', hi: 'छमाही परीक्षा' },
+  'Annual Exam (वार्षिक परीक्षा)': { en: 'Annual Exam', hi: 'वार्षिक परीक्षा' },
+  'सत्र 2026-27 (यूनिफॉर्म सेट)': { en: 'Session 2026-27 (Uniform Set)', hi: 'सत्र 2026-27 (यूनिफॉर्म सेट)' },
+  'Winter Uniform (सर्दियों की वर्दी)': { en: 'Winter Uniform', hi: 'सर्दियों की वर्दी' },
+  'Summer Uniform (गर्मियों की वर्दी)': { en: 'Summer Uniform', hi: 'गर्मियों की वर्दी' },
+  'Full Academic Session (वार्षिक शुल्क)': { en: 'Full Academic Session (Annual Charges)', hi: 'संपूर्ण सत्र (वार्षिक शुल्क)' },
+  'सत्र 2026-27': { en: 'Session 2026-27', hi: 'सत्र 2026-27' },
+  'Term 1': { en: 'Term 1', hi: 'टर्म 1' },
+  'Term 2': { en: 'Term 2', hi: 'टर्म 2' },
+  'Advance Fee Deposit (अग्रिम जमा)': { en: 'Advance Fee Deposit', hi: 'अग्रिम शुल्क जमा' },
+  'प्रवेश शुल्क (Admission Fee)': { en: 'Admission Fee', hi: 'प्रवेश शुल्क' },
+  'अन्य पिछला बकाया (Previous Balance)': { en: 'Previous Balance', hi: 'अन्य पिछला बकाया' },
+};
+
+const formatFeeTypeDisplay = (value: string, isEn: boolean): string => {
+  const mapped = FEE_TYPE_DISPLAY_MAP[value];
+  if (mapped) return isEn ? mapped.en : mapped.hi;
+  const cleanEn = value.split('(')[0].trim();
+  if (isEn) return cleanEn || value;
+  const parenMatch = value.match(/\(([^)]+)\)/);
+  return parenMatch ? parenMatch[1].trim() : value;
+};
+
+const formatPeriodDisplay = (value: string, isEn: boolean): string => {
+  if (!value) return '';
+  const mapped = PERIOD_DISPLAY_MAP[value];
+  if (mapped) return isEn ? mapped.en : mapped.hi;
+  if (MONTH_HI_MAP[value]) return isEn ? value : MONTH_HI_MAP[value];
+  const admMatch = value.match(/^([A-Za-z]+)\s*\(प्रवेश\)$/);
+  if (admMatch) {
+    const mName = admMatch[1];
+    return isEn ? `${mName} (Admission)` : `${MONTH_HI_MAP[mName] || mName} (प्रवेश)`;
+  }
+  const bookMatch = value.match(/^([A-Za-z]+)\s*\(पुस्तकें\)$/);
+  if (bookMatch) {
+    const mName = bookMatch[1];
+    return isEn ? `${mName} (Books)` : `${MONTH_HI_MAP[mName] || mName} (पुस्तकें)`;
+  }
+  return formatFeeTypeDisplay(value, isEn);
+};
 
 interface AddFeeModalProps {
   isOpen: boolean;
@@ -161,6 +249,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
   initialSelectedStudentId,
   onOpenFamilyFeeModal,
 }) => {
+  const { isEn } = useLanguage();
   // Form State
   const [studentSearch, setStudentSearch] = useState<string>('');
   const [selectedStudent, setSelectedStudent] = useState<StudentRecordForScan | null>(null);
@@ -270,78 +359,98 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
 
     if (isAdmissionMode && headStatus.admission.isPaid) {
       return {
-        headLabel: 'प्रवेश शुल्क (Admission Fee)',
-        message: `इस छात्र की प्रवेश शुल्क (₹${headStatus.admission.settled.toLocaleString('en-IN')}) पहले से जमा हो चुकी है। दोबारा प्रवेश शुल्क जमा करना लॉक है।`,
+        headLabel: isEn ? 'Admission Fee' : 'प्रवेश शुल्क',
+        message: isEn
+          ? `Admission Fee (₹${headStatus.admission.settled.toLocaleString('en-IN')}) has already been paid for this student. Duplicate entry is locked.`
+          : `इस छात्र की प्रवेश शुल्क (₹${headStatus.admission.settled.toLocaleString('en-IN')}) पहले से जमा हो चुकी है। दोबारा प्रवेश शुल्क जमा करना लॉक है।`,
       };
     }
     if (isBooksMode && headStatus.books.isPaid) {
       return {
-        headLabel: 'पुस्तकें व स्टेशनरी (Books Fee)',
-        message: `इस छात्र की पुस्तकों की फीस (₹${headStatus.books.settled.toLocaleString('en-IN')}) पहले से जमा हो चुकी है। दोबारा जमा करना लॉक है।`,
+        headLabel: isEn ? 'Books & Stationery Fee' : 'पुस्तकें व स्टेशनरी शुल्क',
+        message: isEn
+          ? `Books fee (₹${headStatus.books.settled.toLocaleString('en-IN')}) has already been paid for this student. Duplicate entry is locked.`
+          : `इस छात्र की पुस्तकों की फीस (₹${headStatus.books.settled.toLocaleString('en-IN')}) पहले से जमा हो चुकी है। दोबारा जमा करना लॉक है।`,
       };
     }
     if (isExamMode) {
       if (headStatus.exam.isFullYearPaid) {
         return {
-          headLabel: 'परीक्षा शुल्क (तीनों टर्म / 3×)',
-          message: `इस छात्र की पूरे साल (सभी 3 टर्म) की परीक्षा शुल्क (₹${headStatus.exam.settled.toLocaleString('en-IN')}) पहले से जमा है — इस सत्र के लिए लॉक।`,
+          headLabel: isEn ? 'Examination Fee (All 3 Terms / 3×)' : 'परीक्षा शुल्क (तीनों टर्म / 3×)',
+          message: isEn
+            ? `Full-year examination fee (all 3 terms, ₹${headStatus.exam.settled.toLocaleString('en-IN')}) is already paid and locked for this session.`
+            : `इस छात्र की पूरे साल (सभी 3 टर्म) की परीक्षा शुल्क (₹${headStatus.exam.settled.toLocaleString('en-IN')}) पहले से जमा है — इस सत्र के लिए लॉक।`,
         };
       }
       if (examSelectionMeta?.isTwoTerms) {
         const { isTerm1, isTerm2, isTerm3 } = examSelectionMeta;
         const paidChosen: string[] = [];
         const unpaidChosen: string[] = [];
-        if (isTerm1) (headStatus.exam.term1Paid ? paidChosen : unpaidChosen).push('1st Term');
-        if (isTerm2) (headStatus.exam.term2Paid ? paidChosen : unpaidChosen).push('2nd Term');
-        if (isTerm3) (headStatus.exam.term3Paid ? paidChosen : unpaidChosen).push('3rd Term');
+        if (isTerm1) (headStatus.exam.term1Paid ? paidChosen : unpaidChosen).push(isEn ? '1st Term' : 'प्रथम टर्म');
+        if (isTerm2) (headStatus.exam.term2Paid ? paidChosen : unpaidChosen).push(isEn ? '2nd Term' : 'द्वितीय टर्म');
+        if (isTerm3) (headStatus.exam.term3Paid ? paidChosen : unpaidChosen).push(isEn ? '3rd Term' : 'तृतीय टर्म');
 
         if (paidChosen.length >= 2 || headStatus.exam.remainingTermsCount === 0) {
           return {
-            headLabel: `${paidChosen.join(' + ')} (2×) परीक्षा शुल्क`,
-            message: `इस छात्र की ${paidChosen.join(' व ')} की परीक्षा शुल्क पहले से जमा है। कृपया केवल बचा हुआ टर्म (1×) चुनें।`,
+            headLabel: isEn ? `${paidChosen.join(' + ')} (2×) Exam Fee` : `${paidChosen.join(' + ')} (2×) परीक्षा शुल्क`,
+            message: isEn
+              ? `${paidChosen.join(' and ')} exam fee is already paid. Please select only the remaining term (1×).`
+              : `इस छात्र की ${paidChosen.join(' व ')} की परीक्षा शुल्क पहले से जमा है। कृपया केवल बचा हुआ टर्म (1×) चुनें।`,
           };
         }
         if (paidChosen.length === 1 && unpaidChosen.length >= 1) {
           return {
-            headLabel: `${paidChosen[0]} पहले से जमा है`,
-            message: `इस 2-टर्म पैक में से ${paidChosen[0]} पहले से जमा हो चुकी है। कृपया केवल ${unpaidChosen.join(' / ')} (1×) चुनें।`,
+            headLabel: isEn ? `${paidChosen[0]} already paid` : `${paidChosen[0]} पहले से जमा है`,
+            message: isEn
+              ? `${paidChosen[0]} in this 2-term pack is already paid. Please select only ${unpaidChosen.join(' / ')} (1×).`
+              : `इस 2-टर्म पैक में से ${paidChosen[0]} पहले से जमा हो चुकी है। कृपया केवल ${unpaidChosen.join(' / ')} (1×) चुनें।`,
           };
         }
       } else {
         if (examSelectionMeta?.isTerm1 && headStatus.exam.term1Paid) {
           return {
-            headLabel: '1st Term परीक्षा शुल्क',
-            message: 'इस छात्र की 1st Term की परीक्षा शुल्क पहले से जमा है। कृपया 2nd / 3rd Term चुनें।',
+            headLabel: isEn ? '1st Term Exam Fee' : 'प्रथम टर्म परीक्षा शुल्क',
+            message: isEn
+              ? '1st Term exam fee is already paid for this student. Please select 2nd / 3rd Term.'
+              : 'इस छात्र की प्रथम टर्म की परीक्षा शुल्क पहले से जमा है। कृपया द्वितीय / तृतीय टर्म चुनें।',
           };
         }
         if (examSelectionMeta?.isTerm2 && headStatus.exam.term2Paid) {
           return {
-            headLabel: '2nd Term परीक्षा शुल्क',
-            message: 'इस छात्र की 2nd Term की परीक्षा शुल्क पहले से जमा है। कृपया कोई शेष टर्म चुनें।',
+            headLabel: isEn ? '2nd Term Exam Fee' : 'द्वितीय टर्म परीक्षा शुल्क',
+            message: isEn
+              ? '2nd Term exam fee is already paid for this student. Please select a remaining term.'
+              : 'इस छात्र की द्वितीय टर्म की परीक्षा शुल्क पहले से जमा है। कृपया कोई शेष टर्म चुनें।',
           };
         }
         if (examSelectionMeta?.isTerm3 && headStatus.exam.term3Paid) {
           return {
-            headLabel: '3rd / Annual Term परीक्षा शुल्क',
-            message: 'इस छात्र की 3rd / Annual Term की परीक्षा शुल्क पहले से जमा है।',
+            headLabel: isEn ? '3rd / Annual Term Exam Fee' : 'तृतीय / वार्षिक टर्म परीक्षा शुल्क',
+            message: isEn
+              ? '3rd / Annual Term exam fee is already paid for this student.'
+              : 'इस छात्र की तृतीय / वार्षिक टर्म की परीक्षा शुल्क पहले से जमा है।',
           };
         }
       }
     }
     return null;
-  }, [selectedStudent, headStatus, isAdvanceMode, isMultiMonthMode, isAdmissionMode, isBooksMode, isExamMode, examSelectionMeta]);
+  }, [selectedStudent, headStatus, isAdvanceMode, isMultiMonthMode, isAdmissionMode, isBooksMode, isExamMode, examSelectionMeta, isEn]);
 
   // Partial payment notice for Admission or Books
   const partialHeadNotice = useMemo(() => {
     if (!selectedStudent || !headStatus || isAdvanceMode || isMultiMonthMode) return null;
     if (isAdmissionMode && headStatus.admission.isPartial) {
-      return `प्रवेश शुल्क ₹${headStatus.admission.standardFee.toLocaleString('en-IN')} में से ₹${headStatus.admission.settled.toLocaleString('en-IN')} पहले जमा है — केवल शेष ₹${headStatus.admission.remaining.toLocaleString('en-IN')} लिया जा रहा है।`;
+      return isEn
+        ? `₹${headStatus.admission.settled.toLocaleString('en-IN')} of ₹${headStatus.admission.standardFee.toLocaleString('en-IN')} admission fee is already paid — collecting remaining ₹${headStatus.admission.remaining.toLocaleString('en-IN')}.`
+        : `प्रवेश शुल्क ₹${headStatus.admission.standardFee.toLocaleString('en-IN')} में से ₹${headStatus.admission.settled.toLocaleString('en-IN')} पहले जमा है — केवल शेष ₹${headStatus.admission.remaining.toLocaleString('en-IN')} लिया जा रहा है।`;
     }
     if (isBooksMode && headStatus.books.isPartial) {
-      return `पुस्तक शुल्क ₹${headStatus.books.standardFee.toLocaleString('en-IN')} में से ₹${headStatus.books.settled.toLocaleString('en-IN')} पहले जमा है — केवल शेष ₹${headStatus.books.remaining.toLocaleString('en-IN')} लिया जा रहा है।`;
+      return isEn
+        ? `₹${headStatus.books.settled.toLocaleString('en-IN')} of ₹${headStatus.books.standardFee.toLocaleString('en-IN')} books fee is already paid — collecting remaining ₹${headStatus.books.remaining.toLocaleString('en-IN')}.`
+        : `पुस्तक शुल्क ₹${headStatus.books.standardFee.toLocaleString('en-IN')} में से ₹${headStatus.books.settled.toLocaleString('en-IN')} पहले जमा है — केवल शेष ₹${headStatus.books.remaining.toLocaleString('en-IN')} लिया जा रहा है।`;
     }
     return null;
-  }, [selectedStudent, headStatus, isAdvanceMode, isMultiMonthMode, isAdmissionMode, isBooksMode]);
+  }, [selectedStudent, headStatus, isAdvanceMode, isMultiMonthMode, isAdmissionMode, isBooksMode, isEn]);
 
   // Reset override lock whenever context switches
   useEffect(() => {
@@ -704,7 +813,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
     tagStudentWaiver(
       selectedStudent.Student_ID,
       newStatus,
-      newStatus ? 'Tuition Fee Waived (केवल ट्यूशन फीस माफ)' : ''
+      newStatus ? (isEn ? 'Tuition Fee Waived Only' : 'केवल ट्यूशन फीस माफ') : ''
     );
     setWaiverVersion((v) => v + 1);
   };
@@ -716,7 +825,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
     tagStudentMonthlyDiscount(
       selectedStudent.Student_ID,
       cleanAmt,
-      cleanAmt > 0 ? `स्थायी मासिक छूट ₹${cleanAmt}/माह` : ''
+      cleanAmt > 0 ? (isEn ? `Permanent monthly discount ₹${cleanAmt}/mo` : `स्थायी मासिक छूट ₹${cleanAmt}/माह`) : ''
     );
     setWaiverVersion((v) => v + 1);
     setShowMonthlyDiscountEditor(false);
@@ -728,7 +837,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
     setErrorMsg(null);
 
     if (!selectedStudent) {
-      setErrorMsg('कृपया पहले छात्र का चयन करें (Please select a student).');
+      setErrorMsg(isEn ? 'Please select a student first.' : 'कृपया पहले छात्र का चयन करें।');
       return;
     }
     if (duplicateLockInfo && !overridePaidLock) {
@@ -736,16 +845,16 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
       return;
     }
     if (!receiptNumber.trim()) {
-      setErrorMsg('कृपया रसीद संख्या (Receipt Number) दर्ज करें।');
+      setErrorMsg(isEn ? 'Please enter a receipt number.' : 'कृपया रसीद संख्या दर्ज करें।');
       return;
     }
 
     if (isNaN(numTotalAmount) || numTotalAmount < 0) {
-      setErrorMsg('कुल देय राशि अमान्य है।');
+      setErrorMsg(isEn ? 'Total payable amount is invalid.' : 'कुल देय राशि अमान्य है।');
       return;
     }
     if (isNaN(numPaidAmount) || numPaidAmount < 0) {
-      setErrorMsg('कृपया वैध जमा राशि दर्ज करें।');
+      setErrorMsg(isEn ? 'Please enter a valid paid amount.' : 'कृपया वैध जमा राशि दर्ज करें।');
       return;
     }
 
@@ -841,7 +950,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             Notes:
               multiMonthResult.partialMonthNote ||
               remarks ||
-              (settledOtherAllocs.length > 0 ? `Lumpsum Tuition (Admission अलग सेव)` : undefined),
+              (settledOtherAllocs.length > 0
+                ? (isEn ? 'Lumpsum Tuition (Admission saved separately)' : 'एकमुश्त ट्यूशन (प्रवेश शुल्क अलग सेव)')
+                : undefined),
           });
         }
 
@@ -876,7 +987,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
       onClose();
     } catch (err: any) {
       console.error('Error saving fee:', err);
-      setErrorMsg(err.message || 'फीस रिकॉर्ड सेव करने में त्रुटि हुई।');
+      setErrorMsg(err.message || (isEn ? 'Failed to save fee record.' : 'फीस रिकॉर्ड सेव करने में त्रुटि हुई।'));
     } finally {
       setIsSubmitting(false);
     }
@@ -895,10 +1006,12 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-amber-300 leading-tight">
-                नई स्कूल फीस जमा करें (Fee Collection)
+                {isEn ? 'Collect School Fee' : 'नई स्कूल फीस जमा करें'}
               </h3>
               <p className="text-[11px] text-slate-300">
-                डायनामिक ऑटो-फीस, डिस्काउंट/छूट, 100% माफी एवं मल्टी-मंथ ऑटो आवंटन
+                {isEn
+                  ? 'Dynamic auto-fees, discounts, 100% tuition waiver & multi-month auto-allocation'
+                  : 'डायनामिक ऑटो-फीस, डिस्काउंट/छूट, 100% माफी एवं मल्टी-मंथ ऑटो आवंटन'}
               </p>
             </div>
           </div>
@@ -923,7 +1036,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
               <span>
-                छात्र का चयन करें (Select Student) <span className="text-rose-500">*</span>
+                {isEn ? 'Select Student' : 'छात्र का चयन करें'} <span className="text-rose-500">*</span>
               </span>
               {onTriggerQRScan && (
                 <button
@@ -932,7 +1045,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-900 hover:text-blue-950 bg-blue-50 px-2.5 py-1 rounded-md border border-blue-200 cursor-pointer shadow-2xs hover:bg-blue-100"
                 >
                   <i className="fa-solid fa-qrcode text-amber-600"></i>
-                  <span>QR स्कैन करें</span>
+                  <span>{isEn ? 'Scan QR' : 'QR स्कैन करें'}</span>
                 </button>
               )}
             </label>
@@ -951,7 +1064,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       setShowStudentDropdown(true);
                     }}
                     onFocus={() => setShowStudentDropdown(true)}
-                    placeholder="छात्र का नाम, ID (e.g. 57dd106d), या रोल नंबर खोजें..."
+                    placeholder={isEn ? 'Search student name, ID (e.g. 57dd106d), or roll no...' : 'छात्र का नाम, आईडी (जैसे 57dd106d), या रोल नंबर खोजें...'}
                     className="w-full pl-8 pr-3.5 py-2 rounded-lg border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-xs sm:text-sm outline-none bg-white"
                   />
                   {studentSearch && (
@@ -973,10 +1086,10 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                     type="button"
                     onClick={onTriggerQRScan}
                     className="px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
-                    title="Scan Student QR Code"
+                    title={isEn ? 'Scan Student QR Code' : 'छात्र QR कोड स्कैन करें'}
                   >
                     <i className="fa-solid fa-qrcode"></i>
-                    <span className="hidden sm:inline">Scan QR</span>
+                    <span className="hidden sm:inline">{isEn ? 'Scan QR' : 'QR स्कैन'}</span>
                   </button>
                 )}
               </div>
@@ -997,7 +1110,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       <div>
                         <span className="font-bold text-slate-900">{st.Student_Name}</span>
                         <div className="text-[10px] text-slate-500">
-                          कक्षा: {getClassName(st.Class)} • रोल: {st.Roll_Number || 'N/A'} • Adm: {st.Admission_Number}
+                          {isEn ? 'Class' : 'कक्षा'}: {getClassName(st.Class)} • {isEn ? 'Roll' : 'रोल'}: {st.Roll_Number || 'N/A'} • {isEn ? 'Adm' : 'प्रवेश सं.'}: {st.Admission_Number}
                         </div>
                       </div>
                       <span className="font-mono text-[10px] bg-slate-100 px-2 py-0.5 rounded text-slate-600">
@@ -1024,18 +1137,20 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-600 flex items-center gap-2 mt-0.5">
-                      <span>कक्षा: <strong>{getClassName(selectedStudent.Class)}</strong></span>
+                      <span>{isEn ? 'Class' : 'कक्षा'}: <strong>{getClassName(selectedStudent.Class)}</strong></span>
                       <span>•</span>
-                      <span>मानक फीस: <strong>₹{detectedStandardFee}</strong></span>
+                      <span>{isEn ? 'Standard Fee' : 'मानक फीस'}: <strong>₹{detectedStandardFee}</strong></span>
                       <span>•</span>
-                      <span>पिता: {selectedStudent.Father_Name || 'N/A'}</span>
+                      <span>{isEn ? 'Father' : 'पिता'}: {selectedStudent.Father_Name || 'N/A'}</span>
                     </div>
                   </div>
                 </div>
 
                 <div className="flex sm:flex-col items-center sm:items-end justify-between border-t sm:border-t-0 pt-2 sm:pt-0 border-blue-200">
                   <span className="text-[10px] text-slate-500 block">
-                    {currentPendingBalance < 0 ? 'वर्तमान अग्रिम (Advance):' : 'वर्तमान बकाया (Dues):'}
+                    {currentPendingBalance < 0
+                      ? (isEn ? 'Current Advance:' : 'वर्तमान अग्रिम:')
+                      : (isEn ? 'Current Dues:' : 'वर्तमान बकाया:')}
                   </span>
                   <span
                     className={`text-xs font-black ${
@@ -1061,7 +1176,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   <div className="font-bold text-indigo-950 flex items-center gap-1.5">
                     <i className="fa-solid fa-people-roof text-indigo-600"></i>
                     <span>
-                      एक परिवार ({selectedFamilySummary.members.length} बच्चे) • कुल बकाया:{' '}
+                      {isEn
+                        ? `Family (${selectedFamilySummary.members.length} children) • Total Due: `
+                        : `एक परिवार (${selectedFamilySummary.members.length} बच्चे) • कुल बकाया: `}
                       <strong className="text-rose-700">₹{selectedFamilySummary.totalDue.toLocaleString('en-IN')}</strong>
                     </span>
                   </div>
@@ -1075,7 +1192,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       className="px-2.5 py-1 rounded-lg bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-[10px] cursor-pointer flex items-center gap-1"
                     >
                       <i className="fa-solid fa-layer-group"></i>
-                      <span>सभी बच्चों की 1 साथ जमा करें →</span>
+                      <span>{isEn ? 'Collect All Together →' : 'सभी बच्चों की 1 साथ जमा करें →'}</span>
                     </button>
                   )}
                 </div>
@@ -1124,13 +1241,18 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   </div>
                   <div>
                     <div className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
-                      <span>✨ केवल ट्यूशन फीस 100% माफ (Tuition Waived)</span>
+                      <span>{isEn ? '✨ 100% Tuition Fee Waived' : '✨ केवल ट्यूशन फीस 100% माफ'}</span>
                       <span className="px-1.5 py-0.2 rounded bg-emerald-200 text-emerald-900 text-[10px] font-bold">
-                        FREE TUITION
+                        {isEn ? 'FREE TUITION' : 'निःशुल्क ट्यूशन'}
                       </span>
                     </div>
                     <p className="text-[11px] text-emerald-900 mt-0.5">
-                      {freeStudentInfo.reason} • <strong>केवल मासिक ट्यूशन फीस ₹0 है</strong> (Pending Dues में नहीं जुड़ेगी)। एडमिशन, एग्जाम, बुक्स, ऑटो आदि अन्य सभी फीस पूरी ली जाएंगी।
+                      {freeStudentInfo.reason} •{' '}
+                      {isEn ? (
+                        <><strong>Only monthly tuition is ₹0</strong> (excluded from pending dues). Admission, exam, books, transport, and other fees still apply in full.</>
+                      ) : (
+                        <><strong>केवल मासिक ट्यूशन फीस ₹0 है</strong> (बकाए में नहीं जुड़ेगी)। प्रवेश, परीक्षा, पुस्तक, वाहन आदि अन्य सभी फीस पूरी ली जाएंगी।</>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1139,9 +1261,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   type="button"
                   onClick={handleToggleWaiver}
                   className="px-2.5 py-1 text-[10px] font-bold text-emerald-800 bg-white hover:bg-emerald-100 rounded-lg border border-emerald-300 shadow-2xs cursor-pointer shrink-0 transition-colors"
-                  title="माफी स्टेटस बदलें"
+                  title={isEn ? 'Change waiver status' : 'माफी स्टेटस बदलें'}
                 >
-                  माफी हटाएँ
+                  {isEn ? 'Remove Waiver' : 'माफी हटाएँ'}
                 </button>
               </div>
             )}
@@ -1157,15 +1279,19 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       </span>
                       <div>
                         <div className="font-black">
-                          स्थायी मासिक छूट: ₹{monthlyDiscountInfo.monthlyDiscount}/माह
+                          {isEn
+                            ? `Permanent Monthly Discount: ₹${monthlyDiscountInfo.monthlyDiscount}/mo`
+                            : `स्थायी मासिक छूट: ₹${monthlyDiscountInfo.monthlyDiscount}/माह`}
                           {studentMetrics && (
                             <span className="ml-1.5 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold">
-                              नेट ट्यूशन ₹{(studentMetrics.netMonthlyTuition ?? Math.max(0, (studentMetrics.monthlyTuition || 0) - monthlyDiscountInfo.monthlyDiscount)).toLocaleString('en-IN')}/माह
+                              {isEn ? 'Net Tuition ' : 'नेट ट्यूशन '}₹{(studentMetrics.netMonthlyTuition ?? Math.max(0, (studentMetrics.monthlyTuition || 0) - monthlyDiscountInfo.monthlyDiscount)).toLocaleString('en-IN')}/{isEn ? 'mo' : 'माह'}
                             </span>
                           )}
                         </div>
                         <div className="text-[10px] text-amber-800">
-                          हर महीने ट्यूशन फीस जमा करते समय ₹{monthlyDiscountInfo.monthlyDiscount} अपने-आप घटेगा
+                          {isEn
+                            ? `₹${monthlyDiscountInfo.monthlyDiscount} will auto-deduct every month when collecting tuition fee`
+                            : `हर महीने ट्यूशन फीस जमा करते समय ₹${monthlyDiscountInfo.monthlyDiscount} अपने-आप घटेगा`}
                         </div>
                       </div>
                     </div>
@@ -1178,14 +1304,14 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                         }}
                         className="px-2 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold cursor-pointer"
                       >
-                        बदलें
+                        {isEn ? 'Edit' : 'बदलें'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleSavePermanentMonthlyDiscount(0)}
                         className="px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer"
                       >
-                        हटाएँ
+                        {isEn ? 'Remove' : 'हटाएँ'}
                       </button>
                     </div>
                   </div>
@@ -1199,7 +1325,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       }}
                       className="text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <span>🎁 स्थायी मासिक छूट सेट करें (₹50 / ₹100 / कस्टम)</span>
+                      <span>{isEn ? '🎁 Set Permanent Monthly Discount (₹50 / ₹100 / Custom)' : '🎁 स्थायी मासिक छूट सेट करें (₹50 / ₹100 / कस्टम)'}</span>
                     </button>
                     <button
                       type="button"
@@ -1207,7 +1333,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       className="text-slate-500 hover:text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
                       <i className="fa-solid fa-tag text-[9px]"></i>
-                      <span>100% ट्यूशन फीस माफ करें (Fee Waiver)</span>
+                      <span>{isEn ? 'Waive 100% Tuition Fee' : '100% ट्यूशन फीस माफ करें'}</span>
                     </button>
                   </div>
                 )}
@@ -1215,7 +1341,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                 {showMonthlyDiscountEditor && (
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-slate-700">मासिक छूट:</span>
+                      <span className="text-[11px] font-bold text-slate-700">{isEn ? 'Monthly Discount:' : 'मासिक छूट:'}</span>
                       {[50, 100, 150, 200].map((preset) => (
                         <button
                           key={preset}
@@ -1227,7 +1353,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                               : 'bg-white text-slate-800 border-slate-300 hover:bg-amber-100'
                           }`}
                         >
-                          ₹{preset}/माह
+                          ₹{preset}/{isEn ? 'mo' : 'माह'}
                         </button>
                       ))}
                     </div>
@@ -1245,7 +1371,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                         onClick={() => handleSavePermanentMonthlyDiscount(Number(customMonthlyDiscInput) || 0)}
                         className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
                       >
-                        सेव करें
+                        {isEn ? 'Save' : 'सेव करें'}
                       </button>
                     </div>
                   </div>
@@ -1259,7 +1385,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       className="text-[10px] text-slate-500 hover:text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
                       <i className="fa-solid fa-tag text-[9px]"></i>
-                      <span>या 100% ट्यूशन फीस माफ करें (Fee Waiver)</span>
+                      <span>{isEn ? 'Or Waive 100% Tuition Fee' : 'या 100% ट्यूशन फीस माफ करें'}</span>
                     </button>
                   </div>
                 )}
@@ -1286,7 +1412,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-receipt"></i>
-                <span>नियमित फीस (Single)</span>
+                <span>{isEn ? 'Single Fee' : 'नियमित फीस'}</span>
               </button>
 
               {/* Tab 2: Multi-Month Auto-Distribution */}
@@ -1305,7 +1431,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-calendar-days text-amber-300"></i>
-                <span>मल्टी-मंथ (Lump Sum)</span>
+                <span>{isEn ? 'Lump Sum' : 'एकमुश्त फीस'}</span>
               </button>
 
               {/* Tab 3: Advance Deposit */}
@@ -1326,7 +1452,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-bolt text-amber-300"></i>
-                <span>अग्रिम जमा (Advance)</span>
+                <span>{isEn ? 'Advance' : 'अग्रिम जमा'}</span>
               </button>
             </div>
 
@@ -1335,7 +1461,15 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="mt-2.5 p-2.5 rounded-xl bg-blue-50/80 border border-blue-200 text-blue-950 text-[11px] flex items-start gap-2">
                 <i className="fa-solid fa-receipt text-blue-700 mt-0.5 shrink-0"></i>
                 <div>
-                  <span className="font-bold">सिंगल फीस मोड (1 माह / 1 मद):</span> अभी केवल चुने गए शुल्क ({month || 'माह'}) की मानक दर <strong>₹{detectedStandardFee.toLocaleString('en-IN')}</strong> ली जा रही है। पुराना बकाया एक साथ जमा करने के लिए <strong>“मल्टी-मंथ (Lump Sum)”</strong> चुनें।
+                  {isEn ? (
+                    <>
+                      <span className="font-bold">Single Fee Mode (1 Month / 1 Head):</span> Standard rate of <strong>₹{detectedStandardFee.toLocaleString('en-IN')}</strong> is loaded for {formatPeriodDisplay(month, true) || 'selected period'}. Switch to <strong>“Lump Sum”</strong> to clear older dues together.
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-bold">सिंगल फीस मोड (1 माह / 1 मद):</span> अभी केवल चुने गए शुल्क ({formatPeriodDisplay(month, false) || 'माह'}) की मानक दर <strong>₹{detectedStandardFee.toLocaleString('en-IN')}</strong> ली जा रही है। पुराना बकाया एक साथ जमा करने के लिए <strong>“एकमुश्त फीस”</strong> चुनें।
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1344,9 +1478,19 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="mt-2.5 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-[11px] flex items-start gap-2">
                 <i className="fa-solid fa-calendar-days text-indigo-700 mt-0.5 shrink-0"></i>
                 <div>
-                  <div className="font-bold">📅 एकमुश्त बकाया वसूली मोड (Lump Sum Active)</div>
+                  <div className="font-bold">
+                    {isEn ? '📅 Lump Sum Recovery Mode Active' : '📅 एकमुश्त बकाया वसूली मोड सक्रिय'}
+                  </div>
                   <div className="text-indigo-800 mt-0.5">
-                    अभिभावक कुल बकाए (<strong>₹{totalPendingQueueAmount.toLocaleString('en-IN')}</strong>) में से जितना पैसा दे रहे हैं, नीचे <strong>“अभी जमा की जा रही राशि”</strong> में लिखें — सिस्टम सबसे पुराने बकाए महीने से अपने आप काट लेगा।
+                    {isEn ? (
+                      <>
+                        Enter whatever amount the parent is paying out of total dues (<strong>₹{totalPendingQueueAmount.toLocaleString('en-IN')}</strong>) in <strong>“Received Amount”</strong> below — the system automatically settles oldest pending months first.
+                      </>
+                    ) : (
+                      <>
+                        अभिभावक कुल बकाए (<strong>₹{totalPendingQueueAmount.toLocaleString('en-IN')}</strong>) में से जितना पैसा दे रहे हैं, नीचे <strong>“अभी जमा की जा रही राशि”</strong> में लिखें — सिस्टम सबसे पुराने बकाए महीने से अपने आप काट लेगा।
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1357,9 +1501,13 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="mt-2.5 p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs flex items-start gap-2">
                 <i className="fa-solid fa-circle-info text-purple-700 mt-0.5"></i>
                 <div>
-                  <div className="font-bold">⚡ अग्रिम फीस जमा मोड (Advance Deposit Active)</div>
+                  <div className="font-bold">
+                    {isEn ? '⚡ Advance Deposit Mode Active' : '⚡ अग्रिम फीस जमा मोड सक्रिय'}
+                  </div>
                   <div className="text-[11px] text-purple-700">
-                    छात्र के खाते में यह राशि सीधे अग्रिम जमा (Advance) होगी। कोई नया बिल नहीं जुड़ेगा (Total = ₹0), जिससे शेष बैलेंस माइनस (-₹{numPaidAmount || 0}) में अग्रिम दर्ज होगा।
+                    {isEn
+                      ? `This amount is credited directly as an advance to the student's account. No new bill is added (Total = ₹0), recording a negative balance (-₹${numPaidAmount || 0}).`
+                      : `छात्र के खाते में यह राशि सीधे अग्रिम जमा होगी। कोई नया बिल नहीं जुड़ेगा (कुल = ₹0), जिससे शेष बैलेंस माइनस (-₹${numPaidAmount || 0}) में अग्रिम दर्ज होगा।`}
                   </div>
                 </div>
               </div>
@@ -1370,7 +1518,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                रसीद संख्या (Receipt No) <span className="text-rose-500">*</span>
+                {isEn ? 'Receipt No' : 'रसीद संख्या'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
@@ -1383,7 +1531,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                भुगतान तिथि (Date) <span className="text-rose-500">*</span>
+                {isEn ? 'Payment Date' : 'भुगतान तिथि'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="date"
@@ -1399,7 +1547,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                शुल्क प्रकार (Fee Type) <span className="text-rose-500">*</span>
+                {isEn ? 'Fee Type' : 'शुल्क प्रकार'} <span className="text-rose-500">*</span>
               </label>
               <select
                 value={feeType}
@@ -1437,11 +1585,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                     (isAdmOpt && headStatus?.admission.isPaid) ||
                     (isBookOpt && headStatus?.books.isPaid) ||
                     (isExamOpt && headStatus?.exam.isFullYearPaid)
-                      ? ' (✅ पहले से जमा ✓)'
+                      ? (isEn ? ' (✅ Already Paid ✓)' : ' (✅ पहले से जमा ✓)')
                       : '';
                   return (
                     <option key={ft} value={ft}>
-                      {ft}{paidTag}
+                      {formatFeeTypeDisplay(ft, isEn)}{paidTag}
                     </option>
                   );
                 })}
@@ -1450,10 +1598,10 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                <span>माह / अवधि (Fee Period) <span className="text-rose-500">*</span></span>
+                <span>{isEn ? 'Month / Period' : 'माह / अवधि'} <span className="text-rose-500">*</span></span>
                 {(!feeType.toLowerCase().includes('tuition') && !feeType.includes('शिक्षण') && !isAdvanceMode) && (
                   <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                    एकमुश्त / विशेष मद
+                    {isEn ? 'One-Time / Special' : 'एकमुश्त / विशेष मद'}
                   </span>
                 )}
               </label>
@@ -1467,7 +1615,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               >
                 {getPeriodsForFeeType(feeType).options.map((m) => (
                   <option key={m} value={m}>
-                    {m}
+                    {formatPeriodDisplay(m, isEn)}
                   </option>
                 ))}
               </select>
@@ -1480,7 +1628,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
                 <span className="font-black text-indigo-950 flex items-center gap-1.5">
                   <i className="fa-solid fa-file-signature text-indigo-600"></i>
-                  <span>परीक्षा शुल्क टर्म चयन (1×, 2× दो टर्म, या 3× पूरे साल)</span>
+                  <span>{isEn ? 'Exam Fee Term Selection (1×, 2×, or 3× Full Year)' : 'परीक्षा शुल्क टर्म चयन (1×, 2× दो टर्म, या 3× पूरे साल)'}</span>
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-indigo-200 text-indigo-900">
                   1× = ₹{headStatus.exam.perTermFee.toLocaleString('en-IN')} • 2× = ₹{(headStatus.exam.perTermFee * 2).toLocaleString('en-IN')} • 3× = ₹{headStatus.exam.fullYearFee.toLocaleString('en-IN')}
@@ -1490,35 +1638,35 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {[
                   {
-                    label: '1st Term (1×)',
+                    label: isEn ? '1st Term (1×)' : 'प्रथम टर्म (1×)',
                     period: '1st Term Exam (प्रथम टर्म / तिमाही - 1×)',
                     paid: headStatus.exam.term1Paid,
                     partialPaid: false,
                     amt: headStatus.exam.perTermFee,
                   },
                   {
-                    label: '2nd Term (1×)',
+                    label: isEn ? '2nd Term (1×)' : 'द्वितीय टर्म (1×)',
                     period: '2nd Term Exam (द्वितीय टर्म / छमाही - 1×)',
                     paid: headStatus.exam.term2Paid,
                     partialPaid: false,
                     amt: headStatus.exam.perTermFee,
                   },
                   {
-                    label: '3rd / Annual (1×)',
+                    label: isEn ? '3rd / Annual (1×)' : 'तृतीय / वार्षिक (1×)',
                     period: '3rd / Annual Exam (वार्षिक परीक्षा - 1×)',
                     paid: headStatus.exam.term3Paid,
                     partialPaid: false,
                     amt: headStatus.exam.perTermFee,
                   },
                   {
-                    label: '1st + 2nd Term (2×)',
+                    label: isEn ? '1st + 2nd Term (2×)' : 'प्रथम + द्वितीय टर्म (2×)',
                     period: '2 Terms Exam: 1st + 2nd Term (दो टर्म एक साथ - 2×)',
                     paid: headStatus.exam.term1Paid && headStatus.exam.term2Paid,
                     partialPaid: (headStatus.exam.term1Paid || headStatus.exam.term2Paid) && !(headStatus.exam.term1Paid && headStatus.exam.term2Paid),
                     amt: headStatus.exam.perTermFee * 2,
                   },
                   {
-                    label: '2nd + 3rd Term (2×)',
+                    label: isEn ? '2nd + 3rd Term (2×)' : 'द्वितीय + तृतीय टर्म (2×)',
                     period: '2 Terms Exam: 2nd + 3rd Term (दो टर्म एक साथ - 2×)',
                     paid: headStatus.exam.term2Paid && headStatus.exam.term3Paid,
                     partialPaid: (headStatus.exam.term2Paid || headStatus.exam.term3Paid) && !(headStatus.exam.term2Paid && headStatus.exam.term3Paid),
@@ -1527,8 +1675,10 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   {
                     label:
                       headStatus.exam.paidTermsCount > 0 && headStatus.exam.remainingTermsCount > 0
-                        ? `बचे ${headStatus.exam.remainingTermsCount} टर्म (${headStatus.exam.remainingTermsCount}×)`
-                        : 'तीनों टर्म (3×)',
+                        ? (isEn
+                            ? `Remaining ${headStatus.exam.remainingTermsCount} Terms (${headStatus.exam.remainingTermsCount}×)`
+                            : `बचे ${headStatus.exam.remainingTermsCount} टर्म (${headStatus.exam.remainingTermsCount}×)`)
+                        : (isEn ? 'All 3 Terms (3×)' : 'तीनों टर्म (3×)'),
                     period: 'Full Year Exam (तीनों टर्म एक साथ / 3× All 3 Terms)',
                     paid: headStatus.exam.isFullYearPaid,
                     partialPaid: false,
@@ -1541,7 +1691,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   const isActive = month === opt.period;
                   return (
                     <button
-                      key={opt.label}
+                      key={opt.period}
                       type="button"
                       onClick={() => {
                         setMonth(opt.period);
@@ -1563,13 +1713,13 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                     >
                       <div className="text-[11px] font-black flex items-center justify-between gap-1">
                         <span>{opt.label}</span>
-                        {opt.paid && <span className="text-[9px] text-emerald-700 font-bold">✓ जमा</span>}
+                        {opt.paid && <span className="text-[9px] text-emerald-700 font-bold">{isEn ? '✓ Paid' : '✓ जमा'}</span>}
                         {!opt.paid && opt.partialPaid && (
-                          <span className="text-[9px] text-amber-800 font-bold">1 जमा</span>
+                          <span className="text-[9px] text-amber-800 font-bold">{isEn ? '1 Paid' : '1 जमा'}</span>
                         )}
                       </div>
                       <div className={`text-[10px] font-bold mt-0.5 ${isActive && !opt.paid && !opt.partialPaid ? 'text-white' : 'text-slate-600'}`}>
-                        {opt.paid ? 'जमा हो चुका ✓' : `₹${opt.amt.toLocaleString('en-IN')}`}
+                        {opt.paid ? (isEn ? 'Paid ✓' : 'जमा हो चुका ✓') : `₹${opt.amt.toLocaleString('en-IN')}`}
                       </div>
                     </button>
                   );
@@ -1585,7 +1735,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                 <i className="fa-solid fa-lock text-rose-600 text-sm mt-0.5 shrink-0"></i>
                 <div>
                   <div className="font-black text-rose-900">
-                    🔒 {duplicateLockInfo.headLabel} — पहले से जमा (Paid ✓)
+                    🔒 {duplicateLockInfo.headLabel} — {isEn ? 'Already Paid ✓' : 'पहले से जमा ✓'}
                   </div>
                   <div className="text-[11px] text-rose-800 mt-0.5">
                     {duplicateLockInfo.message}
@@ -1599,7 +1749,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   onChange={(e) => setOverridePaidLock(e.target.checked)}
                   className="w-3.5 h-3.5 accent-rose-600 rounded"
                 />
-                <span>फिर भी मैन्युअल रूप से दोबारा रसीद दर्ज करें (Override Lock)</span>
+                <span>{isEn ? 'Override lock and record receipt manually' : 'फिर भी मैन्युअल रूप से दोबारा रसीद दर्ज करें'}</span>
               </label>
             </div>
           )}
@@ -1617,7 +1767,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             <div className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200 text-blue-900 text-[11px] flex items-center gap-2">
               <i className="fa-solid fa-circle-check text-blue-600 text-sm shrink-0"></i>
               <span>
-                यह राशि केवल <strong>{feeType.split('(')[0].trim()}</strong> खाते में जमा होगी। यह किसी भी माह की मासिक ट्यूशन फीस में नहीं कटेगी।
+                {isEn ? (
+                  <>This amount will be posted strictly under <strong>{formatFeeTypeDisplay(feeType, true)}</strong>. It will not be adjusted against any monthly tuition fee.</>
+                ) : (
+                  <>यह राशि केवल <strong>{formatFeeTypeDisplay(feeType, false)}</strong> खाते में जमा होगी। यह किसी भी माह की मासिक ट्यूशन फीस में नहीं कटेगी।</>
+                )}
               </span>
             </div>
           )}
@@ -1628,17 +1782,19 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-black text-indigo-950">
                   <i className="fa-solid fa-list-check text-indigo-600"></i>
-                  <span>मल्टी-मंथ भुगतान आवंटन (Multi-Month Auto-Distribution)</span>
+                  <span>{isEn ? 'Multi-Month Auto-Distribution' : 'मल्टी-मंथ भुगतान आवंटन'}</span>
                 </div>
                 <span className="text-[10px] font-bold text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200">
-                  पुराने देय से नए देय तक
+                  {isEn ? 'Oldest Due First' : 'पुराने देय से नए देय तक'}
                 </span>
               </div>
 
               {pendingDuesQueue.length > 0 ? (
                 <>
                   <div className="text-[11px] text-indigo-900 leading-relaxed">
-                    अभिभावक द्वारा दी गई एकमुश्त राशि (Lump Sum) पुराने बकाए (Oldest Pending Fee First) के क्रम में अपने आप विभाजित होगी।
+                    {isEn
+                      ? 'The lump sum paid by the parent is automatically split across dues starting from the oldest pending fee.'
+                      : 'अभिभावक द्वारा दी गई एकमुश्त राशि पुराने बकाए के क्रम में अपने आप विभाजित होगी।'}
                   </div>
 
                   {/* Chronological Pending Queue visual */}
@@ -1665,9 +1821,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                             <span className="font-mono text-[10px] w-4 text-slate-400">
                               {idx + 1}.
                             </span>
-                            <span className="font-bold">{item.periodName}</span>
+                            <span className="font-bold">{formatPeriodDisplay(item.periodName, isEn)}</span>
                             <span className="text-[10px] text-slate-500">
-                              (देय: ₹{item.dueAmount})
+                              ({isEn ? 'Due' : 'देय'}: ₹{item.dueAmount})
                             </span>
                           </div>
 
@@ -1675,16 +1831,18 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                             {isSettled && (
                               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded flex items-center gap-1">
                                 <i className="fa-solid fa-check text-[9px]"></i>
-                                <span>पूर्ण चुकता (₹{allocItem?.allocatedAmount})</span>
+                                <span>{isEn ? `Paid (₹${allocItem?.allocatedAmount})` : `पूर्ण चुकता (₹${allocItem?.allocatedAmount})`}</span>
                               </span>
                             )}
                             {isPartial && (
                               <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded">
-                                आंशिक ₹{allocItem?.allocatedAmount} (शेष ₹{allocItem?.remainingDue})
+                                {isEn
+                                  ? `Partial ₹${allocItem?.allocatedAmount} (Due ₹${allocItem?.remainingDue})`
+                                  : `आंशिक ₹${allocItem?.allocatedAmount} (शेष ₹${allocItem?.remainingDue})`}
                               </span>
                             )}
                             {!isSettled && !isPartial && (
-                              <span className="text-[10px] text-slate-400">लंबित (Pending)</span>
+                              <span className="text-[10px] text-slate-400">{isEn ? 'Pending' : 'लंबित'}</span>
                             )}
                           </div>
                         </div>
@@ -1696,9 +1854,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   {multiMonthResult && (
                     <div className="p-2.5 rounded-lg bg-white border border-indigo-200 text-xs space-y-1.5">
                       <div className="font-bold text-indigo-950 flex items-center justify-between">
-                        <span>रसीद में शामिल माह:</span>
+                        <span>{isEn ? 'Periods covered in receipt:' : 'रसीद में शामिल माह:'}</span>
                         <span className="text-emerald-700 font-black">
-                          {multiMonthResult.fullyPaidMonths.length} माह पूर्ण चुकता
+                          {isEn
+                            ? `${multiMonthResult.fullyPaidMonths.length} fully settled`
+                            : `${multiMonthResult.fullyPaidMonths.length} माह पूर्ण चुकता`}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-700">
@@ -1708,7 +1868,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                         (a) => a.headType !== 'Monthly Tuition Fee' && a.allocatedAmount > 0
                       ) && (
                         <div className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-900">
-                          ✨ Auto-Split सक्रिय: Admission/अन्य शुल्क अलग मद में और ट्यूशन अलग मद में सेव होगी (April में नहीं जुड़ेगा)।
+                          {isEn
+                            ? '✨ Auto-Split active: Admission / other fees are saved separately from tuition (never merged into April).'
+                            : '✨ ऑटो-स्प्लिट सक्रिय: प्रवेश/अन्य शुल्क अलग मद में और ट्यूशन अलग मद में सेव होगी (अप्रैल में नहीं जुड़ेगा)।'}
                         </div>
                       )}
                     </div>
@@ -1716,7 +1878,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                 </>
               ) : (
                 <div className="text-xs text-indigo-700 italic">
-                  इस छात्र का कोई पुराना बकाया नहीं है। पूरी राशि आगामी माहों हेतु अग्रिम (Advance) के रूप में ली जा सकती है।
+                  {isEn
+                    ? 'No pending dues for this student. The full amount can be collected as an advance for upcoming months.'
+                    : 'इस छात्र का कोई पुराना बकाया नहीं है। पूरी राशि आगामी माहों हेतु अग्रिम के रूप में ली जा सकती है।'}
                 </div>
               )}
             </div>
@@ -1727,11 +1891,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             <div className="flex items-center justify-between text-xs">
               <span className="font-extrabold text-slate-800 flex items-center gap-1.5">
                 <i className="fa-solid fa-calculator text-blue-900"></i>
-                <span>शुल्क गणना एवं छूट प्रणाली (Fee & Discount)</span>
+                <span>{isEn ? 'Fee & Discount Calculation' : 'शुल्क गणना एवं छूट प्रणाली'}</span>
               </span>
               {selectedStudent && (
                 <span className="text-[10px] font-bold text-blue-900 bg-blue-100/80 px-2 py-0.5 rounded">
-                  कक्षा: {getClassName(selectedStudent.Class)}
+                  {isEn ? 'Class' : 'कक्षा'}: {getClassName(selectedStudent.Class)}
                 </span>
               )}
             </div>
@@ -1740,15 +1904,19 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               {/* Standard Fee / Total Pending Due */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>{isMultiMonthMode ? 'कुल लंबित बकाया (Total Due ₹)' : 'मानक शुल्क (Standard Fee ₹)'}</span>
+                  <span>
+                    {isMultiMonthMode
+                      ? (isEn ? 'Total Pending Due (₹)' : 'कुल लंबित बकाया (₹)')
+                      : (isEn ? 'Standard Fee (₹)' : 'मानक शुल्क (₹)')}
+                  </span>
                   {isMultiMonthMode ? (
                     <span className="text-[10px] font-bold text-indigo-700">
-                      ऊपर बकाए के बराबर: ₹{totalPendingQueueAmount.toLocaleString('en-IN')}
+                      {isEn ? 'Matches due queue: ' : 'ऊपर बकाए के बराबर: '}₹{totalPendingQueueAmount.toLocaleString('en-IN')}
                     </span>
                   ) : (
                     detectedStandardFee > 0 && (
                       <span className="text-[10px] font-normal text-slate-500">
-                        ऑटो दर: ₹{detectedStandardFee}
+                        {isEn ? 'Auto rate: ' : 'ऑटो दर: '}₹{detectedStandardFee}
                       </span>
                     )
                   )}
@@ -1757,7 +1925,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   <div className="w-full px-3 py-1.5 rounded-lg border border-purple-200 bg-purple-50 text-sm font-bold text-purple-900 flex items-center justify-between">
                     <span>₹0</span>
                     <span className="text-[10px] font-semibold text-purple-700 bg-purple-200/80 px-1.5 py-0.5 rounded">
-                      अग्रिम (No Bill)
+                      {isEn ? 'Advance (No Bill)' : 'अग्रिम (कोई बिल नहीं)'}
                     </span>
                   </div>
                 ) : (
@@ -1779,8 +1947,8 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               {/* Discount / Concession Amount */}
               <div>
                 <label className="block text-xs font-bold text-amber-900 mb-1 flex items-center justify-between">
-                  <span>छूट / रियायत (Discount ₹)</span>
-                  <span className="text-[10px] font-normal text-amber-700">कॉन्सेशन</span>
+                  <span>{isEn ? 'Discount / Concession (₹)' : 'छूट / रियायत (₹)'}</span>
+                  <span className="text-[10px] font-normal text-amber-700">{isEn ? 'Concession' : 'कॉन्सेशन'}</span>
                 </label>
                 <input
                   type="number"
@@ -1803,10 +1971,12 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs flex items-center justify-between">
                 <div>
                   <span className="text-slate-600 font-medium">
-                    {isMultiMonthMode ? 'शुद्ध कुल बकाया (Net Due Payable):' : 'शुद्ध देय राशि (Net Payable):'}
+                    {isMultiMonthMode
+                      ? (isEn ? 'Net Due Payable:' : 'शुद्ध कुल बकाया:')
+                      : (isEn ? 'Net Payable:' : 'शुद्ध देय राशि:')}
                   </span>
                   <div className="text-[10px] text-slate-500 mt-0.5">
-                    {isMultiMonthMode ? 'कुल बकाया' : 'मानक'} ₹{numTotalAmount} - छूट ₹{numDiscountAmount}
+                    {isMultiMonthMode ? (isEn ? 'Total Due' : 'कुल बकाया') : (isEn ? 'Standard' : 'मानक')} ₹{numTotalAmount} - {isEn ? 'Discount' : 'छूट'} ₹{numDiscountAmount}
                   </div>
                 </div>
                 <div className="text-base font-black text-blue-950">
@@ -1820,10 +1990,10 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <div>
                 <label className="block text-xs font-bold text-emerald-800 mb-1">
                   {isAdvanceMode
-                    ? 'अग्रिम जमा राशि (Advance Paid ₹)'
+                    ? (isEn ? 'Advance Paid (₹)' : 'अग्रिम जमा राशि (₹)')
                     : isMultiMonthMode
-                    ? 'अभी जमा की जा रही राशि (Received ₹)'
-                    : 'जमा की जा रही राशि (Amount Paid ₹)'}{' '}
+                    ? (isEn ? 'Received Amount (₹)' : 'अभी जमा की जा रही राशि (₹)')
+                    : (isEn ? 'Amount Paid (₹)' : 'जमा की जा रही राशि (₹)')}{' '}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -1844,7 +2014,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               {/* Real-time Balance / Advance */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {calculatedBalance < 0 ? 'अग्रिम जमा (Advance Payment ₹)' : 'शेष बकाया (Balance Due ₹)'}
+                  {calculatedBalance < 0
+                    ? (isEn ? 'Advance Payment (₹)' : 'अग्रिम जमा (₹)')
+                    : (isEn ? 'Balance Due (₹)' : 'शेष बकाया (₹)')}
                 </label>
                 <div
                   className={`w-full px-3 py-1.5 rounded-lg border text-sm font-black flex items-center justify-between ${
@@ -1869,7 +2041,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                         : 'bg-rose-200 text-rose-900'
                     }`}
                   >
-                    {calculatedBalance < 0 ? 'Advance (अग्रिम)' : calculatedBalance === 0 ? 'Clear (पूर्ण)' : 'Due (बकाया)'}
+                    {calculatedBalance < 0
+                      ? (isEn ? 'Advance' : 'अग्रिम')
+                      : calculatedBalance === 0
+                      ? (isEn ? 'Clear' : 'पूर्ण')
+                      : (isEn ? 'Due' : 'बकाया')}
                   </span>
                 </div>
               </div>
@@ -1878,7 +2054,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             {/* Quick-fill payment buttons */}
             {!isAdvanceMode && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                <span className="text-slate-500 text-[10px] font-semibold">त्वरित चयन:</span>
+                <span className="text-slate-500 text-[10px] font-semibold">{isEn ? 'Quick select:' : 'त्वरित चयन:'}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1888,7 +2064,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   }}
                   className="px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-950 font-bold cursor-pointer transition-colors"
                 >
-                  ✓ पूर्ण देय (₹{netPayable} जमा)
+                  {isEn ? `✓ Full Due (₹${netPayable})` : `✓ पूर्ण देय (₹${netPayable} जमा)`}
                 </button>
                 <button
                   type="button"
@@ -1899,7 +2075,9 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                   }}
                   className="px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-950 font-bold cursor-pointer transition-colors"
                 >
-                  ⚠️ सिर्फ बकाया दर्ज करें (₹0 जमा, शेष ₹{netPayable} Due)
+                  {isEn
+                    ? `⚠️ Mark Due Only (₹0 paid, ₹${netPayable} due)`
+                    : `⚠️ सिर्फ बकाया दर्ज करें (₹0 जमा, शेष ₹${netPayable})`}
                 </button>
                 {detectedStandardFee > 0 && !isExamMode && !isAdmissionMode && !isBooksMode && (
                   <>
@@ -1915,7 +2093,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       }}
                       className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer transition-colors"
                     >
-                      2 माह जमा (₹{detectedStandardFee * 2})
+                      {isEn ? `2 Months (₹${detectedStandardFee * 2})` : `2 माह जमा (₹${detectedStandardFee * 2})`}
                     </button>
                     <button
                       type="button"
@@ -1929,7 +2107,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                       }}
                       className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold cursor-pointer transition-colors"
                     >
-                      3 माह जमा (₹{detectedStandardFee * 3})
+                      {isEn ? `3 Months (₹${detectedStandardFee * 3})` : `3 माह जमा (₹${detectedStandardFee * 3})`}
                     </button>
                   </>
                 )}
@@ -1944,7 +2122,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
                     }}
                     className="px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-900 font-black cursor-pointer transition-colors"
                   >
-                    कुल बकाया (₹{totalPendingQueueAmount})
+                    {isEn ? `Total Due (₹${totalPendingQueueAmount})` : `कुल बकाया (₹${totalPendingQueueAmount})`}
                   </button>
                 )}
               </div>
@@ -1955,8 +2133,11 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             <div className="p-2.5 rounded-xl bg-purple-50/90 border border-purple-200 text-purple-900 text-xs font-medium flex items-center gap-2">
               <i className="fa-solid fa-sparkles text-purple-600 text-sm"></i>
               <span>
-                छात्र <strong>₹{Math.abs(calculatedBalance).toLocaleString('en-IN')}</strong> अग्रिम (Advance) जमा कर रहा है। रसीद में बैलेंस{' '}
-                <strong className="font-mono">-₹{Math.abs(calculatedBalance).toLocaleString('en-IN')}</strong> दर्ज होगा।
+                {isEn ? (
+                  <>Student is paying <strong>₹{Math.abs(calculatedBalance).toLocaleString('en-IN')}</strong> in advance. The receipt balance will be saved as <strong className="font-mono">-₹{Math.abs(calculatedBalance).toLocaleString('en-IN')}</strong>.</>
+                ) : (
+                  <>छात्र <strong>₹{Math.abs(calculatedBalance).toLocaleString('en-IN')}</strong> अग्रिम जमा कर रहा है। रसीद में बैलेंस <strong className="font-mono">-₹{Math.abs(calculatedBalance).toLocaleString('en-IN')}</strong> दर्ज होगा।</>
+                )}
               </span>
             </div>
           )}
@@ -1965,30 +2146,30 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                भुगतान माध्यम (Payment Mode)
+                {isEn ? 'Payment Mode' : 'भुगतान माध्यम'}
               </label>
               <select
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-800 outline-none bg-white font-medium"
               >
-                <option value="Cash">Cash (नकद)</option>
-                <option value="UPI / Online">UPI / PhonePe / Paytm / GPay</option>
-                <option value="Bank Transfer">Bank Transfer / NEFT / IMPS</option>
-                <option value="Cheque">Cheque / Demand Draft</option>
-                <option value="Due">Due / Pending (बकाया - भुगतान लंबित)</option>
+                <option value="Cash">{isEn ? 'Cash' : 'नकद'}</option>
+                <option value="UPI / Online">{isEn ? 'UPI / PhonePe / Paytm / GPay' : 'UPI / ऑनलाइन भुगतान'}</option>
+                <option value="Bank Transfer">{isEn ? 'Bank Transfer / NEFT / IMPS' : 'बैंक ट्रांसफर / NEFT / IMPS'}</option>
+                <option value="Cheque">{isEn ? 'Cheque / Demand Draft' : 'चेक / डिमांड ड्राफ्ट'}</option>
+                <option value="Due">{isEn ? 'Due / Pending' : 'बकाया (भुगतान लंबित)'}</option>
               </select>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                प्राप्तकर्ता (Received By)
+                {isEn ? 'Received By' : 'प्राप्तकर्ता'}
               </label>
               <input
                 type="text"
                 value={receivedBy}
                 onChange={(e) => setReceivedBy(e.target.value)}
-                placeholder="Manager / Principal Name"
+                placeholder={isEn ? 'Manager / Principal Name' : 'प्रबंधक / प्रधानाचार्य का नाम'}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-800 outline-none bg-white"
               />
             </div>
@@ -1997,13 +2178,17 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
           {/* Remarks (Optional) */}
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              टिप्पणी / रिमार्क (Optional Note)
+              {isEn ? 'Remarks / Note (Optional)' : 'टिप्पणी / रिमार्क (वैकल्पिक)'}
             </label>
             <input
               type="text"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="e.g. 50% स्कॉलरशिप छूट, जुलाई व अगस्त का एकमुश्त भुगतान..."
+              placeholder={
+                isEn
+                  ? 'e.g. 50% scholarship discount, combined payment for July & August...'
+                  : 'जैसे 50% स्कॉलरशिप छूट, जुलाई व अगस्त का एकमुश्त भुगतान...'
+              }
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs focus:border-blue-800 outline-none bg-white"
             />
           </div>
@@ -2014,10 +2199,12 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
               <i className="fa-brands fa-whatsapp text-emerald-600 text-xl"></i>
               <div>
                 <span className="text-xs font-bold text-emerald-950 block leading-tight">
-                  माता-पिता को तत्काल व्हाट्सएप रसीद भेजें
+                  {isEn ? 'Send instant WhatsApp receipt to parent' : 'माता-पिता को तत्काल व्हाट्सएप रसीद भेजें'}
                 </span>
                 <span className="text-[11px] text-emerald-700">
-                  फीस जमा होते ही रसीद का मैसेज अभिभावक के नंबर पर खुलेगा
+                  {isEn
+                    ? 'Opens the receipt message for the parent right after saving'
+                    : 'फीस जमा होते ही रसीद का मैसेज अभिभावक के नंबर पर खुलेगा'}
                 </span>
               </div>
             </div>
@@ -2040,7 +2227,7 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             onClick={onClose}
             className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
           >
-            रद्द करें (Cancel)
+            {isEn ? 'Cancel' : 'रद्द करें'}
           </button>
           <button
             type="button"
@@ -2051,17 +2238,17 @@ export const AddFeeModal: React.FC<AddFeeModalProps> = ({
             {isSubmitting ? (
               <>
                 <i className="fa-solid fa-spinner fa-spin"></i>
-                <span>सहेज रहे हैं...</span>
+                <span>{isEn ? 'Saving...' : 'सहेज रहे हैं...'}</span>
               </>
             ) : duplicateLockInfo && !overridePaidLock ? (
               <>
                 <i className="fa-solid fa-lock"></i>
-                <span>पहले से जमा (लॉक ✓)</span>
+                <span>{isEn ? 'Already Paid (Locked)' : 'पहले से जमा (लॉक)'}</span>
               </>
             ) : (
               <>
                 <i className="fa-solid fa-check"></i>
-                <span>फीस रसीद दर्ज करें (Save Receipt)</span>
+                <span>{isEn ? 'Save Receipt' : 'फीस रसीद दर्ज करें'}</span>
               </>
             )}
           </button>

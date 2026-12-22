@@ -5,6 +5,7 @@ import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import {
   compressReviewPhoto,
   computeSurveyMetrics,
+  getReviewCategoryLabel,
   getSatisfactionLabel,
   loadGoogleReviewLink,
   ParentReviewRecord,
@@ -77,7 +78,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
       if (state?.yesNo) {
         acc.push({
           questionId: q.id,
-          topic: q.topic,
+          topic: isEn ? q.topicEn : q.topic,
           question: isEn ? q.questionEn : q.questionHi,
           yesNo: state.yesNo,
           stars: state.stars,
@@ -422,7 +423,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <div className="text-xs font-bold text-slate-500">
-                        {numPrefix}. {q.topic}
+                        {numPrefix}. {isEn ? q.topicEn : q.topic}
                       </div>
                       <p className="text-sm sm:text-[15px] font-bold text-slate-900 leading-snug">
                         {isEn ? q.questionEn : q.questionHi}
@@ -444,7 +445,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                         }`}
                       >
                         <i className="fa-solid fa-check"></i>
-                        <span>{isEn ? 'Yes' : 'हाँ (Yes)'}</span>
+                        <span>{isEn ? 'Yes' : 'हाँ'}</span>
                       </button>
 
                       <button
@@ -457,7 +458,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                         }`}
                       >
                         <i className="fa-solid fa-xmark"></i>
-                        <span>{isEn ? 'No' : 'नहीं (No)'}</span>
+                        <span>{isEn ? 'No' : 'नहीं'}</span>
                       </button>
                     </div>
 
@@ -561,7 +562,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
                     }`}
                   >
-                    {cat}
+                    {getReviewCategoryLabel(cat, isEn)}
                   </button>
                 ))}
               </div>
@@ -771,7 +772,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
             />
             <span className="text-xs text-slate-700 leading-relaxed">
               <strong className="text-slate-900 block mb-0.5">
-                {isEn ? 'Permission for School Testimonials & Admission Poster' : 'प्रचार व मार्केटिंग सहमति (Marketing Consent)'}
+                {isEn ? 'Permission for School Testimonials & Admission Poster' : 'प्रचार व मार्केटिंग सहमति'}
               </strong>
               {isEn
                 ? `I allow ${schoolCfg.schoolDisplayName} to display my name, rating, and review on official school admission brochures, WhatsApp updates, and social media.`
@@ -822,7 +823,7 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                       <span className="text-slate-200">{'★'.repeat(5 - rev.rating)}</span>
                     </span>
                     <span className="text-slate-300" aria-hidden="true">·</span>
-                    <span className="font-bold text-slate-800">{rev.category}</span>
+                    <span className="font-bold text-slate-800">{getReviewCategoryLabel(rev.category, isEn)}</span>
                     {rev.totalQuestions ? (
                       <>
                         <span className="text-slate-300" aria-hidden="true">·</span>
@@ -884,8 +885,8 @@ export const ParentReviewSection: React.FC<ParentReviewSectionProps> = ({
                     </span>
                     <span className="font-semibold text-blue-800">
                       {rev.totalQuestions
-                        ? `${rev.yesCount ?? 0}/${rev.totalQuestions} ${isEn ? 'Yes' : 'हाँ'} · ${rev.category}`
-                        : rev.category}
+                        ? `${rev.yesCount ?? 0}/${rev.totalQuestions} ${isEn ? 'Yes' : 'हाँ'} · ${getReviewCategoryLabel(rev.category, isEn)}`
+                        : getReviewCategoryLabel(rev.category, isEn)}
                     </span>
                   </div>
                   <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">

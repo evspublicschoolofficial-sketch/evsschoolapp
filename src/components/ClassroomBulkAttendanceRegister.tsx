@@ -381,7 +381,8 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             String(existing.Behavior_ID || '').trim().toUpperCase().startsWith('ATT-') ||
             String(existing.Good_Manners || '').trim() === 'केवल उपस्थिति (QR)' ||
             String(existing.Good_Manners || '').trim() === 'केवल उपस्थिति (हाजिरी रजिस्टर)' ||
-            /QR स्कैन द्वारा केवल उपस्थिति|केवल उपस्थिति दर्ज/i.test(String(existing.Remark || ''));
+            String(existing.Good_Manners || '').trim() === 'Attendance Only' ||
+            /QR स्कैन द्वारा केवल उपस्थिति|केवल उपस्थिति दर्ज|Marked Present \(Attendance Only\)/i.test(String(existing.Remark || ''));
 
           const faults = new Set<string>();
           if (!isAttOnly) {
@@ -391,10 +392,10 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             if (!parseIsClean(existing.Discipline)) faults.add('late');
 
             const rem = existing.Remark || '';
-            if (/बाल/i.test(rem)) faults.add('hair');
-            if (/जूते|मोजे/i.test(rem)) faults.add('shoes');
-            if (/गृहकार्य|होमवर्क/i.test(rem)) faults.add('hw');
-            if (/उत्कृष्ट|शाबाश/i.test(rem)) faults.add('star');
+            if (/बाल|hair|haircut/i.test(rem)) faults.add('hair');
+            if (/जूते|मोजे|shoes|socks/i.test(rem)) faults.add('shoes');
+            if (/गृहकार्य|होमवर्क|homework/i.test(rem)) faults.add('hw');
+            if (/उत्कृष्ट|शाबाश|outstanding/i.test(rem)) faults.add('star');
           }
 
           const isPres = isRecordPresent(existing);
@@ -745,8 +746,8 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             nails_clean: 'N/A',
             Uniform_clean: false,
             uniform_clean: 'N/A',
-            Good_Manners: 'केवल उपस्थिति (हाजिरी रजिस्टर)',
-            good_manners: 'केवल उपस्थिति (हाजिरी रजिस्टर)',
+            Good_Manners: isEn ? 'Attendance Only' : 'केवल उपस्थिति (हाजिरी रजिस्टर)',
+            good_manners: isEn ? 'Attendance Only' : 'केवल उपस्थिति (हाजिरी रजिस्टर)',
             Discipline: false,
             discipline: 'N/A',
             Remark: isEn ? 'Marked Present (Attendance Only)' : 'कक्षा रजिस्टर द्वारा केवल उपस्थिति दर्ज',
@@ -798,15 +799,15 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
           Uniform_clean: !hasUniform,
           uniform_clean: hasUniform ? 'No' : 'Yes',
           Good_Manners: isStar
-            ? 'उत्कृष्ट (Excellent)'
+            ? (isEn ? 'Excellent' : 'उत्कृष्ट')
             : remarkParts.length > 0
-            ? 'सुधार आवश्यक (Needs Improvement)'
-            : 'उत्कृष्ट (Excellent)',
+            ? (isEn ? 'Needs Improvement' : 'सुधार आवश्यक')
+            : (isEn ? 'Excellent' : 'उत्कृष्ट'),
           good_manners: isStar
-            ? 'उत्कृष्ट (Excellent)'
+            ? (isEn ? 'Excellent' : 'उत्कृष्ट')
             : remarkParts.length > 0
-            ? 'सुधार आवश्यक (Needs Improvement)'
-            : 'उत्कृष्ट (Excellent)',
+            ? (isEn ? 'Needs Improvement' : 'सुधार आवश्यक')
+            : (isEn ? 'Excellent' : 'उत्कृष्ट'),
           Discipline: !hasLate,
           discipline: hasLate ? 'Needs Improvement' : 'Good',
           Remark: finalRemark,
@@ -837,7 +838,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
       const savedPresentCount = recordsToSave.length - savedAbsentCount;
       const msg = isEn
         ? `🎉 Saved Class ${getClassName(selectedClass)}: ${savedPresentCount} Present, ${savedAbsentCount} Absent${conductSavedCount > 0 ? ` (${conductSavedCount} conduct)` : ''}!`
-        : `🎉 क्लास ${getClassName(selectedClass)} की हाजिरी सेव हो गई — ${savedPresentCount} Present, ${savedAbsentCount} Absent${conductSavedCount > 0 ? ` (${conductSavedCount} आचरण सहित)` : ''}!`;
+        : `🎉 कक्षा ${getClassName(selectedClass)} की हाजिरी सेव हो गई — ${savedPresentCount} उपस्थित, ${savedAbsentCount} अनुपस्थित${conductSavedCount > 0 ? ` (${conductSavedCount} आचरण सहित)` : ''}!`;
       setSaveSuccessMsg(msg);
       setTimeout(() => setSaveSuccessMsg(null), 6000);
     } catch (err: any) {
@@ -906,7 +907,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                     : 'हाजिरी + आचरण व स्वच्छता मोड'
                   : isEn
                   ? 'Fast Daily Attendance Register'
-                  : 'तेज़ दैनिक हाजिरी रजिस्टर (Attendance Only)'}
+                  : 'तेज़ दैनिक हाजिरी रजिस्टर'}
               </span>
             </div>
             <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
@@ -917,10 +918,10 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                     : 'कक्षा उपस्थिति एवं स्वच्छता जांच'
                   : isEn
                   ? 'Class Attendance Register (P / A)'
-                  : 'कक्षा हाजिरी रजिस्टर (उपस्थित / अनुपस्थित)'}
+                  : 'कक्षा हाजिरी रजिस्टर'}
               </span>
               <span className="text-amber-300 text-sm font-semibold">
-                (Class {getClassName(selectedClass)})
+                ({isEn ? 'Class' : 'कक्षा'} {getClassName(selectedClass)})
               </span>
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
@@ -1049,13 +1050,15 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
               </span>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-black shrink-0">
-              {selectedDateHoliday ? 'School Holiday' : 'Sunday'}
+              {selectedDateHoliday ? (isEn ? 'School Holiday' : 'विद्यालय अवकाश') : (isEn ? 'Sunday' : 'रविवार')}
             </span>
           </div>
           {pendingHolidayConfirm && (
             <div className="bg-white border border-amber-400 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <span className="text-xs font-extrabold text-rose-800">
-                ⚠️ क्या आप वाकई अवकाश के दिन ({selectedDate}) की हाजिरी सेव करना चाहते हैं?
+                {isEn
+                  ? `⚠️ Do you really want to save attendance on a holiday (${selectedDate})?`
+                  : `⚠️ क्या आप वाकई अवकाश के दिन (${selectedDate}) की हाजिरी सेव करना चाहते हैं?`}
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -1063,14 +1066,14 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                   onClick={() => setPendingHolidayConfirm(null)}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="button"
                   onClick={() => saveStudentsSubset(pendingHolidayConfirm.students, pendingHolidayConfirm.closeAfter)}
                   className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
                 >
-                  हाँ, फिर भी सेव करें
+                  {isEn ? 'Yes, Save Anyway' : 'हाँ, फिर भी सेव करें'}
                 </button>
               </div>
             </div>
@@ -1116,7 +1119,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-bold text-slate-500">{isEn ? 'Total Students' : 'कुल छात्र (Total)'}</div>
+            <div className="text-[11px] font-bold text-slate-500">{isEn ? 'Total Students' : 'कुल छात्र'}</div>
             <div className="text-xl font-black text-slate-900">{totalCount}</div>
           </div>
           <div className="w-9 h-9 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center font-bold">
@@ -1131,16 +1134,16 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             setPendingModalOpen(true);
           }}
           className="p-3 rounded-2xl bg-amber-50 hover:bg-amber-100/90 border-2 border-amber-300 hover:border-amber-500 flex items-center justify-between text-left cursor-pointer transition-all active:scale-[0.98] shadow-xs group"
-          title={isEn ? 'Click to open Pending Students list and mark Present/Absent' : 'बाकी (Pending) छात्रों की सूची खोलने और Present/Absent सेव करने के लिए क्लिक करें'}
+          title={isEn ? 'Click to open Pending Students list and mark Present/Absent' : 'बाकी छात्रों की सूची खोलने और हाजिरी सेव करने के लिए क्लिक करें'}
         >
           <div>
             <div className="text-[11px] font-bold text-amber-800 flex items-center gap-1">
-              <span>{isEn ? 'Pending Students' : 'बाकी छात्र (Pending)'}</span>
+              <span>{isEn ? 'Pending Students' : 'बाकी छात्र'}</span>
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-xl font-black text-amber-900">{pendingCount}</span>
               <span className="text-[10px] font-extrabold text-amber-700 group-hover:underline">
-                {isEn ? 'Open list →' : 'लिस्ट खोलें →'}
+                {isEn ? 'Open list →' : 'सूची खोलें →'}
               </span>
             </div>
           </div>
@@ -1158,7 +1161,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
           title={isEn ? 'Toggle recorded students in list below' : 'आज दर्ज हो चुके छात्र नीचे देखें/छुपाएं'}
         >
           <div>
-            <div className="text-[11px] font-bold text-emerald-700">{isEn ? 'Recorded Today' : 'आज दर्ज (Recorded)'}</div>
+            <div className="text-[11px] font-bold text-emerald-700">{isEn ? 'Recorded Today' : 'आज दर्ज'}</div>
             <div className="text-xl font-black text-emerald-900">{savedCount}</div>
           </div>
           <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center font-bold shadow-xs">
@@ -1168,7 +1171,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
 
         <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-bold text-rose-700">{isEn ? 'Absent Students' : 'गैरहाजिर (Absent)'}</div>
+            <div className="text-[11px] font-bold text-rose-700">{isEn ? 'Absent Students' : 'गैरहाजिर'}</div>
             <div className="text-xl font-black text-rose-900">{absentCount}</div>
           </div>
           <div className="w-9 h-9 rounded-xl bg-rose-500 text-white flex items-center justify-center font-bold shadow-xs">
@@ -1202,7 +1205,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             <i className={`fa-solid ${showRecorded ? 'fa-eye-slash text-amber-700' : 'fa-eye text-blue-600'}`}></i>
             <span>
               {showRecorded
-                ? (isEn ? 'Hide Recorded Students' : 'दर्ज छात्र पुनः छुपाएं (Hide)')
+                ? (isEn ? 'Hide Recorded Students' : 'दर्ज छात्र पुनः छुपाएं')
                 : (isEn ? `View Recorded Students (${savedCount})` : `आज दर्ज हो चुके छात्र देखें (${savedCount})`)}
             </span>
           </button>
@@ -1217,10 +1220,10 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             onClick={handleMarkAllPresent}
             disabled={displayedStudents.length === 0}
             className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95 disabled:opacity-50"
-            title={isEn ? "Mark displayed students Present" : "दिख रहे छात्रों को Present मार्क करें"}
+            title={isEn ? "Mark displayed students Present" : "दिख रहे छात्रों को उपस्थित मार्क करें"}
           >
             <i className="fa-solid fa-check-double text-amber-300"></i>
-            <span>{isEn ? 'Mark All Present' : 'सबको Present करें'}</span>
+            <span>{isEn ? 'Mark All Present' : 'सबको उपस्थित करें'}</span>
           </button>
 
           <button
@@ -1228,10 +1231,10 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
             onClick={handleMarkAllAbsent}
             disabled={displayedStudents.length === 0}
             className="px-3 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
-            title={isEn ? "Mark displayed students Absent" : "दिख रहे छात्रों को Absent मार्क करें"}
+            title={isEn ? "Mark displayed students Absent" : "दिख रहे छात्रों को अनुपस्थित मार्क करें"}
           >
             <i className="fa-solid fa-rotate-left text-rose-500"></i>
-            <span>{isEn ? 'Mark All Absent' : 'सबको Absent करें'}</span>
+            <span>{isEn ? 'Mark All Absent' : 'सबको अनुपस्थित करें'}</span>
           </button>
 
           <span className="text-slate-400 hidden sm:inline">|</span>
@@ -1298,7 +1301,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
               ? (isEn ? 'Saving...' : 'सेव हो रहा है...')
               : isEn
               ? `💾 Save Register (${presentCount} Present, ${absentCount} Absent)`
-              : `💾 क्लास हाजिरी सेव करें (${presentCount} Present, ${absentCount} Absent)`}
+              : `💾 कक्षा हाजिरी सेव करें (${presentCount} उपस्थित, ${absentCount} अनुपस्थित)`}
           </span>
         </button>
       </div>
@@ -1455,12 +1458,12 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                       }`}
                       title={
                         isPres
-                          ? (isEn ? 'Click to mark Absent' : 'क्लिक करके अनुपस्थित (Absent) मार्क करें')
-                          : (isEn ? 'Click to mark Present' : 'क्लिक करके उपस्थित (Present) मार्क करें')
+                          ? (isEn ? 'Click to mark Absent' : 'क्लिक करके अनुपस्थित मार्क करें')
+                          : (isEn ? 'Click to mark Present' : 'क्लिक करके उपस्थित मार्क करें')
                       }
                     >
                       <i className={`fa-solid ${isPres ? 'fa-check' : 'fa-xmark'} text-base`}></i>
-                      <span>{isPres ? (isEn ? 'Present' : 'उपस्थित (Present)') : (isEn ? 'Absent' : 'अनुपस्थित (Absent)')}</span>
+                      <span>{isPres ? (isEn ? 'Present' : 'उपस्थित') : (isEn ? 'Absent' : 'अनुपस्थित')}</span>
                     </button>
                   </div>
                 </div>
@@ -1599,7 +1602,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                     : 'सेव हो रहा है...'
                   : isEn
                   ? `💾 Save Attendance (${presentCount} P, ${absentCount} A)`
-                  : `💾 हाजिरी सेव करें (${presentCount} Present, ${absentCount} Absent)`}
+                  : `💾 हाजिरी सेव करें (${presentCount} उपस्थित, ${absentCount} अनुपस्थित)`}
               </span>
             </button>
           </div>
@@ -1625,10 +1628,10 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                   <h3 className="font-black text-sm sm:text-base text-white truncate">
                     {isEn
                       ? `Pending Students (${pendingStudents.length})`
-                      : `बाकी छात्र सूची — Pending (${pendingStudents.length})`}
+                      : `बाकी छात्र सूची (${pendingStudents.length})`}
                   </h3>
                   <p className="text-[11px] text-amber-200 truncate">
-                    {isEn ? 'Class' : 'कक्षा'} {getClassName(selectedClass)} • {selectedDate} — {isEn ? 'Tap Present or Absent & Save' : 'Present या Absent चुनकर सेव करें'}
+                    {isEn ? 'Class' : 'कक्षा'} {getClassName(selectedClass)} • {selectedDate} — {isEn ? 'Tap Present or Absent & Save' : 'उपस्थित या अनुपस्थित चुनकर सेव करें'}
                   </p>
                 </div>
               </div>
@@ -1654,7 +1657,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                     className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all active:scale-95"
                   >
                     <i className="fa-solid fa-check-double text-amber-300"></i>
-                    <span>{isEn ? 'All Present' : 'सभी Present'}</span>
+                    <span>{isEn ? 'All Present' : 'सभी उपस्थित'}</span>
                   </button>
                   <button
                     type="button"
@@ -1664,7 +1667,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                     className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
                   >
                     <i className="fa-solid fa-xmark"></i>
-                    <span>{isEn ? 'All Absent' : 'सभी Absent'}</span>
+                    <span>{isEn ? 'All Absent' : 'सभी अनुपस्थित'}</span>
                   </button>
                 </div>
 
@@ -1759,7 +1762,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                           }`}
                         >
                           <i className="fa-solid fa-check"></i>
-                          <span>{isEn ? 'Present' : 'Present'}</span>
+                          <span>{isEn ? 'Present' : 'उपस्थित'}</span>
                         </button>
 
                         <button
@@ -1772,7 +1775,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                           }`}
                         >
                           <i className="fa-solid fa-xmark"></i>
-                          <span>{isEn ? 'Absent' : 'Absent'}</span>
+                          <span>{isEn ? 'Absent' : 'अनुपस्थित'}</span>
                         </button>
 
                         <button
@@ -1823,7 +1826,7 @@ export const ClassroomBulkAttendanceRegister: React.FC<ClassroomBulkAttendancePr
                           : 'सेव हो रहा है...'
                         : isEn
                         ? `💾 Save All Pending (${pendingPresentCount}P, ${pendingAbsentCount}A)`
-                        : `💾 सभी Pending सेव करें (${pendingPresentCount} Present, ${pendingAbsentCount} Absent)`}
+                        : `💾 सभी बाकी सेव करें (${pendingPresentCount} उपस्थित, ${pendingAbsentCount} अनुपस्थित)`}
                     </span>
                   </button>
                 </div>

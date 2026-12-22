@@ -184,7 +184,7 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
                 <tr key={slot.id} className="bg-amber-50 border-y border-amber-200">
                   <td className="p-2 font-bold text-amber-900">{slot.label}</td>
                   <td colSpan={6} className="p-2 text-center font-bold text-amber-900">
-                    Lunch / Recess ({formatTime12Hr(slot.startTime)} – {formatTime12Hr(slot.endTime)})
+                    {currentLang === 'en' ? 'Lunch / Recess' : 'लंच / अवकाश'} ({formatTime12Hr(slot.startTime)} – {formatTime12Hr(slot.endTime)})
                   </td>
                 </tr>
               ) : (
@@ -221,7 +221,7 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
       {subjectTeachersList.length > 0 && (
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
           <div className="text-xs font-black text-slate-900">
-            {currentLang === 'en' ? 'Subject & Teacher Directory:' : 'विषय एवं अध्यापक सूची (Subject Teachers):'}
+            {currentLang === 'en' ? 'Subject & Teacher Directory:' : 'विषय एवं अध्यापक सूची:'}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {subjectTeachersList.map((item, idx) => (

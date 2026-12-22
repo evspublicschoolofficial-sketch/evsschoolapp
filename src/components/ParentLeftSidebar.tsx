@@ -201,6 +201,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
   license,
   counts,
 }) => {
+  const schoolCfg = useSchoolConfig();
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
@@ -262,7 +263,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="पेरेंट्स मेन्यू लिस्ट"
+      aria-label={currentLang === 'en' ? 'Parent Menu List' : 'अभिभावक मेन्यू सूची'}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -277,17 +278,17 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
             </span>
             <div className="min-w-0">
               <h2 className="font-black text-sm text-amber-300 truncate">
-                {currentLang === 'en' ? 'Parent Menu' : 'अभिभावक मेन्यू (Menu)'}
+                {currentLang === 'en' ? 'Parent Menu' : 'अभिभावक मेन्यू'}
               </h2>
               <p className="text-[11px] text-blue-100/90 truncate">
-                {studentName || 'Student'} · {useSchoolConfig().schoolDisplayName}
+                {studentName || (currentLang === 'en' ? 'Student' : 'छात्र')} · {schoolCfg.schoolDisplayName}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="मेन्यू बंद करें"
+            aria-label={currentLang === 'en' ? 'Close menu' : 'मेन्यू बंद करें'}
             className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-black cursor-pointer transition-colors shrink-0"
           >
             <i className="fa-solid fa-xmark text-base" aria-hidden="true"></i>
@@ -305,14 +306,14 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={currentLang === 'en' ? 'Search section...' : 'ऑप्शन खोजें (जैसे: फीस, रिपोर्ट कार्ड)...'}
+              placeholder={currentLang === 'en' ? 'Search section (e.g. fees, report card)...' : 'ऑप्शन खोजें (जैसे: फीस, रिपोर्ट कार्ड)...'}
               className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#0c2340] focus:outline-none"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                aria-label="खोज साफ़ करें"
+                aria-label={currentLang === 'en' ? 'Clear search' : 'खोज साफ़ करें'}
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-xs" aria-hidden="true"></i>
@@ -345,7 +346,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
               </span>
               <div className="min-w-0">
                 <div className="font-black text-xs sm:text-[13px] truncate">
-                  {currentLang === 'en' ? 'Home Page (4 Cards)' : 'होम पेज (Parent Home)'}
+                  {currentLang === 'en' ? 'Home Page' : 'होम पेज'}
                 </div>
                 <div
                   className={`text-[11px] truncate ${

@@ -12,6 +12,7 @@ import {
   normalizeStudentId,
 } from '../utils/feeCalculation';
 import { getLocalDateYMD } from '../utils/localTime';
+import { useLanguage } from '../contexts/LanguageContext';
 
 const LEDGER_CHECKED_STORAGE_KEY = 'evs_ledger_reconciled_students_v1';
 
@@ -158,6 +159,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
   initialFilterMode,
   filterEpoch = 0,
 }) => {
+  const { isEn } = useLanguage();
   const [subView, setSubView] = useState<RegisterSubView>('head_wise');
   const [filterMode, setFilterMode] = useState<RegisterFilterMode>(initialFilterMode || 'all');
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -765,7 +767,11 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast(`Excel CSV डाउनलोड हो गई (${scope === 'selected' ? selectedClassInfo?.label : 'सभी कक्षाएं'})!`);
+    showToast(
+      isEn
+        ? `Excel CSV downloaded (${scope === 'selected' ? selectedClassInfo?.label : 'All Classes'})!`
+        : `Excel CSV डाउनलोड हो गई (${scope === 'selected' ? selectedClassInfo?.label : 'सभी कक्षाएं'})!`
+    );
   };
 
   // =========================================================================
@@ -1109,7 +1115,11 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
         : 'All_Classes_1PerPage';
     const viewSlug = subView === 'head_wise' ? 'HeadWise' : '12Month_Grid';
     doc.save(`${getSchoolConfig().schoolCode}_Fee_Register_${slug}_${viewSlug}_${printDate}.pdf`);
-    showToast(`A4 Print PDF डाउनलोड हो गई (${scope === 'selected' ? selectedClassInfo?.label : 'सभी कक्षाएं — हर क्लास नए पेज पर'})!`);
+    showToast(
+      isEn
+        ? `A4 Print PDF downloaded (${scope === 'selected' ? selectedClassInfo?.label : 'All Classes — 1 class per page'})!`
+        : `A4 Print PDF डाउनलोड हो गई (${scope === 'selected' ? selectedClassInfo?.label : 'सभी कक्षाएं — हर क्लास नए पेज पर'})!`
+    );
   };
 
   return (
@@ -1120,17 +1130,21 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] uppercase tracking-wider">
-                📒 Class-Wise Ledger Reconciliation
+                {isEn ? '📒 Class-Wise Ledger Reconciliation' : '📒 कक्षा-वार लेजर मिलान'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold">
-                लाइव Students व Fee_Collection से स्वतः तैयार (कोई अलग शीट टैब आवश्यक नहीं)
+                {isEn
+                  ? 'Auto-built from live Students & Fee Collection (no extra sheet tab needed)'
+                  : 'लाइव छात्र व फीस संग्रह डेटा से स्वतः तैयार (कोई अलग शीट टैब आवश्यक नहीं)'}
               </span>
             </div>
             <h3 className="text-lg sm:text-xl font-black text-white">
-              कक्षा-वार फीस रजिस्टर व खाता मिलान पेज (Class Fee Register)
+              {isEn ? 'Class-Wise Fee Register & Ledger Reconciliation' : 'कक्षा-वार फीस रजिस्टर व खाता मिलान पेज'}
             </h3>
             <p className="text-xs text-slate-300 mt-0.5">
-              ऑफ़लाइन रजिस्टर से एक-एक छात्र और हर फीस मद (Admission, Books, Apr–Mar Tuition, Exam) का मिलान करें, ✓ टिक लगाएं और A4 PDF/Excel निकालें।
+              {isEn
+                ? 'Cross-check each student and fee head (Admission, Books, Apr–Mar Tuition, Exam) against your offline register, tick ✓ to verify, and export A4 PDF/Excel.'
+                : 'ऑफ़लाइन रजिस्टर से एक-एक छात्र और हर फीस मद (प्रवेश, पुस्तक, अप्रैल–मार्च शिक्षण, परीक्षा) का मिलान करें, ✓ टिक लगाएं और PDF/Excel निकालें।'}
             </p>
           </div>
 
@@ -1140,40 +1154,56 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
               type="button"
               onClick={() => handleDownloadPdf('selected')}
               className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-all active:scale-95"
-              title="चुनी हुई क्लास का A4 Landscape प्रिंटेबल PDF डाउनलोड करें"
+              title={
+                isEn
+                  ? 'Download A4 Landscape printable PDF for the selected class'
+                  : 'चुनी हुई क्लास का A4 प्रिंटेबल PDF डाउनलोड करें'
+              }
             >
               <i className="fa-solid fa-print"></i>
-              <span>Print / PDF (यह क्लास)</span>
+              <span>{isEn ? 'Print / PDF (This Class)' : 'प्रिंट / PDF (यह कक्षा)'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleDownloadPdf('all')}
               className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
-              title="सभी कक्षाओं का PDF निकालें (हर क्लास नए पेज पर)"
+              title={
+                isEn
+                  ? 'Download PDF for all classes (each class on a new page)'
+                  : 'सभी कक्षाओं का PDF निकालें (हर क्लास नए पेज पर)'
+              }
             >
               <i className="fa-solid fa-file-pdf text-amber-300"></i>
-              <span>All Classes PDF</span>
+              <span>{isEn ? 'All Classes PDF' : 'सभी कक्षा PDF'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleExportCsv('selected')}
               className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
-              title="चुनी हुई क्लास का Excel (.csv) डाउनलोड करें"
+              title={
+                isEn
+                  ? 'Download Excel (.csv) for the selected class'
+                  : 'चुनी हुई क्लास का Excel (.csv) डाउनलोड करें'
+              }
             >
               <i className="fa-solid fa-file-excel"></i>
-              <span>Excel (यह क्लास)</span>
+              <span>{isEn ? 'Excel (This Class)' : 'एक्सेल (यह कक्षा)'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => handleExportCsv('all')}
               className="px-3 py-2 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 border border-emerald-400/30 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
-              title="पूरे स्कूल की सभी कक्षाओं का Excel (.csv) डाउनलोड करें"
+              title={
+                isEn
+                  ? 'Download Excel (.csv) for all school classes'
+                  : 'पूरे स्कूल की सभी कक्षाओं का Excel (.csv) डाउनलोड करें'
+              }
             >
               <i className="fa-solid fa-table"></i>
-              <span>All Excel</span>
+              <span>{isEn ? 'All Excel' : 'सभी एक्सेल'}</span>
             </button>
           </div>
         </div>
@@ -1192,7 +1222,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-bold text-slate-600 mr-1 flex items-center gap-1">
             <i className="fa-solid fa-graduation-cap text-blue-900"></i>
-            <span>कक्षा चुनें:</span>
+            <span>{isEn ? 'Select Class:' : 'कक्षा चुनें:'}</span>
           </span>
           {orderedClasses.map((cls) => {
             const active = cls.key === selectedClassInfo?.key;
@@ -1234,7 +1264,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-table-columns"></i>
-                <span>View A: हेड-वार रजिस्टर (Head-Wise)</span>
+                <span>{isEn ? 'View A: Head-Wise Register' : 'दृश्य A: हेड-वार रजिस्टर'}</span>
               </button>
               <button
                 type="button"
@@ -1246,7 +1276,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                 }`}
               >
                 <i className="fa-solid fa-calendar-days"></i>
-                <span>View B: Apr–Mar (12-Month चार्ट)</span>
+                <span>{isEn ? 'View B: Apr–Mar 12-Month Chart' : 'दृश्य B: अप्रैल–मार्च 12-माह चार्ट'}</span>
               </button>
             </div>
 
@@ -1254,11 +1284,11 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
             <div className="inline-flex flex-wrap items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 text-xs">
               {(
                 [
-                  { id: 'all', label: `All (${classAllRows.length})` },
-                  { id: 'unpaid', label: '🔴 बकाया' },
-                  { id: 'zero_paid', label: `🚫 ₹0 जमा (${classZeroPaidCount})` },
-                  { id: 'paid', label: '🟢 जमा' },
-                  { id: 'unchecked', label: '⬜ मिलान शेष' },
+                  { id: 'all', label: isEn ? `All (${classAllRows.length})` : `सभी (${classAllRows.length})` },
+                  { id: 'unpaid', label: isEn ? '🔴 Due' : '🔴 बकाया' },
+                  { id: 'zero_paid', label: isEn ? `🚫 ₹0 Paid (${classZeroPaidCount})` : `🚫 ₹0 जमा (${classZeroPaidCount})` },
+                  { id: 'paid', label: isEn ? '🟢 Paid' : '🟢 जमा' },
+                  { id: 'unchecked', label: isEn ? '⬜ Unchecked' : '⬜ मिलान शेष' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -1290,23 +1320,25 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="नाम, रोल या रसीद खोजें..."
+                placeholder={isEn ? 'Search name, roll, or receipt...' : 'नाम, रोल या रसीद खोजें...'}
                 className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:border-blue-900"
               />
             </div>
 
             <div className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-700 flex items-center gap-2">
               <span className="text-emerald-700">
-                ✓ मिलान: {classCheckedCount}/{classAllRows.length}
+                {isEn
+                  ? `✓ Checked: ${classCheckedCount}/${classAllRows.length}`
+                  : `✓ मिलान: ${classCheckedCount}/${classAllRows.length}`}
               </span>
               {classCheckedCount > 0 && (
                 <button
                   type="button"
                   onClick={handleClearClassChecks}
                   className="text-[10px] text-rose-600 hover:underline cursor-pointer"
-                  title="इस क्लास के सभी मिलान टिक हटाएं"
+                  title={isEn ? 'Clear all reconciliation checks for this class' : 'इस क्लास के सभी मिलान टिक हटाएं'}
                 >
-                  रीसेट
+                  {isEn ? 'Reset' : 'रीसेट'}
                 </button>
               )}
             </div>
@@ -1320,26 +1352,26 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
           <table className="w-full text-left text-xs text-slate-700">
             <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="px-2.5 py-3 text-center w-10" title="ऑफ़लाइन लेजर से मिलान टिक">✓</th>
-                <th className="px-2.5 py-3">Roll / Adm</th>
-                <th className="px-3 py-3">Student & Father Name</th>
-                <th className="px-2.5 py-3 text-center">Admission Fee</th>
-                <th className="px-2.5 py-3 text-center">Books Fee</th>
-                <th className="px-3 py-3 text-center">Monthly Tuition</th>
-                <th className="px-2.5 py-3 text-center">Exam (T1/T2/T3)</th>
-                <th className="px-2.5 py-3 text-center">Van / Other</th>
-                <th className="px-2.5 py-3 text-right">Total Paid</th>
-                <th className="px-2.5 py-3 text-right">Discount</th>
-                <th className="px-3 py-3 text-right">Net Balance</th>
-                <th className="px-2.5 py-3">Last Rec #</th>
-                <th className="px-2.5 py-3 text-center">Action</th>
+                <th className="px-2.5 py-3 text-center w-10" title={isEn ? 'Reconciled with offline ledger' : 'ऑफ़लाइन लेजर से मिलान टिक'}>✓</th>
+                <th className="px-2.5 py-3">{isEn ? 'Roll / Adm' : 'रोल / प्रवेश'}</th>
+                <th className="px-3 py-3">{isEn ? 'Student & Father Name' : 'छात्र व पिता का नाम'}</th>
+                <th className="px-2.5 py-3 text-center">{isEn ? 'Admission Fee' : 'प्रवेश शुल्क'}</th>
+                <th className="px-2.5 py-3 text-center">{isEn ? 'Books Fee' : 'पुस्तक शुल्क'}</th>
+                <th className="px-3 py-3 text-center">{isEn ? 'Monthly Tuition' : 'मासिक शिक्षण शुल्क'}</th>
+                <th className="px-2.5 py-3 text-center">{isEn ? 'Exam (T1/T2/T3)' : 'परीक्षा (T1/T2/T3)'}</th>
+                <th className="px-2.5 py-3 text-center">{isEn ? 'Van / Other' : 'वाहन / अन्य'}</th>
+                <th className="px-2.5 py-3 text-right">{isEn ? 'Total Paid' : 'कुल जमा'}</th>
+                <th className="px-2.5 py-3 text-right">{isEn ? 'Discount' : 'छूट'}</th>
+                <th className="px-3 py-3 text-right">{isEn ? 'Net Balance' : 'शुद्ध बकाया'}</th>
+                <th className="px-2.5 py-3">{isEn ? 'Last Rec #' : 'अंतिम रसीद'}</th>
+                <th className="px-2.5 py-3 text-center">{isEn ? 'Action' : 'कार्य'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
               {displayedRows.length === 0 ? (
                 <tr>
                   <td colSpan={13} className="py-10 text-center text-slate-400">
-                    इस क्लास / फ़िल्टर में कोई छात्र नहीं मिला।
+                    {isEn ? 'No students found for this class / filter.' : 'इस क्लास / फ़िल्टर में कोई छात्र नहीं मिला।'}
                   </td>
                 </tr>
               ) : (
@@ -1363,12 +1395,12 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                           checked={isChecked}
                           onChange={() => toggleCheckedStudent(r.studentKey)}
                           className="w-4 h-4 accent-emerald-600 cursor-pointer rounded"
-                          title="लेजर मिलान सत्यापित मार्क करें"
+                          title={isEn ? 'Mark ledger reconciliation verified' : 'लेजर मिलान सत्यापित मार्क करें'}
                         />
                       </td>
                       <td className="px-2.5 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
                         <div>#{r.rollNo !== '—' ? r.rollNo : r.admNo}</div>
-                        <div className="text-[10px] font-normal text-slate-400">Adm: {r.admNo}</div>
+                        <div className="text-[10px] font-normal text-slate-400">{isEn ? 'Adm' : 'प्रवेश'}: {r.admNo}</div>
                       </td>
                       <td className="px-3 py-2.5 min-w-[170px]">
                         <button
@@ -1392,7 +1424,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-bold">
-                            Due ₹{r.admDue.toLocaleString('en-IN')}
+                            {isEn ? 'Due' : 'बाकी'} ₹{r.admDue.toLocaleString('en-IN')}
                           </span>
                         )}
                       </td>
@@ -1404,7 +1436,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                           </span>
                         ) : r.booksIsPartial ? (
                           <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
-                            शेष ₹{r.booksRemaining.toLocaleString('en-IN')}
+                            {isEn ? 'Due' : 'शेष'} ₹{r.booksRemaining.toLocaleString('en-IN')}
                           </span>
                         ) : (
                           <span className="text-[10px] text-slate-400 font-semibold">—</span>
@@ -1414,12 +1446,12 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
                         {r.isExempt ? (
                           <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
-                            Free (माफ़)
+                            {isEn ? 'Free (Exempt)' : 'निःशुल्क (माफ़)'}
                           </span>
                         ) : r.tuitionDue <= 0 ? (
                           <div className="inline-flex flex-col items-center">
                             <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
-                              ✓ {r.paidMonthsEquivalent}/{r.elapsedMonths} माह
+                              ✓ {r.paidMonthsEquivalent}/{r.elapsedMonths} {isEn ? 'mo' : 'माह'}
                             </span>
                             <span className="text-[10px] text-emerald-700 font-semibold">
                               ₹{r.tuitionPaid.toLocaleString('en-IN')}
@@ -1428,10 +1460,10 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                         ) : (
                           <div className="inline-flex flex-col items-center">
                             <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-bold">
-                              Due ₹{r.tuitionDue.toLocaleString('en-IN')}
+                              {isEn ? 'Due' : 'बाकी'} ₹{r.tuitionDue.toLocaleString('en-IN')}
                             </span>
                             <span className="text-[10px] text-slate-500">
-                              {r.paidMonthsEquivalent}/{r.elapsedMonths} माह जमा
+                              {r.paidMonthsEquivalent}/{r.elapsedMonths} {isEn ? 'mo paid' : 'माह जमा'}
                             </span>
                           </div>
                         )}
@@ -1440,7 +1472,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                       <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                         {r.isExamFullPaid ? (
                           <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">
-                            3× Paid ✓
+                            {isEn ? '3× Paid ✓' : '3× जमा ✓'}
                           </span>
                         ) : (
                           <div className="inline-flex items-center gap-0.5 text-[10px] font-bold">
@@ -1463,7 +1495,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                             className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-bold"
                             title={r.otherLabels.join(', ')}
                           >
-                            Due ₹{r.otherBilledDue.toLocaleString('en-IN')}
+                            {isEn ? 'Due' : 'बाकी'} ₹{r.otherBilledDue.toLocaleString('en-IN')}
                           </span>
                         ) : r.otherBilledPaid > 0 ? (
                           <span
@@ -1496,10 +1528,10 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                           }`}
                         >
                           {r.netBalance > 0
-                            ? `Due ₹${r.netBalance.toLocaleString('en-IN')}`
+                            ? `${isEn ? 'Due' : 'बाकी'} ₹${r.netBalance.toLocaleString('en-IN')}`
                             : r.netBalance < 0
-                            ? `Adv ₹${Math.abs(r.netBalance).toLocaleString('en-IN')}`
-                            : 'Paid ₹0 ✓'}
+                            ? `${isEn ? 'Adv' : 'अग्रिम'} ₹${Math.abs(r.netBalance).toLocaleString('en-IN')}`
+                            : isEn ? 'Paid ₹0 ✓' : 'जमा ₹0 ✓'}
                         </span>
                       </td>
                       {/* Last Receipt */}
@@ -1510,7 +1542,7 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                             <div className="text-[10px] text-slate-400">{formatShortDate(r.lastReceiptDate)}</div>
                           </div>
                         ) : (
-                          <span className="text-[10px] text-slate-400 italic">कोई रसीद नहीं</span>
+                          <span className="text-[10px] text-slate-400 italic">{isEn ? 'No receipt' : 'कोई रसीद नहीं'}</span>
                         )}
                       </td>
                       {/* Action */}
@@ -1520,9 +1552,9 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                             type="button"
                             onClick={() => onOpenAddFeeModal(r.student.Student_ID)}
                             className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] cursor-pointer shadow-2xs"
-                            title="सीधे इस छात्र की फीस जमा करें"
+                            title={isEn ? 'Collect fee directly for this student' : 'सीधे इस छात्र की फीस जमा करें'}
                           >
-                            + Fee
+                            {isEn ? '+ Fee' : '+ फीस'}
                           </button>
                         )}
                       </td>
@@ -1535,21 +1567,23 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
               <tfoot className="bg-[#0c2340] text-amber-300 font-black text-xs">
                 <tr>
                   <td colSpan={3} className="px-3 py-3">
-                    CLASS GRAND TOTAL ({selectedClassInfo?.label} • {displayedRows.length} छात्र • बकाया: {grandTotals.unpaidStudents})
+                    {isEn
+                      ? `CLASS GRAND TOTAL (${selectedClassInfo?.label} • ${displayedRows.length} students • Due: ${grandTotals.unpaidStudents})`
+                      : `कक्षा महायोग (${selectedClassInfo?.label} • ${displayedRows.length} छात्र • बकाया: ${grandTotals.unpaidStudents})`}
                   </td>
                   <td className="px-2.5 py-3 text-center text-[11px] tabular-nums">
-                    <div>जमा: ₹{grandTotals.admPaid.toLocaleString('en-IN')}</div>
+                    <div>{isEn ? 'Paid' : 'जमा'}: ₹{grandTotals.admPaid.toLocaleString('en-IN')}</div>
                     {grandTotals.admDue > 0 && (
-                      <div className="text-rose-300 text-[10px]">बाकी: ₹{grandTotals.admDue.toLocaleString('en-IN')}</div>
+                      <div className="text-rose-300 text-[10px]">{isEn ? 'Due' : 'बाकी'}: ₹{grandTotals.admDue.toLocaleString('en-IN')}</div>
                     )}
                   </td>
                   <td className="px-2.5 py-3 text-center text-[11px] tabular-nums">
                     ₹{grandTotals.booksPaid.toLocaleString('en-IN')}
                   </td>
                   <td className="px-3 py-3 text-center text-[11px] tabular-nums">
-                    <div className="text-emerald-300">जमा: ₹{grandTotals.tuitionPaid.toLocaleString('en-IN')}</div>
+                    <div className="text-emerald-300">{isEn ? 'Paid' : 'जमा'}: ₹{grandTotals.tuitionPaid.toLocaleString('en-IN')}</div>
                     {grandTotals.tuitionDue > 0 && (
-                      <div className="text-rose-300 text-[10px]">बाकी: ₹{grandTotals.tuitionDue.toLocaleString('en-IN')}</div>
+                      <div className="text-rose-300 text-[10px]">{isEn ? 'Due' : 'बाकी'}: ₹{grandTotals.tuitionDue.toLocaleString('en-IN')}</div>
                     )}
                   </td>
                   <td className="px-2.5 py-3 text-center text-[11px] tabular-nums">
@@ -1568,7 +1602,9 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                     ₹{grandTotals.totalNetDue.toLocaleString('en-IN')}
                   </td>
                   <td colSpan={2} className="px-2.5 py-3 text-center text-[10px] text-slate-300">
-                    ✓ {grandTotals.checkedCount}/{displayedRows.length} मिलान
+                    {isEn
+                      ? `✓ ${grandTotals.checkedCount}/${displayedRows.length} checked`
+                      : `✓ ${grandTotals.checkedCount}/${displayedRows.length} मिलान`}
                   </td>
                 </tr>
               </tfoot>
@@ -1581,25 +1617,25 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
           <table className="w-full text-left text-xs text-slate-700">
             <thead className="bg-[#0c2340] text-amber-300 uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="px-2 py-3 text-center w-9" title="ऑफ़लाइन लेजर से मिलान टिक">✓</th>
-                <th className="px-2 py-3">Roll</th>
-                <th className="px-2.5 py-3 min-w-[140px]">Student Name</th>
+                <th className="px-2 py-3 text-center w-9" title={isEn ? 'Reconciled with offline ledger' : 'ऑफ़लाइन लेजर से मिलान टिक'}>✓</th>
+                <th className="px-2 py-3">{isEn ? 'Roll' : 'रोल'}</th>
+                <th className="px-2.5 py-3 min-w-[140px]">{isEn ? 'Student Name' : 'छात्र का नाम'}</th>
                 {MONTH_SHORTS.map((m) => (
                   <th key={m} className="px-1.5 py-3 text-center min-w-[46px]">
                     {m}
                   </th>
                 ))}
-                <th className="px-2 py-3 text-center">Adm / Exam</th>
-                <th className="px-2.5 py-3 text-right">Paid (₹)</th>
-                <th className="px-2.5 py-3 text-right">Net Due</th>
-                <th className="px-2 py-3">Last Rec</th>
+                <th className="px-2 py-3 text-center">{isEn ? 'Adm / Exam' : 'प्रवेश / परीक्षा'}</th>
+                <th className="px-2.5 py-3 text-right">{isEn ? 'Paid (₹)' : 'जमा (₹)'}</th>
+                <th className="px-2.5 py-3 text-right">{isEn ? 'Net Due' : 'शुद्ध बकाया'}</th>
+                <th className="px-2 py-3">{isEn ? 'Last Rec' : 'अंतिम रसीद'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 bg-white">
               {displayedRows.length === 0 ? (
                 <tr>
                   <td colSpan={19} className="py-10 text-center text-slate-400">
-                    इस क्लास / फ़िल्टर में कोई छात्र नहीं मिला।
+                    {isEn ? 'No students found for this class / filter.' : 'इस क्लास / फ़िल्टर में कोई छात्र नहीं मिला।'}
                   </td>
                 </tr>
               ) : (
@@ -1651,27 +1687,31 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                                   ? 'bg-purple-100 text-purple-900 border-purple-300'
                                   : 'bg-emerald-100 text-emerald-800 border-emerald-300'
                               }`}
-                              title={`${m.short}: ₹${m.paidAmount} जमा`}
+                              title={isEn ? `${m.short}: ₹${m.paidAmount} paid` : `${m.short}: ₹${m.paidAmount} जमा`}
                             >
                               ✓{m.paidAmount}
                             </span>
                           ) : m.status === 'partial' ? (
                             <span
                               className="inline-block w-full px-1 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300"
-                              title={`${m.short}: आंशिक ₹${m.paidAmount} जमा, ₹${m.dueAmount} शेष`}
+                              title={
+                                isEn
+                                  ? `${m.short}: Partial ₹${m.paidAmount} paid, ₹${m.dueAmount} due`
+                                  : `${m.short}: आंशिक ₹${m.paidAmount} जमा, ₹${m.dueAmount} शेष`
+                              }
                             >
                               P:{m.paidAmount}
                             </span>
                           ) : m.status === 'due' ? (
                             <span
                               className="inline-block w-full px-1 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300"
-                              title={`${m.short}: ₹${m.dueAmount} बकाया`}
+                              title={isEn ? `${m.short}: ₹${m.dueAmount} due` : `${m.short}: ₹${m.dueAmount} बकाया`}
                             >
                               {m.dueAmount}
                             </span>
                           ) : m.status === 'free' ? (
                             <span className="inline-block w-full px-1 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Free
+                              {isEn ? 'Free' : 'माफ़'}
                             </span>
                           ) : (
                             <span className="text-[10px] text-slate-300">—</span>
@@ -1708,8 +1748,8 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
                           {r.netBalance > 0
                             ? `₹${r.netBalance.toLocaleString('en-IN')}`
                             : r.netBalance < 0
-                            ? `Adv ${Math.abs(r.netBalance)}`
-                            : 'Paid'}
+                            ? `${isEn ? 'Adv' : 'अग्रिम'} ${Math.abs(r.netBalance)}`
+                            : isEn ? 'Paid' : 'जमा'}
                         </span>
                       </td>
 
@@ -1732,7 +1772,9 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
               <tfoot className="bg-[#0c2340] text-amber-300 font-black text-[10px]">
                 <tr>
                   <td colSpan={3} className="px-2.5 py-3">
-                    TOTAL ({selectedClassInfo?.label} • {displayedRows.length} छात्र)
+                    {isEn
+                      ? `TOTAL (${selectedClassInfo?.label} • ${displayedRows.length} students)`
+                      : `कुल योग (${selectedClassInfo?.label} • ${displayedRows.length} छात्र)`}
                   </td>
                   {grandTotals.monthPaidSums.map((sum, idx) => (
                     <td key={idx} className="px-1 py-3 text-center tabular-nums">
@@ -1764,27 +1806,29 @@ export const ClassFeeRegisterView: React.FC<ClassFeeRegisterViewProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span>
-            <span>जमा (Paid)</span>
+            <span>{isEn ? 'Paid' : 'जमा'}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span>
-            <span>बकाया (Due)</span>
+            <span>{isEn ? 'Due' : 'बकाया'}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span>
-            <span>आंशिक (Partial)</span>
+            <span>{isEn ? 'Partial' : 'आंशिक'}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-sm bg-purple-500 inline-block"></span>
-            <span>अग्रिम (Advance)</span>
+            <span>{isEn ? 'Advance' : 'अग्रिम'}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-sm bg-sky-500 inline-block"></span>
-            <span>✓ मिलान सत्यापित (Checked)</span>
+            <span>{isEn ? '✓ Checked (Verified)' : '✓ मिलान सत्यापित'}</span>
           </span>
         </div>
         <span className="text-[10px] text-slate-500">
-          नोट: Print/PDF बटन से A4 Landscape में साफ रजिस्टर पेज डाउनलोड होगा (All Classes PDF में हर क्लास नए पेज पर)।
+          {isEn
+            ? 'Note: Print/PDF downloads a clean A4 Landscape register page (All Classes PDF puts each class on a new page).'
+            : 'नोट: प्रिंट/PDF बटन से A4 परिदृश्य में साफ रजिस्टर पेज डाउनलोड होगा (सभी कक्षा PDF में हर कक्षा नए पेज पर)।'}
         </span>
       </div>
     </div>

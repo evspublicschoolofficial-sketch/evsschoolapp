@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getLocalDateYMD, getLocalTimestamp } from '../utils/localTime';
 import { AcademicsConfigSnapshot, SchoolUser, Student, SyllabusTopicRecord, WeeklyTestRecord } from '../types';
-import { ACADEMIC_MONTHS, getDefaultAcademicMonth } from '../utils/teacherPerformanceEngine';
+import { ACADEMIC_MONTHS, formatAcademicMonthLabel, getDefaultAcademicMonth } from '../utils/teacherPerformanceEngine';
 import { getAppsScriptUrl } from '../utils/busTrackingService';
 import { directGetFromSheet, dualSyncWriteToSheet } from '../utils/sheetDirectSync';
 import { loadLocalSyllabusTopics } from './TeacherSyllabusPlanner';
@@ -13,6 +13,7 @@ import {
   resolveTeacherMarksAccess,
 } from '../utils/reportCardHelper';
 import { loadLocalAcademicsConfig } from '../utils/academicsHelper';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface WeeklySubjectTestManagerProps {
   currentUser?: SchoolUser | null;
@@ -41,6 +42,15 @@ const COMMON_SUBJECTS = [
   'पीटी व कन्वर्सेशन (PT & Conversation)',
   'चित्रकला (Drawing)',
 ];
+
+const formatSubjectDisplay = (raw: string, isEn: boolean): string => {
+  const s = String(raw || '').trim();
+  const match = s.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  if (match) {
+    return isEn ? match[2].trim() : match[1].trim();
+  }
+  return s;
+};
 
 export const loadLocalWeeklyTests = (): WeeklyTestRecord[] => {
   try {
@@ -87,6 +97,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
   onClose,
   onTestsUpdated,
 }) => {
+  const { isEn } = useLanguage();
   const teachers = useMemo(() => {
     const filtered = allTeachers.filter((u) => {
       const desig = String(u.Designation || '').toLowerCase();
@@ -585,7 +596,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
     e.preventDefault();
     const subjectFinal = formSubject === '__CUSTOM__' ? formCustomSubject.trim() : formSubject;
     if (!formClass || !subjectFinal) {
-      setSyncStatus('⚠️ कृपया कक्षा और विषय चुनें।');
+      setSyncStatus(isEn ? '⚠️ Please select class and subject.' : '⚠️ कृपया कक्षा और विषय चुनें।');
       setTimeout(() => setSyncStatus(null), 4000);
       return;
     }
@@ -595,7 +606,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
       currentUser ||
       teachers[0];
     const teacherId = String(teacherObj?.User_ID || teacherObj?.Username || formTeacherId || 'teacher').trim();
-    const teacherName = String(teacherObj?.Name || 'शिक्षक').trim();
+    const teacherName = String(teacherObj?.Name || (isEn ? 'Teacher' : 'शिक्षक')).trim();
     const sessionId = `wt_${formMonth.replace('-', '_')}_w${formWeek}_${Date.now()}`;
     const maxM = Math.max(1, Number(formMaxMarks) || 20);
 
@@ -616,7 +627,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           month: formMonth,
           week_number: Number(formWeek) || 1,
           test_date: formTestDate,
-          topic_name: formTopic.trim() || `${subjectFinal} साप्ताहिक टेस्ट`,
+          topic_name: formTopic.trim() || (isEn ? `${formatSubjectDisplay(subjectFinal, true)} Weekly Test` : `${formatSubjectDisplay(subjectFinal, false)} साप्ताहिक टेस्ट`),
           student_id: sid,
           student_name: st.Student_Name,
           max_marks: maxM,
@@ -639,7 +650,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           month: formMonth,
           week_number: Number(formWeek) || 1,
           test_date: formTestDate,
-          topic_name: formTopic.trim() || `${subjectFinal} साप्ताहिक टेस्ट`,
+          topic_name: formTopic.trim() || (isEn ? `${formatSubjectDisplay(subjectFinal, true)} Weekly Test` : `${formatSubjectDisplay(subjectFinal, false)} साप्ताहिक टेस्ट`),
           student_id: sid,
           student_name: st.Student_Name,
           max_marks: maxM,
@@ -654,13 +665,21 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
     }
 
     if (newEntries.length === 0) {
-      setSyncStatus('⚠️ कृपया कम से कम 1 छात्र के टेस्ट अंक दर्ज करें (या अनुपस्थित चुनें)।');
+      setSyncStatus(
+        isEn
+          ? '⚠️ Please enter marks (or mark Absent) for at least 1 student.'
+          : '⚠️ कृपया कम से कम 1 छात्र के टेस्ट अंक दर्ज करें (या अनुपस्थित चुनें)।'
+      );
       setTimeout(() => setSyncStatus(null), 5000);
       return;
     }
 
     setIsSaving(true);
-    setSyncStatus(`🔄 ${newEntries.length} छात्रों का साप्ताहिक टेस्ट Google Sheet (Weekly_Tests) में सेव हो रहा है...`);
+    setSyncStatus(
+      isEn
+        ? `🔄 Saving weekly test for ${newEntries.length} students to Google Sheet...`
+        : `🔄 ${newEntries.length} छात्रों का साप्ताहिक टेस्ट Google Sheet (Weekly_Tests) में सेव हो रहा है...`
+    );
 
     const mergedAll = [...newEntries, ...tests];
     updateTestsState(mergedAll);
@@ -682,11 +701,17 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
     setExpandedSessionId(sessionId);
 
     if (res.sheetSynced) {
-      setSyncStatus(`✅ शाबाश! ${newEntries.length} छात्रों का साप्ताहिक टेस्ट Google Sheet 'Weekly_Tests' में सुरक्षित हो गया!`);
+      setSyncStatus(
+        isEn
+          ? `✅ Saved weekly test for ${newEntries.length} students to Google Sheet!`
+          : `✅ शाबाश! ${newEntries.length} छात्रों का साप्ताहिक टेस्ट Google Sheet में सुरक्षित हो गया!`
+      );
       setTimeout(() => setSyncStatus(null), 5000);
     } else {
       setSyncStatus(
-        `✅ ऐप में ${newEntries.length} छात्रों का टेस्ट सुरक्षित हो गया (Sheet सिंक लंबित: ${res.sheetError || 'Code.gs अपडेट करें'})`
+        isEn
+          ? `✅ Saved ${newEntries.length} entries locally (Sheet sync pending: ${res.sheetError || 'Update Code.gs'})`
+          : `✅ ऐप में ${newEntries.length} छात्रों का टेस्ट सुरक्षित हो गया (Sheet सिंक लंबित: ${res.sheetError || 'Code.gs अपडेट करें'})`
       );
       setTimeout(() => setSyncStatus(null), 8000);
     }
@@ -707,7 +732,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
     updateTestsState(remaining);
 
     const activeUrl = getAppsScriptUrl();
-    setSyncStatus('🔄 टेस्ट रिकॉर्ड Google Sheet से हटाया जा रहा है...');
+    setSyncStatus(isEn ? '🔄 Deleting test record from Google Sheet...' : '🔄 टेस्ट रिकॉर्ड Google Sheet से हटाया जा रहा है...');
     try {
       await fetch(`/api/weekly-tests/${encodeURIComponent(`session:${sessionId}`)}`, {
         method: 'DELETE',
@@ -721,9 +746,9 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           overrideUrl: activeUrl,
         });
       }
-      setSyncStatus('✅ साप्ताहिक टेस्ट रिकॉर्ड सफलतापूर्वक हटाया गया।');
+      setSyncStatus(isEn ? '✅ Weekly test record deleted.' : '✅ साप्ताहिक टेस्ट रिकॉर्ड सफलतापूर्वक हटाया गया।');
     } catch {
-      setSyncStatus('✅ ऐप से हटाया गया।');
+      setSyncStatus(isEn ? '✅ Deleted from app.' : '✅ ऐप से हटाया गया।');
     }
     setTimeout(() => setSyncStatus(null), 4000);
   };
@@ -731,13 +756,17 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
   // 2-Way Manual Sheet Sync
   const handleSyncSheet = async () => {
     setIsSyncing(true);
-    setSyncStatus('🔄 Google Sheet (Weekly_Tests) से 2-Way सिंक हो रहा है...');
+    setSyncStatus(isEn ? '🔄 Syncing 2-way with Google Sheet (Weekly_Tests)...' : '🔄 Google Sheet (Weekly_Tests) से 2-Way सिंक हो रहा है...');
     const activeUrl = getAppsScriptUrl();
 
     try {
       const direct = await directGetFromSheet('getWeeklyTests', activeUrl);
       if (!direct.ok) {
-        setSyncStatus(`⚠️ ${direct.error || 'Apps Script में getWeeklyTests नहीं मिला — Code.gs अपडेट करें'}`);
+        setSyncStatus(
+          isEn
+            ? `⚠️ ${direct.error || 'getWeeklyTests not found in Apps Script — update Code.gs'}`
+            : `⚠️ ${direct.error || 'Apps Script में getWeeklyTests नहीं मिला — Code.gs अपडेट करें'}`
+        );
         setIsSyncing(false);
         setTimeout(() => setSyncStatus(null), 8000);
         return;
@@ -761,7 +790,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
         // Chunk in batches of 15 for fast reliable Apps Script writes
         for (let i = 0; i < pending.length; i += 15) {
           const chunk = pending.slice(i, i + 15);
-          setSyncStatus(`🔄 लंबित टेस्ट अंक Sheet में भेजे जा रहे हैं (${Math.min(i + chunk.length, pending.length)}/${pending.length})...`);
+          setSyncStatus(
+            isEn
+              ? `🔄 Sending pending test marks to Sheet (${Math.min(i + chunk.length, pending.length)}/${pending.length})...`
+              : `🔄 लंबित टेस्ट अंक Sheet में भेजे जा रहे हैं (${Math.min(i + chunk.length, pending.length)}/${pending.length})...`
+          );
           const wr = await dualSyncWriteToSheet({
             apiPath: '/api/weekly-tests',
             method: 'POST',
@@ -780,17 +813,29 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
       await fetchFreshTests(true);
 
       if (failed > 0) {
-        setSyncStatus(`⚠️ ${pushed} रिकॉर्ड गए, ${failed} में त्रुटि: ${lastErr || 'Code.gs जांचें'}`);
+        setSyncStatus(
+          isEn
+            ? `⚠️ ${pushed} records synced, ${failed} failed: ${lastErr || 'Check Code.gs'}`
+            : `⚠️ ${pushed} रिकॉर्ड गए, ${failed} में त्रुटि: ${lastErr || 'Code.gs जांचें'}`
+        );
         setTimeout(() => setSyncStatus(null), 8000);
       } else if (pushed > 0) {
-        setSyncStatus(`✅ 2-Way सिंक पूर्ण! ${pushed} टेस्ट प्रविष्टियाँ Google Sheet में सुरक्षित हो गईं!`);
+        setSyncStatus(
+          isEn
+            ? `✅ 2-Way sync complete! ${pushed} test entries saved to Google Sheet.`
+            : `✅ 2-Way सिंक पूर्ण! ${pushed} टेस्ट प्रविष्टियाँ Google Sheet में सुरक्षित हो गईं!`
+        );
         setTimeout(() => setSyncStatus(null), 5000);
       } else {
-        setSyncStatus(`✅ Google Sheet 'Weekly_Tests' पहले से पूरी तरह सिंक है (${rawRows.length} प्रविष्टियाँ)!`);
+        setSyncStatus(
+          isEn
+            ? `✅ Google Sheet 'Weekly_Tests' is already synced (${rawRows.length} entries)!`
+            : `✅ Google Sheet 'Weekly_Tests' पहले से पूरी तरह सिंक है (${rawRows.length} प्रविष्टियाँ)!`
+        );
         setTimeout(() => setSyncStatus(null), 4000);
       }
     } catch {
-      setSyncStatus('⚠️ नेटवर्क त्रुटि: Sheet सिंक विफल रहा।');
+      setSyncStatus(isEn ? '⚠️ Network error: Sheet sync failed.' : '⚠️ नेटवर्क त्रुटि: Sheet सिंक विफल रहा।');
       setTimeout(() => setSyncStatus(null), 5000);
     }
     setIsSyncing(false);
@@ -824,14 +869,23 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           <div>
             <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider mb-2">
               <i className="fa-solid fa-file-pen"></i>
-              <span>Weekly Subject Test Tracker (Max 25 Points)</span>
+              <span>{isEn ? 'Weekly Subject Test Tracker • Max 25 Pts' : 'साप्ताहिक विषय टेस्ट ट्रैकर • अधिकतम 25 अंक'}</span>
             </span>
             <h3 className="text-xl sm:text-2xl font-black text-white">
-              📝 साप्ताहिक विषय टेस्ट ट्रैकर (Weekly Subject Test)
+              {isEn ? '📝 Weekly Subject Test Tracker' : '📝 साप्ताहिक विषय टेस्ट ट्रैकर'}
             </h3>
             <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-              हर सप्ताह अपनी कक्षा के विषय-वार टेस्ट और छात्रों के अंक दर्ज करें। लीडरबोर्ड में{' '}
-              <strong className="text-amber-300">टेस्ट (25 अंक)</strong> केवल इन्हीं वास्तविक टेस्ट परिणामों से जुड़ता है।
+              {isEn ? (
+                <>
+                  Record weekly subject tests and student marks for your class. On the leaderboard,{' '}
+                  <strong className="text-amber-300">Test (25 Pts)</strong> is computed only from these actual test results.
+                </>
+              ) : (
+                <>
+                  हर सप्ताह अपनी कक्षा के विषय-वार टेस्ट और छात्रों के अंक दर्ज करें। लीडरबोर्ड में{' '}
+                  <strong className="text-amber-300">टेस्ट (25 अंक)</strong> केवल इन्हीं वास्तविक टेस्ट परिणामों से जुड़ता है।
+                </>
+              )}
             </p>
           </div>
 
@@ -843,7 +897,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
               className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs sm:text-sm rounded-xl border border-white/20 flex items-center gap-2 cursor-pointer transition disabled:opacity-60"
             >
               <i className={`fa-solid fa-arrows-rotate ${isSyncing ? 'fa-spin' : 'text-emerald-300'}`}></i>
-              <span>{isSyncing ? 'सिंक...' : 'Sheet सिंक'}</span>
+              <span>{isSyncing ? (isEn ? 'Syncing...' : 'सिंक...') : (isEn ? 'Sync Sheet' : 'Sheet सिंक')}</span>
             </button>
 
             <button
@@ -852,7 +906,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
               className="px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-lg flex items-center gap-2 cursor-pointer transition active:scale-95"
             >
               <i className="fa-solid fa-plus-circle"></i>
-              <span>+ नया साप्ताहिक टेस्ट दर्ज करें</span>
+              <span>{isEn ? '+ Add Weekly Test' : '+ नया साप्ताहिक टेस्ट दर्ज करें'}</span>
             </button>
 
             {onClose && (
@@ -870,21 +924,21 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-white/15">
           <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-            <span className="text-[11px] text-slate-300 block">कुल आयोजित टेस्ट</span>
-            <strong className="text-xl font-black text-white">{kpiStats.sessionsCount} टेस्ट</strong>
+            <span className="text-[11px] text-slate-300 block">{isEn ? 'Total Tests Held' : 'कुल आयोजित टेस्ट'}</span>
+            <strong className="text-xl font-black text-white">{kpiStats.sessionsCount} {isEn ? 'Tests' : 'टेस्ट'}</strong>
           </div>
           <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-            <span className="text-[11px] text-slate-300 block">मूल्यांकित छात्र प्रविष्टियाँ</span>
-            <strong className="text-xl font-black text-emerald-300">{kpiStats.evaluatedCount} छात्र</strong>
+            <span className="text-[11px] text-slate-300 block">{isEn ? 'Evaluated Entries' : 'मूल्यांकित छात्र प्रविष्टियाँ'}</span>
+            <strong className="text-xl font-black text-emerald-300">{kpiStats.evaluatedCount} {isEn ? 'Students' : 'छात्र'}</strong>
           </div>
           <div className="bg-white/10 rounded-2xl p-3 border border-white/10">
-            <span className="text-[11px] text-slate-300 block">कक्षा औसत अंक (%)</span>
+            <span className="text-[11px] text-slate-300 block">{isEn ? 'Class Average (%)' : 'कक्षा औसत अंक (%)'}</span>
             <strong className="text-xl font-black text-amber-300">{kpiStats.avgPercent}%</strong>
           </div>
           <div className="bg-amber-400 text-slate-950 rounded-2xl p-3 shadow-md">
-            <span className="text-[11px] font-bold block">लीडरबोर्ड टेस्ट स्कोर</span>
+            <span className="text-[11px] font-bold block">{isEn ? 'Leaderboard Test Score' : 'लीडरबोर्ड टेस्ट स्कोर'}</span>
             <strong className="text-xl font-black">
-              {kpiStats.scoreOutOf25} <span className="text-xs font-bold">/ 25 अंक</span>
+              {kpiStats.scoreOutOf25} <span className="text-xs font-bold">/ 25 {isEn ? 'Pts' : 'अंक'}</span>
             </strong>
           </div>
         </div>
@@ -909,16 +963,16 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
         <div className="flex flex-wrap items-center gap-3">
           {isManager && (
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-1">शिक्षक चुनें:</label>
+              <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Select Teacher:' : 'शिक्षक चुनें:'}</label>
               <select
                 value={selectedTeacherId}
                 onChange={(e) => setSelectedTeacherId(e.target.value)}
                 className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer"
               >
-                <option value="all">सभी शिक्षक (All Teachers)</option>
+                <option value="all">{isEn ? 'All Teachers' : 'सभी शिक्षक'}</option>
                 {teachers.map((t) => (
                   <option key={t.User_ID} value={t.User_ID}>
-                    {t.Name} ({t.Assigned_Class || 'शिक्षक'})
+                    {t.Name} ({t.Assigned_Class || (isEn ? 'Teacher' : 'शिक्षक')})
                   </option>
                 ))}
               </select>
@@ -926,7 +980,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           )}
 
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 mb-1">माह (Month):</label>
+            <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Month:' : 'माह:'}</label>
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
@@ -934,35 +988,35 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
             >
               {ACADEMIC_MONTHS.map((m) => (
                 <option key={m.key} value={m.key}>
-                  {m.label}
+                  {formatAcademicMonthLabel(m.key, isEn)}
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 mb-1">सप्ताह (Week):</label>
+            <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Week:' : 'सप्ताह:'}</label>
             <select
               value={selectedWeek}
               onChange={(e) => setSelectedWeek(Number(e.target.value))}
               className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer"
             >
-              <option value={0}>समस्त सप्ताह (All Weeks)</option>
-              <option value={1}>सप्ताह 1 (Week 1)</option>
-              <option value={2}>सप्ताह 2 (Week 2)</option>
-              <option value={3}>सप्ताह 3 (Week 3)</option>
-              <option value={4}>सप्ताह 4 (Week 4)</option>
+              <option value={0}>{isEn ? 'All Weeks' : 'समस्त सप्ताह'}</option>
+              <option value={1}>{isEn ? 'Week 1' : 'सप्ताह 1'}</option>
+              <option value={2}>{isEn ? 'Week 2' : 'सप्ताह 2'}</option>
+              <option value={3}>{isEn ? 'Week 3' : 'सप्ताह 3'}</option>
+              <option value={4}>{isEn ? 'Week 4' : 'सप्ताह 4'}</option>
             </select>
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-slate-500 mb-1">कक्षा (Class):</label>
+            <label className="block text-[10px] font-bold text-slate-500 mb-1">{isEn ? 'Class:' : 'कक्षा:'}</label>
             <select
               value={filterClass}
               onChange={(e) => setFilterClass(e.target.value)}
               className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 cursor-pointer"
             >
-              <option value="all">सभी कक्षाएँ (All Classes)</option>
+              <option value="all">{isEn ? 'All Classes' : 'सभी कक्षाएँ'}</option>
               {availableClasses.map((c) => (
                 <option key={c} value={c}>
                   {c}
@@ -973,7 +1027,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
         </div>
 
         <div className="text-xs font-bold text-slate-500">
-          कुल <strong className="text-slate-900">{groupedSessions.length}</strong> टेस्ट सत्र प्रदर्शित
+          {isEn ? 'Total' : 'कुल'} <strong className="text-slate-900">{groupedSessions.length}</strong> {isEn ? 'test sessions shown' : 'टेस्ट सत्र प्रदर्शित'}
         </div>
       </div>
 
@@ -983,10 +1037,21 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
           <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl mx-auto">
             <i className="fa-solid fa-clipboard-question"></i>
           </div>
-          <h4 className="text-base font-black text-slate-800">इस माह अभी कोई साप्ताहिक विषय टेस्ट दर्ज नहीं है</h4>
+          <h4 className="text-base font-black text-slate-800">
+            {isEn ? 'No weekly subject tests recorded this month' : 'इस माह अभी कोई साप्ताहिक विषय टेस्ट दर्ज नहीं है'}
+          </h4>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            जब तक कोई वास्तविक साप्ताहिक विषय टेस्ट और छात्रों के अंक दर्ज नहीं होंगे, तब तक शिक्षक का{' '}
-            <strong>टेस्ट स्कोर (25 में से)</strong> शून्य (<strong>0</strong>) रहेगा।
+            {isEn ? (
+              <>
+                Until actual weekly subject tests and student marks are entered, the teacher&apos;s{' '}
+                <strong>Test Score (out of 25)</strong> remains <strong>0</strong>.
+              </>
+            ) : (
+              <>
+                जब तक कोई वास्तविक साप्ताहिक विषय टेस्ट और छात्रों के अंक दर्ज नहीं होंगे, तब तक शिक्षक का{' '}
+                <strong>टेस्ट स्कोर (25 में से)</strong> शून्य (<strong>0</strong>) रहेगा।
+              </>
+            )}
           </p>
           <button
             type="button"
@@ -994,7 +1059,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
             className="px-5 py-2.5 bg-[#0c2340] hover:bg-blue-900 text-amber-300 font-black text-xs rounded-xl shadow-md cursor-pointer transition inline-flex items-center gap-2"
           >
             <i className="fa-solid fa-plus"></i>
-            <span>पहला साप्ताहिक टेस्ट जोड़ें</span>
+            <span>{isEn ? 'Add First Weekly Test' : 'पहला साप्ताहिक टेस्ट जोड़ें'}</span>
           </button>
         </div>
       ) : (
@@ -1010,10 +1075,10 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 font-black text-[11px]">
-                        {sess.class_name} • {sess.subject}
+                        {sess.class_name} • {formatSubjectDisplay(sess.subject, isEn)}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[11px]">
-                        सप्ताह {sess.week_number}
+                        {isEn ? `Week ${sess.week_number}` : `सप्ताह ${sess.week_number}`}
                       </span>
                       <span className="text-xs text-slate-500 font-semibold">
                         📅 {sess.test_date} • 👨‍🏫 {sess.teacher_name}
@@ -1022,25 +1087,25 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                     <h4 className="text-sm sm:text-base font-black text-slate-900">{sess.topic_name}</h4>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
                       <span>
-                        उपस्थित छात्र: <strong className="text-emerald-700">{sess.presentCount}</strong>
+                        {isEn ? 'Present Students:' : 'उपस्थित छात्र:'} <strong className="text-emerald-700">{sess.presentCount}</strong>
                       </span>
                       {sess.absentCount > 0 && (
                         <span>
-                          अनुपस्थित: <strong className="text-rose-600">{sess.absentCount}</strong>
+                          {isEn ? 'Absent:' : 'अनुपस्थित:'} <strong className="text-rose-600">{sess.absentCount}</strong>
                         </span>
                       )}
                       <span>
-                        पूर्णांक: <strong>{sess.max_marks}</strong>
+                        {isEn ? 'Max Marks:' : 'पूर्णांक:'} <strong>{sess.max_marks}</strong>
                       </span>
                       <span>
-                        🥇 टॉपर: <strong className="text-amber-700">{sess.topperName}</strong> ({sess.topperMarks}/{sess.max_marks})
+                        {isEn ? '🥇 Topper:' : '🥇 टॉपर:'} <strong className="text-amber-700">{sess.topperName}</strong> ({sess.topperMarks}/{sess.max_marks})
                       </span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2.5 shrink-0">
                     <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
-                      <span className="text-[10px] font-bold text-emerald-700 block">कक्षा औसत</span>
+                      <span className="text-[10px] font-bold text-emerald-700 block">{isEn ? 'Class Avg' : 'कक्षा औसत'}</span>
                       <strong className="text-base font-black text-emerald-900">{sess.avgPercent}%</strong>
                     </div>
 
@@ -1050,14 +1115,14 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                       className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer transition flex items-center gap-1.5"
                     >
                       <i className={`fa-solid ${isExpanded ? 'fa-chevron-up' : 'fa-list-ol'}`}></i>
-                      <span>{isExpanded ? 'छुपाएं' : `अंक देखें (${sess.entries.length})`}</span>
+                      <span>{isExpanded ? (isEn ? 'Hide' : 'छुपाएं') : (isEn ? `View Marks (${sess.entries.length})` : `अंक देखें (${sess.entries.length})`)}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleDeleteSession(sess.sessionId)}
                       className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs cursor-pointer transition"
-                      title="यह टेस्ट हटाएं"
+                      title={isEn ? 'Delete this test' : 'यह टेस्ट हटाएं'}
                     >
                       <i className="fa-solid fa-trash-can"></i>
                     </button>
@@ -1070,11 +1135,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                       <thead>
                         <tr className="border-b border-slate-200 text-slate-500">
                           <th className="py-2 px-2">#</th>
-                          <th className="py-2 px-2">छात्र का नाम</th>
-                          <th className="py-2 px-2 text-center">स्थिति</th>
-                          <th className="py-2 px-2 text-center">प्राप्तांक</th>
-                          <th className="py-2 px-2 text-center">प्रतिशत</th>
-                          <th className="py-2 px-2">रिमार्क</th>
+                          <th className="py-2 px-2">{isEn ? 'Student Name' : 'छात्र का नाम'}</th>
+                          <th className="py-2 px-2 text-center">{isEn ? 'Status' : 'स्थिति'}</th>
+                          <th className="py-2 px-2 text-center">{isEn ? 'Marks' : 'प्राप्तांक'}</th>
+                          <th className="py-2 px-2 text-center">{isEn ? 'Percent' : 'प्रतिशत'}</th>
+                          <th className="py-2 px-2">{isEn ? 'Remark' : 'रिमार्क'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -1089,11 +1154,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                               <td className="py-2 px-2 text-center">
                                 {entry.attendance_status === 'Absent' ? (
                                   <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold text-[10px]">
-                                    अनुपस्थित
+                                    {isEn ? 'Absent' : 'अनुपस्थित'}
                                   </span>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                                    उपस्थित
+                                    {isEn ? 'Present' : 'उपस्थित'}
                                   </span>
                                 )}
                               </td>
@@ -1124,9 +1189,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
             <div className="bg-gradient-to-r from-[#0c2340] to-[#163a6f] text-white p-5 flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
-                  Weekly Subject Test Entry
+                  {isEn ? 'Weekly Subject Test Entry' : 'साप्ताहिक विषय टेस्ट प्रविष्टि'}
                 </span>
-                <h3 className="text-lg font-black">📝 नया साप्ताहिक विषय टेस्ट एवं छात्र अंक दर्ज करें</h3>
+                <h3 className="text-lg font-black">
+                  {isEn ? '📝 Enter New Weekly Subject Test & Marks' : '📝 नया साप्ताहिक विषय टेस्ट एवं छात्र अंक दर्ज करें'}
+                </h3>
               </div>
               <button
                 type="button"
@@ -1141,7 +1208,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
               {/* Top Fields Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">शिक्षक (Teacher):</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{isEn ? 'Teacher:' : 'शिक्षक:'}</label>
                   <select
                     value={formTeacherId}
                     onChange={(e) => handleFormTeacherChange(e.target.value)}
@@ -1150,14 +1217,14 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   >
                     {teachers.map((t) => (
                       <option key={t.User_ID} value={t.User_ID}>
-                        {t.Name} ({t.Assigned_Class || 'शिक्षक'})
+                        {t.Name} ({t.Assigned_Class || (isEn ? 'Teacher' : 'शिक्षक')})
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">माह (Month):</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{isEn ? 'Month:' : 'माह:'}</label>
                   <select
                     value={formMonth}
                     onChange={(e) => setFormMonth(e.target.value)}
@@ -1165,24 +1232,24 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   >
                     {ACADEMIC_MONTHS.map((m) => (
                       <option key={m.key} value={m.key}>
-                        {m.label}
+                        {formatAcademicMonthLabel(m.key, isEn)}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">सप्ताह व तिथि:</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{isEn ? 'Week & Date:' : 'सप्ताह व तिथि:'}</label>
                   <div className="flex gap-2">
                     <select
                       value={formWeek}
                       onChange={(e) => setFormWeek(Number(e.target.value))}
                       className="w-1/2 px-2 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold"
                     >
-                      <option value={1}>सप्ताह 1</option>
-                      <option value={2}>सप्ताह 2</option>
-                      <option value={3}>सप्ताह 3</option>
-                      <option value={4}>सप्ताह 4</option>
+                      <option value={1}>{isEn ? 'Week 1' : 'सप्ताह 1'}</option>
+                      <option value={2}>{isEn ? 'Week 2' : 'सप्ताह 2'}</option>
+                      <option value={3}>{isEn ? 'Week 3' : 'सप्ताह 3'}</option>
+                      <option value={4}>{isEn ? 'Week 4' : 'सप्ताह 4'}</option>
                     </select>
                     <input
                       type="date"
@@ -1200,7 +1267,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">कक्षा चुनें (Class):</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{isEn ? 'Select Class:' : 'कक्षा चुनें:'}</label>
                   <select
                     value={formClass}
                     onChange={(e) => {
@@ -1214,7 +1281,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                     required
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800"
                   >
-                    <option value="">-- कक्षा चुनें --</option>
+                    <option value="">{isEn ? '-- Select Class --' : '-- कक्षा चुनें --'}</option>
                     {availableClasses.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -1224,7 +1291,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">विषय (Subject):</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{isEn ? 'Subject:' : 'विषय:'}</label>
                   <select
                     value={formSubject}
                     onChange={(e) => setFormSubject(e.target.value)}
@@ -1232,11 +1299,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   >
                     {subjectAccessForFormClass.subjects.map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {formatSubjectDisplay(s, isEn)}
                       </option>
                     ))}
                     {subjectAccessForFormClass.allowCustomSubject && (
-                      <option value="__CUSTOM__">अन्य विषय लिखें...</option>
+                      <option value="__CUSTOM__">{isEn ? 'Other Subject...' : 'अन्य विषय लिखें...'}</option>
                     )}
                   </select>
                   {!isManager && (
@@ -1250,7 +1317,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                       type="text"
                       value={formCustomSubject}
                       onChange={(e) => setFormCustomSubject(e.target.value)}
-                      placeholder="विषय का नाम लिखें"
+                      placeholder={isEn ? 'Enter subject name' : 'विषय का नाम लिखें'}
                       className="mt-1.5 w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
                       required
                     />
@@ -1258,7 +1325,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">पूर्णांक (Max Marks):</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">{isEn ? 'Max Marks:' : 'पूर्णांक:'}</label>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="number"
@@ -1291,7 +1358,9 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                 <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black text-emerald-950">
-                      🔗 Combined Classes (यदि 2+ कक्षाओं का एक साथ टेस्ट लिया गया हो):
+                      {isEn
+                        ? '🔗 Combined Classes (if test was held jointly for 2+ classes):'
+                        : '🔗 संयुक्त कक्षाएँ (यदि 2+ कक्षाओं का एक साथ टेस्ट लिया गया हो):'}
                     </span>
                     {formCombinedClasses.length > 0 && (
                       <button
@@ -1299,7 +1368,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                         onClick={() => setFormCombinedClasses([])}
                         className="text-[10px] font-bold text-rose-700 hover:underline cursor-pointer"
                       >
-                        क्लियर
+                        {isEn ? 'Clear' : 'क्लियर'}
                       </button>
                     )}
                   </div>
@@ -1335,11 +1404,11 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="block text-[11px] font-bold text-slate-700">
-                    टेस्ट का अध्याय / टॉपिक (Topic / Chapter):
+                    {isEn ? 'Topic / Chapter:' : 'टेस्ट का अध्याय / टॉपिक:'}
                   </label>
                   {matchingSyllabusTopics.length > 0 && (
                     <span className="text-[10px] font-bold text-sky-700">
-                      📚 Syllabus / पिछले टेस्ट टॉपिक (क्लिक करके चुनें):
+                      {isEn ? '📚 Syllabus / Past Test Topics (click to pick):' : '📚 पाठ्यक्रम / पिछले टेस्ट टॉपिक (क्लिक करके चुनें):'}
                     </span>
                   )}
                 </div>
@@ -1365,7 +1434,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   type="text"
                   value={formTopic}
                   onChange={(e) => setFormTopic(e.target.value)}
-                  placeholder="उदा. पाठ 3: भिन्न व दशमलव टेस्ट / Grammar Test"
+                  placeholder={isEn ? 'e.g. Chapter 3: Fractions & Decimals Test' : 'उदा. पाठ 3: भिन्न व दशमलव टेस्ट'}
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-medium"
                 />
               </div>
@@ -1374,16 +1443,18 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
               <div className="border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="bg-slate-100 px-4 py-2.5 flex items-center justify-between text-xs font-black text-slate-800">
                   <span>
-                    👨‍🎓 कक्षा {[formClass, ...formCombinedClasses].filter(Boolean).join(' + ') || '-'} के छात्र ({classStudents.length})
+                    👨‍🎓 {isEn ? 'Class' : 'कक्षा'} {[formClass, ...formCombinedClasses].filter(Boolean).join(' + ') || '-'} {isEn ? 'Students' : 'के छात्र'} ({classStudents.length})
                   </span>
                   <span className="text-[11px] font-bold text-blue-900">
-                    प्रविष्ट छात्र: {modalLivePreview.entered} | औसत: {modalLivePreview.avgPct}% ({modalLivePreview.pts25}/25 अंक)
+                    {isEn
+                      ? `Entered: ${modalLivePreview.entered} | Avg: ${modalLivePreview.avgPct}% (${modalLivePreview.pts25}/25 Pts)`
+                      : `प्रविष्ट छात्र: ${modalLivePreview.entered} | औसत: ${modalLivePreview.avgPct}% (${modalLivePreview.pts25}/25 अंक)`}
                   </span>
                 </div>
 
                 {classStudents.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500">
-                    इस कक्षा में कोई सक्रिय छात्र नहीं मिला। कृपया सही कक्षा चुनें।
+                    {isEn ? 'No active students found in this class. Please select the correct class.' : 'इस कक्षा में कोई सक्रिय छात्र नहीं मिला। कृपया सही कक्षा चुनें।'}
                   </div>
                 ) : (
                   <div className="max-h-64 overflow-y-auto divide-y divide-slate-200">
@@ -1437,7 +1508,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                                 : 'bg-emerald-100 text-emerald-800 border-emerald-300'
                             }`}
                           >
-                            {isAbs ? '❌ अनुपस्थित' : '✅ उपस्थित'}
+                            {isAbs ? (isEn ? '❌ Absent' : '❌ अनुपस्थित') : (isEn ? '✅ Present' : '✅ उपस्थित')}
                           </button>
 
                           <div className="flex items-center gap-1 shrink-0">
@@ -1447,7 +1518,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                               max={formMaxMarks}
                               step="0.5"
                               disabled={isAbs}
-                              placeholder={isAbs ? '-' : 'अंक'}
+                              placeholder={isAbs ? '-' : (isEn ? 'Marks' : 'अंक')}
                               value={isAbs ? '' : inp.marks}
                               onChange={(e) => {
                                 const val = e.target.value;
@@ -1482,7 +1553,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                                 [sid]: { ...inp, remarks: e.target.value },
                               }))
                             }
-                            placeholder="अंकों पर स्वतः रिमार्क..."
+                            placeholder={isEn ? 'Auto remark on marks...' : 'अंकों पर स्वतः रिमार्क...'}
                             className="w-full sm:w-44 px-2 py-1 rounded-lg border border-slate-200 text-[11px] bg-slate-50 focus:bg-white outline-none focus:border-blue-600"
                           />
                         </div>
@@ -1498,7 +1569,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
                 >
-                  रद्द करें
+                  {isEn ? 'Cancel' : 'रद्द करें'}
                 </button>
                 <button
                   type="submit"
@@ -1506,7 +1577,7 @@ export const WeeklySubjectTestManager: React.FC<WeeklySubjectTestManagerProps> =
                   className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-md cursor-pointer flex items-center gap-2 disabled:opacity-60"
                 >
                   <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}`}></i>
-                  <span>{isSaving ? 'सेव हो रहा...' : 'टेस्ट व अंक सुरक्षित करें (Sheet Sync)'}</span>
+                  <span>{isSaving ? (isEn ? 'Saving...' : 'सेव हो रहा...') : (isEn ? 'Save Test & Marks' : 'टेस्ट व अंक सुरक्षित करें')}</span>
                 </button>
               </div>
             </form>
