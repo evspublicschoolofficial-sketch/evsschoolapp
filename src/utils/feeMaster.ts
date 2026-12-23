@@ -169,6 +169,29 @@ export const syncFeeMasterToGoogleSheet = async (
   config: Record<string, ClassFeeConfig>,
   apiUrl: string
 ): Promise<{ success: boolean; message: string }> => {
+  const payload = {
+    action: 'saveFeeMaster',
+    configs: config,
+    appsScriptUrl: apiUrl,
+  };
+  try {
+    const proxyRes = await fetch('/api/forward-apps-script', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(payload),
+    });
+    const proxyJson = await proxyRes.json().catch(() => null);
+    if (proxyRes.ok && proxyJson?.success) {
+      return {
+        success: true,
+        message: proxyJson.message || 'Fee Master Supabase में सेव हो गया (Sheet बैकअप चालू ✓)!',
+      };
+    }
+  } catch {}
   try {
     const res = await fetch(apiUrl, {
       method: 'POST',
@@ -198,6 +221,29 @@ export const syncNoticesToGoogleSheet = async (
   notices: any[],
   apiUrl: string
 ): Promise<{ success: boolean; message: string }> => {
+  const payload = {
+    action: 'syncNotices',
+    notices: notices,
+    appsScriptUrl: apiUrl,
+  };
+  try {
+    const proxyRes = await fetch('/api/forward-apps-script', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(payload),
+    });
+    const proxyJson = await proxyRes.json().catch(() => null);
+    if (proxyRes.ok && proxyJson?.success) {
+      return {
+        success: true,
+        message: proxyJson.message || 'Notices Supabase में सेव हो गए (Sheet बैकअप चालू ✓)!',
+      };
+    }
+  } catch {}
   try {
     const res = await fetch(apiUrl, {
       method: 'POST',

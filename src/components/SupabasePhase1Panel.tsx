@@ -40,6 +40,9 @@ interface SupabaseStatus {
   ok: boolean;
   host: string;
   schoolId: string;
+  dataSourceMode?: 'supabase' | 'sheet';
+  supabasePrimaryEnabled?: boolean;
+  phaseATables?: string[];
   dualWriteEnabled?: boolean;
   dualWriteStats?: DualWriteStats;
   tables: TableHealth[];
@@ -67,6 +70,7 @@ export const SupabasePhase1Panel: React.FC = () => {
   const [status, setStatus] = useState<SupabaseStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<boolean>(false);
   const [togglingDualWrite, setTogglingDualWrite] = useState<boolean>(false);
+  const [togglingPrimaryMode, setTogglingPrimaryMode] = useState<boolean>(false);
   const [sqlScope, setSqlScope] = useState<'phase3' | 'phase2' | 'full'>('phase3');
   const [sqlMap, setSqlMap] = useState<{ phase2: string; phase3: string; full: string }>({
     phase2: '',
@@ -174,6 +178,40 @@ export const SupabasePhase1Panel: React.FC = () => {
       setPanelError(e?.message || 'नेटवर्क त्रुटि');
     } finally {
       setTogglingDualWrite(false);
+    }
+  };
+
+  const handleTogglePrimaryMode = async () => {
+    if (!status?.configured || togglingPrimaryMode) return;
+    const nextMode: 'supabase' | 'sheet' = status.supabasePrimaryEnabled ? 'sheet' : 'supabase';
+    setTogglingPrimaryMode(true);
+    setPanelError(null);
+    try {
+      const res = await fetch('/api/supabase/data-source', {
+        method: 'POST',
+        headers: getStaffAuthHeaders(true),
+        credentials: 'include',
+        body: JSON.stringify({ mode: nextMode }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setPanelError(data?.error || 'प्राइमरी डेटाबेस मोड बदलने में त्रुटि आई।');
+        return;
+      }
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              dataSourceMode: data.dataSourceMode,
+              supabasePrimaryEnabled: Boolean(data.supabasePrimaryEnabled),
+              phaseATables: data.phaseATables || prev.phaseATables,
+            }
+          : prev
+      );
+    } catch (e: any) {
+      setPanelError(e?.message || 'नेटवर्क त्रुटि');
+    } finally {
+      setTogglingPrimaryMode(false);
     }
   };
 
@@ -380,6 +418,50 @@ export const SupabasePhase1Panel: React.FC = () => {
           <span>{panelError}</span>
         </div>
       )}
+
+      {/* Phase A: Primary Database Mode Switch */}
+      <div
+        className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          status?.supabasePrimaryEnabled
+            ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+            : 'bg-amber-50/70 border-amber-300 text-amber-950'
+        }`}
+      >
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-black text-xs sm:text-sm flex items-center gap-1.5">
+              <i className="fa-solid fa-database text-emerald-700"></i>
+              प्राइमरी डेटाबेस मोड (Phase A + B + C · 100%)
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                status?.supabasePrimaryEnabled
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-amber-200 text-amber-950'
+              }`}
+            >
+              {status?.supabasePrimaryEnabled ? 'Supabase Primary चालू ✓' : 'Google Sheet मोड'}
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-700 leading-relaxed">
+            <strong>पूरा ऐप (Login + सभी 16 कोर टेबल्स + 23 एडवांस्ड मॉड्यूल्स)</strong> अब सीधे <strong>Supabase</strong> से चलता है। <strong>Google Sheet</strong> में आपका बैकअप अपने-आप जारी रहता है।
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleTogglePrimaryMode}
+          disabled={!status?.configured || togglingPrimaryMode}
+          className={`px-3.5 py-2 rounded-xl text-xs font-black shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 ${
+            status?.supabasePrimaryEnabled
+              ? 'bg-white hover:bg-amber-50 border border-amber-300 text-amber-900'
+              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+          }`}
+        >
+          <i className={`fa-solid ${togglingPrimaryMode ? 'fa-spinner fa-spin' : 'fa-right-left'}`}></i>
+          <span>{status?.supabasePrimaryEnabled ? 'Sheet मोड पर जाएँ' : 'Supabase Primary चालू करें'}</span>
+        </button>
+      </div>
 
       {/* Dual-Write Live Auto-Sync Card */}
       <div

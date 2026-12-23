@@ -798,8 +798,48 @@ interface TableHealthStatus {
   error?: string;
 }
 
-// Dual-write runtime control & lightweight observability (Admin-only)
+// Dual-write & Primary Data Source runtime control (Admin-only)
 let supabaseDualWriteOverride: boolean | null = null;
+let supabasePrimaryOverride: boolean | null = null;
+const PHASE_A_TABLES: Phase1TableKey[] = [
+  'students',
+  'app_users',
+  'fee_collection',
+  'behavior_records',
+  'whatsapp_alert_logs',
+];
+const PHASE_B_TABLES: Phase1TableKey[] = [
+  'fee_master',
+  'fee_waivers',
+  'classes',
+  'staff_attendance',
+  'homework',
+  'homework_tracker',
+  'notices',
+  'exam_datesheet',
+  'bus_tracking',
+  'route_stops',
+  'social_links',
+];
+const PHASE_A_SHEET_KEY_MAP: Record<string, Phase1TableKey> = {
+  // Phase A (core 4 in sheet-data + whatsapp_alert_logs via /api/whatsapp-logs)
+  students: 'students',
+  users_safe: 'app_users',
+  fee_collection: 'fee_collection',
+  behavior: 'behavior_records',
+  // Phase B (all 11 additional sheet tables)
+  fee_master: 'fee_master',
+  fee_waivers: 'fee_waivers',
+  classes: 'classes',
+  staff_attendance: 'staff_attendance',
+  homework: 'homework',
+  homework_tracker: 'homework_tracker',
+  notices: 'notices',
+  exam_datesheet: 'exam_datesheet',
+  bus_tracking: 'bus_tracking',
+  route_stops: 'route_stops',
+  social_links: 'social_links',
+};
 const supabaseDualWriteStats = {
   lastSyncAt: '' as string,
   lastAction: '' as string,
@@ -810,6 +850,18 @@ const supabaseDualWriteStats = {
   lastError: '' as string,
 };
 const busDualWriteLastTs = new Map<string, number>();
+
+function isSupabasePrimaryEnabled(): boolean {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured) return false;
+  if (supabasePrimaryOverride !== null) return supabasePrimaryOverride;
+  const envMode = String(process.env.DATA_SOURCE || 'supabase').trim().toLowerCase();
+  return envMode !== 'sheet' && envMode !== 'sheets' && envMode !== 'false';
+}
+
+function getDataSourceMode(): 'supabase' | 'sheet' {
+  return isSupabasePrimaryEnabled() ? 'supabase' : 'sheet';
+}
 
 function isSupabaseDualWriteEnabled(): boolean {
   const cfg = getSupabaseConfig();
@@ -824,6 +876,9 @@ async function testSupabaseConnection(): Promise<{
   ok: boolean;
   host: string;
   schoolId: string;
+  dataSourceMode: 'supabase' | 'sheet';
+  supabasePrimaryEnabled: boolean;
+  phaseATables: Phase1TableKey[];
   dualWriteEnabled: boolean;
   dualWriteStats: typeof supabaseDualWriteStats;
   tables: TableHealthStatus[];
@@ -836,6 +891,9 @@ async function testSupabaseConnection(): Promise<{
       ok: false,
       host: '',
       schoolId: cfg.schoolId,
+      dataSourceMode: 'sheet',
+      supabasePrimaryEnabled: false,
+      phaseATables: PHASE_A_TABLES,
       dualWriteEnabled: false,
       dualWriteStats: { ...supabaseDualWriteStats },
       tables: ALL_SUPABASE_TABLES.map((t) => ({
@@ -915,6 +973,9 @@ async function testSupabaseConnection(): Promise<{
     ok: allExist && !anyNetworkError,
     host: cfg.host,
     schoolId: cfg.schoolId,
+    dataSourceMode: getDataSourceMode(),
+    supabasePrimaryEnabled: isSupabasePrimaryEnabled(),
+    phaseATables: PHASE_A_TABLES,
     dualWriteEnabled: isSupabaseDualWriteEnabled(),
     dualWriteStats: { ...supabaseDualWriteStats },
     tables,
@@ -1051,6 +1112,426 @@ async function deleteSupabaseRowByKey(table: Phase1TableKey, recordKey: string):
     return { ok: true };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Delete failed' };
+  }
+}
+
+// Phase A: Paginated, school_id-scoped primary readers & canonical row merger
+async function readPhase1TableRowsFromSupabase(
+  table: Phase1TableKey,
+  timeoutMs = 8000,
+  maxRows = 20000
+): Promise<{ ok: boolean; rows: Record<string, any>[]; error?: string }> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured || !PHASE1_TABLE_SET.has(table)) {
+    return { ok: false, rows: [], error: cfg.error || 'Supabase not configured' };
+  }
+  const PAGE_SIZE = 1000;
+  const allRows: Record<string, any>[] = [];
+  for (let offset = 0; offset < maxRows; offset += PAGE_SIZE) {
+    try {
+      const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(table)}?select=record_key,raw_data&school_id=eq.${encodeURIComponent(cfg.schoolId)}&limit=${PAGE_SIZE}&offset=${offset}`;
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        return { ok: false, rows: allRows, error: `HTTP ${res.status}` };
+      }
+      const chunk = await res.json().catch(() => null);
+      if (!Array.isArray(chunk) || chunk.length === 0) break;
+      for (const item of chunk) {
+        if (item && item.raw_data && typeof item.raw_data === 'object' && !Array.isArray(item.raw_data)) {
+          allRows.push(item.raw_data);
+        }
+      }
+      if (chunk.length < PAGE_SIZE) break;
+    } catch (err: any) {
+      return { ok: false, rows: allRows, error: err?.message || 'Supabase read error' };
+    }
+  }
+  return { ok: true, rows: allRows };
+}
+
+async function readPhase1SingleRowFromSupabase(
+  table: Phase1TableKey,
+  recordKey: string,
+  timeoutMs = 4500
+): Promise<Record<string, any> | null> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured || !PHASE1_TABLE_SET.has(table)) return null;
+  const cleanKey = String(recordKey || '').toLowerCase().trim();
+  if (!cleanKey) return null;
+  try {
+    const endpoint = `${cfg.url}/rest/v1/${encodeURIComponent(table)}?select=raw_data&school_id=eq.${encodeURIComponent(cfg.schoolId)}&record_key=eq.${encodeURIComponent(cleanKey)}&limit=1`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    const rows = await res.json().catch(() => null);
+    if (Array.isArray(rows) && rows[0]?.raw_data && typeof rows[0].raw_data === 'object') {
+      return rows[0].raw_data as Record<string, any>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildCanonicalPhaseAStudentRow(payload: Record<string, any>, existing: Record<string, any> | null): Record<string, any> {
+  const base = existing ? { ...existing } : {};
+  const studentId = String(payload.student_id || payload.Student_ID || base.Student_ID || base.student_id || '').trim();
+  const clearPhoto = Boolean(payload.clear_photo);
+  const incomingPhoto = payload.student_photo ?? payload.Student_Photo;
+  const resolvedPhoto = clearPhoto
+    ? ''
+    : incomingPhoto !== undefined
+    ? String(incomingPhoto || '')
+    : String(base.Student_Photo || base.student_photo || '');
+  const villageVal =
+    payload.village_route ?? payload['Village/rRoute'] ?? payload.village ?? payload.Village ?? base['Village/rRoute'] ?? base.Village ?? '';
+  return {
+    ...base,
+    Student_ID: studentId,
+    Admission_Number: payload.admission_number ?? payload.Admission_Number ?? base.Admission_Number ?? '',
+    Roll_Number: payload.roll_number ?? payload.Roll_Number ?? base.Roll_Number ?? '',
+    Student_Name: payload.student_name ?? payload.Student_Name ?? base.Student_Name ?? '',
+    Class: payload.class ?? payload.Class ?? payload.class_name ?? base.Class ?? '',
+    Father_Name: payload.father_name ?? payload.Father_Name ?? base.Father_Name ?? '',
+    Mother_Name: payload.mother_name ?? payload.Mother_Name ?? base.Mother_Name ?? '',
+    Parent_Mobile: payload.parent_mobile ?? payload.Parent_Mobile ?? base.Parent_Mobile ?? '',
+    'Village/rRoute': String(villageVal || ''),
+    Village: String(villageVal || ''),
+    Student_Photo: resolvedPhoto,
+    Balance_Amount:
+      payload.balance_amount !== undefined
+        ? Number(payload.balance_amount) || 0
+        : Number(base.Balance_Amount || 0),
+    Session_Start_Month: payload.session_start_month ?? payload.Session_Start_Month ?? base.Session_Start_Month ?? 'April',
+    Fee_Waiver: payload.fee_waiver ?? payload.Fee_Waiver ?? base.Fee_Waiver ?? '',
+    Gender: payload.gender ?? payload.Gender ?? base.Gender ?? '',
+  };
+}
+
+function buildCanonicalPhaseAFeeRow(payload: Record<string, any>, existing: Record<string, any> | null, actionLower: string): Record<string, any> {
+  const base = existing ? { ...existing } : {};
+  const receiptNo = String(
+    payload.receipt_no || payload.Receipt_Number || payload.Receipt_No || base.Receipt_Number || base.Receipt_No || ''
+  ).trim();
+  const isReversed = actionLower === 'reversefeereceipt';
+  return {
+    ...base,
+    Receipt_Number: receiptNo,
+    Receipt_No: receiptNo,
+    Student_ID: payload.student_id ?? payload.Student_ID ?? base.Student_ID ?? '',
+    Student_Name: payload.student_name ?? payload.Student_Name ?? base.Student_Name ?? '',
+    Class: payload.class ?? payload.Class ?? base.Class ?? '',
+    Date: payload.date ?? payload.Date ?? base.Date ?? '',
+    Fee_Type: payload.fee_type ?? payload.Fee_Type ?? base.Fee_Type ?? 'Monthly Fee',
+    Month: payload.month ?? payload.Month ?? base.Month ?? '',
+    Total_Amount: payload.total_amount !== undefined ? Number(payload.total_amount) || 0 : Number(base.Total_Amount || 0),
+    Discount_Amount: payload.discount_amount !== undefined ? Number(payload.discount_amount) || 0 : Number(base.Discount_Amount || 0),
+    Net_Payable:
+      payload.net_payable !== undefined
+        ? Number(payload.net_payable) || 0
+        : base.Net_Payable !== undefined
+        ? Number(base.Net_Payable) || 0
+        : payload.total_amount !== undefined
+        ? Number(payload.total_amount) || 0
+        : Number(base.Total_Amount || 0),
+    Amount_Paid: isReversed
+      ? 0
+      : payload.amount_paid !== undefined
+      ? Number(payload.amount_paid) || 0
+      : Number(base.Amount_Paid || 0),
+    Balance_Amount: payload.balance_amount !== undefined ? Number(payload.balance_amount) || 0 : Number(base.Balance_Amount || 0),
+    Payment_Mode: payload.payment_mode ?? payload.Payment_Mode ?? base.Payment_Mode ?? 'Cash',
+    Received_By: payload.received_by ?? payload.Received_By ?? base.Received_By ?? '',
+    Allocations_Summary: payload.allocations_summary ?? payload.Allocations_Summary ?? base.Allocations_Summary ?? '',
+    Notes: payload.notes ?? payload.Notes ?? base.Notes ?? '',
+    ...(isReversed
+      ? {
+          Status: 'Reversed',
+          Is_Reversed: true,
+          Reversal_Reason: String(payload.reversal_reason || payload.reason || 'Reversed by Admin'),
+          Reversed_By: String(payload.reversed_by || payload.received_by || 'Manager'),
+          Reversed_At: new Date().toISOString(),
+        }
+      : {}),
+  };
+}
+
+async function writePhaseAPrimaryToSupabase(
+  actionRaw: string,
+  payload: Record<string, any>
+): Promise<{ handled: boolean; ok: boolean; table?: Phase1TableKey; error?: string }> {
+  if (!isSupabasePrimaryEnabled()) return { handled: false, ok: false };
+  const action = String(actionRaw || '').trim();
+  const actLower = action.toLowerCase();
+
+  try {
+    if (actLower === 'deletestudent') {
+      const sid = String(payload?.student_id || payload?.studentId || payload?.Student_ID || '').trim();
+      if (!sid) return { handled: true, ok: false, table: 'students', error: 'Missing student_id' };
+      const r = await deleteSupabaseRowByKey('students', sid);
+      recordDualWriteOutcome(action, 'students', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'students', error: r.error };
+    }
+    if (actLower === 'deletefee') {
+      const rno = String(payload?.receipt_no || payload?.original_receipt_no || payload?.Receipt_No || payload?.Receipt_Number || '').trim();
+      if (!rno) return { handled: true, ok: false, table: 'fee_collection', error: 'Missing receipt_no' };
+      const r = await deleteSupabaseRowByKey('fee_collection', rno);
+      recordDualWriteOutcome(action, 'fee_collection', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'fee_collection', error: r.error };
+    }
+    if (actLower === 'deleteuser') {
+      const key = String(payload?.user_id || payload?.userId || payload?.username || '').trim();
+      if (!key) return { handled: true, ok: false, table: 'app_users', error: 'Missing user key' };
+      const r = await deleteSupabaseRowByKey('app_users', key);
+      recordDualWriteOutcome(action, 'app_users', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'app_users', error: r.error };
+    }
+    if (actLower === 'addstudent' || actLower === 'editstudent' || actLower === 'updatestudent') {
+      const sid = String(payload?.student_id || payload?.studentId || payload?.Student_ID || '').trim();
+      if (!sid) {
+        // Let Sheet create a new ID if client didn't provide one
+        return { handled: false, ok: false, table: 'students' };
+      }
+      const existing = await readPhase1SingleRowFromSupabase('students', sid);
+      const canonical = buildCanonicalPhaseAStudentRow({ ...payload, student_id: sid }, existing);
+      const r = await upsertPhase1TableRows('students', [canonical], 6000);
+      recordDualWriteOutcome(action, 'students', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'students', error: r.error };
+    }
+    if (actLower === 'addfee' || actLower === 'editfee' || actLower === 'reversefeereceipt') {
+      const origRno = String(payload?.original_receipt_no || '').trim();
+      const rno = String(payload?.receipt_no || payload?.Receipt_Number || payload?.Receipt_No || origRno || '').trim();
+      if (!rno) {
+        return { handled: false, ok: false, table: 'fee_collection' };
+      }
+      const existing = await readPhase1SingleRowFromSupabase('fee_collection', origRno || rno);
+      if (origRno && rno && origRno.toLowerCase() !== rno.toLowerCase()) {
+        await deleteSupabaseRowByKey('fee_collection', origRno).catch(() => {});
+      }
+      const canonical = buildCanonicalPhaseAFeeRow({ ...payload, receipt_no: rno }, existing, actLower);
+      const r = await upsertPhase1TableRows('fee_collection', [canonical], 6000);
+      // Also keep student's Balance_Amount updated right away if provided
+      const sid = String(canonical.Student_ID || '').trim();
+      if (r.ok && sid && actLower !== 'reversefeereceipt' && payload?.balance_amount !== undefined) {
+        const existingStu = await readPhase1SingleRowFromSupabase('students', sid);
+        if (existingStu) {
+          existingStu.Balance_Amount = Number(payload.balance_amount) || 0;
+          await upsertPhase1TableRows('students', [existingStu], 4500).catch(() => {});
+        }
+      }
+      recordDualWriteOutcome(action, 'fee_collection', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'fee_collection', error: r.error };
+    }
+    if (actLower === 'addbehavior') {
+      const r = await upsertPhase1TableRows('behavior_records', [payload], 5000);
+      recordDualWriteOutcome(action, 'behavior_records', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'behavior_records', error: r.error };
+    }
+    if (actLower === 'batchaddbehavior') {
+      const list = Array.isArray(payload?.records)
+        ? payload.records
+        : Array.isArray(payload?.behavior)
+        ? payload.behavior
+        : [];
+      if (list.length === 0) return { handled: true, ok: true, table: 'behavior_records' };
+      const r = await upsertPhase1TableRows('behavior_records', list, 7000);
+      recordDualWriteOutcome(action, 'behavior_records', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'behavior_records', error: r.error };
+    }
+    if (actLower === 'saveuser') {
+      const u = (payload?.user && typeof payload.user === 'object') ? payload.user : payload;
+      const r = await upsertPhase1TableRows('app_users', [u], 5000);
+      recordDualWriteOutcome(action, 'app_users', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'app_users', error: r.error };
+    }
+    if (actLower === 'assignteacherclass' || actLower === 'updateuserclass') {
+      const uid = String(payload?.user_id || payload?.userId || payload?.User_ID || '').trim();
+      const cls = String(payload?.assigned_class || payload?.assignedClass || payload?.Assigned_Class || '').trim();
+      if (!uid) return { handled: false, ok: false, table: 'app_users' };
+      const existing = await readPhase1SingleRowFromSupabase('app_users', uid);
+      if (existing) {
+        existing.Assigned_Class = cls;
+        const r = await upsertPhase1TableRows('app_users', [existing], 4500);
+        recordDualWriteOutcome(action, 'app_users', r.ok, r.error);
+        return { handled: true, ok: r.ok, table: 'app_users', error: r.error };
+      }
+      return { handled: false, ok: false, table: 'app_users' };
+    }
+    if (actLower === 'logwhatsappalert') {
+      const entry = (payload?.log && typeof payload.log === 'object') ? payload.log : payload;
+      const r = await upsertPhase1TableRows('whatsapp_alert_logs', [entry], 4500);
+      recordDualWriteOutcome(action, 'whatsapp_alert_logs', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'whatsapp_alert_logs', error: r.error };
+    }
+    // ── Phase B: All 11 Additional Tables (Supabase FIRST + Sheet Backup) ──
+    if (actLower === 'deletehomework') {
+      const hid = String(payload?.homework_id || payload?.Homework_ID || payload?.id || payload?.composite_key || '').trim();
+      if (!hid) return { handled: false, ok: false, table: 'homework' };
+      const r = await deleteSupabaseRowByKey('homework', hid);
+      recordDualWriteOutcome(action, 'homework', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'homework', error: r.error };
+    }
+    if (actLower === 'addhomework' || actLower === 'edithomework') {
+      const r = await upsertPhase1TableRows('homework', [payload], 5000);
+      recordDualWriteOutcome(action, 'homework', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'homework', error: r.error };
+    }
+    if (actLower === 'updatehomeworktracker') {
+      const r = await upsertPhase1TableRows('homework_tracker', [payload], 5000);
+      recordDualWriteOutcome(action, 'homework_tracker', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'homework_tracker', error: r.error };
+    }
+    if (actLower === 'bulkupdatehomeworktracker' && Array.isArray(payload?.student_ids)) {
+      const cleanDate = payload.date || getLocalDateIST();
+      const rows = payload.student_ids.map((sId: any) => ({
+        record_id: `TRK-${sId}-${cleanDate}`,
+        student_id: sId,
+        date: cleanDate,
+        class: payload.class || '',
+        subject: payload.subject || 'General',
+        status: payload.status || 'Completed',
+      }));
+      const r = await upsertPhase1TableRows('homework_tracker', rows, 6000);
+      recordDualWriteOutcome(action, 'homework_tracker', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'homework_tracker', error: r.error };
+    }
+    if (actLower === 'recordstaffattendance' || actLower === 'addstaffattendance') {
+      const r = await upsertPhase1TableRows('staff_attendance', [payload], 5000);
+      recordDualWriteOutcome(action, 'staff_attendance', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'staff_attendance', error: r.error };
+    }
+    if (actLower === 'deletenotice') {
+      const nid = String(payload?.notice_id || payload?.Notice_ID || payload?.id || '').trim();
+      if (!nid) return { handled: false, ok: false, table: 'notices' };
+      const r = await deleteSupabaseRowByKey('notices', nid);
+      recordDualWriteOutcome(action, 'notices', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'notices', error: r.error };
+    }
+    if (actLower === 'addnotice' || actLower === 'editnotice' || actLower === 'savenotice') {
+      const r = await upsertPhase1TableRows('notices', [payload?.notice || payload], 5000);
+      recordDualWriteOutcome(action, 'notices', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'notices', error: r.error };
+    }
+    if (actLower === 'syncnotices' && Array.isArray(payload?.notices)) {
+      if (payload.notices.length === 0) return { handled: true, ok: true, table: 'notices' };
+      const r = await upsertPhase1TableRows('notices', payload.notices, 6000);
+      recordDualWriteOutcome(action, 'notices', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'notices', error: r.error };
+    }
+    if (actLower === 'savefeemaster' || actLower === 'updatefeemaster') {
+      const rawCfg = payload?.configs && typeof payload.configs === 'object' ? payload.configs : null;
+      const rows = rawCfg
+        ? Object.entries(rawCfg)
+            .filter(([, val]) => val && typeof val === 'object' && !Array.isArray(val))
+            .map(([clsKey, val]) => ({ Class: clsKey, ...(val as Record<string, any>) }))
+        : [payload];
+      if (rows.length === 0) return { handled: false, ok: false, table: 'fee_master' };
+      const r = await upsertPhase1TableRows('fee_master', rows, 6000);
+      recordDualWriteOutcome(action, 'fee_master', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'fee_master', error: r.error };
+    }
+    if (actLower === 'savefeewaiver') {
+      const sid = String(payload?.studentId || payload?.student_id || payload?.Student_ID || '').trim();
+      if (!sid) return { handled: false, ok: false, table: 'fee_waivers' };
+      const row = {
+        Student_ID: sid,
+        Is_Free: Boolean(payload?.isFree ?? payload?.is_free ?? payload?.Is_Free),
+        Reason: String(payload?.reason ?? payload?.Reason ?? ''),
+        Monthly_Discount: Math.max(0, Math.round(Number(payload?.monthlyDiscount ?? payload?.monthly_discount ?? payload?.Monthly_Discount) || 0)),
+        Updated_TS: Number(payload?.updatedAt ?? payload?.Updated_TS) || Date.now(),
+      };
+      const r = await upsertPhase1TableRows('fee_waivers', [row], 5000);
+      recordDualWriteOutcome(action, 'fee_waivers', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'fee_waivers', error: r.error };
+    }
+    if (actLower === 'savefeewaiversbatch' && payload?.entries && typeof payload.entries === 'object') {
+      const rows = Object.entries(payload.entries)
+        .filter(([, val]) => val && typeof val === 'object')
+        .map(([sid, val]: [string, any]) => ({
+          Student_ID: sid,
+          Is_Free: Boolean(val?.isFree ?? val?.is_free ?? val?.Is_Free),
+          Reason: String(val?.reason ?? val?.Reason ?? ''),
+          Monthly_Discount: Math.max(0, Math.round(Number(val?.monthlyDiscount ?? val?.monthly_discount ?? val?.Monthly_Discount) || 0)),
+          Updated_TS: Number(val?.updatedAt ?? val?.Updated_TS) || Date.now(),
+        }));
+      if (rows.length === 0) return { handled: true, ok: true, table: 'fee_waivers' };
+      const r = await upsertPhase1TableRows('fee_waivers', rows, 6000);
+      recordDualWriteOutcome(action, 'fee_waivers', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'fee_waivers', error: r.error };
+    }
+    if (actLower === 'saveclasses') {
+      const list = Array.isArray(payload?.classes) ? payload.classes : Array.isArray(payload?.rows) ? payload.rows : [];
+      if (list.length === 0) return { handled: false, ok: false, table: 'classes' };
+      const r = await upsertPhase1TableRows('classes', list, 5500);
+      recordDualWriteOutcome(action, 'classes', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'classes', error: r.error };
+    }
+    if (actLower === 'saveexamdatesheet') {
+      const list = Array.isArray(payload?.rows)
+        ? payload.rows
+        : Array.isArray(payload?.datesheet)
+        ? payload.datesheet
+        : Array.isArray(payload?.entries)
+        ? payload.entries
+        : payload?.exam_name || payload?.Date || payload?.date
+        ? [payload]
+        : [];
+      if (list.length === 0) return { handled: false, ok: false, table: 'exam_datesheet' };
+      const r = await upsertPhase1TableRows('exam_datesheet', list, 6000);
+      recordDualWriteOutcome(action, 'exam_datesheet', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'exam_datesheet', error: r.error };
+    }
+    if (actLower === 'saveroutestops') {
+      let stopsArr: any[] = [];
+      if (Array.isArray(payload?.stops)) {
+        stopsArr = payload.stops;
+      } else if (typeof payload?.stops === 'string') {
+        try {
+          const parsed = JSON.parse(payload.stops);
+          if (Array.isArray(parsed)) stopsArr = parsed;
+        } catch {}
+      }
+      const routeId = String(payload?.route_id || payload?.routeId || 'route-1').trim();
+      const rows = stopsArr.map((st: any, idx: number) => ({
+        ...st,
+        Bus_ID: st?.Bus_ID || st?.bus_id || st?.routeId || routeId,
+        Stop_Name: st?.Stop_Name || st?.stop_name || st?.name || st?.Name || '',
+        Order: st?.Order ?? st?.order ?? idx + 1,
+      }));
+      if (rows.length === 0) return { handled: true, ok: true, table: 'route_stops' };
+      const r = await upsertPhase1TableRows('route_stops', rows, 6000);
+      recordDualWriteOutcome(action, 'route_stops', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'route_stops', error: r.error };
+    }
+    if (actLower === 'savesociallinks') {
+      const list = Array.isArray(payload?.links) ? payload.links : Array.isArray(payload?.rows) ? payload.rows : [];
+      if (list.length === 0) return { handled: false, ok: false, table: 'social_links' };
+      const r = await upsertPhase1TableRows('social_links', list, 5000);
+      recordDualWriteOutcome(action, 'social_links', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'social_links', error: r.error };
+    }
+    if (actLower === 'updatebustracking') {
+      const busKey = String(payload?.bus_id || payload?.busId || 'BUS-1').toLowerCase().trim();
+      const nowTs = Date.now();
+      const prevTs = busDualWriteLastTs.get(busKey) || 0;
+      if (nowTs - prevTs < 20000) {
+        return { handled: true, ok: true, table: 'bus_tracking' };
+      }
+      busDualWriteLastTs.set(busKey, nowTs);
+      const r = await upsertPhase1TableRows('bus_tracking', [payload], 4500);
+      recordDualWriteOutcome(action, 'bus_tracking', r.ok, r.error);
+      return { handled: true, ok: r.ok, table: 'bus_tracking', error: r.error };
+    }
+    return { handled: false, ok: false };
+  } catch (err: any) {
+    return { handled: true, ok: false, error: err?.message || 'Supabase primary write error' };
   }
 }
 
@@ -1376,6 +1857,204 @@ async function upsertPhase3ModuleRows(
   }
 
   return { key: moduleKey, label, sourceCount: records.length, importedCount, ok: true };
+}
+
+const PHASE3_SINGLETON_MODULES = new Set<string>([
+  'upi_settings',
+  'hall_pass_config',
+  'academics_config',
+  'transport_auto_config',
+  'fee_recovery_bundle',
+  'exam_seating_plan',
+  'fln_progress',
+]);
+
+async function readPhase3ModuleRowsFromSupabase(
+  moduleKey: string,
+  timeoutMs = 7000,
+  maxRows = 10000
+): Promise<{ ok: boolean; records: Array<{ record_key: string; raw_data: Record<string, any> }>; error?: string }> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured || !PHASE3_MODULE_SET.has(moduleKey)) {
+    return { ok: false, records: [], error: cfg.error || 'Supabase not configured' };
+  }
+  const PAGE_SIZE = 1000;
+  const records: Array<{ record_key: string; raw_data: Record<string, any> }> = [];
+  for (let offset = 0; offset < maxRows; offset += PAGE_SIZE) {
+    try {
+      const endpoint = `${cfg.url}/rest/v1/app_module_records?select=record_key,raw_data&school_id=eq.${encodeURIComponent(cfg.schoolId)}&module_key=eq.${encodeURIComponent(moduleKey)}&limit=${PAGE_SIZE}&offset=${offset}`;
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        return { ok: false, records, error: `HTTP ${res.status}` };
+      }
+      const chunk = await res.json().catch(() => null);
+      if (!Array.isArray(chunk) || chunk.length === 0) break;
+      for (const item of chunk) {
+        if (item?.record_key && item?.raw_data && typeof item.raw_data === 'object') {
+          records.push({ record_key: String(item.record_key), raw_data: item.raw_data as Record<string, any> });
+        }
+      }
+      if (chunk.length < PAGE_SIZE) break;
+    } catch (err: any) {
+      return { ok: false, records, error: err?.message || 'Phase 3 read error' };
+    }
+  }
+  return { ok: true, records };
+}
+
+async function deletePhase3ModuleRowFromSupabase(
+  moduleKey: string,
+  recordKey: string,
+  timeoutMs = 4500
+): Promise<{ ok: boolean; error?: string }> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured || !PHASE3_MODULE_SET.has(moduleKey)) return { ok: false, error: 'Not configured' };
+  const cleanKey = String(recordKey || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '_').slice(0, 160);
+  if (!cleanKey) return { ok: false, error: 'Empty key' };
+  try {
+    const endpoint = `${cfg.url}/rest/v1/app_module_records?school_id=eq.${encodeURIComponent(cfg.schoolId)}&module_key=eq.${encodeURIComponent(moduleKey)}&record_key=eq.${encodeURIComponent(cleanKey)}`;
+    const res = await fetch(endpoint, {
+      method: 'DELETE',
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey, { Prefer: 'return=minimal' }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Phase 3 delete error' };
+  }
+}
+
+function safeParseJsonOrSelf(val: any): any {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {}
+    }
+  }
+  return val;
+}
+
+async function writePhase3ActionToSupabase(
+  actionRaw: string,
+  payload: Record<string, any>
+): Promise<{ handled: boolean; ok: boolean; moduleKey?: string; error?: string }> {
+  if (!isSupabasePrimaryEnabled()) return { handled: false, ok: false };
+  const actLower = String(actionRaw || '').trim().toLowerCase();
+  if (!actLower || actLower === 'saveacademicsconfig') {
+    // academics_config is handled directly by its own primary Supabase route
+    return { handled: false, ok: false };
+  }
+
+  // Delete actions
+  const deleteMap: Record<string, string> = {
+    deleteexammark: 'exam_marks',
+    deletesyllabustopic: 'syllabus_tracker',
+    deleteschoolholiday: 'school_holidays',
+    deleteweeklytest: 'weekly_tests',
+    deletefeepromise: 'fee_promises',
+    deleteparentreview: 'parent_reviews',
+    deletestudentskilltag: 'student_skill_tags',
+    deleteupipayment: 'upi_payments',
+  };
+  if (deleteMap[actLower]) {
+    const modKey = deleteMap[actLower];
+    const targetId = String(payload?.id || payload?.record_id || payload?.ID || payload?.paymentId || '').trim();
+    if (!targetId) return { handled: true, ok: false, moduleKey: modKey, error: 'Missing id' };
+    const r = await deletePhase3ModuleRowFromSupabase(modKey, targetId);
+    recordDualWriteOutcome(actionRaw, `p3:${modKey}`, r.ok, r.error);
+    return { handled: true, ok: r.ok, moduleKey: modKey, error: r.error };
+  }
+
+  // Singleton config saves
+  const singletonFieldMap: Record<string, { mod: string; fields: string[] }> = {
+    saveupisettings: { mod: 'upi_settings', fields: ['settings', 'upiSettings'] },
+    savehallpassconfig: { mod: 'hall_pass_config', fields: ['config', 'hallPassConfig'] },
+    savetransportautoconfig: { mod: 'transport_auto_config', fields: ['config', 'transportAutoConfig'] },
+    saveexamseatingdraft: { mod: 'exam_seating_plan', fields: ['draftConfig', 'plan', 'config'] },
+    saveflnprogressdata: { mod: 'fln_progress', fields: ['data', 'flnData'] },
+    savefeerecoverybundle: { mod: 'fee_recovery_bundle', fields: ['bundle', 'data'] },
+  };
+  const sMeta = singletonFieldMap[actLower];
+  if (sMeta) {
+    let rawObj: any = null;
+    for (const f of sMeta.fields) {
+      if (payload?.[f] !== undefined) {
+        rawObj = safeParseJsonOrSelf(payload[f]);
+        break;
+      }
+    }
+    if (!rawObj || typeof rawObj !== 'object') {
+      const cleaned = { ...payload };
+      delete cleaned.action;
+      delete cleaned.api_secret;
+      delete cleaned.appsScriptUrl;
+      rawObj = cleaned;
+    }
+    const r = await upsertPhase3ModuleRows(sMeta.mod, [{ record_key: 'default', raw_data: rawObj }], 6000);
+    recordDualWriteOutcome(actionRaw, `p3:${sMeta.mod}`, r.ok, r.error);
+    return { handled: true, ok: r.ok, moduleKey: sMeta.mod, error: r.error };
+  }
+
+  // Batch, keyed-map, & single record saves
+  const recordFieldMap: Record<string, { mod: string; fields: string[]; isBatch?: boolean; isMap?: boolean }> = {
+    saveexammarksbatch: { mod: 'exam_marks', fields: ['records', 'marks'], isBatch: true },
+    saveexammark: { mod: 'exam_marks', fields: ['record', 'mark'] },
+    saveteacherperformance: { mod: 'teacher_performance', fields: ['record'] },
+    savesyllabustopic: { mod: 'syllabus_tracker', fields: ['topic', 'record'] },
+    saveschoolholiday: { mod: 'school_holidays', fields: ['holiday', 'record'] },
+    saveweeklytest: { mod: 'weekly_tests', fields: ['test', 'record'] },
+    savefeepromise: { mod: 'fee_promises', fields: ['promise', 'record'] },
+    updatefeepromisestatus: { mod: 'fee_promises', fields: ['promise', 'record'] },
+    saveparentreview: { mod: 'parent_reviews', fields: ['review', 'record'] },
+    updateparentreviewstatus: { mod: 'parent_reviews', fields: ['review', 'record'] },
+    savestudentskilltag: { mod: 'student_skill_tags', fields: ['tag', 'record'] },
+    saveupipayment: { mod: 'upi_payments', fields: ['payment', 'record'] },
+    savegatepass: { mod: 'gate_passes', fields: ['pass', 'gatePass', 'record'] },
+    saveexamseatinghistory: { mod: 'exam_seating_history', fields: ['entry', 'history', 'record'] },
+    savereportcardmeta: { mod: 'report_card_meta', fields: ['meta', 'record'], isMap: true },
+    savereportcardaccess: { mod: 'report_card_workflow', fields: ['accessConfig', 'workflow', 'record'], isMap: true },
+    savereportcarddraft: { mod: 'report_card_workflow', fields: ['draft', 'workflow', 'record'], isMap: true },
+    savestaffsalaryconfig: { mod: 'staff_salary_config', fields: ['configs', 'config'], isMap: true },
+    savestaffsalarypayroll: { mod: 'staff_salary_payroll', fields: ['records', 'payroll', 'record'], isBatch: true },
+    saveteacherprofile: { mod: 'teacher_profiles', fields: ['profile', 'profiles'], isMap: true },
+  };
+  const rMeta = recordFieldMap[actLower];
+  if (!rMeta) return { handled: false, ok: false };
+
+  let data: any = null;
+  for (const f of rMeta.fields) {
+    if (payload?.[f] !== undefined) {
+      data = safeParseJsonOrSelf(payload[f]);
+      break;
+    }
+  }
+  if (data === null || data === undefined) {
+    const cleaned = { ...payload };
+    delete cleaned.action;
+    delete cleaned.api_secret;
+    delete cleaned.appsScriptUrl;
+    data = cleaned;
+  }
+
+  const normalized = normalizePhase3Records(
+    rMeta.mod,
+    rMeta.isMap
+      ? data
+      : Array.isArray(data)
+      ? data
+      : [data]
+  );
+  if (normalized.length === 0) return { handled: true, ok: true, moduleKey: rMeta.mod };
+  const r = await upsertPhase3ModuleRows(rMeta.mod, normalized, 6500);
+  recordDualWriteOutcome(actionRaw, `p3:${rMeta.mod}`, r.ok, r.error);
+  return { handled: true, ok: r.ok, moduleKey: rMeta.mod, error: r.error };
 }
 
 async function readAcademicsConfigFromSupabase(): Promise<{
@@ -2895,6 +3574,11 @@ async function forwardToGoogleAppsScript(payload: any) {
     const formattedPayload = APPS_SCRIPT_SECRET
       ? { ...basePayload, api_secret: APPS_SCRIPT_SECRET }
       : basePayload;
+
+    // Phase C Primary: Persist all Phase 3 module mutations directly to Supabase app_module_records FIRST
+    if (isSupabasePrimaryEnabled() && formattedPayload.action) {
+      await writePhase3ActionToSupabase(String(formattedPayload.action), formattedPayload).catch(() => {});
+    }
 
     // For updateBusTracking, Google Apps Script doGet is proven 100% reliable and follows redirects cleanly
     if (formattedPayload.action === 'updateBusTracking') {
@@ -5361,23 +6045,39 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   };
 
   // Endpoints for Local Server Data
-  app.get('/api/homework', (_req, res) => {
-    res.json({ homework: getHomeworkList() });
+  app.get('/api/homework', async (_req, res) => {
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase('homework', 6000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        return res.json({ source: 'supabase', homework: sbRes.rows });
+      }
+    }
+    res.json({ source: 'server_cache', homework: getHomeworkList() });
   });
 
-  app.post('/api/homework', (req, res) => {
+  app.post('/api/homework', async (req, res) => {
     const item = req.body;
     const list = saveHomeworkItem(item);
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await writePhaseAPrimaryToSupabase('addHomework', item);
+      if (sbRes.ok) invalidateServerSheetCache('homework');
+    }
     forwardToGoogleAppsScript({
       action: 'addHomework',
       appsScriptUrl: item.appsScriptUrl || req.headers['x-apps-script-url'],
       ...item,
     }).catch(() => {});
-    res.json({ success: true, homework: list });
+    res.json({ success: true, source: isSupabasePrimaryEnabled() ? 'supabase' : 'server_cache', homework: list });
   });
 
-  app.get('/api/behavior', (_req, res) => {
-    res.json({ behavior: getBehaviorList() });
+  app.get('/api/behavior', async (_req, res) => {
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase('behavior_records', 6000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        return res.json({ source: 'supabase', behavior: sbRes.rows });
+      }
+    }
+    res.json({ source: 'server_cache', behavior: getBehaviorList() });
   });
 
   app.post('/api/behavior', async (req, res) => {
@@ -5392,6 +6092,19 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       : Array.isArray(item.records)
       ? item.records
       : [item];
+
+    // Phase A/B Primary: Persist behavior/attendance directly to Supabase FIRST
+    let supabaseSaved = false;
+    if (isSupabasePrimaryEnabled() && items.length > 0) {
+      const sbRes = await writePhaseAPrimaryToSupabase(
+        items.length === 1 ? 'addBehavior' : 'batchAddBehavior',
+        items.length === 1 ? items[0] : { records: items }
+      );
+      if (sbRes.ok) {
+        supabaseSaved = true;
+        invalidateServerSheetCache('behavior');
+      }
+    }
 
     // 1. Send as batchAddBehavior so Google Apps Script processes all records in 1 atomic write
     let batchSucceeded = false;
@@ -5458,14 +6171,26 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       })();
     }
 
-    res.json({ success: true, behavior: list, remoteSynced: batchSucceeded });
+    res.json({
+      success: true,
+      source: supabaseSaved ? 'supabase' : 'server_cache',
+      supabaseSynced: supabaseSaved,
+      behavior: list,
+      remoteSynced: batchSucceeded,
+    });
   });
 
-  app.get('/api/homework-tracker', (_req, res) => {
-    res.json({ records: getHwTrackerList() });
+  app.get('/api/homework-tracker', async (_req, res) => {
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase('homework_tracker', 6000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        return res.json({ source: 'supabase', records: sbRes.rows });
+      }
+    }
+    res.json({ source: 'server_cache', records: getHwTrackerList() });
   });
 
-  app.post('/api/homework-tracker', (req, res) => {
+  app.post('/api/homework-tracker', async (req, res) => {
     const item = req.body;
     if (item.action === 'bulkUpdateHomeworkTracker' && Array.isArray(item.student_ids)) {
       const cleanDate = item.date || getLocalDateIST();
@@ -5473,6 +6198,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const hwSubject = item.subject || 'General';
       const targetStatus = item.status || 'Completed';
       const scriptUrl = item.appsScriptUrl || req.headers['x-apps-script-url'];
+
+      if (isSupabasePrimaryEnabled()) {
+        await writePhaseAPrimaryToSupabase('bulkUpdateHomeworkTracker', item);
+        invalidateServerSheetCache('homework_tracker');
+      }
 
       for (const sId of item.student_ids) {
         const singlePayload = {
@@ -5488,36 +6218,55 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         saveHwTrackerItem(singlePayload);
         forwardToGoogleAppsScript(singlePayload).catch(() => {});
       }
-      return res.json({ success: true, message: `Bulk updated ${item.student_ids.length} students in sheet` });
+      return res.json({ success: true, source: isSupabasePrimaryEnabled() ? 'supabase' : 'server_cache', message: `Bulk updated ${item.student_ids.length} students` });
     }
 
     const list = saveHwTrackerItem(item);
+    if (isSupabasePrimaryEnabled()) {
+      await writePhaseAPrimaryToSupabase('updateHomeworkTracker', item);
+      invalidateServerSheetCache('homework_tracker');
+    }
     forwardToGoogleAppsScript({
       action: 'updateHomeworkTracker',
       appsScriptUrl: item.appsScriptUrl || req.headers['x-apps-script-url'],
       ...item,
     }).catch(() => {});
-    res.json({ success: true, records: list });
+    res.json({ success: true, source: isSupabasePrimaryEnabled() ? 'supabase' : 'server_cache', records: list });
   });
 
   // Endpoints for Staff Attendance
-  app.get('/api/staff-attendance', (_req, res) => {
-    res.json({ records: getStaffAttendanceList() });
+  app.get('/api/staff-attendance', async (_req, res) => {
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase('staff_attendance', 6000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        return res.json({ source: 'supabase', records: sbRes.rows });
+      }
+    }
+    res.json({ source: 'server_cache', records: getStaffAttendanceList() });
   });
 
-  app.post('/api/staff-attendance', (req, res) => {
+  app.post('/api/staff-attendance', async (req, res) => {
     const item = req.body;
     const list = saveStaffAttendanceRecord(item);
-    res.json({ success: true, records: list });
+    if (isSupabasePrimaryEnabled()) {
+      await writePhaseAPrimaryToSupabase('recordStaffAttendance', item);
+      invalidateServerSheetCache('staff_attendance');
+    }
+    res.json({ success: true, source: isSupabasePrimaryEnabled() ? 'supabase' : 'server_cache', records: list });
   });
 
-  app.post('/api/staff-attendance/checkin', (req, res) => {
+  app.post('/api/staff-attendance/checkin', async (req, res) => {
     const item = req.body;
-    const list = saveStaffAttendanceRecord({
+    const normalizedItem = {
       ...item,
       method: item.method || 'School QR Scan',
       status: item.status || 'Present',
-    });
+    };
+    const list = saveStaffAttendanceRecord(normalizedItem);
+    if (isSupabasePrimaryEnabled()) {
+      await writePhaseAPrimaryToSupabase('recordStaffAttendance', normalizedItem);
+      invalidateServerSheetCache('staff_attendance');
+    }
 
     // Forward to Google Apps Script
     const forwardPayload = {
@@ -5962,7 +6711,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       }
 
       const targetUrl = resolveTargetAppsScriptUrl(req);
-      const gasRes = await forwardToGoogleAppsScript({
+      let supabaseSynced = false;
+      let supabaseError: string | undefined;
+      if (isSupabasePrimaryEnabled()) {
+        const sbRes = await writePhaseAPrimaryToSupabase('saveUser', nextRecord);
+        supabaseSynced = sbRes.ok;
+        supabaseError = sbRes.ok ? undefined : sbRes.error;
+      }
+
+      const gasPayload = {
         action: 'saveUser',
         isNew,
         user: nextRecord,
@@ -5976,12 +6733,29 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         Assigned_Subjects: nextRecord.Assigned_Subjects,
         Department: nextRecord.Department,
         appsScriptUrl: targetUrl,
-      });
+      };
 
+      if (supabaseSynced) {
+        // Primary DB saved ✓ — run Google Sheet backup asynchronously so Admin UI responds instantly
+        forwardToGoogleAppsScript(gasPayload).catch(() => {});
+        return res.json({
+          success: true,
+          storageSource: 'supabase',
+          supabaseSynced: true,
+          sheetBackupQueued: true,
+          sheetSynced: true,
+          user: stripSensitiveUserFields(nextRecord),
+        });
+      }
+
+      const gasRes = await forwardToGoogleAppsScript(gasPayload);
       await triggerSupabaseDualWrite('saveUser', nextRecord, targetUrl).catch(() => {});
 
       return res.json({
         success: true,
+        storageSource: 'sheet',
+        supabaseSynced,
+        supabaseError,
         sheetSynced: gasRes.ok,
         sheetError: gasRes.ok ? undefined : gasRes.error,
         user: stripSensitiveUserFields(nextRecord),
@@ -6047,17 +6821,40 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       }
 
       const targetUrl = resolveTargetAppsScriptUrl(req);
-      const gasRes = await forwardToGoogleAppsScript({
+      let supabaseSynced = false;
+      let supabaseError: string | undefined;
+      if (isSupabasePrimaryEnabled()) {
+        const sbRes = await writePhaseAPrimaryToSupabase('deleteUser', { user_id: userId, username });
+        supabaseSynced = sbRes.ok;
+        supabaseError = sbRes.ok ? undefined : sbRes.error;
+      }
+
+      const gasPayload = {
         action: 'deleteUser',
         user_id: userId,
         username,
         appsScriptUrl: targetUrl,
-      });
+      };
 
+      if (supabaseSynced) {
+        forwardToGoogleAppsScript(gasPayload).catch(() => {});
+        return res.json({
+          success: true,
+          storageSource: 'supabase',
+          supabaseSynced: true,
+          sheetBackupQueued: true,
+          sheetSynced: true,
+        });
+      }
+
+      const gasRes = await forwardToGoogleAppsScript(gasPayload);
       await triggerSupabaseDualWrite('deleteUser', { user_id: userId, username }, targetUrl).catch(() => {});
 
       return res.json({
         success: true,
+        storageSource: 'sheet',
+        supabaseSynced,
+        supabaseError,
         sheetSynced: gasRes.ok,
         sheetError: gasRes.ok ? undefined : gasRes.error,
       });
@@ -6868,15 +7665,23 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   });
 
   // Delete homework endpoint
-  app.delete('/api/homework/:id', (req, res) => {
+  app.delete('/api/homework/:id', async (req, res) => {
     const { id } = req.params;
+    if (isSupabasePrimaryEnabled() && id) {
+      await writePhaseAPrimaryToSupabase('deleteHomework', { homework_id: id });
+      invalidateServerSheetCache('homework');
+    }
     const list = deleteHomeworkItem(id);
     res.json({ success: true, homework: list });
   });
 
-  app.post('/api/homework/delete', (req, res) => {
+  app.post('/api/homework/delete', async (req, res) => {
     const id = req.body?.id || req.body?.homework_id;
     const compositeKey = req.body?.composite_key;
+    if (isSupabasePrimaryEnabled() && (id || compositeKey)) {
+      await writePhaseAPrimaryToSupabase('deleteHomework', { homework_id: id || compositeKey, composite_key: compositeKey });
+      invalidateServerSheetCache('homework');
+    }
     if (id) deleteHomeworkItem(id);
     if (compositeKey) deleteHomeworkItem(compositeKey);
     res.json({ success: true });
@@ -7022,6 +7827,130 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         : payload;
 
       console.log(`[AppsScriptForwarder] Action: ${payload?.action}, Target: ${targetUrl}`);
+
+      // Phase A: Write to Supabase FIRST, invalidate cache & broadcast immediately, backup to Google Sheet in background
+      const actRawPhaseA = String(payload?.action || '').trim();
+      const actLowerPhaseA = actRawPhaseA.toLowerCase();
+      const hasBase64PhotoUpload =
+        actLowerPhaseA === 'addstudent' &&
+        typeof payload?.student_photo === 'string' &&
+        payload.student_photo.startsWith('data:image/');
+
+      // Enforce Admin-only guard when a staff session is attached for destructive user/student actions
+      if (['deleteUser', 'deleteStudent'].includes(String(payload?.action || ''))) {
+        const session = verifyStaffSessionToken(req);
+        if (session && session.effectiveRole !== 'admin') {
+          return res.status(403).json({
+            success: false,
+            error: 'केवल अधिकृत Manager/Admin ही यह रिकॉर्ड हटा सकते हैं।',
+          });
+        }
+      }
+
+      if (isSupabasePrimaryEnabled() && !hasBase64PhotoUpload) {
+        let primaryWrite: { handled: boolean; ok: boolean; table?: string; moduleKey?: string; error?: string } =
+          await writePhaseAPrimaryToSupabase(actRawPhaseA, payload);
+        if (!primaryWrite.handled) {
+          const p3Write = await writePhase3ActionToSupabase(actRawPhaseA, payload);
+          if (p3Write.handled) primaryWrite = p3Write;
+        }
+        if (primaryWrite.handled && primaryWrite.ok) {
+          if (primaryWrite.table === 'students') invalidateServerSheetCache('students');
+          else if (primaryWrite.table === 'fee_collection') {
+            invalidateServerSheetCache('fee_collection');
+            invalidateServerSheetCache('students');
+          } else if (primaryWrite.table === 'behavior_records') invalidateServerSheetCache('behavior');
+          else if (primaryWrite.table === 'app_users') {
+            invalidateServerSheetCache('users_safe');
+            cachedUsersForAuth.fetchedAt = 0;
+          } else if (primaryWrite.table) {
+            invalidateServerSheetCache(primaryWrite.table);
+          }
+
+          // Broadcast real-time update immediately to all connected devices
+          try {
+            let entity = 'all';
+            if (actRawPhaseA.includes('Fee')) entity = 'fee';
+            else if (actRawPhaseA.includes('Student')) entity = 'student';
+            else if (actRawPhaseA.includes('Behavior')) entity = 'behavior';
+            else if (actRawPhaseA.includes('Homework')) entity = 'homework';
+            else if (actRawPhaseA.includes('Notice')) entity = 'notice';
+            else if (actRawPhaseA.includes('Bus') || actRawPhaseA.includes('Route')) entity = 'bus';
+            else if (actRawPhaseA.includes('User') || actRawPhaseA.includes('Teacher')) entity = 'users';
+
+            const broadcastMsg = JSON.stringify({
+              type: 'APP_DATA_UPDATED',
+              action: actRawPhaseA,
+              entity,
+              payload,
+              source: 'supabase',
+              timestamp: Date.now(),
+            });
+            for (const client of clients) {
+              if (client.readyState === WebSocket.OPEN) {
+                client.send(broadcastMsg);
+              }
+            }
+          } catch {}
+
+          // Background Google Sheet backup (non-blocking)
+          void (async () => {
+            try {
+              if (actLowerPhaseA === 'bulkupdatehomeworktracker' && Array.isArray(payload?.student_ids)) {
+                const cleanDate = payload.date || getLocalDateIST();
+                const hwClass = payload.class || '';
+                const hwSubject = payload.subject || 'General';
+                const targetStatus = payload.status || 'Completed';
+                for (const sId of payload.student_ids) {
+                  const itemPayload = {
+                    action: 'updateHomeworkTracker',
+                    record_id: `TRK-${sId}-${cleanDate}`,
+                    student_id: sId,
+                    date: cleanDate,
+                    class: hwClass,
+                    subject: hwSubject,
+                    status: targetStatus,
+                    ...(APPS_SCRIPT_SECRET ? { api_secret: APPS_SCRIPT_SECRET } : {}),
+                  };
+                  fetch(targetUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(itemPayload),
+                    signal: AbortSignal.timeout(12000),
+                  }).catch(() => {});
+                }
+              }
+              const bgRes = await fetch(targetUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(forwardBody),
+                signal: AbortSignal.timeout(15000),
+              });
+              const bgText = await bgRes.text().catch(() => '');
+              if (bgRes.ok && actLowerPhaseA === 'reversefeereceipt') {
+                // Keep authoritative student balance mirrored after reversal if Sheet returns updated student data
+                const sRows = await loadPhase1SourceRows('students', targetUrl).catch(() => []);
+                if (sRows.length > 0) {
+                  await upsertPhase1TableRows('students', sRows, 5000).catch(() => {});
+                  invalidateServerSheetCache('students');
+                }
+              }
+              if (!bgRes.ok) {
+                console.warn(`[SheetBackup] ${actRawPhaseA} HTTP ${bgRes.status}: ${bgText.slice(0, 120)}`);
+              }
+            } catch (bgErr: any) {
+              console.warn(`[SheetBackup] ${actRawPhaseA} warning: ${bgErr?.message || bgErr}`);
+            }
+          })();
+
+          return res.json({
+            success: true,
+            storageSource: 'supabase',
+            supabaseSynced: true,
+            sheetBackupQueued: true,
+          });
+        }
+      }
 
       // If bulk update, also send individual items to Apps Script targetUrl
       if (payload?.action === 'bulkUpdateHomeworkTracker' && Array.isArray(payload?.student_ids)) {
@@ -7502,6 +8431,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         }
       }
 
+      // Phase B Primary: Throttle-safe async Supabase bus_tracking upsert
+      if (isSupabasePrimaryEnabled()) {
+        void writePhaseAPrimaryToSupabase('updateBusTracking', telemetry).catch(() => {});
+      }
+
       if (isVercel) {
         await Promise.race([
           forwardToGoogleAppsScript(telemetry).catch(() => null),
@@ -7554,6 +8488,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
       routeStopsStore[routeId] = stops;
       saveRouteStopsCache();
+
+      if (isSupabasePrimaryEnabled()) {
+        await writePhaseAPrimaryToSupabase('saveRouteStops', { route_id: routeId, stops });
+        invalidateServerSheetCache('route_stops');
+      }
 
       // Forward asynchronously to Google Apps Script (Route_Stops tab)
       forwardToGoogleAppsScript({
@@ -7694,6 +8633,19 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   app.get('/api/whatsapp-logs', async (req, res) => {
     try {
       const targetUrl = resolveTargetAppsScriptUrl(req);
+      if (isSupabasePrimaryEnabled()) {
+        const sbRes = await readPhase1TableRowsFromSupabase('whatsapp_alert_logs', 6000);
+        if (sbRes.ok && sbRes.rows.length > 0) {
+          const sorted = [...sbRes.rows].sort((a, b) => {
+            const kA = `${a.date || ''} ${a.time || ''} ${a.id || ''}`;
+            const kB = `${b.date || ''} ${b.time || ''} ${b.id || ''}`;
+            return kB.localeCompare(kA);
+          });
+          whatsappLogsStore = sorted.slice(0, 500) as typeof whatsappLogsStore;
+          saveWhatsappLogsCache();
+          return res.json({ success: true, source: 'supabase', logs: whatsappLogsStore });
+        }
+      }
       if (whatsappLogsStore.length === 0 || req.query.refresh === '1') {
         try {
           const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getWhatsappLogs&_t=${Date.now()}`), {
@@ -7716,7 +8668,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
           }
         } catch {}
       }
-      return res.json({ success: true, logs: whatsappLogsStore });
+      return res.json({ success: true, source: 'sheet', logs: whatsappLogsStore });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Error fetching WhatsApp logs' });
     }
@@ -7744,6 +8696,26 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       whatsappLogsStore = [entry, ...whatsappLogsStore.filter((l) => l.id !== entry.id)].slice(0, 500);
       saveWhatsappLogsCache();
 
+      if (isSupabasePrimaryEnabled()) {
+        const sbRes = await writePhaseAPrimaryToSupabase('logWhatsappAlert', entry);
+        if (sbRes.ok) {
+          forwardToGoogleAppsScript({
+            action: 'logWhatsappAlert',
+            log: entry,
+            appsScriptUrl: targetUrl,
+          }).catch(() => {});
+          return res.json({
+            success: true,
+            storageSource: 'supabase',
+            supabaseSynced: true,
+            sheetBackupQueued: true,
+            sheetSynced: true,
+            log: entry,
+            logs: whatsappLogsStore,
+          });
+        }
+      }
+
       const gasResult = await forwardToGoogleAppsScript({
         action: 'logWhatsappAlert',
         log: entry,
@@ -7754,6 +8726,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
       return res.json({
         success: true,
+        storageSource: 'sheet',
         sheetSynced: gasResult.ok,
         sheetError: gasResult.ok ? undefined : gasResult.error,
         log: entry,
@@ -11596,11 +12569,30 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   });
 
   app.get('/api/fee-waivers', async (req, res) => {
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase('fee_waivers', 6000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        const waiversMap: Record<string, { isFree: boolean; reason: string; monthlyDiscount?: number; updatedAt: number }> = {};
+        for (const r of sbRes.rows) {
+          const sid = String(r?.Student_ID || r?.student_id || '').trim().toLowerCase();
+          if (!sid) continue;
+          waiversMap[sid] = {
+            isFree: r?.Is_Free === true || String(r?.Is_Free || '').toLowerCase() === 'true' || String(r?.Is_Free || '').toLowerCase() === 'yes',
+            reason: String(r?.Reason || r?.reason || ''),
+            monthlyDiscount: Math.max(0, Math.round(Number(r?.Monthly_Discount ?? r?.monthlyDiscount ?? 0) || 0)),
+            updatedAt: Number(r?.Updated_TS ?? r?.updatedAt ?? 0) || Date.now(),
+          };
+        }
+        feeWaiversStore = { ...feeWaiversStore, ...waiversMap };
+        return res.json({ success: true, source: 'supabase', sheetSynced: true, waivers: feeWaiversStore });
+      }
+    }
     const force = req.query.fresh === '1' || req.query.refresh === '1';
     const targetUrl = resolveTargetAppsScriptUrl(req);
     const sheetSynced = await syncFeeWaiversFromGoogleSheet(force, targetUrl);
     return res.json({
       success: true,
+      source: 'sheet',
       sheetSynced,
       waivers: feeWaiversStore,
     });
@@ -11663,8 +12655,13 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         }
       }
 
-      let gasResult: { ok: boolean; error?: string } = { ok: false };
       const forwardKeys = Object.keys(entriesToForward);
+      if (isSupabasePrimaryEnabled() && forwardKeys.length > 0) {
+        const sbRes = await writePhaseAPrimaryToSupabase('saveFeeWaiversBatch', { entries: entriesToForward });
+        if (sbRes.ok) invalidateServerSheetCache('fee_waivers');
+      }
+
+      let gasResult: { ok: boolean; error?: string } = { ok: false };
       if (forwardKeys.length === 1) {
         const onlyId = forwardKeys[0];
         const e = entriesToForward[onlyId];
@@ -11992,7 +12989,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
   interface CachedSheetPayload {
     fetchedAt: number;
     rows: any[];
-    source: 'apps_script' | 'gviz';
+    source: 'supabase' | 'apps_script' | 'gviz';
   }
   const serverSheetCache = new Map<string, CachedSheetPayload>();
   function invalidateServerSheetCache(key?: string) {
@@ -12105,6 +13102,21 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     const cached = serverSheetCache.get(key);
     if (!force && cached && now - cached.fetchedAt < cfg.ttlMs) {
       return cached;
+    }
+
+    // 0. Phase A Primary: Read core tables directly from Supabase (strictly scoped by school_id)
+    const phaseATable = PHASE_A_SHEET_KEY_MAP[key];
+    if (phaseATable && isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase(phaseATable, 8000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        let rows = sbRes.rows;
+        if (key === 'users_safe') {
+          rows = mergeCustomUsersWithBase(rows, false);
+        }
+        const entry: CachedSheetPayload = { fetchedAt: now, rows, source: 'supabase' };
+        serverSheetCache.set(key, entry);
+        return entry;
+      }
     }
 
     const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
@@ -12287,6 +13299,99 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       if (!allowedActions.has(action)) {
         return res.status(403).json({ success: false, error: 'Action not allowed' });
       }
+      // Phase B Primary: Serve allowlisted read actions directly from Supabase when available
+      const gasToPhaseBTable: Record<string, Phase1TableKey> = {
+        getHomework: 'homework',
+        getFeeMaster: 'fee_master',
+        getFeeWaivers: 'fee_waivers',
+        getNotices: 'notices',
+        getExamDatesheet: 'exam_datesheet',
+        getBusTracking: 'bus_tracking',
+        getRouteStops: 'route_stops',
+      };
+      const matchedPhaseBTable = gasToPhaseBTable[action];
+      if (matchedPhaseBTable && isSupabasePrimaryEnabled()) {
+        const sbRes = await readPhase1TableRowsFromSupabase(matchedPhaseBTable, 7000);
+        if (sbRes.ok && sbRes.rows.length > 0) {
+          if (action === 'getFeeMaster') {
+            const configs: Record<string, any> = {};
+            for (const row of sbRes.rows) {
+              const clsKey = String(row?.Class || row?.Class_Name || row?.class_name || row?.class || '').trim();
+              if (!clsKey) continue;
+              const { Class: _c, class: _cl, ...rest } = row;
+              configs[clsKey] = rest;
+            }
+            return res.json({ success: true, source: 'supabase', data: { status: 'success', configs, rows: sbRes.rows } });
+          }
+          if (action === 'getFeeWaivers') {
+            const waivers: Record<string, any> = {};
+            for (const r of sbRes.rows) {
+              const sid = String(r?.Student_ID || r?.student_id || '').trim().toLowerCase();
+              if (!sid) continue;
+              waivers[sid] = {
+                isFree: r?.Is_Free === true || String(r?.Is_Free || '').toLowerCase() === 'true' || String(r?.Is_Free || '').toLowerCase() === 'yes',
+                reason: String(r?.Reason || r?.reason || ''),
+                monthlyDiscount: Math.max(0, Math.round(Number(r?.Monthly_Discount ?? r?.monthlyDiscount ?? 0) || 0)),
+                updatedAt: Number(r?.Updated_TS ?? r?.updatedAt ?? 0) || Date.now(),
+              };
+            }
+            return res.json({ success: true, source: 'supabase', data: { status: 'success', waivers, rows: sbRes.rows } });
+          }
+          if (action === 'getNotices') {
+            return res.json({ success: true, source: 'supabase', data: { status: 'success', notices: sbRes.rows, rows: sbRes.rows } });
+          }
+          if (action === 'getRouteStops') {
+            return res.json({ success: true, source: 'supabase', data: { status: 'success', stops: sbRes.rows, rows: sbRes.rows } });
+          }
+          return res.json({ success: true, source: 'supabase', data: { status: 'success', rows: sbRes.rows } });
+        }
+      }
+      // Phase C Primary: Serve all 18 Phase 3 module GET actions directly from Supabase app_module_records
+      const gasToPhase3Mod: Record<string, { mod: string; field?: string }> = {
+        getHallPassConfig: { mod: 'hall_pass_config', field: 'config' },
+        getParentReviews: { mod: 'parent_reviews', field: 'reviews' },
+        getWeeklyTests: { mod: 'weekly_tests', field: 'tests' },
+        getSyllabusTracker: { mod: 'syllabus_tracker', field: 'topics' },
+        getSchoolHolidays: { mod: 'school_holidays', field: 'holidays' },
+        getAcademicsConfig: { mod: 'academics_config', field: 'config' },
+        getTeacherPerformance: { mod: 'teacher_performance', field: 'records' },
+        getExamMarks: { mod: 'exam_marks', field: 'marks' },
+        getReportCardMeta: { mod: 'report_card_meta', field: 'meta' },
+        getReportCardWorkflow: { mod: 'report_card_workflow', field: 'workflow' },
+        getTeacherProfiles: { mod: 'teacher_profiles', field: 'profiles' },
+        getStudentSkillTags: { mod: 'student_skill_tags', field: 'tags' },
+        getFeeRecoveryBundle: { mod: 'fee_recovery_bundle' },
+        getFeePromises: { mod: 'fee_promises', field: 'promises' },
+        getExamSeatingPlan: { mod: 'exam_seating_plan' },
+        getExamSeatingHistory: { mod: 'exam_seating_history', field: 'history' },
+        getFlnProgressData: { mod: 'fln_progress' },
+        getTransportAutoConfig: { mod: 'transport_auto_config', field: 'config' },
+      };
+      const matchedP3 = gasToPhase3Mod[action];
+      if (matchedP3 && isSupabasePrimaryEnabled()) {
+        const p3Res = await readPhase3ModuleRowsFromSupabase(matchedP3.mod, 7000);
+        if (p3Res.ok && p3Res.records.length > 0) {
+          if (PHASE3_SINGLETON_MODULES.has(matchedP3.mod)) {
+            const defRow = p3Res.records.find((r) => r.record_key === 'default') || p3Res.records[0];
+            const obj = defRow?.raw_data || {};
+            return res.json({
+              success: true,
+              source: 'supabase',
+              data: matchedP3.field
+                ? { status: 'success', [matchedP3.field]: obj }
+                : { status: 'success', ...obj },
+            });
+          }
+          const items = p3Res.records.map((r) => r.raw_data);
+          return res.json({
+            success: true,
+            source: 'supabase',
+            data: matchedP3.field
+              ? { status: 'success', [matchedP3.field]: items, rows: items }
+              : { status: 'success', rows: items },
+          });
+        }
+      }
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const url = attachSecretToGasUrl(`${targetUrl}?action=${encodeURIComponent(action)}&_t=${Date.now()}`);
       const gasRes = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10000) });
@@ -12306,6 +13411,15 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
   async function loadServerUsersList(): Promise<any[]> {
     if (Date.now() - cachedUsersForAuth.fetchedAt < 60000 && cachedUsersForAuth.users.length > 0) {
       return cachedUsersForAuth.users;
+    }
+    // Phase A Primary: Authenticate staff login directly against Supabase app_users
+    if (isSupabasePrimaryEnabled()) {
+      const sbRes = await readPhase1TableRowsFromSupabase('app_users', 6000);
+      if (sbRes.ok && sbRes.rows.length > 0) {
+        const mergedList = mergeCustomUsersWithBase(sbRes.rows, true);
+        cachedUsersForAuth = { fetchedAt: Date.now(), users: mergedList };
+        return mergedList;
+      }
     }
     try {
       const gvizUrl = `https://docs.google.com/spreadsheets/d/${SERVER_SPREADSHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=Users&_t=${Date.now()}`;
@@ -14118,6 +15232,26 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     });
   });
 
+  app.post('/api/supabase/data-source', (req, res) => {
+    if (!verifyMutationOriginOrHeader(req)) {
+      return res.status(403).json({ success: false, error: 'Forbidden origin' });
+    }
+    if (!requireSupabaseAdmin(req, res)) return;
+    const mode = String(req.body?.mode || '').trim().toLowerCase();
+    if (mode !== 'supabase' && mode !== 'sheet') {
+      return res.status(400).json({ success: false, error: 'mode केवल "supabase" या "sheet" हो सकता है' });
+    }
+    supabasePrimaryOverride = mode === 'supabase';
+    invalidateServerSheetCache();
+    cachedUsersForAuth.fetchedAt = 0;
+    return res.json({
+      success: true,
+      dataSourceMode: getDataSourceMode(),
+      supabasePrimaryEnabled: isSupabasePrimaryEnabled(),
+      phaseATables: PHASE_A_TABLES,
+    });
+  });
+
   app.post('/api/supabase/test', async (req, res) => {
     if (!verifyMutationOriginOrHeader(req)) {
       return res.status(403).json({ success: false, error: 'Forbidden origin' });
@@ -14756,9 +15890,87 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     } catch {}
   };
 
+  // Phase C: Hydrate all Phase 3 in-memory stores directly from Supabase app_module_records on startup
+  const hydratePhase3StoresFromSupabase = async (): Promise<Record<string, number>> => {
+    const counts: Record<string, number> = {};
+    if (!isSupabasePrimaryEnabled()) return counts;
+    try {
+      const loadArray = async (modKey: string, setter: (arr: any[]) => void) => {
+        const r = await readPhase3ModuleRowsFromSupabase(modKey, 7000);
+        if (r.ok && r.records.length > 0) {
+          setter(r.records.map((x) => x.raw_data));
+          counts[modKey] = r.records.length;
+        }
+      };
+      const loadMap = async (modKey: string, setter: (map: Record<string, any>) => void) => {
+        const r = await readPhase3ModuleRowsFromSupabase(modKey, 7000);
+        if (r.ok && r.records.length > 0) {
+          const out: Record<string, any> = {};
+          for (const rec of r.records) {
+            const k = String(rec.raw_data?._key || rec.record_key || '').trim();
+            if (!k) continue;
+            const copy = { ...rec.raw_data };
+            delete copy._key;
+            out[k] = copy;
+          }
+          setter(out);
+          counts[modKey] = r.records.length;
+        }
+      };
+      const loadSingleton = async (modKey: string, setter: (obj: Record<string, any>) => void) => {
+        const r = await readPhase3ModuleRowsFromSupabase(modKey, 7000);
+        if (r.ok && r.records.length > 0) {
+          const def = r.records.find((x) => x.record_key === 'default') || r.records[0];
+          if (def?.raw_data && typeof def.raw_data === 'object') {
+            setter(def.raw_data);
+            counts[modKey] = 1;
+          }
+        }
+      };
+
+      await Promise.allSettled([
+        loadArray('teacher_performance', (arr) => { teacherPerformanceStore = arr; }),
+        loadArray('syllabus_tracker', (arr) => { syllabusTrackerStore = arr; }),
+        loadArray('weekly_tests', (arr) => { weeklyTestsStore = arr; }),
+        loadArray('school_holidays', (arr) => { schoolHolidaysStore = arr; }),
+        loadArray('parent_reviews', (arr) => { parentReviewsStore = arr; }),
+        loadArray('upi_payments', (arr) => { upiPaymentsStore = arr; }),
+        loadArray('exam_marks', (arr) => { examMarksStore = arr; }),
+        loadArray('fee_promises', (arr) => { feePromisesStore = arr; }),
+        loadArray('student_skill_tags', (arr) => { studentSkillTagsStore = arr; }),
+        loadArray('exam_seating_history', (arr) => { examSeatingHistoryStore = arr; }),
+        loadArray('gate_passes', (arr) => { gatePassesStore = arr; }),
+        loadArray('staff_salary_payroll', (arr) => {
+          if (Array.isArray(staffPayrollStore)) staffPayrollStore = arr;
+        }),
+        loadMap('staff_salary_config', (m) => { staffSalaryConfigStore = { ...staffSalaryConfigStore, ...m }; }),
+        loadMap('report_card_meta', (m) => { reportCardMetaStore = { ...reportCardMetaStore, ...m }; }),
+        loadSingleton('upi_settings', (o) => { upiSettingsStore = { ...upiSettingsStore, ...o }; }),
+        loadSingleton('hall_pass_config', (o) => { hallPassConfigStore = { ...hallPassConfigStore, ...o }; }),
+        loadSingleton('fee_recovery_bundle', (o) => {
+          if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
+            feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };
+          }
+          if (Array.isArray(o?.targets)) {
+            feeRecoveryTargetsStore = o.targets;
+          }
+        }),
+        loadSingleton('fln_progress', (o) => { flnProgressStore = { ...flnProgressStore, ...o } as FlnProgressStore; }),
+      ]);
+      const totalHydrated = Object.values(counts).reduce((a, b) => a + b, 0);
+      if (totalHydrated > 0) {
+        console.log(`[Supabase Primary] Phase C hydrated ${totalHydrated} records across ${Object.keys(counts).length} modules.`);
+      }
+    } catch (err: any) {
+      console.warn('[Supabase Primary] Phase C hydration warning:', err?.message || err);
+    }
+    return counts;
+  };
+
   return {
     app,
     server,
+    hydratePhase3StoresFromSupabase,
     syncBusTrackingFromSheet,
     syncTeacherPerformanceFromSheet,
     syncSyllabusTrackerFromSheet,
@@ -14770,6 +15982,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 async function startServer() {
   const {
     server,
+    hydratePhase3StoresFromSupabase,
     syncBusTrackingFromSheet,
     syncTeacherPerformanceFromSheet,
     syncSyllabusTrackerFromSheet,
@@ -14790,14 +16003,15 @@ async function startServer() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT} with WebSocket /ws/location`);
-    // Defer sheet sync slightly so dev server pre-warming health checks get immediate 200 OK
-    setTimeout(() => {
+    // Defer hydration & sheet sync slightly so dev server pre-warming health checks get immediate 200 OK
+    setTimeout(async () => {
+      const hydrated = await hydratePhase3StoresFromSupabase().catch(() => ({} as Record<string, number>));
       syncBusTrackingFromSheet();
       setInterval(syncBusTrackingFromSheet, 5000);
-      syncTeacherPerformanceFromSheet(true).catch(() => {});
-      syncSyllabusTrackerFromSheet(true).catch(() => {});
-      syncSchoolHolidaysFromSheet(true).catch(() => {});
-      syncWeeklyTestsFromSheet(true).catch(() => {});
+      if (!hydrated.teacher_performance) syncTeacherPerformanceFromSheet(true).catch(() => {});
+      if (!hydrated.syllabus_tracker) syncSyllabusTrackerFromSheet(true).catch(() => {});
+      if (!hydrated.school_holidays) syncSchoolHolidaysFromSheet(true).catch(() => {});
+      if (!hydrated.weekly_tests) syncWeeklyTestsFromSheet(true).catch(() => {});
     }, 3000);
   });
 
