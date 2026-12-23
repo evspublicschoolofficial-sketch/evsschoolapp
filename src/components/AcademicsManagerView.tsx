@@ -22,6 +22,7 @@ import {
   isClassDisabledForSchool,
   normalizeClassToCanonicalKey,
   AcademicsSheetSyncStatus,
+  AcademicsSupabaseSyncStatus,
   ProposalConflictDetail,
   applyTeacherProposalsToTimetableAndSections,
   autoFillTimetableForSession,
@@ -33,6 +34,7 @@ import {
   detectProposalConflicts,
   ensureCustomSubjectInList,
   fetchAcademicsSheetSyncStatus,
+  fetchAcademicsSyncBundleStatus,
   findFreeAndBusyTeachersAtSlot,
   findTeacherConflictsAtSlot,
   flushAcademicsToSheetNow,
@@ -79,6 +81,9 @@ interface AcademicsManagerViewProps {
   ) => Promise<{
     success?: boolean;
     serverOk?: boolean;
+    supabaseSynced?: boolean;
+    supabaseError?: string;
+    supabaseState?: AcademicsSupabaseSyncStatus;
     sheetSynced?: boolean;
     sheetQueued?: boolean;
     sheetError?: string;
@@ -125,11 +130,35 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [isSheetSyncing, setIsSheetSyncing] = useState(false);
   const [lastSheetSyncState, setLastSheetSyncState] = useState<'idle' | 'queued' | 'synced' | 'local_only'>('idle');
+  const [lastSheetSyncError, setLastSheetSyncError] = useState<string>('');
+  const [supabaseSyncState, setSupabaseSyncState] = useState<AcademicsSupabaseSyncStatus | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const latestConfigRef = useRef<AcademicsConfigSnapshot>(config);
   useEffect(() => {
     latestConfigRef.current = config;
   }, [config]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAcademicsSyncBundleStatus().then(({ sheetSyncState, supabaseState }) => {
+      if (!active) return;
+      if (supabaseState) setSupabaseSyncState(supabaseState);
+      if (sheetSyncState) {
+        if (sheetSyncState.status === 'synced') {
+          setLastSheetSyncState('synced');
+          setLastSheetSyncError('');
+        } else if (sheetSyncState.status === 'queued' || sheetSyncState.status === 'syncing') {
+          setLastSheetSyncState('queued');
+        } else if (sheetSyncState.status === 'error') {
+          setLastSheetSyncState('local_only');
+          setLastSheetSyncError(sheetSyncState.error || '');
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const teachers = useMemo(() => getTeachersOnly(users), [users]);
 
@@ -226,12 +255,15 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
 
   const pollBackgroundSyncCompletion = () => {
     setTimeout(async () => {
-      const st = await fetchAcademicsSheetSyncStatus();
+      const { sheetSyncState: st, supabaseState: sb } = await fetchAcademicsSyncBundleStatus();
+      if (sb) setSupabaseSyncState(sb);
       if (!st) return;
       if (st.status === 'synced') {
         setLastSheetSyncState('synced');
+        setLastSheetSyncError('');
       } else if (st.status === 'error') {
         setLastSheetSyncState('local_only');
+        setLastSheetSyncError(st.error || '');
       } else if (st.status === 'queued' || st.status === 'syncing') {
         pollBackgroundSyncCompletion();
       }
@@ -255,19 +287,25 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     try {
       const res = await onSaveConfig(next, options);
       if (res && typeof res === 'object') {
+        if (res.supabaseState) {
+          setSupabaseSyncState(res.supabaseState);
+        }
         if (res.success === false) {
           setLastSheetSyncState('local_only');
-          showToast(
-            `⚠️ सर्वर/Sheet पर सेव नहीं हो सका: ${res.sheetError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें'}`
-          );
+          const errReason = res.sheetError || res.supabaseError || 'कृपया दोबारा लॉगिन या सेटिंग जांचें';
+          setLastSheetSyncError(errReason);
+          showToast(`⚠️ सर्वर/Sheet पर सेव नहीं हो सका: ${errReason}`);
         } else if (res.sheetQueued) {
           setLastSheetSyncState('queued');
+          setLastSheetSyncError('');
           pollBackgroundSyncCompletion();
         } else if (res.sheetSynced) {
           setLastSheetSyncState('synced');
+          setLastSheetSyncError('');
           if (msg && options?.immediateSync) showToast(`${msg} · ☁️ Sheet सिंक ✓`);
         } else {
           setLastSheetSyncState('local_only');
+          setLastSheetSyncError(res.sheetError || res.sheetSyncState?.error || '');
         }
       }
     } finally {
@@ -280,12 +318,22 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     setIsSheetSyncing(true);
     try {
       const res = await flushAcademicsToSheetNow();
+      if (res.supabaseState) {
+        setSupabaseSyncState(res.supabaseState);
+      }
       if (res.sheetSynced) {
         setLastSheetSyncState('synced');
-        showToast('☁️ सभी बदलाव Google Sheet में सेव हो गए!');
+        setLastSheetSyncError('');
+        showToast('☁️ सभी बदलाव Google Sheet व Supabase में सेव हो गए!');
       } else {
         setLastSheetSyncState('local_only');
-        showToast(`⚠️ ${res.sheetError || 'Sheet सिंक नहीं हो सका — Apps Script जाँचें'}`);
+        const errText = res.sheetError || res.sheetSyncState?.error || 'Apps Script जाँचें';
+        setLastSheetSyncError(errText);
+        showToast(
+          res.supabaseSynced
+            ? `Supabase लाइव सिंक ✓ (पर Google Sheet त्रुटि: ${errText})`
+            : `⚠️ ${errText}`
+        );
       }
     } finally {
       setIsSheetSyncing(false);
@@ -296,8 +344,9 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
     if (!onRefreshFromSheet || isSheetSyncing) return;
     setIsSheetSyncing(true);
     try {
-      // Push any queued/unsynced local edits to Google Sheet before pulling so new periods are never lost
-      const st = await fetchAcademicsSheetSyncStatus();
+      // Push any queued/unsynced local edits before pulling so new periods are never lost
+      const { sheetSyncState: st, supabaseState: sb } = await fetchAcademicsSyncBundleStatus();
+      if (sb) setSupabaseSyncState(sb);
       if (
         lastSheetSyncState === 'queued' ||
         lastSheetSyncState === 'local_only' ||
@@ -306,25 +355,32 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
         st?.status === 'error'
       ) {
         const flushRes = await flushAcademicsToSheetNow();
-        if (!flushRes.sheetSynced) {
+        if (flushRes.supabaseState) setSupabaseSyncState(flushRes.supabaseState);
+        if (!flushRes.sheetSynced && !flushRes.supabaseSynced) {
           setLastSheetSyncState('local_only');
+          const errText = flushRes.sheetError || flushRes.sheetSyncState?.error || 'Apps Script जाँचें';
+          setLastSheetSyncError(errText);
           showToast(
-            `⚠️ पहले स्थानीय बदलाव Sheet में सेव नहीं हो सके (${flushRes.sheetError || 'Apps Script जाँचें'}) — मौजूदा टाइमटेबल सुरक्षित रखा गया है`
+            `⚠️ पहले स्थानीय बदलाव सिंक नहीं हो सके (${errText}) — मौजूदा टाइमटेबल सुरक्षित रखा गया है`
           );
           return;
+        }
+        if (flushRes.sheetSynced) {
+          setLastSheetSyncState('synced');
+          setLastSheetSyncError('');
         }
       }
       const ok = await onRefreshFromSheet();
       if (ok !== false) {
-        setLastSheetSyncState('synced');
-        showToast('🔄 Google Sheet से Academics व Timetable डेटा सिंक हो गया!');
+        showToast('🔄 लाइव Academics व Timetable डेटा सिंक हो गया!');
       } else {
         setLastSheetSyncState('local_only');
         showToast('⚠️ Sheet से सिंक नहीं हो सका — Apps Script Deploy/URL जाँचें');
       }
-    } catch {
+    } catch (e: any) {
       setLastSheetSyncState('local_only');
-      showToast('⚠️ Sheet से सिंक करते समय त्रुटि आई');
+      setLastSheetSyncError(e?.message || 'Sheet सिंक त्रुटि');
+      showToast('⚠️ सिंक करते समय त्रुटि आई');
     } finally {
       setIsSheetSyncing(false);
     }
@@ -1429,9 +1485,22 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
           </div>
         </div>
 
-        {/* Compact Session & Sheet Sync Footer Strip */}
+        {/* Compact Session, Supabase & Sheet Sync Footer Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            {supabaseSyncState?.configured && (
+              supabaseSyncState.synced ? (
+                <span className="inline-flex items-center gap-1 text-emerald-800 font-bold">
+                  <i className="fa-solid fa-database text-emerald-600"></i>
+                  <span>Supabase लाइव ✓</span>
+                </span>
+              ) : supabaseSyncState.error ? (
+                <span className="inline-flex items-center gap-1 text-rose-700 font-bold" title={supabaseSyncState.error}>
+                  <i className="fa-solid fa-database text-rose-600"></i>
+                  <span className="truncate max-w-[260px]">Supabase: {supabaseSyncState.error}</span>
+                </span>
+              ) : null
+            )}
             {lastSheetSyncState === 'queued' && (
               <span className="inline-flex items-center gap-2 text-indigo-800 font-black">
                 <span>⏳ Sheet बैकग्राउंड में सेव हो रहा है...</span>
@@ -1448,12 +1517,34 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
             {lastSheetSyncState === 'synced' && (
               <span className="text-emerald-800 font-bold flex items-center gap-1">
                 <i className="fa-solid fa-cloud-arrow-up text-emerald-600"></i>
-                <span>✓ ऑटो-सिंक चालू</span>
+                <span>✓ Sheet ऑटो-सिंक चालू</span>
               </span>
             )}
             {lastSheetSyncState === 'local_only' && (
-              <span className="text-amber-800 font-bold">
-                ⚠️ Sheet सिंक के लिए Left Menu → स्कूल सेटिंग जांचें
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-amber-900 font-bold">
+                <span>
+                  ⚠️ Sheet सिंक त्रुटि:{' '}
+                  <span className="font-semibold text-rose-700">
+                    {lastSheetSyncError || 'Apps Script URL/अनुमति जांचें'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleFlushSheetNow}
+                  disabled={isSheetSyncing}
+                  className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                >
+                  पुनः सिंक करें
+                </button>
+                {onOpenSheetSetup && (
+                  <button
+                    type="button"
+                    onClick={onOpenSheetSetup}
+                    className="px-2 py-0.5 rounded border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-950 text-[10px] font-bold cursor-pointer"
+                  >
+                    सेटिंग खोलें
+                  </button>
+                )}
               </span>
             )}
           </div>
@@ -1469,7 +1560,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                 className={`fa-solid ${isSheetSyncing ? 'fa-circle-notch fa-spin' : 'fa-arrows-rotate'}`}
                 aria-hidden="true"
               ></i>
-              <span>{isSheetSyncing ? 'सिंक...' : 'Sheet रीफ्रेश'}</span>
+              <span>{isSheetSyncing ? 'सिंक...' : 'लाइव रीफ्रेश'}</span>
             </button>
           )}
         </div>

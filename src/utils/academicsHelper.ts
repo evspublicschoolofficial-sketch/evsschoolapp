@@ -629,6 +629,8 @@ export const fetchAcademicsConfigFromServer = async (
   let serverCfg: AcademicsConfigSnapshot | null = null;
   let serverSheetSynced = false;
   let serverSheetSyncStatus: AcademicsSheetSyncStatus['status'] | '' = '';
+  let serverSupabaseSynced = false;
+  let serverStorageSource = '';
   try {
     const res = await fetch(
       forceRefresh ? '/api/academics-config?refresh=1' : '/api/academics-config',
@@ -643,6 +645,8 @@ export const fetchAcademicsConfigFromServer = async (
         serverCfg = normalizeAcademicsConfig(data.config);
         serverSheetSynced = Boolean(data.sheetSynced);
         serverSheetSyncStatus = data?.sheetSyncState?.status || '';
+        serverSupabaseSynced = Boolean(data?.supabaseState?.synced);
+        serverStorageSource = String(data?.storageSource || '');
       }
     }
   } catch {}
@@ -653,7 +657,8 @@ export const fetchAcademicsConfigFromServer = async (
       serverSheetSyncStatus === 'syncing' ||
       serverSheetSyncStatus === 'error');
 
-  if (serverCfg && serverHasUnsyncedChanges) {
+  // If Supabase served live config (primary source of truth), never overwrite with stale Google Sheet
+  if (serverCfg && (serverHasUnsyncedChanges || serverSupabaseSynced || serverStorageSource === 'supabase')) {
     return saveLocalAcademicsConfig(serverCfg);
   }
 
@@ -677,6 +682,8 @@ export const fetchAcademicsConfigFromServer = async (
 
 export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
   sheetSynced: boolean;
+  supabaseSynced?: boolean;
+  storageSource?: string;
   config: AcademicsConfigSnapshot;
 }> => {
   invalidateAcademicsCache();
@@ -695,8 +702,16 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
       if (data?.config) {
         serverCfg = saveLocalAcademicsConfig(data.config);
       }
+      if (data?.supabaseState?.synced && serverCfg) {
+        return {
+          sheetSynced: Boolean(data?.sheetSynced),
+          supabaseSynced: true,
+          storageSource: String(data?.storageSource || 'supabase'),
+          config: serverCfg,
+        };
+      }
       if (data?.sheetSynced && serverCfg) {
-        return { sheetSynced: true, config: serverCfg };
+        return { sheetSynced: true, supabaseSynced: false, config: serverCfg };
       }
     }
   } catch {}
@@ -734,7 +749,17 @@ export interface AcademicsSheetSyncStatus {
   error?: string;
 }
 
-export const fetchAcademicsSheetSyncStatus = async (): Promise<AcademicsSheetSyncStatus | null> => {
+export interface AcademicsSupabaseSyncStatus {
+  configured: boolean;
+  synced: boolean;
+  lastSyncedAt?: string;
+  error?: string;
+}
+
+export const fetchAcademicsSyncBundleStatus = async (): Promise<{
+  sheetSyncState: AcademicsSheetSyncStatus | null;
+  supabaseState: AcademicsSupabaseSyncStatus | null;
+}> => {
   try {
     const res = await fetch('/api/academics-config/sync-status', {
       credentials: 'include',
@@ -742,16 +767,27 @@ export const fetchAcademicsSheetSyncStatus = async (): Promise<AcademicsSheetSyn
     });
     if (res.ok) {
       const json = await res.json();
-      if (json?.sheetSyncState) return json.sheetSyncState;
+      return {
+        sheetSyncState: json?.sheetSyncState || null,
+        supabaseState: json?.supabaseState || null,
+      };
     }
   } catch {}
-  return null;
+  return { sheetSyncState: null, supabaseState: null };
+};
+
+export const fetchAcademicsSheetSyncStatus = async (): Promise<AcademicsSheetSyncStatus | null> => {
+  const bundle = await fetchAcademicsSyncBundleStatus();
+  return bundle.sheetSyncState;
 };
 
 export const flushAcademicsToSheetNow = async (): Promise<{
   sheetSynced: boolean;
   sheetError?: string;
   sheetSyncState?: AcademicsSheetSyncStatus;
+  supabaseSynced?: boolean;
+  supabaseError?: string;
+  supabaseState?: AcademicsSupabaseSyncStatus;
 }> => {
   try {
     const res = await fetch('/api/academics-config/flush', {
@@ -767,6 +803,9 @@ export const flushAcademicsToSheetNow = async (): Promise<{
         sheetSynced: Boolean(json?.sheetSynced),
         sheetError: json?.sheetError,
         sheetSyncState: json?.sheetSyncState,
+        supabaseSynced: Boolean(json?.supabaseSynced),
+        supabaseError: json?.supabaseError,
+        supabaseState: json?.supabaseState,
       };
     }
   } catch (e: any) {
@@ -782,6 +821,9 @@ export const saveAcademicsConfigToServer = async (
 ): Promise<{
   success: boolean;
   serverOk?: boolean;
+  supabaseSynced?: boolean;
+  supabaseError?: string;
+  supabaseState?: AcademicsSupabaseSyncStatus;
   sheetSynced: boolean;
   sheetQueued?: boolean;
   sheetError?: string;
@@ -823,11 +865,14 @@ export const saveAcademicsConfigToServer = async (
   });
 
   return {
-    success: Boolean(syncRes.serverOk || syncRes.sheetSynced),
+    success: Boolean(syncRes.serverOk || syncRes.sheetSynced || syncRes.data?.supabaseSynced),
     serverOk: Boolean(syncRes.serverOk),
+    supabaseSynced: Boolean(syncRes.data?.supabaseSynced),
+    supabaseError: syncRes.data?.supabaseError,
+    supabaseState: syncRes.data?.supabaseState,
     sheetSynced: syncRes.sheetSynced,
     sheetQueued: Boolean(syncRes.data?.sheetQueued),
-    sheetError: syncRes.sheetError,
+    sheetError: syncRes.sheetError || syncRes.data?.sheetSyncState?.error,
     sheetSyncState: syncRes.data?.sheetSyncState,
     config: resolvedCfg,
   };

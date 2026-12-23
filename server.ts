@@ -1378,6 +1378,90 @@ async function upsertPhase3ModuleRows(
   return { key: moduleKey, label, sourceCount: records.length, importedCount, ok: true };
 }
 
+async function readAcademicsConfigFromSupabase(): Promise<{
+  configured: boolean;
+  found: boolean;
+  config: Record<string, any> | null;
+  syncedAt?: string;
+  error?: string;
+}> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured) {
+    return { configured: false, found: false, config: null };
+  }
+  try {
+    const endpoint = `${cfg.url}/rest/v1/app_module_records?select=raw_data,synced_at&school_id=eq.${encodeURIComponent(
+      cfg.schoolId
+    )}&module_key=eq.academics_config&record_key=eq.default&limit=1`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 404) {
+      return {
+        configured: true,
+        found: false,
+        config: null,
+        error: 'app_module_records टेबल नहीं मिली — Phase 3 SQL चलाएँ',
+      };
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return {
+        configured: true,
+        found: false,
+        config: null,
+        error: errText ? errText.slice(0, 140) : `HTTP ${res.status}`,
+      };
+    }
+    const rows = (await res.json().catch(() => [])) as Array<{
+      raw_data?: Record<string, any>;
+      synced_at?: string;
+    }>;
+    const row = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    if (!row?.raw_data || typeof row.raw_data !== 'object') {
+      return { configured: true, found: false, config: null };
+    }
+    return {
+      configured: true,
+      found: true,
+      config: row.raw_data,
+      syncedAt: row.synced_at,
+    };
+  } catch (err: any) {
+    return {
+      configured: true,
+      found: false,
+      config: null,
+      error: err?.message || 'Supabase read error',
+    };
+  }
+}
+
+async function writeAcademicsConfigToSupabase(configObj: Record<string, any>): Promise<{
+  configured: boolean;
+  ok: boolean;
+  syncedAt?: string;
+  error?: string;
+}> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.configured) {
+    return { configured: false, ok: false };
+  }
+  const res = await upsertPhase3ModuleRows(
+    'academics_config',
+    [{ record_key: 'default', raw_data: configObj }],
+    12000
+  );
+  return {
+    configured: true,
+    ok: res.ok,
+    syncedAt: res.ok ? new Date().toISOString() : undefined,
+    error: res.error,
+  };
+}
+
 
 
 
@@ -9310,6 +9394,12 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     lastSyncedAt?: string;
     error?: string;
   } = { status: 'idle', pendingCount: 0 };
+  let academicsSupabaseSyncState: {
+    configured: boolean;
+    synced: boolean;
+    lastSyncedAt?: string;
+    error?: string;
+  } = { configured: getSupabaseConfig().configured, synced: false };
 
   async function flushAcademicsToGoogleSheet(overrideUrl?: string): Promise<{ ok: boolean; error?: string }> {
     if (academicsSheetSyncTimer) {
@@ -9404,7 +9494,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   }
 
   app.get('/api/academics-config/sync-status', (_req, res) => {
-    return res.json({ success: true, sheetSyncState: academicsSheetSyncState });
+    const sbCfg = getSupabaseConfig();
+    return res.json({
+      success: true,
+      sheetSyncState: academicsSheetSyncState,
+      supabaseState: {
+        ...academicsSupabaseSyncState,
+        configured: sbCfg.configured,
+      },
+    });
   });
 
   app.post('/api/academics-config/flush', async (req, res) => {
@@ -9415,6 +9513,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     if (!staff || !['manager', 'teacher'].includes(staff.portalType)) {
       return res.status(403).json({ success: false, error: 'Unauthorized' });
     }
+    if (academicsConfigStore) {
+      const sbRes = await writeAcademicsConfigToSupabase(academicsConfigStore);
+      academicsSupabaseSyncState = {
+        configured: sbRes.configured,
+        synced: sbRes.ok,
+        lastSyncedAt: sbRes.syncedAt || academicsSupabaseSyncState.lastSyncedAt,
+        error: sbRes.ok ? undefined : sbRes.error,
+      };
+    }
     const targetUrl = resolveTargetAppsScriptUrl(req);
     const result = await flushAcademicsToGoogleSheet(targetUrl);
     return res.json({
@@ -9422,12 +9529,16 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       sheetSynced: result.ok,
       sheetError: result.error,
       sheetSyncState: academicsSheetSyncState,
+      supabaseSynced: academicsSupabaseSyncState.synced,
+      supabaseError: academicsSupabaseSyncState.error,
+      supabaseState: academicsSupabaseSyncState,
     });
   });
 
   app.get('/api/academics-config', async (req, res) => {
     const force = req.query.fresh === '1' || req.query.refresh === '1';
     const targetUrl = resolveTargetAppsScriptUrl(req);
+    let storageSource: 'supabase' | 'server_cache' | 'sheet' = 'server_cache';
     const hasPendingBackgroundWrite =
       academicsSheetSyncState.status === 'queued' ||
       academicsSheetSyncState.status === 'syncing' ||
@@ -9436,14 +9547,114 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       academicsSheetSyncState.status === 'error' &&
       Boolean(academicsConfigStore) &&
       lastLocalAcademicsMutationMs > 0;
-    const sheetSynced =
-      hasPendingBackgroundWrite || hasUnsyncedErroredWrite
-        ? false
-        : await syncAcademicsConfigFromGoogleSheet(force, targetUrl);
+
+    // 1. Primary Source of Truth: Supabase (when configured)
+    const sbRead = await readAcademicsConfigFromSupabase();
+    let supabaseLoaded = false;
+    if (sbRead.configured) {
+      if (sbRead.found && sbRead.config) {
+        const sbUpdatedMs = parseTimestampMs(sbRead.config.updatedAt);
+        const localUpdatedMs = parseTimestampMs(academicsConfigStore?.updatedAt);
+        const localIsNewer =
+          Boolean(academicsConfigStore) &&
+          localUpdatedMs > 0 &&
+          (sbUpdatedMs === 0 || localUpdatedMs > sbUpdatedMs + 1000);
+
+        if (localIsNewer && academicsConfigStore) {
+          // Push newer server cache up to Supabase so all devices align immediately
+          void writeAcademicsConfigToSupabase(academicsConfigStore).then((w) => {
+            academicsSupabaseSyncState = {
+              configured: w.configured,
+              synced: w.ok,
+              lastSyncedAt: w.syncedAt || academicsSupabaseSyncState.lastSyncedAt,
+              error: w.ok ? undefined : w.error,
+            };
+          });
+          storageSource = 'server_cache';
+          academicsSupabaseSyncState = {
+            configured: true,
+            synced: true,
+            lastSyncedAt: sbRead.syncedAt || academicsSupabaseSyncState.lastSyncedAt,
+          };
+        } else {
+          // Merge proposals/assignments safely so no pending submission is dropped
+          const mergedProposals = mergeTeacherProposalsArrays(
+            Array.isArray(academicsConfigStore?.teacherProposals) ? academicsConfigStore.teacherProposals : [],
+            Array.isArray(sbRead.config.teacherProposals) ? sbRead.config.teacherProposals : [],
+            false
+          );
+          const mergedAssignments = mergeTeacherAssignmentsArrays(
+            Array.isArray(academicsConfigStore?.teacherAssignments) ? academicsConfigStore.teacherAssignments : [],
+            Array.isArray(sbRead.config.teacherAssignments) ? sbRead.config.teacherAssignments : [],
+            false
+          );
+          academicsConfigStore = {
+            ...(academicsConfigStore || {}),
+            ...sbRead.config,
+            teacherProposals: mergedProposals,
+            teacherAssignments: mergedAssignments,
+          };
+          saveAcademicsConfigCache();
+          storageSource = 'supabase';
+          supabaseLoaded = true;
+          academicsSupabaseSyncState = {
+            configured: true,
+            synced: true,
+            lastSyncedAt: sbRead.syncedAt,
+          };
+        }
+      } else if (sbRead.error) {
+        academicsSupabaseSyncState = {
+          configured: true,
+          synced: false,
+          error: sbRead.error,
+        };
+      } else if (academicsConfigStore) {
+        // Supabase table exists but row is empty — auto-seed it from current server cache
+        void writeAcademicsConfigToSupabase(academicsConfigStore).then((w) => {
+          academicsSupabaseSyncState = {
+            configured: w.configured,
+            synced: w.ok,
+            lastSyncedAt: w.syncedAt,
+            error: w.ok ? undefined : w.error,
+          };
+        });
+      }
+    } else {
+      academicsSupabaseSyncState = { configured: false, synced: false };
+    }
+
+    // 2. Only fall back to Google Sheet if Supabase did NOT serve the live config
+    let sheetSynced = false;
+    if (!supabaseLoaded) {
+      sheetSynced =
+        hasPendingBackgroundWrite || hasUnsyncedErroredWrite
+          ? false
+          : await syncAcademicsConfigFromGoogleSheet(force, targetUrl);
+      if (sheetSynced) {
+        storageSource = 'sheet';
+        // Mirror freshly pulled Sheet config into Supabase once so subsequent reads are instant
+        if (sbRead.configured && academicsConfigStore && !sbRead.error) {
+          void writeAcademicsConfigToSupabase(academicsConfigStore).then((w) => {
+            academicsSupabaseSyncState = {
+              configured: w.configured,
+              synced: w.ok,
+              lastSyncedAt: w.syncedAt,
+              error: w.ok ? undefined : w.error,
+            };
+          });
+        }
+      }
+    } else {
+      sheetSynced = academicsSheetSyncState.status === 'synced';
+    }
+
     return res.json({
       success: true,
+      storageSource,
       sheetSynced,
       sheetSyncState: academicsSheetSyncState,
+      supabaseState: academicsSupabaseSyncState,
       config: academicsConfigStore,
     });
   });
@@ -9470,9 +9681,14 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       delAssignments.forEach((id: string) => deletedAssignmentIdsSet.add(id));
       delProposals.forEach((id: string) => deletedProposalIdsSet.add(id));
 
-      // Only pull from Sheet first on cold start (never add 5-10s delay on every cell edit!)
+      // Cold start hydration: prefer Supabase first, fall back to Google Sheet
       if (!academicsConfigStore) {
-        await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
+        const sbBoot = await readAcademicsConfigFromSupabase();
+        if (sbBoot.found && sbBoot.config) {
+          academicsConfigStore = sbBoot.config;
+        } else {
+          await syncAcademicsConfigFromGoogleSheet(true, targetUrl).catch(() => false);
+        }
       }
 
       const mergedProposals = Array.isArray(incoming.teacherProposals)
@@ -9503,6 +9719,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       lastLocalAcademicsMutationMs = Date.now();
       saveAcademicsConfigCache();
 
+      // Primary write: save immediately to Supabase (no 50KB Sheet cell limit!)
+      const sbWrite = await writeAcademicsConfigToSupabase(academicsConfigStore);
+      academicsSupabaseSyncState = {
+        configured: sbWrite.configured,
+        synced: sbWrite.ok,
+        lastSyncedAt: sbWrite.syncedAt || academicsSupabaseSyncState.lastSyncedAt,
+        error: sbWrite.ok ? undefined : sbWrite.error,
+      };
+
       const broadcastMsg = JSON.stringify({
         type: 'APP_DATA_UPDATED',
         entity: 'academics',
@@ -9517,6 +9742,10 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         const gasResult = await flushAcademicsToGoogleSheet(targetUrl);
         return res.json({
           success: true,
+          storageSource: sbWrite.ok ? 'supabase' : 'server_cache',
+          supabaseSynced: sbWrite.ok,
+          supabaseError: sbWrite.ok ? undefined : sbWrite.error,
+          supabaseState: academicsSupabaseSyncState,
           sheetSynced: gasResult.ok,
           sheetError: gasResult.ok ? undefined : gasResult.error,
           sheetSyncState: academicsSheetSyncState,
@@ -9524,11 +9753,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         });
       }
 
-      // Queue batched background write to Google Sheet so timetable add/edit/delete responds in <15ms
+      // Queue batched background backup write to Google Sheet so UI responds rapidly
       scheduleAcademicsBackgroundSheetSync(targetUrl, delAssignments, delProposals);
       return res.json({
         success: true,
-        sheetSynced: true,
+        storageSource: sbWrite.ok ? 'supabase' : 'server_cache',
+        supabaseSynced: sbWrite.ok,
+        supabaseError: sbWrite.ok ? undefined : sbWrite.error,
+        supabaseState: academicsSupabaseSyncState,
+        sheetSynced: academicsSheetSyncState.status === 'synced',
         sheetQueued: true,
         sheetSyncState: academicsSheetSyncState,
         config: academicsConfigStore,
