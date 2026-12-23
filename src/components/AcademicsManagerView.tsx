@@ -77,7 +77,12 @@ interface AcademicsManagerViewProps {
   config: AcademicsConfigSnapshot;
   onSaveConfig: (
     next: AcademicsConfigSnapshot,
-    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
+    options?: {
+      deletedAssignmentIds?: string[];
+      deletedProposalIds?: string[];
+      immediateSync?: boolean;
+      clearAllProposals?: boolean;
+    }
   ) => Promise<{
     success?: boolean;
     serverOk?: boolean;
@@ -273,7 +278,12 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const commitConfig = async (
     next: AcademicsConfigSnapshot,
     msg?: string,
-    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
+    options?: {
+      deletedAssignmentIds?: string[];
+      deletedProposalIds?: string[];
+      immediateSync?: boolean;
+      clearAllProposals?: boolean;
+    }
   ) => {
     latestConfigRef.current = next;
     // Immediate optimistic local UI update (0ms wait)
@@ -393,6 +403,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
   const [editingProposal, setEditingProposal] = useState<TeacherPeriodProposal | null>(null);
   const [rejectingProposalId, setRejectingProposalId] = useState<string | null>(null);
   const [rejectReasonText, setRejectReasonText] = useState<string>('');
+  const [confirmClearProposals, setConfirmClearProposals] = useState(false);
 
   const sessionProposals = useMemo(
     () => (config.teacherProposals || []).filter((p) => p.sessionId === config.activeSessionId),
@@ -3294,33 +3305,83 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
                 </div>
               )}
 
-              {/* Filter Tabs */}
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-                {(
-                  [
-                    { id: 'pending', label: `⏳ लंबित (${pendingProposalsCount})` },
-                    { id: 'conflicts', label: `⚠️ टकराव (${conflictProposalsCount})` },
-                    { id: 'approved', label: `✅ स्वीकृत (${approvedProposalsCount})` },
-                    {
-                      id: 'rejected',
-                      label: `↩️ वापस भेजे (${sessionProposals.filter((p) => p.status === 'rejected').length})`,
-                    },
-                    { id: 'all', label: `📋 सभी (${sessionProposals.length})` },
-                  ] as const
-                ).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setProposalFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
-                      proposalFilter === f.id
-                        ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
-                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              {/* Filter Tabs + Clear All Old Proposals Action */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'pending', label: `⏳ लंबित (${pendingProposalsCount})` },
+                      { id: 'conflicts', label: `⚠️ टकराव (${conflictProposalsCount})` },
+                      { id: 'approved', label: `✅ स्वीकृत (${approvedProposalsCount})` },
+                      {
+                        id: 'rejected',
+                        label: `↩️ वापस भेजे (${sessionProposals.filter((p) => p.status === 'rejected').length})`,
+                      },
+                      { id: 'all', label: `📋 सभी (${sessionProposals.length})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setProposalFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+                        proposalFilter === f.id
+                          ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                {sessionProposals.length > 0 && (
+                  confirmClearProposals ? (
+                    <div className="flex flex-wrap items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl">
+                      <span className="text-[11px] font-bold text-rose-800">
+                        सभी {sessionProposals.length} पुराने प्रपोज़ल हमेशा के लिए हटाएँ? (फाइनल टाइमटेबल सुरक्षित रहेगा)
+                      </span>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          const removedIds = sessionProposals.map((p) => p.id).filter(Boolean);
+                          const keepOthers = (config.teacherProposals || []).filter(
+                            (p) => p.sessionId !== config.activeSessionId
+                          );
+                          setConfirmClearProposals(false);
+                          await commitConfig(
+                            { ...config, teacherProposals: keepOthers },
+                            `🧹 ${removedIds.length} पुराने प्रपोज़ल हटाए गए — अब केवल फाइनल मास्टर टाइमटेबल लाइव है!`,
+                            {
+                              deletedProposalIds: removedIds,
+                              clearAllProposals: true,
+                              immediateSync: true,
+                            }
+                          );
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
+                      >
+                        हाँ, साफ़ करें
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearProposals(false)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        रद्द करें
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearProposals(true)}
+                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer transition-colors"
+                    >
+                      🗑️ सभी पुराने प्रपोज़ल साफ़ करें
+                    </button>
+                  )
+                )}
               </div>
             </div>
 

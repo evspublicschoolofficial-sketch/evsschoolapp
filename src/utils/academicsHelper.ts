@@ -817,7 +817,12 @@ export const flushAcademicsToSheetNow = async (): Promise<{
 export const saveAcademicsConfigToServer = async (
   nextConfig: AcademicsConfigSnapshot,
   updatedBy = 'Manager',
-  options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[]; immediateSync?: boolean }
+  options?: {
+    deletedAssignmentIds?: string[];
+    deletedProposalIds?: string[];
+    immediateSync?: boolean;
+    clearAllProposals?: boolean;
+  }
 ): Promise<{
   success: boolean;
   serverOk?: boolean;
@@ -845,12 +850,14 @@ export const saveAcademicsConfigToServer = async (
       deletedAssignmentIds: options?.deletedAssignmentIds,
       deletedProposalIds: options?.deletedProposalIds,
       immediateSync: options?.immediateSync === true,
+      clearAllProposals: options?.clearAllProposals === true,
     },
     directPayload: {
       action: 'saveAcademicsConfig',
       config: payloadConfig,
       deletedAssignmentIds: options?.deletedAssignmentIds,
       deletedProposalIds: options?.deletedProposalIds,
+      clearAllProposals: options?.clearAllProposals === true,
     },
     overrideUrl: activeUrl,
     extraHeaders: getStaffAuthHeaders(false),

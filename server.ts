@@ -9577,12 +9577,13 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
             lastSyncedAt: sbRead.syncedAt || academicsSupabaseSyncState.lastSyncedAt,
           };
         } else {
-          // Merge proposals/assignments safely so no pending submission is dropped
-          const mergedProposals = mergeTeacherProposalsArrays(
-            Array.isArray(academicsConfigStore?.teacherProposals) ? academicsConfigStore.teacherProposals : [],
-            Array.isArray(sbRead.config.teacherProposals) ? sbRead.config.teacherProposals : [],
-            false
-          );
+          // When Supabase has the newer cleared state, trust Supabase proposals directly so wiped proposals never resurrect
+          const sbPropList = Array.isArray(sbRead.config.teacherProposals) ? sbRead.config.teacherProposals : [];
+          const localPropList = Array.isArray(academicsConfigStore?.teacherProposals) ? academicsConfigStore.teacherProposals : [];
+          const mergedProposals =
+            sbPropList.length === 0 && sbUpdatedMs >= localUpdatedMs
+              ? []
+              : mergeTeacherProposalsArrays(localPropList, sbPropList, false);
           const mergedAssignments = mergeTeacherAssignmentsArrays(
             Array.isArray(academicsConfigStore?.teacherAssignments) ? academicsConfigStore.teacherAssignments : [],
             Array.isArray(sbRead.config.teacherAssignments) ? sbRead.config.teacherAssignments : [],
@@ -9672,6 +9673,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const targetUrl = resolveTargetAppsScriptUrl(req);
       const incoming = req.body?.config || req.body || {};
       const immediateSync = req.body?.immediateSync === true;
+      const clearAllProposals = req.body?.clearAllProposals === true;
       const delAssignments = Array.isArray(req.body?.deletedAssignmentIds)
         ? req.body.deletedAssignmentIds.map((id: any) => String(id || '').trim()).filter(Boolean)
         : [];
@@ -9691,7 +9693,18 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         }
       }
 
-      const mergedProposals = Array.isArray(incoming.teacherProposals)
+      if (clearAllProposals && Array.isArray(academicsConfigStore?.teacherProposals)) {
+        academicsConfigStore.teacherProposals.forEach((p: any) => {
+          const pid = String(p?.id || '').trim();
+          if (pid) deletedProposalIdsSet.add(pid);
+        });
+      }
+
+      const mergedProposals = clearAllProposals
+        ? Array.isArray(incoming.teacherProposals)
+          ? incoming.teacherProposals
+          : []
+        : Array.isArray(incoming.teacherProposals)
         ? mergeTeacherProposalsArrays(
             academicsConfigStore?.teacherProposals || [],
             incoming.teacherProposals,

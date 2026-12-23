@@ -2503,7 +2503,12 @@ export default function App() {
 
   const handleSaveAcademicsConfig = async (
     nextConfig: AcademicsConfigSnapshot,
-    options?: { deletedAssignmentIds?: string[]; deletedProposalIds?: string[] }
+    options?: {
+      deletedAssignmentIds?: string[];
+      deletedProposalIds?: string[];
+      immediateSync?: boolean;
+      clearAllProposals?: boolean;
+    }
   ) => {
     const saveEpoch = ++academicsMutationEpochRef.current;
     lastAcademicsMutationAtRef.current = Date.now();

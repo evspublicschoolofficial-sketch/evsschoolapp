@@ -1056,22 +1056,18 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
               {isEn ? 'My weekly periods:' : 'मेरे साप्ताहिक पीरियड:'}{' '}
               <strong className="text-slate-800">{myWorkload.periodsPerWeek}</strong>
             </span>
-            {proposalStats.pending > 0 && (
+            {isDirty && draftProposals.length > 0 && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-amber-700 font-semibold">
-                  {isEn ? `Pending proposals: ${proposalStats.pending}` : `लंबित प्रस्ताव: ${proposalStats.pending}`}
+                  {isEn ? `Unsaved draft: ${draftProposals.length}` : `अनसेव ड्राफ्ट: ${draftProposals.length}`}
                 </span>
               </>
             )}
-            {proposalStats.rejected > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-rose-700 font-semibold">
-                  {isEn ? `Needs revision: ${proposalStats.rejected}` : `सुधार हेतु: ${proposalStats.rejected}`}
-                </span>
-              </>
-            )}
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-700 font-semibold">
+              {isEn ? 'Live: Manager Final Timetable' : 'लाइव: मैनेजर फाइनल टाइमटेबल'}
+            </span>
           </div>
         </div>
 
@@ -1236,11 +1232,11 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                     ? `My ${fullDay(selectedDay)} Schedule — click any period to set your class and subject:`
                     : `मेरा ${fullDay(selectedDay)} का टाइमटेबल — किसी भी पीरियड पर क्लिक करके अपनी क्लास व विषय सेट करें:`}
                 </div>
-                {draftSelfConflicts.size > 0 && (
+                {isDirty && draftSelfConflicts.size > 0 && (
                   <span className="text-xs font-bold text-rose-700">
                     {isEn
-                      ? `⚠️ Conflict in ${draftSelfConflicts.size} slot(s)`
-                      : `⚠️ ${draftSelfConflicts.size} स्लॉट में टकराव है`}
+                      ? `⚠️ Conflict in ${draftSelfConflicts.size} draft slot(s)`
+                      : `⚠️ ${draftSelfConflicts.size} ड्राफ्ट स्लॉट में टकराव है`}
                   </span>
                 )}
               </div>
@@ -1260,9 +1256,9 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                       </div>
                     );
                   }
-                  const draftMatches = draftProposals.filter(
-                    (p) => p.periodId === slot.id && p.days.includes(selectedDay)
-                  );
+                  const draftMatches = isDirty
+                    ? draftProposals.filter((p) => p.periodId === slot.id && p.days.includes(selectedDay))
+                    : [];
                   const liveMatches = myEntries.filter(
                     (e) => e.day === selectedDay && e.periodId === slot.id
                   );
@@ -1281,19 +1277,19 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                         openQuickSlotModal({
                           periodId: slot.id,
                           periodLabel: slot.label,
-                          classKey: firstDraft?.classKeys[0] || firstLive?.classKey,
-                          sectionName: firstDraft?.sectionName || firstLive?.sectionName || 'A',
+                          classKey: firstLive?.classKey || firstDraft?.classKeys[0],
+                          sectionName: firstLive?.sectionName || firstDraft?.sectionName || 'A',
                         })
                       }
                       className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all min-h-[78px] flex flex-col justify-between ${
-                        hasConflict
-                          ? 'bg-rose-50 border-rose-300'
+                        firstLive
+                          ? isLiveNow
+                            ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300'
+                            : 'bg-indigo-50 border-indigo-200'
                           : firstDraft
-                          ? firstDraft.status === 'approved'
-                            ? 'bg-emerald-50 border-emerald-300'
+                          ? hasConflict
+                            ? 'bg-rose-50 border-rose-300'
                             : 'bg-amber-50 border-amber-300'
-                          : firstLive
-                          ? 'bg-indigo-50 border-indigo-200'
                           : 'bg-slate-50 hover:bg-indigo-50/40 border-dashed border-slate-300'
                       }`}
                     >
@@ -1301,7 +1297,17 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                         <span>{slot.label}</span>
                         {isLiveNow && <span className="text-[10px] text-emerald-700 font-bold">LIVE</span>}
                       </div>
-                      {firstDraft ? (
+                      {firstLive ? (
+                        <div className="mt-1">
+                          <div className="text-xs font-bold text-indigo-950 truncate">
+                            {liveMatches.map((x) => getClassName(x.classKey)).join('+')}
+                          </div>
+                          <div className="text-[11px] text-slate-700 truncate">{firstLive.subjectName}</div>
+                          <div className="text-[10px] text-emerald-700 font-semibold">
+                            {isEn ? '✓ Final Timetable' : '✓ फाइनल टाइमटेबल'}
+                          </div>
+                        </div>
+                      ) : firstDraft ? (
                         <div className="mt-1">
                           <div className="text-xs font-bold text-slate-900 truncate">
                             {firstDraft.classKeys.map((c) => getClassName(c)).join('+')}
@@ -1314,28 +1320,14 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                               ? isEn
                                 ? '⚠️ Conflict'
                                 : '⚠️ टकराव'
-                              : firstDraft.status === 'approved'
-                              ? isEn
-                                ? '✓ Confirmed'
-                                : '✓ पक्का'
                               : isEn
-                              ? 'Draft / Pending'
-                              : 'ड्राफ्ट / लंबित'}
-                          </div>
-                        </div>
-                      ) : firstLive ? (
-                        <div className="mt-1">
-                          <div className="text-xs font-bold text-indigo-950 truncate">
-                            {liveMatches.map((x) => getClassName(x.classKey)).join('+')}
-                          </div>
-                          <div className="text-[11px] text-slate-700 truncate">{firstLive.subjectName}</div>
-                          <div className="text-[10px] text-indigo-700">
-                            {isEn ? '✓ In Timetable' : '✓ टाइमटेबल में'}
+                              ? 'Unsaved Draft'
+                              : 'अनसेव ड्राफ्ट'}
                           </div>
                         </div>
                       ) : (
                         <div className="text-[11px] text-slate-500 mt-1">
-                          {isEn ? '+ Set Period' : '+ पीरियड सेट करें'}
+                          {isEn ? 'Free Period' : 'खाली पीरियड'}
                         </div>
                       )}
                     </button>
@@ -1427,20 +1419,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                   e.classKey.toLowerCase() === target.classKey.toLowerCase() &&
                                   e.sectionName.toLowerCase() === target.sectionName.toLowerCase()
                               );
-                              const myDraftCell = draftProposals.find(
-                                (p) =>
-                                  p.periodId === slot.id &&
-                                  p.days.includes(selectedDay) &&
-                                  p.classKeys.some((c) => c.toLowerCase() === target.classKey.toLowerCase()) &&
-                                  p.sectionName.toLowerCase() === target.sectionName.toLowerCase()
-                              );
-                              const otherPendingCell = otherPendingProposals.find(
-                                (p) =>
-                                  p.periodId === slot.id &&
-                                  p.days.includes(selectedDay) &&
-                                  p.classKeys.some((c) => c.toLowerCase() === target.classKey.toLowerCase()) &&
-                                  p.sectionName.toLowerCase() === target.sectionName.toLowerCase()
-                              );
+                              const myDraftCell = isDirty
+                                ? draftProposals.find(
+                                    (p) =>
+                                      p.periodId === slot.id &&
+                                      p.days.includes(selectedDay) &&
+                                      p.classKeys.some((c) => c.toLowerCase() === target.classKey.toLowerCase()) &&
+                                      p.sectionName.toLowerCase() === target.sectionName.toLowerCase()
+                                  )
+                                : undefined;
 
                               const isMyLive = liveCell && isMeTeacher(liveCell.teacherId, liveCell.teacherName);
 
@@ -1449,29 +1436,7 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                   key={slot.id}
                                   className="p-1.5 border-r border-slate-200 last:border-r-0 align-top"
                                 >
-                                  {myDraftCell ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        openQuickSlotModal({
-                                          periodId: slot.id,
-                                          periodLabel: slot.label,
-                                          classKey: target.classKey,
-                                          sectionName: target.sectionName,
-                                        })
-                                      }
-                                      className={`w-full p-2 rounded-lg border text-left cursor-pointer transition-colors ${
-                                        draftSelfConflicts.has(myDraftCell.id)
-                                          ? 'bg-rose-50 border-rose-300 text-rose-950'
-                                          : 'bg-amber-50 border-amber-300 text-slate-900'
-                                      }`}
-                                    >
-                                      <div className="font-bold truncate">{myDraftCell.subjectName}</div>
-                                      <div className="text-[10px] text-amber-800 truncate">
-                                        {isEn ? 'Me' : 'मैं'} ({myDraftCell.status === 'approved' ? (isEn ? '✓ Confirmed' : '✓ पक्का') : isEn ? 'Draft' : 'ड्राफ्ट'})
-                                      </div>
-                                    </button>
-                                  ) : liveCell ? (
+                                  {liveCell ? (
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -1490,19 +1455,19 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                       title={
                                         isMyLive
                                           ? isEn
-                                            ? 'Click to change your period'
-                                            : 'अपना पीरियड बदलने के लिए क्लिक करें'
+                                            ? 'Final Master Timetable slot (tap to request change)'
+                                            : 'फाइनल मास्टर टाइमटेबल स्लॉट (बदलाव प्रस्ताव के लिए क्लिक करें)'
                                           : isEn
-                                          ? `Already assigned to ${liveCell.teacherName} (${liveCell.subjectName})`
-                                          : `पहले से ${liveCell.teacherName} (${liveCell.subjectName}) सेट हैं`
+                                          ? `Assigned to ${liveCell.teacherName} (${liveCell.subjectName})`
+                                          : `${liveCell.teacherName} (${liveCell.subjectName})`
                                       }
                                     >
                                       <div className="font-bold truncate">{liveCell.subjectName}</div>
                                       <div className="text-[10px] truncate">
-                                        {isMyLive ? (isEn ? 'Me (Assigned)' : 'मैं (सेट है)') : liveCell.teacherName || (isEn ? 'Teacher' : 'शिक्षक')}
+                                        {isMyLive ? (isEn ? 'Me (Final)' : 'मैं (फाइनल)') : liveCell.teacherName || (isEn ? 'Teacher' : 'शिक्षक')}
                                       </div>
                                     </button>
-                                  ) : otherPendingCell ? (
+                                  ) : myDraftCell ? (
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -1513,13 +1478,15 @@ export const TeacherTimetableView: React.FC<TeacherTimetableViewProps> = ({
                                           sectionName: target.sectionName,
                                         })
                                       }
-                                      className="w-full p-2 rounded-lg border border-amber-200 bg-amber-50/50 text-left cursor-pointer"
+                                      className={`w-full p-2 rounded-lg border text-left cursor-pointer transition-colors ${
+                                        draftSelfConflicts.has(myDraftCell.id)
+                                          ? 'bg-rose-50 border-rose-300 text-rose-950'
+                                          : 'bg-amber-50 border-amber-300 text-slate-900'
+                                      }`}
                                     >
-                                      <div className="font-semibold text-amber-900 truncate">
-                                        {otherPendingCell.subjectName}
-                                      </div>
-                                      <div className="text-[10px] text-amber-700 truncate">
-                                        {isEn ? `Proposed: ${otherPendingCell.teacherName}` : `प्रस्ताव: ${otherPendingCell.teacherName}`}
+                                      <div className="font-bold truncate">{myDraftCell.subjectName}</div>
+                                      <div className="text-[10px] text-amber-800 truncate">
+                                        {isEn ? 'Me (Draft)' : 'मैं (ड्राफ्ट)'}
                                       </div>
                                     </button>
                                   ) : (
