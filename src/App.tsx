@@ -80,6 +80,8 @@ import { AppLanguage, TRANSLATIONS } from './utils/translations';
 import { useLanguage } from './contexts/LanguageContext';
 import { NotificationPermissionBanner } from './components/NotificationPermissionBanner';
 import { PWAHeaderUpdateButton, PWAUpdateBanner } from './components/PWAUpdateBanner';
+import { OfflineSyncBanner } from './components/OfflineSyncBanner';
+import { sendOrQueueAction } from './utils/offlineSyncQueue';
 import { reloadFullAppWithFreshSync } from './utils/pwaUpdater';
 import { checkAndNotifyNewNotices, showDeviceNotification } from './utils/notificationService';
 import {
@@ -4316,41 +4318,39 @@ export default function App() {
       return updated;
     });
 
-    // 1. Post to node server storage
-    try {
-      await fetch('/api/staff-attendance/checkin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newRecord),
-      });
-    } catch (e) {
-      console.warn('Could not post staff attendance to server:', e);
-    }
-
-    // 2. Post to Google Apps Script forwarder & Google Sheet directly
+    // 1. Post to node server storage + Apps Script (or queue offline for auto-sync)
     const appsScriptPayload = {
       action: 'recordStaffAttendance',
       ...newRecord,
       is_checkout: isCheckOut,
     };
-
-    fetch('/api/forward-apps-script', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(appsScriptPayload),
-    }).catch(() => {});
-
-    try {
-      const activeScriptUrl = getEffectiveApiUrl();
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(appsScriptPayload),
-      }).catch(() => {});
-    } catch {}
+    const activeScriptUrl = getEffectiveApiUrl();
+    const staffSyncRes = await sendOrQueueAction({
+      category: 'staff_attendance',
+      dedupeKey: `staff_att:${newRecord.user_id || newRecord.username || newRecord.name}:${newRecord.date}:${isCheckOut ? 'out' : 'in'}`,
+      endpoint: '/api/staff-attendance/checkin',
+      body: newRecord,
+      forwardPayload: appsScriptPayload,
+      directPayload: appsScriptPayload,
+      appsScriptUrl: activeScriptUrl,
+      labelHi: isCheckOut ? 'स्टाफ प्रस्थान समय' : 'स्टाफ उपस्थिति',
+      labelEn: isCheckOut ? 'Staff check-out' : 'Staff attendance',
+    });
 
     setSyncToastMessage(
-      isCheckOut
+      staffSyncRes.queued
+        ? currentLang === 'en'
+          ? isCheckOut
+            ? `Saved offline: Check-out time (${timeStr}) will sync when online.`
+            : `Saved offline: Attendance (${timeStr}) will sync when online.`
+          : isCheckOut
+          ? `ऑफ़लाइन सेव: प्रस्थान समय (${timeStr}) इंटरनेट आने पर सिंक होगा।`
+          : `ऑफ़लाइन सेव: उपस्थिति (${timeStr}) इंटरनेट आने पर सिंक होगी।`
+        : currentLang === 'en'
+        ? isCheckOut
+          ? `Check-out time (${timeStr}) recorded!`
+          : `Attendance (${timeStr}) recorded successfully!`
+        : isCheckOut
         ? `✅ प्रस्थान समय (${timeStr}) दर्ज हो गया!`
         : `✅ उपस्थिति (${timeStr}) सफलतापूर्वक दर्ज हुई!`
     );
@@ -6522,48 +6522,50 @@ export default function App() {
       console.warn('Could not save homework to localStorage:', e);
     }
 
-    // 3. Persist to school server API
-    try {
-      fetch('/api/homework', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-    } catch {}
-
+    // 3. Persist to school server API & Google Apps Script (or queue offline for auto-sync)
     try {
       const activeScriptUrl = getEffectiveApiUrl();
-
-      // Send to server forwarder & Google Apps Script
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-
-      // Direct Apps Script attempt (POST + GET fallback for 100% sheet sync)
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-
       const getUrl = `${activeScriptUrl}?action=addHomework&homework_id=${encodeURIComponent(payload.homework_id)}&date=${encodeURIComponent(payload.date)}&class_name=${encodeURIComponent(payload.class_name)}&subject=${encodeURIComponent(payload.subject)}&detail=${encodeURIComponent(payload.detail)}&teacher=${encodeURIComponent(payload.teacher)}`;
-      fetch(getUrl).catch(() => {});
+      const hwSyncRes = await sendOrQueueAction({
+        category: 'homework',
+        dedupeKey: `hw:${payload.homework_id}`,
+        endpoint: '/api/homework',
+        body: payload,
+        forwardPayload: payload,
+        directPayload: payload,
+        appsScriptUrl: activeScriptUrl,
+        getFallbackUrl: getUrl,
+        labelHi: `होमवर्क (${payload.subject})`,
+        labelEn: `Homework (${payload.subject})`,
+      });
 
       // Broadcast real-time update to all tabs and devices
       realtimeSync.broadcastUpdate('homework', 'addHomework', newHw);
 
-      setHwSuccessMessage(`होमवर्क (${payload.subject} - Class ${getClassName(payload.class_name)}) सफलतापूर्वक सेव व अपलोड हो गया!`);
+      setHwSuccessMessage(
+        hwSyncRes.queued
+          ? currentLang === 'en'
+            ? `Homework (${payload.subject} - Class ${getClassName(payload.class_name)}) saved offline and will sync automatically when online!`
+            : `होमवर्क (${payload.subject} - कक्षा ${getClassName(payload.class_name)}) ऑफ़लाइन सेव हो गया है और इंटरनेट आने पर अपने-आप सिंक होगा!`
+          : currentLang === 'en'
+          ? `Homework (${payload.subject} - Class ${getClassName(payload.class_name)}) saved and uploaded successfully!`
+          : `होमवर्क (${payload.subject} - कक्षा ${getClassName(payload.class_name)}) सफलतापूर्वक सेव व अपलोड हो गया!`
+      );
       setHwDetail('');
 
-      // Silent background refetch
-      setTimeout(() => {
-        fetchHomework(true);
-        fetchHomeworkTracker();
-      }, 1000);
-    } catch (err: any) {
-      setHwSuccessMessage(`होमवर्क (${payload.subject}) ऐप में सुरक्षित हो गया!`);
+      // Silent background refetch when online
+      if (!hwSyncRes.queued) {
+        setTimeout(() => {
+          fetchHomework(true);
+          fetchHomeworkTracker();
+        }, 1000);
+      }
+    } catch {
+      setHwSuccessMessage(
+        currentLang === 'en'
+          ? `Homework (${payload.subject}) saved locally!`
+          : `होमवर्क (${payload.subject}) ऐप में सुरक्षित हो गया!`
+      );
       setHwDetail('');
     } finally {
       setHwSubmitting(false);
@@ -7202,7 +7204,7 @@ export default function App() {
   };
 
   // Dedicated Handler for Saving Student Daily Behavior & Conduct Record (आचरण वगैरह — Teacher Manual Entry)
-  const handleSaveStudentBehavior = (record: StudentBehaviorInput, sendWhatsApp: boolean) => {
+  const handleSaveStudentBehavior = async (record: StudentBehaviorInput, sendWhatsApp: boolean) => {
     const isPres = Boolean(record.Is_Present);
     const dt = normalizeDateISO(record.Date || getLocalDateYMD());
     const sId = String(record.Student_ID || '').trim();
@@ -7263,41 +7265,41 @@ export default function App() {
       remark: newRec.Remark,
     };
 
-    try {
-      const activeScriptUrl = getEffectiveApiUrl();
+    const activeScriptUrl = getEffectiveApiUrl();
+    const getUrl = `${activeScriptUrl}?action=addBehavior&behavior_id=${encodeURIComponent(behPayload.behavior_id)}&student_id=${encodeURIComponent(behPayload.student_id)}&date=${encodeURIComponent(behPayload.date)}&class=${encodeURIComponent(behPayload.class)}&is_bathed=${behPayload.is_bathed ? 'Yes' : 'No'}&nails_clean=${behPayload.nails_clean ? 'Yes' : 'No'}&uniform_clean=${behPayload.uniform_clean ? 'Yes' : 'No'}&good_manners=${encodeURIComponent(behPayload.good_manners)}&discipline=${behPayload.discipline ? 'Good' : 'Needs Improvement'}&is_present=${behPayload.is_present ? 'Present' : 'Absent'}&remark=${encodeURIComponent(behPayload.remark)}`;
 
-      fetch('/api/behavior', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(behPayload),
-      }).catch(() => {});
-
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(behPayload),
-      }).catch(() => {});
-
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(behPayload),
-      }).catch(() => {});
-
-      // GET fallback for sheet sync
-      const getUrl = `${activeScriptUrl}?action=addBehavior&behavior_id=${encodeURIComponent(behPayload.behavior_id)}&student_id=${encodeURIComponent(behPayload.student_id)}&date=${encodeURIComponent(behPayload.date)}&class=${encodeURIComponent(behPayload.class)}&is_bathed=${behPayload.is_bathed ? 'Yes' : 'No'}&nails_clean=${behPayload.nails_clean ? 'Yes' : 'No'}&uniform_clean=${behPayload.uniform_clean ? 'Yes' : 'No'}&good_manners=${encodeURIComponent(behPayload.good_manners)}&discipline=${behPayload.discipline ? 'Good' : 'Needs Improvement'}&is_present=${behPayload.is_present ? 'Present' : 'Absent'}&remark=${encodeURIComponent(behPayload.remark)}`;
-      fetch(getUrl).catch(() => {});
-    } catch {}
+    const behSyncRes = await sendOrQueueAction({
+      category: 'student_behavior',
+      dedupeKey: `beh:${String(newRec.Student_ID || '').trim().toLowerCase()}:${normalizeDateISO(newRec.Date)}`,
+      endpoint: '/api/behavior',
+      body: behPayload,
+      forwardPayload: behPayload,
+      directPayload: behPayload,
+      appsScriptUrl: activeScriptUrl,
+      getFallbackUrl: getUrl,
+      labelHi: 'छात्र आचरण व उपस्थिति',
+      labelEn: 'Student behavior & attendance',
+    });
 
     // Broadcast real-time update to all tabs and devices
     realtimeSync.broadcastUpdate('behavior', 'addBehavior', newRec);
 
-    setSyncToastMessage('✅ छात्र का आचरण व अनुशासन रिकॉर्ड सुरक्षित हो गया!');
+    setSyncToastMessage(
+      behSyncRes.queued
+        ? currentLang === 'en'
+          ? 'Saved offline: Behavior & attendance record will sync automatically when online.'
+          : 'ऑफ़लाइन सेव: आचरण व उपस्थिति रिकॉर्ड इंटरनेट आने पर अपने-आप सिंक होगा।'
+        : currentLang === 'en'
+        ? 'Student behavior & discipline record saved!'
+        : '✅ छात्र का आचरण व अनुशासन रिकॉर्ड सुरक्षित हो गया!'
+    );
     setTimeout(() => setSyncToastMessage(null), 3000);
 
-    setTimeout(() => {
-      fetchStudentBehavior();
-    }, 1000);
+    if (!behSyncRes.queued) {
+      setTimeout(() => {
+        fetchStudentBehavior();
+      }, 1000);
+    }
   };
 
   // Batch Save Handler for Classroom Bulk Attendance & Conduct Register
@@ -7414,54 +7416,53 @@ export default function App() {
       console.warn('localStorage batch save error:', e);
     }
 
-    // 3. Send batch to server API (server persists locally and forwards to Google Apps Script atomically)
-    try {
-      const apiRes = await fetch('/api/behavior', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          behavior: formattedRecords,
-          appsScriptUrl: effectiveScriptUrl,
-        }),
-      });
-      if (!apiRes.ok && effectiveScriptUrl) {
-        // Direct browser fallback to Google Apps Script if server was offline
-        fetch(effectiveScriptUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'batchAddBehavior',
-            records: formattedRecords,
-          }),
-        }).catch(() => {});
-      }
-    } catch (apiErr) {
-      console.warn('Server batch behavior error:', apiErr);
-      if (effectiveScriptUrl) {
-        fetch(effectiveScriptUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'batchAddBehavior',
-            records: formattedRecords,
-          }),
-        }).catch(() => {});
-      }
-    }
+    // 3. Send batch to server API (or queue offline for automatic retry when internet returns)
+    const batchIdsKey = formattedRecords
+      .map((r) => `${String(r.Student_ID || '').trim().toLowerCase()}@${normalizeDateISO(r.Date)}`)
+      .sort()
+      .join('|')
+      .slice(0, 140);
+
+    const batchSyncRes = await sendOrQueueAction({
+      category: 'student_attendance',
+      dedupeKey: `batch_beh:${batchIdsKey}`,
+      endpoint: '/api/behavior',
+      body: {
+        behavior: formattedRecords,
+        appsScriptUrl: effectiveScriptUrl,
+      },
+      directPayload: {
+        action: 'batchAddBehavior',
+        records: formattedRecords,
+      },
+      appsScriptUrl: effectiveScriptUrl,
+      labelHi: `${formattedRecords.length} छात्रों की हाजिरी`,
+      labelEn: `Attendance for ${formattedRecords.length} students`,
+    });
 
     // 4. Debounced background sheet refresh so rapid QR scanning doesn't trigger repeated reloads
-    if (behaviorRefreshTimerRef.current) {
-      clearTimeout(behaviorRefreshTimerRef.current);
+    if (!batchSyncRes.queued) {
+      if (behaviorRefreshTimerRef.current) {
+        clearTimeout(behaviorRefreshTimerRef.current);
+      }
+      behaviorRefreshTimerRef.current = setTimeout(() => {
+        fetchStudentBehavior(false);
+      }, 2500);
     }
-    behaviorRefreshTimerRef.current = setTimeout(() => {
-      fetchStudentBehavior(false);
-    }, 2500);
 
     const presCount = formattedRecords.filter((r) => r.Is_Present).length;
     const absCount = formattedRecords.length - presCount;
     const allAttOnly = formattedRecords.every((r) => isAttendanceOnlyRecord(r));
     setSyncToastMessage(
-      allAttOnly
+      batchSyncRes.queued
+        ? currentLang === 'en'
+          ? `Saved offline: Attendance for ${formattedRecords.length} student${formattedRecords.length === 1 ? '' : 's'} will sync automatically when online.`
+          : `ऑफ़लाइन सेव: ${formattedRecords.length} छात्रों की हाजिरी इंटरनेट आने पर अपने-आप सिंक होगी।`
+        : currentLang === 'en'
+        ? allAttOnly
+          ? `QR attendance (Present) saved for ${formattedRecords.length} student${formattedRecords.length === 1 ? '' : 's'}!`
+          : `Attendance saved for ${formattedRecords.length} students (${presCount} Present, ${absCount} Absent)!`
+        : allAttOnly
         ? `✅ ${formattedRecords.length} छात्र की केवल QR हाजिरी (Present) सुरक्षित हो गई!`
         : `✅ ${formattedRecords.length} छात्रों की हाजिरी (${presCount} उपस्थित, ${absCount} अनुपस्थित) सुरक्षित हो गई!`
     );
@@ -8072,30 +8073,20 @@ export default function App() {
       remark: remark,
     };
 
-    try {
-      const activeScriptUrl = getEffectiveApiUrl();
-
-      fetch('/api/homework-tracker', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(trkPayload),
-      }).catch(() => {});
-
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(trkPayload),
-      }).catch(() => {});
-
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(trkPayload),
-      }).catch(() => {});
-
-      const getUrl = `${activeScriptUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(trkPayload.record_id)}&student_id=${encodeURIComponent(trkPayload.student_id)}&status=${encodeURIComponent(trkPayload.status)}&subject=${encodeURIComponent(trkPayload.subject)}&date=${encodeURIComponent(trkPayload.date)}`;
-      fetch(getUrl).catch(() => {});
-    } catch {}
+    const activeScriptUrl = getEffectiveApiUrl();
+    const getUrl = `${activeScriptUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(trkPayload.record_id)}&student_id=${encodeURIComponent(trkPayload.student_id)}&status=${encodeURIComponent(trkPayload.status)}&subject=${encodeURIComponent(trkPayload.subject)}&date=${encodeURIComponent(trkPayload.date)}`;
+    void sendOrQueueAction({
+      category: 'homework_tracker',
+      dedupeKey: `hw_trk:${sId.toLowerCase()}:${cleanDate}`,
+      endpoint: '/api/homework-tracker',
+      body: trkPayload,
+      forwardPayload: trkPayload,
+      directPayload: trkPayload,
+      appsScriptUrl: activeScriptUrl,
+      getFallbackUrl: getUrl,
+      labelHi: 'होमवर्क ट्रैकर अपडेट',
+      labelEn: 'Homework tracker update',
+    });
 
     // Broadcast real-time update to all tabs and devices
     realtimeSync.broadcastUpdate('homework', 'updateHomeworkTracker', { recordId: recId, studentId: sId, status });
@@ -8148,36 +8139,35 @@ export default function App() {
       status: nextStatus,
     };
 
-    try {
-      const activeScriptUrl = getEffectiveApiUrl();
-
-      fetch('/api/homework-tracker', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(togglePayload),
-      }).catch(() => {});
-
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(togglePayload),
-      }).catch(() => {});
-
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(togglePayload),
-      }).catch(() => {});
-
-      const getUrl = `${activeScriptUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(togglePayload.record_id)}&student_id=${encodeURIComponent(togglePayload.student_id)}&status=${encodeURIComponent(togglePayload.status)}`;
-      fetch(getUrl).catch(() => {});
-    } catch {}
+    const activeScriptUrl = getEffectiveApiUrl();
+    const getUrl = `${activeScriptUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(togglePayload.record_id)}&student_id=${encodeURIComponent(togglePayload.student_id)}&status=${encodeURIComponent(togglePayload.status)}`;
+    void sendOrQueueAction({
+      category: 'homework_tracker',
+      dedupeKey: `hw_trk:${(recordId || sId).toLowerCase()}`,
+      endpoint: '/api/homework-tracker',
+      body: togglePayload,
+      forwardPayload: togglePayload,
+      directPayload: togglePayload,
+      appsScriptUrl: activeScriptUrl,
+      getFallbackUrl: getUrl,
+      labelHi: 'होमवर्क स्थिति बदलाव',
+      labelEn: 'Homework status toggle',
+    });
 
     // Broadcast real-time update to all tabs and devices
     realtimeSync.broadcastUpdate('homework', 'toggleHomeworkStatus', { recordId, studentId: sId, nextStatus });
 
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     setSyncToastMessage(
-      nextStatus === 'Completed'
+      isOfflineNow
+        ? currentLang === 'en'
+          ? `Saved offline: Homework marked ${nextStatus === 'Completed' ? 'Completed' : 'Incomplete'}.`
+          : `ऑफ़लाइन सेव: होमवर्क ${nextStatus === 'Completed' ? 'पूर्ण' : 'अपूर्ण'} मार्क हो गया।`
+        : currentLang === 'en'
+        ? nextStatus === 'Completed'
+          ? 'Homework marked Completed!'
+          : 'Homework marked Incomplete!'
+        : nextStatus === 'Completed'
         ? '✅ छात्र का होमवर्क पूर्ण (Completed) मार्क हो गया!'
         : '⚠️ छात्र का होमवर्क अपूर्ण (Incompleted) मार्क हो गया!'
     );
@@ -8238,39 +8228,33 @@ export default function App() {
       appsScriptUrl: activeScriptUrl,
     };
 
-    try {
-      // 1. Forward through server proxy (guaranteed no-CORS, follows Google Apps Script redirects)
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-
-      // 2. Also save to server API endpoint
-      fetch('/api/homework-tracker', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-
-      // 3. Direct browser attempt to Apps Script
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
-
-      // 4. GET query fallback
-      const getUrl = `${activeScriptUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(recId)}&student_id=${encodeURIComponent(sId)}&date=${encodeURIComponent(cleanDate)}&class=${encodeURIComponent(hwClass)}&subject=${encodeURIComponent(hwSubject)}&status=${encodeURIComponent(targetStatus)}`;
-      fetch(getUrl).catch(() => {});
-    } catch {}
+    const getUrl = `${activeScriptUrl}?action=updateHomeworkTracker&record_id=${encodeURIComponent(recId)}&student_id=${encodeURIComponent(sId)}&date=${encodeURIComponent(cleanDate)}&class=${encodeURIComponent(hwClass)}&subject=${encodeURIComponent(hwSubject)}&status=${encodeURIComponent(targetStatus)}`;
+    void sendOrQueueAction({
+      category: 'homework_tracker',
+      dedupeKey: `hw_trk:${sId.toLowerCase()}:${cleanDate}`,
+      endpoint: '/api/homework-tracker',
+      body: payload,
+      forwardPayload: payload,
+      directPayload: payload,
+      appsScriptUrl: activeScriptUrl,
+      getFallbackUrl: getUrl,
+      labelHi: 'छात्र होमवर्क स्थिति',
+      labelEn: 'Student homework status',
+    });
 
     const matchedStudent = students.find((s) => String(s.Student_ID || '').toLowerCase() === sId.toLowerCase());
     const name = matchedStudent?.Student_Name || sId;
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
     setSyncToastMessage(
-      targetStatus === 'Completed'
-        ? `✅ ${name}: होमवर्क Complete (Google Sheet में दर्ज)`
-        : `⚠️ ${name}: होमवर्क Incomplete (Google Sheet में दर्ज)`
+      isOfflineNow
+        ? currentLang === 'en'
+          ? `${name}: Saved offline (${targetStatus === 'Completed' ? 'Complete' : 'Incomplete'}).`
+          : `${name}: ऑफ़लाइन सेव (${targetStatus === 'Completed' ? 'पूर्ण' : 'अपूर्ण'})।`
+        : currentLang === 'en'
+        ? `${name}: Homework marked ${targetStatus === 'Completed' ? 'Complete' : 'Incomplete'}.`
+        : targetStatus === 'Completed'
+        ? `✅ ${name}: होमवर्क पूर्ण दर्ज हो गया`
+        : `⚠️ ${name}: होमवर्क अपूर्ण दर्ज हो गया`
     );
     setTimeout(() => setSyncToastMessage(null), 2500);
   };
@@ -8325,28 +8309,22 @@ export default function App() {
       appsScriptUrl: activeScriptUrl,
     };
 
-    // Forward bulk action to server forwarder & API
-    try {
-      fetch('/api/forward-apps-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bulkPayload),
-      }).catch(() => {});
+    // Forward bulk action to server API & Apps Script (or queue offline for auto-sync)
+    const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+    void sendOrQueueAction({
+      category: 'homework_tracker',
+      dedupeKey: `hw_trk_bulk:${String(hwClass || '').trim().toLowerCase()}:${cleanDate}:${String(hwSubject || '').trim().toLowerCase()}`,
+      endpoint: '/api/homework-tracker',
+      body: bulkPayload,
+      forwardPayload: bulkPayload,
+      directPayload: bulkPayload,
+      appsScriptUrl: activeScriptUrl,
+      labelHi: `${studentIds.length} छात्रों का होमवर्क`,
+      labelEn: `Homework status for ${studentIds.length} students`,
+    });
 
-      fetch('/api/homework-tracker', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bulkPayload),
-      }).catch(() => {});
-
-      fetch(activeScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(bulkPayload),
-      }).catch(() => {});
-
+    if (!isOfflineNow) {
       // For 100% Google Sheet compatibility across older and newer Apps Script deployments:
-      // Also send individual record updates in parallel batches
       studentIds.forEach((sId) => {
         const single = {
           action: 'updateHomeworkTracker',
@@ -8364,10 +8342,16 @@ export default function App() {
           body: JSON.stringify(single),
         }).catch(() => {});
       });
-    } catch {}
+    }
 
     setSyncToastMessage(
-      `✅ सभी ${studentIds.length} छात्रों का कार्य Google Sheet में '${targetStatus === 'Completed' ? 'Complete (पूर्ण)' : 'Incomplete'}' दर्ज हुआ!`
+      isOfflineNow
+        ? currentLang === 'en'
+          ? `Saved offline: Homework status for ${studentIds.length} students will sync when online.`
+          : `ऑफ़लाइन सेव: सभी ${studentIds.length} छात्रों का होमवर्क इंटरनेट आने पर सिंक होगा।`
+        : currentLang === 'en'
+        ? `Homework marked '${targetStatus === 'Completed' ? 'Complete' : 'Incomplete'}' for all ${studentIds.length} students!`
+        : `✅ सभी ${studentIds.length} छात्रों का होमवर्क '${targetStatus === 'Completed' ? 'पूर्ण' : 'अपूर्ण'}' दर्ज हुआ!`
     );
     setTimeout(() => setSyncToastMessage(null), 3000);
   };
@@ -9519,6 +9503,9 @@ export default function App() {
 
       {/* PWA NEW UPDATE BANNER (Visible automatically whenever GitHub/Server build changes) */}
       <PWAUpdateBanner lang={currentLang} />
+
+      {/* OFFLINE MODE & AUTO-SYNC QUEUE BANNER */}
+      <OfflineSyncBanner lang={currentLang} />
 
       {/* TRIAL EXPIRY NOTICE BAR (Shown subtly during final 15 days of active Trial) */}
       {!license.isLocked && license.plan === 'Trial' && license.daysRemaining !== null && license.daysRemaining <= 15 && (

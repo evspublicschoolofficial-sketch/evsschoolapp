@@ -1,4 +1,5 @@
 import { getAppsScriptUrl } from './busTrackingService';
+import { enqueueOfflineWrite, OfflineSyncCategory } from './offlineSyncQueue';
 
 export interface DirectSheetResult {
   ok: boolean;
@@ -266,16 +267,60 @@ export async function dualSyncWriteToSheet(params: {
   directPayload: Record<string, any>;
   overrideUrl?: string;
   extraHeaders?: Record<string, string>;
+  skipOfflineQueue?: boolean;
+  offlineQueue?:
+    | false
+    | {
+        category?: OfflineSyncCategory;
+        dedupeKey?: string;
+        labelHi?: string;
+        labelEn?: string;
+      };
 }): Promise<{
   serverOk: boolean;
   sheetSynced: boolean;
   sheetError?: string;
   data?: any;
+  queuedOffline?: boolean;
 }> {
   const activeUrl = (params.overrideUrl || getAppsScriptUrl() || '').trim();
+  const actionName = String(params.directPayload?.action || '');
+  const canAutoQueue =
+    !params.skipOfflineQueue &&
+    params.offlineQueue !== false &&
+    !/deleteUser/i.test(actionName);
+
+  const enqueueNow = async () => {
+    const queueMeta = typeof params.offlineQueue === 'object' ? params.offlineQueue : undefined;
+    await enqueueOfflineWrite({
+      category: queueMeta?.category || 'sheet_write',
+      dedupeKey: queueMeta?.dedupeKey,
+      endpoint: params.apiPath,
+      method: params.method || 'POST',
+      body: params.apiBody,
+      directPayload: params.directPayload,
+      appsScriptUrl: activeUrl,
+      extraHeaders: params.extraHeaders,
+      labelHi: queueMeta?.labelHi,
+      labelEn: queueMeta?.labelEn,
+      mode: 'dual_sheet',
+    });
+  };
+
+  if (canAutoQueue && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    await enqueueNow();
+    return {
+      serverOk: false,
+      sheetSynced: false,
+      queuedOffline: true,
+      sheetError: 'Offline — saved locally and queued for auto-sync',
+    };
+  }
+
   let serverOk = false;
   let serverData: any = null;
   let serverError = '';
+  let transientServerFailure = false;
 
   try {
     const res = await fetch(params.apiPath, {
@@ -308,13 +353,18 @@ export async function dualSyncWriteToSheet(params: {
         }
       } else {
         serverError = 'सर्वर ने JSON के बजाय HTML उत्तर दिया';
+        transientServerFailure = true;
       }
     } else {
+      if (res.status >= 500 || res.status === 408 || res.status === 429) {
+        transientServerFailure = true;
+      }
       const errJson = await res.json().catch(() => null);
       serverError = errJson?.error || errJson?.sheetError || `सर्वर त्रुटि (${res.status})`;
     }
   } catch (err: any) {
     serverError = err?.message || 'सर्वर से कनेक्शन टाइमआउट';
+    transientServerFailure = true;
   }
 
   // Fallback: direct browser -> Google Apps Script sync (works even on standalone / Shared tabs or server timeout)
@@ -324,6 +374,22 @@ export async function dualSyncWriteToSheet(params: {
       serverOk,
       sheetSynced: true,
       data: serverData || directRes.data,
+    };
+  }
+
+  // If offline or server had network/5xx failure and direct Sheet write also failed, queue for auto-sync
+  if (
+    canAutoQueue &&
+    !serverOk &&
+    (transientServerFailure || (typeof navigator !== 'undefined' && navigator.onLine === false))
+  ) {
+    await enqueueNow();
+    return {
+      serverOk: false,
+      sheetSynced: false,
+      queuedOffline: true,
+      sheetError: directRes.error || serverError || 'Queued for offline sync',
+      data: serverData,
     };
   }
 

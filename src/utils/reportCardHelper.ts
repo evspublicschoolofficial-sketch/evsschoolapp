@@ -159,12 +159,27 @@ export const fetchExamMarksFromServer = async (forceRefresh = false): Promise<Ex
 
 export const saveExamMarksBatchToServer = async (
   records: ExamMarkRecord[]
-): Promise<{ success: boolean; records: ExamMarkRecord[]; sheetSynced: boolean; sheetError?: string }> => {
+): Promise<{
+  success: boolean;
+  records: ExamMarkRecord[];
+  sheetSynced: boolean;
+  sheetError?: string;
+  queuedOffline?: boolean;
+}> => {
   const local = loadLocalExamMarks();
   const map = new Map<string, ExamMarkRecord>(local.map((m) => [m.id, m]));
   records.forEach((r) => map.set(r.id, r));
   const merged = Array.from(map.values());
   saveLocalExamMarks(merged);
+
+  const dedupeKey =
+    records.length > 0
+      ? `exam_marks:${records
+          .map((r) => r.id)
+          .sort()
+          .join('|')
+          .slice(0, 120)}`
+      : undefined;
 
   const syncRes = await dualSyncWriteToSheet({
     apiPath: '/api/exam-marks',
@@ -172,6 +187,12 @@ export const saveExamMarksBatchToServer = async (
     directPayload: {
       action: 'saveExamMarksBatch',
       records: JSON.stringify(records),
+    },
+    offlineQueue: {
+      category: 'exam_marks',
+      dedupeKey,
+      labelHi: `${records.length} परीक्षा अंक`,
+      labelEn: `${records.length} exam mark${records.length === 1 ? '' : 's'}`,
     },
   });
 
@@ -182,14 +203,16 @@ export const saveExamMarksBatchToServer = async (
       records: syncRes.data.allMarks,
       sheetSynced: syncRes.sheetSynced,
       sheetError: syncRes.sheetError,
+      queuedOffline: syncRes.queuedOffline,
     };
   }
 
   return {
-    success: syncRes.serverOk || syncRes.sheetSynced,
+    success: syncRes.serverOk || syncRes.sheetSynced || Boolean(syncRes.queuedOffline),
     records: merged,
     sheetSynced: syncRes.sheetSynced,
     sheetError: syncRes.sheetError,
+    queuedOffline: syncRes.queuedOffline,
   };
 };
 

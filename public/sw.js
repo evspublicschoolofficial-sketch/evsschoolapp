@@ -8,13 +8,31 @@ const PRECACHE_ASSETS = [
   '/favicon.png',
   '/icon.svg',
   '/apple-touch-icon.png',
-  '/pwa-192x192.png'
+  '/apple-touch-icon-120x120.png',
+  '/apple-touch-icon-152x152.png',
+  '/apple-touch-icon-180x180.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png'
 ];
+
+// Production build JS/CSS/font bundles injected automatically by vite.config.ts
+const PRECACHE_BUILD_ASSETS = [];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(PRECACHE_ASSETS).catch(() => {});
+      const targets = Array.from(new Set([...PRECACHE_ASSETS, ...PRECACHE_BUILD_ASSETS]));
+      await Promise.allSettled(
+        targets.map(async (assetUrl) => {
+          try {
+            const res = await fetch(assetUrl, { cache: 'default' });
+            if (res && res.ok) {
+              await cache.put(assetUrl, res);
+            }
+          } catch {}
+        })
+      );
       try {
         const htmlRes = await fetch('/index.html', { cache: 'reload' });
         if (htmlRes && htmlRes.ok) {
@@ -191,8 +209,15 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         })
         .catch(async () => {
-          const cachedHtml = await caches.match('/index.html');
-          return cachedHtml || Response.error();
+          const cachedHtml = (await caches.match('/index.html')) || (await caches.match('/'));
+          return (
+            cachedHtml ||
+            new Response('Offline - App shell not yet cached. Please connect to the internet once.', {
+              status: 503,
+              statusText: 'Service Unavailable',
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            })
+          );
         })
     );
     return;
@@ -215,21 +240,29 @@ self.addEventListener('fetch', (event) => {
           }
           caches.open(CACHE_NAME).then((cache) => cache.delete(event.request));
         }
-        const networkResponse = await fetch(event.request, { cache: 'no-cache' });
-        const contentType = networkResponse.headers.get('content-type') || '';
-        if (isScriptOrStyle && contentType.includes('text/html')) {
-          caches.open(CACHE_NAME).then((cache) => cache.delete('/index.html'));
-          return new Response('Stale chunk not found', {
-            status: 404,
-            statusText: 'Not Found',
+        try {
+          const networkResponse = await fetch(event.request, { cache: 'no-cache' });
+          const contentType = networkResponse.headers.get('content-type') || '';
+          if (isScriptOrStyle && contentType.includes('text/html')) {
+            caches.open(CACHE_NAME).then((cache) => cache.delete('/index.html'));
+            return new Response('Stale chunk not found', {
+              status: 404,
+              statusText: 'Not Found',
+              headers: { 'Content-Type': 'text/plain' },
+            });
+          }
+          if (networkResponse && networkResponse.status === 200) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return networkResponse;
+        } catch {
+          return new Response('Offline asset unavailable', {
+            status: 503,
+            statusText: 'Service Unavailable',
             headers: { 'Content-Type': 'text/plain' },
           });
         }
-        if (networkResponse && networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return networkResponse;
       })
     );
     return;
@@ -243,6 +276,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('.jpg') ||
     url.pathname.endsWith('.svg') ||
     url.hostname.includes('cdnjs.cloudflare.com') ||
+    url.hostname.includes('fonts.googleapis.com') ||
     url.hostname.includes('fonts.gstatic.com');
 
   if (isStaticAsset) {

@@ -204,6 +204,23 @@ function pwaBuildVersionPlugin(buildVersion: string, isBuild: boolean): Plugin {
         rawSw = rawSw.replace(/EVS School/g, pwaShortName);
         rawSw = rawSw.replace(/evs-school-alert/g, `${schoolPrefixLower}-school-alert`);
         rawSw = rawSw.replace(/evs-push-alert/g, `${schoolPrefixLower}-push-alert`);
+
+        // Inject built JS/CSS/font bundles into PRECACHE_BUILD_ASSETS for full offline app-shell support
+        try {
+          const assetsDir = path.join(distDir, 'assets');
+          if (fs.existsSync(assetsDir)) {
+            const builtAssets = fs
+              .readdirSync(assetsDir)
+              .filter((file) => /\.(?:js|mjs|css|woff2)$/i.test(file))
+              .sort()
+              .map((file) => `/assets/${file}`);
+            rawSw = rawSw.replace(
+              /const PRECACHE_BUILD_ASSETS\s*=\s*\[\s*\];/,
+              `const PRECACHE_BUILD_ASSETS = ${JSON.stringify(builtAssets)};`
+            );
+          }
+        } catch {}
+
         fs.writeFileSync(swPath, rawSw, 'utf-8');
       }
 
