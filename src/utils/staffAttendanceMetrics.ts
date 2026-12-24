@@ -1,6 +1,62 @@
 import { SchoolUser, StaffAttendanceRecord, SchoolHolidayRecord } from '../types';
-import { findHolidayForDate, loadLocalSchoolHolidays } from './schoolHolidaysHelper';
+import { findHolidayForDate, loadLocalSchoolHolidays, normalizeHolidayYmd } from './schoolHolidaysHelper';
 import { getLocalDateYMD } from './localTime';
+
+/**
+ * Normalizes any staff attendance date value (gviz Date(Y,M,D), DD/MM/YYYY, YYYY-M-D, ISO string, Date)
+ * to strict YYYY-MM-DD format so monthly filtering & daily lookup never drop valid check-ins.
+ */
+export function normalizeAttendanceDateYmd(dateInput?: any): string {
+  if (!dateInput) return '';
+  if (dateInput instanceof Date && !isNaN(dateInput.getTime())) {
+    return getLocalDateYMD(dateInput);
+  }
+  const s = String(dateInput).trim();
+  const gviz = s.match(/Date\((\d{4}),(\d{1,2}),(\d{1,2})/);
+  if (gviz) {
+    const y = gviz[1];
+    const mo = String(Number(gviz[2]) + 1).padStart(2, '0');
+    const d = String(Number(gviz[3])).padStart(2, '0');
+    return `${y}-${mo}-${d}`;
+  }
+  const parts = s.split(/[-/.]/);
+  if (parts.length === 3 && parts[0].length <= 2 && parts[2].length === 4) {
+    const p1 = Number(parts[0]);
+    const p2 = Number(parts[1]);
+    if (p2 > 12 && p1 >= 1 && p1 <= 12) {
+      return `${parts[2]}-${String(p1).padStart(2, '0')}-${String(p2).padStart(2, '0')}`;
+    }
+  }
+  return normalizeHolidayYmd(s);
+}
+
+/**
+ * Matches a StaffAttendanceRecord against a SchoolUser across User_ID, Username, Mobile (10 digits), and Name.
+ */
+export function doesAttendanceRecordMatchUser(
+  record: { user_id?: string | number; name?: string } | null | undefined,
+  user: SchoolUser | null | undefined
+): boolean {
+  if (!record || !user) return false;
+  const norm = (v?: string | number | null) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const digits10 = (v?: string | number | null) => {
+    const d = String(v ?? '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+  };
+
+  const rUid = norm(record.user_id);
+  const rUidDigits = digits10(record.user_id);
+  const rName = norm(record.name);
+
+  const uIds = [norm(user.User_ID), norm(user.Username), norm(user.Mobile_number)].filter(Boolean);
+  const uMobile10 = digits10(user.Mobile_number);
+  const uName = norm(user.Name);
+
+  if (rUid && uIds.includes(rUid)) return true;
+  if (rUidDigits && rUidDigits.length >= 10 && uMobile10 && rUidDigits === uMobile10) return true;
+  if (uName && rName && rName === uName) return true;
+  return false;
+}
 
 export interface SchoolShiftSettings {
   schoolOpeningTime: string; // e.g. "08:30 AM"
@@ -411,20 +467,26 @@ export function calculateStaffMonthlyStats(
   const standardStartMin = parseTimeToMinutes(standardStartTimeStr) ?? (8 * 60 + 30); // 8:30 AM
   const standardEndMin = parseTimeToMinutes(standardEndTimeStr) ?? (14 * 60); // 2:00 PM
 
-  // Match records for this user in this month
-  const userId = String(user.User_ID || user.Mobile_number || '').trim().toLowerCase();
-  const userName = (user.Name || '').trim().toLowerCase();
-
+  // Match records for this user in this month using normalized YYYY-MM-DD dates & full identity matching
   const userRecords = records.filter((r) => {
-    if (!r.date || !r.date.startsWith(monthStr)) return false;
-    const rUserId = String(r.user_id || '').trim().toLowerCase();
-    const rName = (r.name || '').trim().toLowerCase();
-    return rUserId === userId || (userName && rName === userName);
+    if (!r) return false;
+    const recYmd = normalizeAttendanceDateYmd(r.date);
+    if (!recYmd || !recYmd.startsWith(monthStr)) return false;
+    return doesAttendanceRecordMatchUser(r, user);
   });
 
   const recordMap = new Map<string, StaffAttendanceRecord>();
   userRecords.forEach((r) => {
-    recordMap.set(r.date, r);
+    const recYmd = normalizeAttendanceDateYmd(r.date);
+    if (!recYmd) return;
+    const prev = recordMap.get(recYmd);
+    if (!prev) {
+      recordMap.set(recYmd, { ...r, date: recYmd });
+    } else if (!prev.check_out_time && r.check_out_time) {
+      recordMap.set(recYmd, { ...r, date: recYmd });
+    } else if ((r.timestamp || 0) >= (prev.timestamp || 0)) {
+      recordMap.set(recYmd, { ...r, date: recYmd });
+    }
   });
 
   let presentDays = 0;
@@ -558,11 +620,21 @@ export function calculateStaffMonthlyStats(
   });
 
   // Calculate Absent Days:
-  // If viewing past/completed month: absent = workingDays - presentDays
-  // If current month: can show absent relative to working days elapsed so far, or total working days
-  const absentDays = Math.max(0, Math.round((workingDays - presentDays - leaveDays) * 10) / 10);
-  const attendancePercentage = workingDays > 0
-    ? Math.min(100, Math.round((presentDays / workingDays) * 100))
+  // - Past month: absent = full workingDays - presentDays - leaveDays
+  // - Current running month: absent ONLY against elapsed working days so future days aren't deducted early
+  // - Future month: absent = 0
+  const currentMonthStr = todayStr.slice(0, 7);
+  const isCurrentMonth = monthStr === currentMonthStr;
+  const isFutureMonth = monthStr > currentMonthStr;
+  const absentBasisDays = isFutureMonth
+    ? 0
+    : isCurrentMonth
+    ? Math.min(workingDays, workingDaysElapsed)
+    : workingDays;
+
+  const absentDays = Math.max(0, Math.round((absentBasisDays - presentDays - leaveDays) * 10) / 10);
+  const attendancePercentage = absentBasisDays > 0
+    ? Math.min(100, Math.round((presentDays / absentBasisDays) * 100))
     : 0;
 
   const extraOvertimeHours = Math.round((totalExtraMinutes / 60) * 10) / 10;

@@ -6,6 +6,7 @@ import { ManagerLeftSidebar, MANAGER_MENU_ITEMS, type ManagerTabId } from './com
 import { TeacherLeftSidebar, TEACHER_MENU_ITEMS, type TeacherTabId } from './components/TeacherLeftSidebar';
 import { TeacherSectionTabs } from './components/TeacherSectionTabs';
 import { TeacherMobileBottomNav } from './components/TeacherMobileBottomNav';
+import { TeacherLivePeriodStrip } from './components/TeacherLivePeriodStrip';
 import { ParentLeftSidebar, PARENT_MENU_ITEMS, type ParentSectionId } from './components/ParentLeftSidebar';
 import { SchoolNoticeBoard, DEFAULT_SEED_NOTICES } from './components/SchoolNoticeBoard';
 import { EmergencyAlertBanner } from './components/EmergencyAlertBanner';
@@ -4115,14 +4116,39 @@ export default function App() {
 
     const parseGvizDate = (raw: any): string => {
       if (!raw) return '';
-      const m = String(raw).match(/Date\((\d+),(\d+),(\d+)/);
+      const s = String(raw).trim();
+      const m = s.match(/Date\((\d+),(\d+),(\d+)/);
       if (m) {
         const y = m[1];
         const mo = String(Number(m[2]) + 1).padStart(2, '0');
-        const d = String(m[3]).padStart(2, '0');
+        const d = String(Number(m[3])).padStart(2, '0');
         return `${y}-${mo}-${d}`;
       }
-      return String(raw).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return s.slice(0, 10);
+      const parts = s.split(/[-/.]/);
+      if (parts.length === 3) {
+        if (parts[0].length === 4) {
+          return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+        }
+        let dd = parts[0].padStart(2, '0');
+        let mm = parts[1].padStart(2, '0');
+        if (Number(mm) > 12 && Number(dd) >= 1 && Number(dd) <= 12) {
+          const tmp = dd;
+          dd = mm;
+          mm = tmp;
+        }
+        let yy = parts[2];
+        if (yy.length === 2) yy = `20${yy}`;
+        if (/^\d{4}$/.test(yy) && /^\d{2}$/.test(mm) && /^\d{2}$/.test(dd)) {
+          return `${yy}-${mm}-${dd}`;
+        }
+      }
+      const parsed = new Date(s);
+      if (!isNaN(parsed.getTime())) {
+        return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+      }
+      return s;
     };
 
     const parseGvizTime = (raw: any, isCheckOut = false): string | undefined => {
@@ -4715,6 +4741,7 @@ export default function App() {
       teacherId: teacherUser.User_ID,
       teacherName: teacherUser.Name,
       teacherUsername: teacherUser.Username,
+      onlyToday: true,
     });
   }, [
     teacherUser,
@@ -14120,114 +14147,8 @@ export default function App() {
         )}
 
         {activeTab === 'teacher' && teacherUser && (
-          <div className="space-y-4 sm:space-y-5 pb-24 md:pb-6 animate-fadeIn">
-            {/* Teacher Logged-In Top Bar (Simplified & Mobile-Friendly) */}
-            <div className="bg-[#0c2340] bg-[linear-gradient(90deg,#0c2340_0%,#10316b_50%,#0c2340_100%)] text-white rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center justify-between gap-3 w-full sm:w-auto">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#fbbf24] bg-[linear-gradient(135deg,#fbbf24_0%,#f59e0b_100%)] text-slate-950 font-black text-lg flex items-center justify-center shadow-md shrink-0">
-                    {teacherUser.Name ? teacherUser.Name.charAt(0).toUpperCase() : 'T'}
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-extrabold text-sm sm:text-base text-white truncate">
-                      {teacherUser.Name}
-                    </h3>
-                    <p className="text-[11px] text-slate-300 truncate">
-                      {teacherUser.Assigned_Class
-                        ? `${currentLang === 'en' ? 'Class' : 'कक्षा'}: ${parseAssignedClasses(teacherUser.Assigned_Class).map((c) => getClassName(c)).join(', ')}`
-                        : `${teacherUser.Designation || (currentLang === 'en' ? 'Teacher' : 'अध्यापक')} · ${teacherUser.User_ID || teacherUser.Username}`}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleTeacherLogout}
-                  className="sm:hidden px-2.5 py-2 rounded-lg bg-rose-600/90 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-                  title={t.logout}
-                  aria-label={t.logout}
-                >
-                  <i className="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto overflow-x-auto no-scrollbar sm:flex-wrap justify-start sm:justify-end">
-                {/* Staff Attendance Quick Check-In / Check-Out */}
-                {isModuleEnabled(license, 'staffPayroll') && (
-                  myTodayAttendanceRecord ? (
-                    myTodayAttendanceRecord.check_out_time ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectTeacherTab('staff_attendance')}
-                        className="px-3 py-1.5 min-h-[36px] rounded-lg bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5 border border-emerald-400/40 cursor-pointer whitespace-nowrap shrink-0"
-                        title={currentLang === 'en' ? "Today's attendance completed" : "आज की उपस्थिति पूर्ण"}
-                      >
-                        <i className="fa-solid fa-check text-emerald-300" aria-hidden="true"></i>
-                        <span>
-                          {currentLang === 'en'
-                            ? `Done (${myTodayAttendanceRecord.check_in_time})`
-                            : `लगी (${myTodayAttendanceRecord.check_in_time})`}
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setIsStaffAttendanceScannerOpen(true)}
-                        className="px-3 py-1.5 min-h-[36px] rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
-                        title={currentLang === 'en' ? "Scan QR to check out" : "QR स्कैन करके चेक-आउट दर्ज करें"}
-                      >
-                        <i className="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
-                        <span>{currentLang === 'en' ? 'Check-Out (QR)' : 'चेक-आउट (QR)'}</span>
-                      </button>
-                    )
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setIsStaffAttendanceScannerOpen(true)}
-                      className="px-3 py-1.5 min-h-[36px] rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
-                      title={currentLang === 'en' ? "Scan School QR to mark your attendance" : "स्कूल QR स्कैन करके अपनी हाजिरी लगाएं"}
-                    >
-                      <i className="fa-solid fa-qrcode" aria-hidden="true"></i>
-                      <span>{currentLang === 'en' ? 'My Attendance (QR)' : 'मेरी हाजिरी (QR)'}</span>
-                    </button>
-                  )
-                )}
-
-                {teacherQrAttendanceAllowed && (
-                  <button
-                    type="button"
-                    onClick={() => setQuickQrAttendanceOpen(true)}
-                    className="px-3 py-1.5 min-h-[36px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer border border-emerald-400/40 whitespace-nowrap shrink-0"
-                    title={currentLang === 'en' ? "Scan student QR to mark attendance" : "बच्चे का QR स्कैन करके हाजिरी लगाएं"}
-                  >
-                    <i className="fa-solid fa-qrcode text-amber-300" aria-hidden="true"></i>
-                    <span>{currentLang === 'en' ? 'Student Attendance (QR)' : 'बच्चे की हाजिरी (QR)'}</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleRefreshTeacherPortal}
-                  disabled={isRefreshingTeacherPortal}
-                  className="px-3 py-1.5 min-h-[36px] rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-white/20 disabled:opacity-50 whitespace-nowrap shrink-0"
-                  title={currentLang === 'en' ? "Refresh all teacher portal data" : "टीचर पोर्टल का पूरा डेटा ताज़ा करें"}
-                >
-                  <i className={`fa-solid fa-rotate-right ${isRefreshingTeacherPortal ? 'fa-spin text-amber-300' : ''}`} aria-hidden="true"></i>
-                  <span>{isRefreshingTeacherPortal ? (currentLang === 'en' ? 'Syncing...' : 'रिफ्रेश...') : (currentLang === 'en' ? 'Refresh' : 'रिफ्रेश')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleTeacherLogout}
-                  className="hidden sm:flex px-3 py-1.5 min-h-[36px] rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold items-center gap-1.5 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0"
-                  title={t.logout}
-                >
-                  <i className="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
-                  <span>{t.logout}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Flush Left-Wall Slide-Out Drawer & Compact Active Context Bar */}
+          <div className="space-y-3 sm:space-y-4 pb-24 md:pb-6 animate-fadeIn">
+            {/* Single Unified Slim Header + Live Current/Next Period Strip + Drawer */}
             {(() => {
               const myOpenManagerTasks = (academicsConfig.teacherAssignments || []).filter(
                 (a) =>
@@ -14238,7 +14159,6 @@ export default function App() {
                     getTeacherAssignmentSubmission(a, teacherUser).status
                   )
               );
-              // Only count genuine manager-assigned tasks (no auto-generated timetable prompt alerts)
               const teacherPendingAssignmentsCount = myOpenManagerTasks.length;
 
               const activeTeacherMeta =
@@ -14259,7 +14179,6 @@ export default function App() {
               const todayMarkedAttendanceCount = todayMarkedAttendanceIds.size;
               const manualBehaviorLogsCount = behaviorList.filter((b) => !isAttendanceOnlyRecord(b)).length;
 
-              // Class student count & today marked count for teacher's assigned class(es)
               const assignedClassRaw = activeTeacherAssignedClass || teacherUser?.Assigned_Class || '';
               const assignedClassCodes = parseAssignedClasses(assignedClassRaw);
               const assignedClassStudents =
@@ -14276,7 +14195,6 @@ export default function App() {
                     ).length
                   : todayMarkedAttendanceCount;
 
-              // Today's homework status
               const todayHomeworkItems = homeworkList.filter(
                 (hw) => normalizeDateISO(hw.Date) === todayIsoForTeacher
               );
@@ -14287,7 +14205,6 @@ export default function App() {
                 return hwTeacher === myName || hwTeacher.includes(myName) || myName.includes(hwTeacher);
               }).length;
 
-              // Today's live timetable next period from manager's final master timetable
               const todayWeekday = getTodayWeekdayKey();
               const myTeacherIdNorm = String(teacherUser?.User_ID || teacherUser?.Username || '').trim().toLowerCase();
               const myTeacherNameNorm = String(teacherUser?.Name || '').trim().toLowerCase();
@@ -14325,37 +14242,6 @@ export default function App() {
               const nextPeriodSlot = nextPeriodEntry
                 ? teachingSlots.find((s) => s.id === nextPeriodEntry.periodId)
                 : null;
-
-              const activeTeacherBadge =
-                teacherPortalTab === 'assignments'
-                  ? teacherPendingAssignmentsCount > 0
-                    ? `${teacherPendingAssignmentsCount} ${currentLang === 'en' ? 'Due' : 'बाकी'}`
-                    : currentLang === 'en'
-                    ? 'All Done ✓'
-                    : 'पूर्ण ✓'
-                  : teacherPortalTab === 'staff_attendance'
-                  ? myTodayAttendanceRecord
-                    ? currentLang === 'en'
-                      ? 'Present'
-                      : 'उपस्थित'
-                    : currentLang === 'en'
-                    ? 'Pending'
-                    : 'बाकी'
-                  : teacherPortalTab === 'submissions'
-                  ? `${homeworkList.length}`
-                  : teacherPortalTab === 'student_attendance'
-                  ? todayMarkedAttendanceCount > 0
-                    ? `${todayMarkedAttendanceCount} ${currentLang === 'en' ? 'Today' : 'आज'}`
-                    : currentLang === 'en'
-                    ? 'P / A'
-                    : 'उ / अ'
-                  : teacherPortalTab === 'behavior'
-                  ? `${manualBehaviorLogsCount}`
-                  : teacherPortalTab === 'seating_plan' && assignedRoomsLabel
-                  ? assignedRoomsLabel
-                  : teacherPortalTab === 'notices'
-                  ? `${schoolNotices.length}`
-                  : '';
 
               const subTabBadges: Partial<Record<Exclude<TeacherTabId, 'home'>, string>> = {
                 student_attendance: todayMarkedAttendanceCount > 0 ? `${todayMarkedAttendanceCount}` : undefined,
@@ -14405,49 +14291,52 @@ export default function App() {
                     }}
                   />
 
-                  {/* Single Compact Menu Trigger + Context Bar */}
-                  <div className="relative z-20 flex items-center justify-between gap-2 bg-white rounded-2xl shadow-sm border border-slate-200 pr-2.5 sm:pr-3 py-1.5 pl-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        id="teacher-left-wall-trigger"
-                        onClick={() => setIsTeacherMenuOpen(true)}
-                        className="-ml-4 sm:-ml-6 lg:-ml-8 pl-4 sm:pl-5 pr-3 py-2 min-h-[40px] bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold text-xs sm:text-sm rounded-r-xl rounded-l-none flex items-center gap-2 shadow-sm border border-l-0 border-amber-400/40 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                        title={currentLang === 'en' ? 'Open Teacher Menu' : 'टीचर मेन्यू खोलें'}
-                      >
-                        <i className="fa-solid fa-bars text-sm" aria-hidden="true"></i>
-                        <span className="hidden sm:inline">{currentLang === 'en' ? 'Menu' : 'मेन्यू'}</span>
-                      </button>
-
-                      {teacherPortalTab !== 'home' && (
+                  {/* SINGLE UNIFIED SLIM HEADER (replaces double header bar) */}
+                  <div className="bg-[#0c2340] bg-[linear-gradient(90deg,#0c2340_0%,#10316b_55%,#0c2340_100%)] text-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-md flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      {/* Left: Menu + Back (if subpage) + Avatar/Title */}
+                      <div className="flex items-center gap-2 min-w-0">
                         <button
                           type="button"
-                          onClick={() => handleSelectTeacherTab('home')}
-                          className="px-2.5 py-1.5 min-h-[36px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-lg flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                          title={currentLang === 'en' ? 'Back to Home' : 'होम पर वापस जाएं'}
+                          id="teacher-left-wall-trigger"
+                          onClick={() => setIsTeacherMenuOpen(true)}
+                          className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 flex items-center justify-center cursor-pointer transition-colors shrink-0 border border-amber-400/30"
+                          title={currentLang === 'en' ? 'Open Teacher Menu' : 'टीचर मेन्यू खोलें'}
+                          aria-label={currentLang === 'en' ? 'Open Teacher Menu' : 'टीचर मेन्यू खोलें'}
                         >
-                          <i className="fa-solid fa-arrow-left text-[11px]" aria-hidden="true"></i>
-                          <span className="hidden sm:inline">{currentLang === 'en' ? 'Home' : 'होम'}</span>
+                          <i className="fa-solid fa-bars text-sm" aria-hidden="true"></i>
                         </button>
-                      )}
 
-                      <div className="flex items-center gap-1.5 min-w-0 pl-1 border-l border-slate-200">
-                        {teacherPortalTab === 'home' ? (
-                          <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
-                            <i className="fa-solid fa-house text-[#0c2340]" aria-hidden="true"></i>
-                            <span>
-                              {currentLang === 'en' ? "Today's Tasks" : 'आज क्या करना है?'}
-                            </span>
-                          </h2>
+                        {teacherPortalTab !== 'home' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTeacherTab('home')}
+                            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                            title={currentLang === 'en' ? 'Back to Home' : 'होम पर वापस जाएं'}
+                            aria-label={currentLang === 'en' ? 'Back to Home' : 'होम पर वापस जाएं'}
+                          >
+                            <i className="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i>
+                          </button>
                         ) : (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-xs sm:text-sm text-slate-900 font-bold truncate flex items-center gap-1.5">
-                              {activeTeacherMeta && (
-                                <i
-                                  className={`${activeTeacherMeta.iconClass} ${activeTeacherMeta.accentText}`}
-                                  aria-hidden="true"
-                                ></i>
-                              )}
+                          <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 font-black text-base flex items-center justify-center shrink-0">
+                            {teacherUser.Name ? teacherUser.Name.charAt(0).toUpperCase() : 'T'}
+                          </div>
+                        )}
+
+                        <div className="min-w-0">
+                          {teacherPortalTab === 'home' ? (
+                            <>
+                              <h3 className="font-extrabold text-sm text-white truncate leading-tight">
+                                {teacherUser.Name}
+                              </h3>
+                              <p className="text-[11px] text-blue-100/80 truncate leading-tight">
+                                {teacherUser.Assigned_Class
+                                  ? `${currentLang === 'en' ? 'Class' : 'कक्षा'}: ${parseAssignedClasses(teacherUser.Assigned_Class).map((c) => getClassName(c)).join(', ')}`
+                                  : teacherUser.Designation || (currentLang === 'en' ? 'Teacher' : 'अध्यापक')}
+                              </p>
+                            </>
+                          ) : (
+                            <h2 className="font-extrabold text-sm text-white truncate flex items-center gap-1.5 leading-tight">
                               <span className="truncate">
                                 {activeTeacherMeta
                                   ? currentLang === 'en'
@@ -14455,33 +14344,100 @@ export default function App() {
                                     : activeTeacherMeta.titleHi
                                   : teacherPortalTab}
                               </span>
+                            </h2>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right: Compact Utility Actions */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {teacherPendingAssignmentsCount > 0 && teacherPortalTab !== 'assignments' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTeacherTab('assignments')}
+                            className="px-2.5 py-1.5 min-h-[36px] bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                            title={currentLang === 'en' ? 'Open tasks assigned by Manager' : 'मैनेजर द्वारा सौंपे गए कार्य खोलें'}
+                          >
+                            <i className="fa-solid fa-thumbtack text-[11px]" aria-hidden="true"></i>
+                            <span>
+                              {currentLang === 'en'
+                                ? `${teacherPendingAssignmentsCount}`
+                                : `${teacherPendingAssignmentsCount} कार्य`}
                             </span>
-                            {activeTeacherBadge && (
-                              <span className="hidden sm:inline text-xs font-bold text-indigo-700 tabular-nums whitespace-nowrap shrink-0">
-                                · {activeTeacherBadge}
-                              </span>
-                            )}
-                          </div>
+                          </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={handleRefreshTeacherPortal}
+                          disabled={isRefreshingTeacherPortal}
+                          className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer border border-white/15 disabled:opacity-50"
+                          title={currentLang === 'en' ? 'Refresh data' : 'डेटा रिफ्रेश करें'}
+                          aria-label={currentLang === 'en' ? 'Refresh data' : 'डेटा रिफ्रेश करें'}
+                        >
+                          <i className={`fa-solid fa-rotate-right text-xs ${isRefreshingTeacherPortal ? 'fa-spin text-amber-300' : ''}`} aria-hidden="true"></i>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleTeacherLogout}
+                          className="w-9 h-9 rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer"
+                          title={t.logout}
+                          aria-label={t.logout}
+                        >
+                          <i className="fa-solid fa-right-from-bracket text-xs" aria-hidden="true"></i>
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {teacherPendingAssignmentsCount > 0 && teacherPortalTab !== 'assignments' && (
+                    {/* Single Compact Quick Action Row */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-white/10">
+                      {isModuleEnabled(license, 'staffPayroll') && (
+                        myTodayAttendanceRecord ? (
+                          myTodayAttendanceRecord.check_out_time ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTeacherTab('staff_attendance')}
+                              className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5 border border-emerald-400/30 cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <i className="fa-solid fa-check text-emerald-300" aria-hidden="true"></i>
+                              <span>
+                                {currentLang === 'en'
+                                  ? `Done (${myTodayAttendanceRecord.check_in_time})`
+                                  : `लगी (${myTodayAttendanceRecord.check_in_time})`}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setIsStaffAttendanceScannerOpen(true)}
+                              className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <i className="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
+                              <span>{currentLang === 'en' ? 'Check-Out (QR)' : 'चेक-आउट (QR)'}</span>
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setIsStaffAttendanceScannerOpen(true)}
+                            className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            <i className="fa-solid fa-qrcode" aria-hidden="true"></i>
+                            <span>{currentLang === 'en' ? 'My Attendance (QR)' : 'मेरी हाजिरी (QR)'}</span>
+                          </button>
+                        )
+                      )}
+
+                      {teacherQrAttendanceAllowed && (
                         <button
                           type="button"
-                          onClick={() => handleSelectTeacherTab('assignments')}
-                          className="px-2.5 py-1.5 min-h-[36px] bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap"
-                          title={currentLang === 'en' ? 'Open tasks assigned by Manager' : 'मैनेजर द्वारा सौंपे गए कार्य खोलें'}
+                          onClick={() => setQuickQrAttendanceOpen(true)}
+                          className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          <i className="fa-solid fa-thumbtack text-[11px]" aria-hidden="true"></i>
-                          <span>
-                            {currentLang === 'en'
-                              ? `${teacherPendingAssignmentsCount} Tasks`
-                              : `${teacherPendingAssignmentsCount} कार्य`}
-                          </span>
+                          <i className="fa-solid fa-qrcode text-amber-300" aria-hidden="true"></i>
+                          <span>{currentLang === 'en' ? 'Student QR' : 'बच्चे की हाजिरी (QR)'}</span>
                         </button>
                       )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -14493,14 +14449,22 @@ export default function App() {
                           );
                           setQrScannerOpen(true);
                         }}
-                        className="px-2.5 sm:px-3 py-1.5 min-h-[36px] bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                        title={currentLang === 'en' ? 'Find any student by name, ID, mobile or QR' : 'नाम, ID, मोबाइल या QR से छात्र खोजें'}
+                        className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <i className="fa-solid fa-magnifying-glass text-[11px]" aria-hidden="true"></i>
+                        <i className="fa-solid fa-magnifying-glass text-amber-300 text-[11px]" aria-hidden="true"></i>
                         <span>{currentLang === 'en' ? 'Find Student' : 'छात्र खोजें'}</span>
                       </button>
                     </div>
                   </div>
+
+                  {/* LIVE CURRENT & NEXT PERIOD STRIP (directly below single header) */}
+                  <TeacherLivePeriodStrip
+                    config={academicsConfig}
+                    teacherUser={teacherUser}
+                    getClassName={getClassName}
+                    currentLang={currentLang}
+                    onOpenTimetable={() => handleSelectTeacherTab('timetable')}
+                  />
 
                   {/* Grouped Section Inline Sub-Tabs */}
                   {teacherPortalTab !== 'home' && (

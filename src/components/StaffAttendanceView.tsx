@@ -11,6 +11,8 @@ import {
   evaluateStaffTimeStatus,
   SchoolShiftSettings,
   formatMinutesToHuman,
+  normalizeAttendanceDateYmd,
+  doesAttendanceRecordMatchUser,
 } from '../utils/staffAttendanceMetrics';
 import {
   loadLocalSchoolHolidays,
@@ -95,25 +97,19 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
 
   // Current logged in user's record for today
   const myTodayRecord = useMemo(() => {
-    const myId = String(currentUser.User_ID || currentUser.Mobile_number || '').trim().toLowerCase();
-    const myName = (currentUser.Name || '').trim().toLowerCase();
     return attendanceRecords.find(
       (r) =>
-        r.date === todayStr &&
-        (String(r.user_id).trim().toLowerCase() === myId || (myName && r.name.toLowerCase() === myName))
+        normalizeAttendanceDateYmd(r.date) === todayStr &&
+        doesAttendanceRecordMatchUser(r, currentUser)
     );
   }, [attendanceRecords, currentUser, todayStr]);
 
   // Current user's monthly / all records
   const myAttendanceHistory = useMemo(() => {
-    const myId = String(currentUser.User_ID || currentUser.Mobile_number || '').trim().toLowerCase();
-    const myName = (currentUser.Name || '').trim().toLowerCase();
     return attendanceRecords
-      .filter(
-        (r) =>
-          String(r.user_id).trim().toLowerCase() === myId || (myName && r.name.toLowerCase() === myName)
-      )
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .filter((r) => doesAttendanceRecordMatchUser(r, currentUser))
+      .map((r) => ({ ...r, date: normalizeAttendanceDateYmd(r.date) || r.date }))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [attendanceRecords, currentUser]);
 
   // Stats for the logged in staff member
@@ -133,7 +129,8 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
 
   // Attendance for the selected date across all staff
   const recordsForSelectedDate = useMemo(() => {
-    return attendanceRecords.filter((r) => r.date === selectedDate);
+    const targetYmd = normalizeAttendanceDateYmd(selectedDate) || selectedDate;
+    return attendanceRecords.filter((r) => normalizeAttendanceDateYmd(r.date) === targetYmd);
   }, [attendanceRecords, selectedDate]);
 
   // Roster of all registered staff from Users sheet and their attendance status on selected date
@@ -566,12 +563,18 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                       return (
                         <tr key={rec.id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="px-4 py-3 font-bold text-slate-900">
-                            {new Date(rec.date).toLocaleDateString(isEn ? 'en-IN' : 'hi-IN', {
-                              weekday: 'short',
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
+                            {(() => {
+                              const ymd = normalizeAttendanceDateYmd(rec.date);
+                              const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                              const dt = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(rec.date);
+                              if (isNaN(dt.getTime())) return rec.date;
+                              return dt.toLocaleDateString(isEn ? 'en-IN' : 'hi-IN', {
+                                weekday: 'short',
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              });
+                            })()}
                           </td>
                           <td className="px-4 py-3">
                             <div className="font-mono font-bold text-emerald-700">

@@ -53,9 +53,13 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
     return `${d.getFullYear()}-${mm}`;
   });
 
-  // Working days override (optional)
+  // Working days override (optional; automatically clears when month changes so it never sticks across months)
   const [customWorkingDays, setCustomWorkingDays] = useState<number | undefined>(undefined);
   const [showConfig, setShowConfig] = useState<boolean>(false);
+
+  useEffect(() => {
+    setCustomWorkingDays(undefined);
+  }, [selectedMonth]);
 
   // Shift Cutoffs from centralized School Shift Settings
   const [standardStartTime, setStandardStartTime] = useState<string>(() => getSchoolShiftSettings().schoolOpeningTime || '08:30 AM');
@@ -370,7 +374,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                 )}
               </div>
               <span className="text-[10px] text-slate-300 block mt-0.5">
-                (डिफ़ॉल्ट: कुल माह दिन में से रविवार घटाकर)
+                (डिफ़ॉल्ट: कुल माह दिन − रविवार − स्कूल छुट्टियाँ)
               </span>
             </div>
 
@@ -1324,6 +1328,31 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                       <p className="text-xs text-slate-500 mt-0.5">
                         उपस्थिति, लेट मिनट, और Add Extra घंटों के आधार पर स्वतः वेतन गणना · {allStaffReports[0]?.monthName}
                       </p>
+                      {(() => {
+                        const first = allStaffReports[0];
+                        if (!first) return null;
+                        const todayYm = (() => {
+                          const d = new Date();
+                          return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                        })();
+                        const isRunning = first.month === todayYm;
+                        const upcomingWorkDays = isRunning
+                          ? Math.max(0, first.workingDays - first.workingDaysElapsed)
+                          : 0;
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-slate-600">
+                            <span>
+                              कुल {first.totalCalendarDays} दिन − {first.totalSundays} रविवार − {first.totalHolidays} स्कूल छुट्टी = <strong className="text-slate-900">{first.workingDays} कार्य दिवस</strong>
+                            </span>
+                            {isRunning && (
+                              <span className="text-amber-800">
+                                · आज तक {Math.min(first.workingDays, first.workingDaysElapsed)} बीते
+                                {upcomingWorkDays > 0 ? ` (${upcomingWorkDays} आने वाले दिन नहीं काटे गए)` : ''}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {isManager && (
@@ -1336,8 +1365,8 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                             setPayrollSyncBanner(null);
                             try {
                               const payloadRecords: StaffPayrollBackupRecord[] = rows.map(({ rep, calc }) => ({
-                                payrollKey: `${rep.monthKey}::${rep.userId}`,
-                                monthKey: rep.monthKey,
+                                payrollKey: `${rep.month}::${rep.userId}`,
+                                monthKey: rep.month,
                                 monthName: rep.monthName,
                                 userId: rep.userId,
                                 name: rep.name,
@@ -1487,6 +1516,18 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                               <div className="text-[11px] text-rose-600">
                                 {rep.absentDays} Absent ({calc.paidLeaveApplied} Free)
                               </div>
+                              {(() => {
+                                const d = new Date();
+                                const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                                if (rep.month === ym && rep.workingDays > rep.workingDaysElapsed) {
+                                  return (
+                                    <div className="text-[10px] text-slate-500">
+                                      बीते: {rep.workingDaysElapsed} दिन
+                                    </div>
+                                  );
+                                }
+                                return null;
+                              })()}
                             </td>
                             <td className="px-3.5 py-3.5 text-center whitespace-nowrap">
                               <div className="text-amber-800 font-semibold">

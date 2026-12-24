@@ -241,16 +241,17 @@ export const calculateStaffMonthlySalary = (
   const manualDeduction = Math.max(0, Number(config.manualDeduction) || 0);
 
   const denomDays = Math.max(report.workingDays, 1);
-  const perDaySalary = Math.round(baseSalary / denomDays);
+  const rawPerDaySalary = baseSalary / denomDays;
+  const perDaySalary = Math.round(rawPerDaySalary);
 
-  // Absent deduction after free paid leave allowance
+  // Absent deduction after free paid leave allowance (use exact per-day rate to avoid rounding drift)
   const totalAbsent = Math.max(0, report.absentDays);
   const paidLeaveApplied = Math.min(totalAbsent, paidLeaveDays);
   const chargeableAbsentDays = Math.max(0, totalAbsent - paidLeaveDays);
-  const absentDeduction = Math.round(chargeableAbsentDays * perDaySalary);
+  const absentDeduction = Math.round(chargeableAbsentDays * rawPerDaySalary);
 
   // Half-day deduction
-  const halfDayDeduction = Math.round(Math.max(0, report.halfDays) * halfDayFactor * perDaySalary);
+  const halfDayDeduction = Math.round(Math.max(0, report.halfDays) * halfDayFactor * rawPerDaySalary);
 
   // Late deduction (excess late days + per-minute rate if configured)
   const chargeableLateDays = Math.max(0, report.lateDays - lateThresholdDays);

@@ -409,7 +409,9 @@ export const normalizeTeacherAssignments = (raw: any): ManagerTeacherAssignment[
       if (!tId) continue;
       const stRaw = String(subObj.status || 'assigned').toLowerCase();
       const status: TeacherAssignmentSubmission['status'] =
-        stRaw === 'submitted' || stRaw === 'verified' || stRaw === 'revision' ? stRaw : 'assigned';
+        stRaw === 'submitted' || stRaw === 'verified' || stRaw === 'revision' || stRaw === 'waived'
+          ? stRaw
+          : 'assigned';
       subs[tId.toLowerCase()] = {
         teacherId: tId,
         teacherName: String(subObj.teacherName || '').trim(),
@@ -419,6 +421,9 @@ export const normalizeTeacherAssignments = (raw: any): ManagerTeacherAssignment[
         verifiedBy: subObj.verifiedBy ? String(subObj.verifiedBy).trim() : '',
         verifiedAt: subObj.verifiedAt ? String(subObj.verifiedAt).trim() : '',
         managerFeedback: subObj.managerFeedback ? String(subObj.managerFeedback).trim() : '',
+        waivedReason: subObj.waivedReason ? String(subObj.waivedReason).trim() : '',
+        waivedBy: subObj.waivedBy ? String(subObj.waivedBy).trim() : '',
+        waivedAt: subObj.waivedAt ? String(subObj.waivedAt).trim() : '',
       };
     }
     out.push({
@@ -434,6 +439,9 @@ export const normalizeTeacherAssignments = (raw: any): ManagerTeacherAssignment[
       createdBy: String(item.createdBy || 'Manager').trim(),
       createdAt: String(item.createdAt || '').trim(),
       isClosed: Boolean(item.isClosed),
+      closedReason: item.closedReason ? String(item.closedReason).trim() : '',
+      closedBy: item.closedBy ? String(item.closedBy).trim() : '',
+      closedAt: item.closedAt ? String(item.closedAt).trim() : '',
       submissions: subs,
     });
   }

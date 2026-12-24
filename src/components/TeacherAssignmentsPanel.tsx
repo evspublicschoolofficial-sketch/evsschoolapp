@@ -198,7 +198,13 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
           a.category === 'timetable_periods' &&
           ['assigned', 'revision'].includes(getTeacherAssignmentSubmission(a, teacherUser).status)
       );
-      if (myProposals.length === 0 && !hasManagerTimetableTask) {
+      const hasManagerMasterPeriods = (config.timetable || []).some((entry) => {
+        if (entry.sessionId !== config.activeSessionId) return false;
+        const eTid = String(entry.teacherId || '').trim().toLowerCase();
+        const eName = String(entry.teacherName || '').trim().toLowerCase();
+        return Boolean((eTid && teacherMatchKeys.has(eTid)) || (eName && teacherMatchKeys.has(eName)));
+      });
+      if (myProposals.length === 0 && !hasManagerTimetableTask && !hasManagerMasterPeriods) {
         items.push({
           id: 'auto_submit_periods',
           title: isEn
@@ -237,7 +243,17 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
     }
 
     return items;
-  }, [rejectedProposalsCount, myProposals.length, myManagerAssignments, teacherUser, teacherAssignedRooms, isEn]);
+  }, [
+    rejectedProposalsCount,
+    myProposals.length,
+    myManagerAssignments,
+    teacherUser,
+    teacherAssignedRooms,
+    config.timetable,
+    config.activeSessionId,
+    teacherMatchKeys,
+    isEn,
+  ]);
 
   const categorizedManagerTasks = useMemo(() => {
     const actionable: Array<{ task: ManagerTeacherAssignment; subStatus: string; note?: string; feedback?: string }> = [];
@@ -785,6 +801,11 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                           {isEn ? '↩️ Revise & Resubmit' : '↩️ सुधार कर पुनः भेजें'}
                         </span>
                       )}
+                      {sub.status === 'waived' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">
+                          {isEn ? 'Removed by Manager' : 'मैनेजर द्वारा हटाया गया'}
+                        </span>
+                      )}
                       {sub.status === 'assigned' && (
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
@@ -819,6 +840,13 @@ export const TeacherAssignmentsPanel: React.FC<TeacherAssignmentsPanelProps> = (
                         {isEn ? 'Your Note:' : 'आपका नोट:'} "{sub.note}"{' '}
                         {sub.submittedAt ? `(${sub.submittedAt})` : ''}
                       </p>
+                    )}
+                    {sub.status === 'waived' && sub.waivedReason && (
+                      <div className="p-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 font-semibold">
+                        {isEn
+                          ? `Removed by Manager (${sub.waivedBy || 'Manager'}): ${sub.waivedReason}`
+                          : `मैनेजर द्वारा हटाया गया (${sub.waivedBy || 'Manager'}): ${sub.waivedReason}`}
+                      </div>
                     )}
                     {sub.managerFeedback && (
                       <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 font-bold">

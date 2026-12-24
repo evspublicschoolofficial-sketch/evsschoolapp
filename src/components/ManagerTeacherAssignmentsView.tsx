@@ -142,6 +142,8 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [revisionBox, setRevisionBox] = useState<{ taskId: string; teacherKey: string; text: string } | null>(null);
+  const [waiveBox, setWaiveBox] = useState<{ taskId: string; teacherKey: string; text: string } | null>(null);
+  const [closeReasonBox, setCloseReasonBox] = useState<{ taskId: string; text: string } | null>(null);
 
   const assignments = useMemo(
     () =>
@@ -254,7 +256,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
   const handleUpdateTeacherSubStatus = async (
     taskId: string,
     teacher: SchoolUser,
-    status: 'verified' | 'revision',
+    status: 'verified' | 'revision' | 'waived',
     feedback?: string
   ) => {
     const canonicalId = resolveTeacherCanonicalId(teacher) || String(teacher.Name || '').trim();
@@ -285,16 +287,24 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
           cleanedSubs[k] = val;
         }
       );
+      const trimmedReason = String(feedback || '').trim();
       cleanedSubs[tKey] = {
         ...existingSub,
         teacherId: canonicalId,
         teacherName: teacher.Name || existingSub.teacherName || canonicalId,
         status,
-        verifiedBy: managerName || 'Manager',
-        verifiedAt: nowTs,
+        verifiedBy: status === 'waived' ? existingSub.verifiedBy || '' : (managerName || 'Manager'),
+        verifiedAt: status === 'waived' ? existingSub.verifiedAt || '' : nowTs,
         managerFeedback: status === 'revision'
-          ? feedback || (isEn ? 'Please revise and resubmit.' : 'कृपया सुधार करके पुनः भेजें')
+          ? trimmedReason || (isEn ? 'Please revise and resubmit.' : 'कृपया सुधार करके पुनः भेजें')
+          : status === 'verified'
+          ? ''
+          : existingSub.managerFeedback || '',
+        waivedReason: status === 'waived'
+          ? trimmedReason || (isEn ? 'Removed by Manager' : 'मैनेजर द्वारा हटाया गया')
           : '',
+        waivedBy: status === 'waived' ? (managerName || 'Manager') : '',
+        waivedAt: status === 'waived' ? nowTs : '',
       };
       return {
         ...a,
@@ -306,9 +316,12 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
       setSheetSyncBanner(res.sheetSynced ? 'synced' : 'server_only');
     }
     setRevisionBox(null);
+    setWaiveBox(null);
     showToast(
       status === 'verified'
         ? (isEn ? `${teacher.Name}'s work has been verified.` : `${teacher.Name} का कार्य सत्यापित हो गया!`)
+        : status === 'waived'
+        ? (isEn ? `Removed task for ${teacher.Name} with reason.` : `${teacher.Name} के लिए यह कार्य कारण सहित हटाया गया।`)
         : (isEn ? `Sent back to ${teacher.Name} for revision.` : `${teacher.Name} को सुधार के लिए पुनः भेजा गया`)
     );
   };
@@ -361,11 +374,23 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
     );
   };
 
-  const handleToggleCloseTask = async (taskId: string) => {
-    const nextList = (config.teacherAssignments || []).map((a) =>
-      a.id === taskId ? { ...a, isClosed: !a.isClosed } : a
-    );
+  const handleToggleCloseTask = async (taskId: string, reason?: string) => {
+    const nowTs = getLocalTimestamp();
+    const nextList = (config.teacherAssignments || []).map((a) => {
+      if (a.id !== taskId) return a;
+      if (a.isClosed) {
+        return { ...a, isClosed: false, closedReason: '', closedBy: '', closedAt: '' };
+      }
+      return {
+        ...a,
+        isClosed: true,
+        closedReason: String(reason || '').trim(),
+        closedBy: managerName || 'Manager',
+        closedAt: nowTs,
+      };
+    });
     await onSaveConfig({ ...config, teacherAssignments: nextList });
+    setCloseReasonBox(null);
   };
 
   const handleDeleteTask = async (taskId: string) => {
@@ -664,11 +689,12 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
 
             const submittedCount = subRows.filter((r) => r.sub.status === 'submitted').length;
             const verifiedCount = subRows.filter((r) => r.sub.status === 'verified').length;
+            const waivedCount = subRows.filter((r) => r.sub.status === 'waived').length;
             const pendingRows = subRows.filter(
               (r) => r.sub.status === 'assigned' || r.sub.status === 'revision'
             );
             const pendingCount = pendingRows.length;
-            const doneTotal = submittedCount + verifiedCount;
+            const doneTotal = submittedCount + verifiedCount + waivedCount;
             const totalTargetCount = subRows.length;
             const pct = totalTargetCount > 0 ? Math.round((doneTotal / totalTargetCount) * 100) : 0;
             const isExpanded = expandedTaskId === task.id;
@@ -716,6 +742,13 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                       </div>
                       <div className="text-sm font-black text-slate-900">{task.title}</div>
                       {task.description && <p className="text-xs text-slate-600">{task.description}</p>}
+                      {task.isClosed && task.closedReason && (
+                        <p className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg inline-block">
+                          {isEn
+                            ? `Closed Reason (${task.closedBy || 'Manager'}): ${task.closedReason}`
+                            : `बंद करने का कारण (${task.closedBy || 'Manager'}): ${task.closedReason}`}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -787,12 +820,22 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleToggleCloseTask(task.id)}
+                        onClick={() => {
+                          if (task.isClosed) {
+                            handleToggleCloseTask(task.id);
+                          } else {
+                            setCloseReasonBox(
+                              closeReasonBox?.taskId === task.id
+                                ? null
+                                : { taskId: task.id, text: task.closedReason || '' }
+                            );
+                          }
+                        }}
                         className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                       >
                         {task.isClosed
                           ? (isEn ? 'Reopen' : 'पुनः खोलें')
-                          : (isEn ? 'Close' : 'बंद करें')}
+                          : (isEn ? 'Close' : 'कारण सहित हटाएँ')}
                       </button>
                       <button
                         type="button"
@@ -805,6 +848,37 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                     </div>
                   </div>
 
+                  {closeReasonBox?.taskId === task.id && !task.isClosed && (
+                    <div className="flex flex-col sm:flex-row gap-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200">
+                      <input
+                        type="text"
+                        value={closeReasonBox.text}
+                        onChange={(e) => setCloseReasonBox({ ...closeReasonBox, text: e.target.value })}
+                        placeholder={
+                          isEn
+                            ? 'Write reason to close/remove for all teachers...'
+                            : 'सभी टीचर्स से यह कार्य हटाने का कारण लिखें (जैसे: जरूरत नहीं / मास्टर टाइमटेबल लागू)...'
+                        }
+                        className="flex-1 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-xs text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        disabled={!closeReasonBox.text.trim()}
+                        onClick={() => handleToggleCloseTask(task.id, closeReasonBox.text)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                      >
+                        {isEn ? 'Confirm Close' : 'कारण लिखकर बंद करें'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCloseReasonBox(null)}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        {isEn ? 'Cancel' : 'रद्द'}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Progress Bar */}
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-slate-600">
@@ -815,6 +889,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                             <span className="text-amber-700">{pendingCount} pending</span> ·{' '}
                             <span className="text-indigo-700">{submittedCount} awaiting review</span> ·{' '}
                             <span className="text-emerald-700">{verifiedCount} verified</span>
+                            {waivedCount > 0 && <> · <span className="text-slate-600">{waivedCount} waived</span></>}
                           </>
                         ) : (
                           <>
@@ -822,6 +897,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                             <span className="text-amber-700">{pendingCount} बाकी</span> ·{' '}
                             <span className="text-indigo-700">{submittedCount} सत्यापन बाकी</span> ·{' '}
                             <span className="text-emerald-700">{verifiedCount} स्वीकृत</span>
+                            {waivedCount > 0 && <> · <span className="text-slate-600">{waivedCount} हटाए गए</span></>}
                           </>
                         )}
                       </span>
@@ -844,6 +920,8 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                         .toLowerCase();
                       const isRev =
                         revisionBox?.taskId === task.id && revisionBox?.teacherKey === tKey;
+                      const isWaive =
+                        waiveBox?.taskId === task.id && waiveBox?.teacherKey === tKey;
                       return (
                         <div key={`${tKey}_${rowIdx}`} className="px-4 py-2.5 space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -865,12 +943,24 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                     {isEn ? 'Needs Revision' : 'सुधार हेतु वापस'}
                                   </span>
                                 )}
+                                {sub.status === 'waived' && (
+                                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-black">
+                                    {isEn ? 'Removed' : 'कारण सहित हटाया गया'}
+                                  </span>
+                                )}
                                 {sub.status === 'assigned' && (
                                   <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
                                     {isEn ? 'Pending' : 'बाकी'}
                                   </span>
                                 )}
                               </div>
+                              {sub.status === 'waived' && sub.waivedReason && (
+                                <div className="text-[11px] font-semibold text-slate-600">
+                                  {isEn
+                                    ? `Reason (${sub.waivedBy || 'Manager'}): ${sub.waivedReason}`
+                                    : `कारण (${sub.waivedBy || 'Manager'}): ${sub.waivedReason}`}
+                                </div>
+                              )}
                               {sub.note && (
                                 <div className="text-[11px] text-slate-600">
                                   {isEn ? 'Teacher Note:' : 'टीचर नोट:'} "{sub.note}" {sub.submittedAt ? `(${sub.submittedAt})` : ''}
@@ -918,7 +1008,7 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                   </a>
                                 );
                               })()}
-                              {sub.status !== 'verified' && (
+                              {sub.status !== 'verified' && sub.status !== 'waived' && (
                                 <button
                                   type="button"
                                   onClick={() => handleUpdateTeacherSubStatus(task.id, teacher, 'verified')}
@@ -927,16 +1017,33 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                                   {isEn ? 'Verify' : 'सत्यापित करें'}
                                 </button>
                               )}
-                              {sub.status !== 'assigned' && (
+                              {(sub.status === 'assigned' || sub.status === 'revision') && (
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    setRevisionBox(null);
+                                    setWaiveBox(
+                                      isWaive
+                                        ? null
+                                        : { taskId: task.id, teacherKey: tKey, text: sub.waivedReason || '' }
+                                    );
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-rose-100 text-slate-800 hover:text-rose-800 text-[11px] font-bold cursor-pointer"
+                                >
+                                  {isEn ? 'Remove (Reason)' : 'हटाएँ (कारण)'}
+                                </button>
+                              )}
+                              {sub.status !== 'assigned' && sub.status !== 'waived' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setWaiveBox(null);
                                     setRevisionBox(
                                       isRev
                                         ? null
                                         : { taskId: task.id, teacherKey: tKey, text: sub.managerFeedback || '' }
-                                    )
-                                  }
+                                    );
+                                  }}
                                   className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold cursor-pointer"
                                 >
                                   {isEn ? 'Request Revision' : 'फिर से कराएं'}
@@ -944,6 +1051,34 @@ export const ManagerTeacherAssignmentsView: React.FC<ManagerTeacherAssignmentsVi
                               )}
                             </div>
                           </div>
+
+                          {isWaive && (
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={waiveBox.text}
+                                onChange={(e) =>
+                                  setWaiveBox({ ...waiveBox, text: e.target.value })
+                                }
+                                placeholder={
+                                  isEn
+                                    ? 'Write reason to remove this task for this teacher...'
+                                    : 'कारण लिखें (जैसे: छुट्टी पर / पहले से पूर्ण / लागू नहीं)...'
+                                }
+                                className="flex-1 px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={!waiveBox.text.trim()}
+                                onClick={() =>
+                                  handleUpdateTeacherSubStatus(task.id, teacher, 'waived', waiveBox.text)
+                                }
+                                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer"
+                              >
+                                {isEn ? 'Confirm Remove' : 'कारण लिखकर हटाएँ'}
+                              </button>
+                            </div>
+                          )}
 
                           {isRev && (
                             <div className="flex flex-col sm:flex-row gap-2">

@@ -471,7 +471,8 @@ export type TeacherAssignmentTeacherState =
   | 'assigned'
   | 'submitted'
   | 'verified'
-  | 'revision';
+  | 'revision'
+  | 'waived';
 
 export interface TeacherAssignmentSubmission {
   teacherId: string;
@@ -482,6 +483,9 @@ export interface TeacherAssignmentSubmission {
   verifiedBy?: string;
   verifiedAt?: string;
   managerFeedback?: string;
+  waivedReason?: string;
+  waivedBy?: string;
+  waivedAt?: string;
 }
 
 export interface ManagerTeacherAssignment {
@@ -497,6 +501,9 @@ export interface ManagerTeacherAssignment {
   createdBy: string;
   createdAt: string;
   isClosed?: boolean;
+  closedReason?: string;
+  closedBy?: string;
+  closedAt?: string;
   submissions: Record<string, TeacherAssignmentSubmission>;
 }
 

@@ -424,10 +424,67 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
     });
   }, [formSyllabus, formTest, formAttendance, formHomework, formPunctuality]);
 
-  // Compute Monthly Leaderboard
+  // Compute Monthly Leaderboard (keep manual manager evaluations; ALWAYS recompute auto-calculated rows live so stale cached bugs never stick!)
   const monthlySummary: MonthlyLeaderboardSummary = useMemo(() => {
-    return computeMonthlyLeaderboard(records, selectedMonth, teachers);
-  }, [records, selectedMonth, teachers]);
+    const manualSavedForMonth = records.filter((r) => {
+      if (String(r.month || '').trim().toLowerCase() !== String(selectedMonth || '').trim().toLowerCase()) {
+        return false;
+      }
+      const isAuto = Boolean(r.auto_metrics?.is_auto_calculated) ||
+        /auto engine/i.test(String(r.evaluated_by || '')) ||
+        String(r.remarks || '').startsWith('लाइव ऐप डेटा स्कोर:');
+      return !isAuto;
+    });
+    const manualTeacherKeys = new Set(
+      manualSavedForMonth.flatMap((r) => [
+        String(r.teacher_id || '').trim().toLowerCase(),
+        String(r.teacher_name || '').trim().toLowerCase(),
+      ]).filter(Boolean)
+    );
+    const liveTeachers = teachers.filter((t) => {
+      const id = String(t.User_ID || '').trim().toLowerCase();
+      const un = String(t.Username || '').trim().toLowerCase();
+      const nm = String(t.Name || '').trim().toLowerCase();
+      return !(
+        (id && manualTeacherKeys.has(id)) ||
+        (un && manualTeacherKeys.has(un)) ||
+        (nm && manualTeacherKeys.has(nm))
+      );
+    });
+    const liveRecords = liveTeachers.length > 0
+      ? autoEvaluateAllTeachersForMonth({
+          teachers: liveTeachers,
+          month: selectedMonth,
+          homeworkList,
+          homeworkTrackerList,
+          staffAttendanceList,
+          behaviorList,
+          students,
+          syllabusTopics: effectiveSyllabusTopics,
+          weeklyTests: effectiveWeeklyTests,
+          timetable: academicsConfig?.timetable,
+          activeSessionId: academicsConfig?.activeSessionId,
+          classMap,
+          evaluatedBy: effectiveManagerName,
+        })
+      : [];
+    const combinedMonthRecords = [...manualSavedForMonth, ...liveRecords];
+    return computeMonthlyLeaderboard(combinedMonthRecords, selectedMonth, teachers);
+  }, [
+    records,
+    selectedMonth,
+    teachers,
+    homeworkList,
+    homeworkTrackerList,
+    staffAttendanceList,
+    behaviorList,
+    students,
+    effectiveSyllabusTopics,
+    effectiveWeeklyTests,
+    academicsConfig,
+    classMap,
+    effectiveManagerName,
+  ]);
 
   // Compute Teacher of the Year
   const annualSummary: TeacherOfTheYearResult = useMemo(() => {
@@ -476,6 +533,8 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
       students,
       syllabusTopics: effectiveSyllabusTopics,
       weeklyTests: effectiveWeeklyTests,
+      timetable: academicsConfig?.timetable,
+      activeSessionId: academicsConfig?.activeSessionId,
       classMap,
       evaluatedBy: effectiveManagerName,
     });
@@ -509,6 +568,8 @@ export const TeacherPerformanceDashboard: React.FC<TeacherPerformanceDashboardPr
         students,
         syllabusTopics: effectiveSyllabusTopics,
         weeklyTests: effectiveWeeklyTests,
+        timetable: academicsConfig?.timetable,
+        activeSessionId: academicsConfig?.activeSessionId,
         classMap,
         evaluatedBy: effectiveManagerName,
       });

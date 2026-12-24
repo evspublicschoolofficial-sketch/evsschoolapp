@@ -7,6 +7,7 @@ import {
   Student,
   SyllabusTopicRecord,
   WeeklyTestRecord,
+  TimetableEntry,
 } from '../types';
 import {
   TeacherPerformanceRecord,
@@ -357,6 +358,8 @@ export const autoCalculateTeacherMonthlyScoreFromAppData = (params: {
   students?: Student[];
   syllabusTopics?: SyllabusTopicRecord[];
   weeklyTests?: WeeklyTestRecord[];
+  timetable?: TimetableEntry[];
+  activeSessionId?: string;
   classMap?: Record<string, string>;
   evaluatedBy?: string;
 }): AutoCalculationResult => {
@@ -371,8 +374,10 @@ export const autoCalculateTeacherMonthlyScoreFromAppData = (params: {
     students = [],
     syllabusTopics = [],
     weeklyTests = [],
+    timetable = [],
+    activeSessionId,
     classMap,
-    evaluatedBy = 'AI Auto Engine (App Database)',
+    evaluatedBy = 'Live Auto Engine (App Database)',
   } = params;
 
   const teacherName = String(teacher.Name || teacher.Username || 'शिक्षक').trim();
@@ -385,16 +390,27 @@ export const autoCalculateTeacherMonthlyScoreFromAppData = (params: {
   const assignedClassKeys = getTeacherAssignedClassKeys(teacher, classMap);
   const assignedClassDisplay = teacher.Assigned_Class || (assignedClassKeys.length > 0 ? assignedClassKeys.join(', ') : '');
 
-  // Helper: does record belong to this teacher's identity?
+  // Helper: strict identity check (prevents short names or substrings from matching wrong teachers)
   const matchesTeacherIdentity = (val?: string): boolean => {
     if (!val) return false;
-    const v = String(val).trim().toLowerCase();
+    const v = String(val).trim().toLowerCase().replace(/\s+/g, ' ');
     if (!v) return false;
-    return (
-      (teacherIdLower && v === teacherIdLower) ||
-      (teacherUsernameLower && v === teacherUsernameLower) ||
-      (teacherNameLower && (v === teacherNameLower || v.includes(teacherNameLower) || teacherNameLower.includes(v)))
-    );
+    if (teacherIdLower && v === teacherIdLower) return true;
+    if (teacherUsernameLower && v === teacherUsernameLower) return true;
+    if (teacherNameLower && v === teacherNameLower) return true;
+    // Allow whole-token match only for sufficiently specific full names (>= 5 chars)
+    if (teacherNameLower && teacherNameLower.length >= 5 && v.length >= 5) {
+      const stripParens = (s: string) => s.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+      const vClean = stripParens(v);
+      const tClean = stripParens(teacherNameLower);
+      if (vClean && tClean && vClean === tClean) return true;
+      // Match "sunita sharma" inside "sunita sharma (tgt)"
+      const parenMatch = v.match(/\(([^)]+)\)/);
+      if (parenMatch && parenMatch[1].trim() === teacherNameLower) return true;
+      const tParenMatch = teacherNameLower.match(/\(([^)]+)\)/);
+      if (tParenMatch && tParenMatch[1].trim() === v) return true;
+    }
+    return false;
   };
 
   // Pre-build student -> normalized class map for fast fallback lookup
@@ -417,22 +433,44 @@ export const autoCalculateTeacherMonthlyScoreFromAppData = (params: {
   });
   const uniqueHwDays = new Set(teacherMonthHw.map((h) => normalizeDateYmd(h.Date))).size;
 
-  // Classes handled by this teacher (assigned classes + classes they actually taught via homework)
-  const taughtClassKeys = new Set<string>(assignedClassKeys);
-  if (taughtClassKeys.size === 0) {
-    teacherMonthHw.forEach((h) => {
-      const ck = normalizeClassKey(h.Class, classMap);
-      if (ck) taughtClassKeys.add(ck);
-    });
-  }
+  // Strictly Assigned_Class keys (for class-teacher duties like daily student attendance)
+  const assignedClassKeySet = new Set<string>(assignedClassKeys);
 
-  const recordMatchesTeacherClass = (rawClass?: string, studentId?: string): boolean => {
-    if (taughtClassKeys.size === 0) return false;
+  // Track exact (class::subject) pairs taught by this teacher (from homework & master timetable)
+  const teacherSubjectKeys = new Set<string>();
+  const teacherClassSubjectPairs = new Set<string>();
+  const normSub = (s?: string) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  timetable.forEach((entry) => {
+    if (!entry) return;
+    if (activeSessionId && entry.sessionId && entry.sessionId !== activeSessionId) return;
+    if (matchesTeacherIdentity(entry.teacherId) || matchesTeacherIdentity(entry.teacherName)) {
+      const ck = normalizeClassKey(entry.classKey, classMap);
+      const sub = normSub(entry.subjectName);
+      if (sub) teacherSubjectKeys.add(sub);
+      if (ck && sub) teacherClassSubjectPairs.add(`${ck}::${sub}`);
+    }
+  });
+  teacherMonthHw.forEach((h) => {
+    const ck = normalizeClassKey(h.Class, classMap);
+    const sub = normSub(h.Subject);
+    if (sub) teacherSubjectKeys.add(sub);
+    if (ck && sub) teacherClassSubjectPairs.add(`${ck}::${sub}`);
+  });
+
+  // Classes handled strictly for fallback display/info (NOT for stealing another teacher's test marks!)
+  const taughtClassKeys = new Set<string>(assignedClassKeys);
+  teacherClassSubjectPairs.forEach((pair) => {
+    const ck = pair.split('::')[0];
+    if (ck) taughtClassKeys.add(ck);
+  });
+
+  const recordMatchesAssignedClass = (rawClass?: string, studentId?: string): boolean => {
+    if (assignedClassKeySet.size === 0) return false;
     const ck = normalizeClassKey(rawClass, classMap);
-    if (ck && taughtClassKeys.has(ck)) return true;
+    if (ck && assignedClassKeySet.has(ck)) return true;
     if (studentId) {
       const sck = studentClassLookup.get(String(studentId).trim().toLowerCase());
-      if (sck && taughtClassKeys.has(sck)) return true;
+      if (sck && assignedClassKeySet.has(sck)) return true;
     }
     return false;
   };
@@ -476,27 +514,59 @@ export const autoCalculateTeacherMonthlyScoreFromAppData = (params: {
   // PARAMETER 2: Weekly Subject Test Results (Max 25 Points)
   // Computed STRICTLY from actual WeeklyTestRecord entries (never from behavior or attendance logs!)
   // -------------------------------------------------------------
+  // Copy checks: match explicit teacher identity if present, else teacher's exact (class+subject) OR Assigned_Class
   const classTracker = homeworkTrackerList.filter((t) => {
     const ymd = normalizeDateYmd(t.Date);
-    return ymd.startsWith(month) && recordMatchesTeacherClass(t.Class, t.Student_ID);
+    if (!ymd.startsWith(month)) return false;
+    const recAny = t as any;
+    const hasOwner = Boolean(String(recAny.teacher_id || recAny.Teacher || recAny.checked_by || '').trim());
+    if (hasOwner) {
+      return (
+        matchesTeacherIdentity(recAny.teacher_id) ||
+        matchesTeacherIdentity(recAny.Teacher) ||
+        matchesTeacherIdentity(recAny.checked_by)
+      );
+    }
+    const ck = normalizeClassKey(t.Class, classMap) || (t.Student_ID ? studentClassLookup.get(String(t.Student_ID).trim().toLowerCase()) || '' : '');
+    const sub = normSub(t.Subject);
+    if (ck && sub && teacherClassSubjectPairs.has(`${ck}::${sub}`)) return true;
+    return recordMatchesAssignedClass(t.Class, t.Student_ID);
   });
 
+  // Daily student attendance: match explicit recorder if present, else strictly Class Teacher (Assigned_Class)
   const classBehavior = behaviorList.filter((b) => {
     const ymd = normalizeDateYmd(b.Date);
-    return ymd.startsWith(month) && recordMatchesTeacherClass(b.Class, b.Student_ID);
+    if (!ymd.startsWith(month)) return false;
+    const bAny = b as any;
+    const hasOwner = Boolean(String(bAny.teacher_id || bAny.teacher_name || bAny.recorded_by || bAny.Teacher || '').trim());
+    if (hasOwner) {
+      return (
+        matchesTeacherIdentity(bAny.teacher_id) ||
+        matchesTeacherIdentity(bAny.teacher_name) ||
+        matchesTeacherIdentity(bAny.recorded_by) ||
+        matchesTeacherIdentity(bAny.Teacher)
+      );
+    }
+    return recordMatchesAssignedClass(b.Class, b.Student_ID);
   });
 
+  // Weekly Subject Tests: STRICTLY credit ONLY the teacher who actually created/entered the test!
+  // Never leak one teacher's test marks to other teachers who happen to teach the same class.
   const teacherMonthTests = weeklyTests.filter((wt) => {
     if (!wt) return false;
     const wtMonth = (wt.month || normalizeDateYmd(wt.test_date).slice(0, 7) || '').trim();
     if (wtMonth !== month) return false;
-    const wtTid = String(wt.teacher_id || '').trim().toLowerCase();
-    const matchesTeacher =
-      (teacherIdLower && wtTid === teacherIdLower) ||
-      (teacherUsernameLower && wtTid === teacherUsernameLower) ||
-      matchesTeacherIdentity(wt.teacher_name);
-    if (matchesTeacher) return true;
-    return recordMatchesTeacherClass(wt.class_name, wt.student_id);
+    const wtTid = String(wt.teacher_id || '').trim();
+    const wtTname = String(wt.teacher_name || '').trim();
+    const hasTeacherMeta = Boolean(wtTid || wtTname);
+    if (hasTeacherMeta) {
+      return matchesTeacherIdentity(wtTid) || matchesTeacherIdentity(wtTname);
+    }
+    // Legacy rows with NO teacher_id AND NO teacher_name: match strictly Assigned_Class + subject if available
+    const ck = normalizeClassKey(wt.class_name, classMap);
+    const sub = normSub(wt.subject);
+    if (ck && sub && teacherClassSubjectPairs.has(`${ck}::${sub}`)) return true;
+    return recordMatchesAssignedClass(wt.class_name, wt.student_id);
   });
 
   let testScore: number;
@@ -586,13 +656,13 @@ export const autoCalculateTeacherMonthlyScoreFromAppData = (params: {
   const teacherStaffAtt = staffAttendanceList.filter((sa) => {
     const ymd = normalizeDateYmd(sa.date);
     if (!ymd.startsWith(month)) return false;
-    const saUid = String(sa.user_id || '').trim().toLowerCase();
-    const saUname = String(sa.username || '').trim().toLowerCase();
-    const saName = String(sa.name || '').trim().toLowerCase();
+    const saUid = String(sa.user_id || '').trim();
+    const saUname = String(sa.username || '').trim();
+    const saName = String(sa.name || '').trim();
     return (
-      (teacherIdLower && saUid === teacherIdLower) ||
-      (teacherUsernameLower && (saUname === teacherUsernameLower || saUid === teacherUsernameLower)) ||
-      (teacherNameLower && (saName === teacherNameLower || saName.includes(teacherNameLower) || teacherNameLower.includes(saName)))
+      matchesTeacherIdentity(saUid) ||
+      matchesTeacherIdentity(saUname) ||
+      matchesTeacherIdentity(saName)
     );
   });
 
@@ -714,6 +784,8 @@ export const autoEvaluateAllTeachersForMonth = (params: {
   students?: Student[];
   syllabusTopics?: SyllabusTopicRecord[];
   weeklyTests?: WeeklyTestRecord[];
+  timetable?: TimetableEntry[];
+  activeSessionId?: string;
   classMap?: Record<string, string>;
   evaluatedBy?: string;
 }): TeacherPerformanceRecord[] => {
@@ -836,15 +908,28 @@ export const DEFAULT_TEACHER_PERFORMANCE_SEED: TeacherPerformanceRecord[] = [
 /**
  * 5. LocalStorage & Server Sync
  */
+const DEMO_SEED_IDS = new Set([
+  'tp_2026_09_t1',
+  'tp_2026_09_t2',
+  'tp_2026_09_t3',
+  'tp_2026_09_t4',
+]);
+
 export const loadLocalPerformanceRecords = (): TeacherPerformanceRecord[] => {
   try {
     const saved = localStorage.getItem(PERFORMANCE_CACHE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.filter((r) => r && !DEMO_SEED_IDS.has(String(r.id || '').trim()));
+        if (cleaned.length !== parsed.length) {
+          saveLocalPerformanceRecords(cleaned);
+        }
+        return cleaned;
+      }
     }
   } catch {}
-  return DEFAULT_TEACHER_PERFORMANCE_SEED;
+  return [];
 };
 
 export const saveLocalPerformanceRecords = (records: TeacherPerformanceRecord[]) => {

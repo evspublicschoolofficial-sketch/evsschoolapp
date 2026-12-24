@@ -1964,6 +1964,7 @@ export function findTeacherAssignedRooms(opts: {
   teacherId?: string;
   teacherName?: string;
   teacherUsername?: string;
+  onlyToday?: boolean;
 }): TeacherAssignedRoomView[] {
   const {
     snapshot,
@@ -1974,6 +1975,7 @@ export function findTeacherAssignedRooms(opts: {
     teacherId,
     teacherName,
     teacherUsername,
+    onlyToday = false,
   } = opts;
 
   if (!teacherId && !teacherName && !teacherUsername) return [];
@@ -2050,11 +2052,13 @@ export function findTeacherAssignedRooms(opts: {
   };
 
   if (activeConfig) {
-    const examDate = normalizeExamDateKey(activeConfig.examDate || todayKey);
+    const examDate = normalizeExamDateKey(activeConfig.examDate || '');
+    const effectiveExamDate = examDate || todayKey;
+    const isExamToday = Boolean(examDate && examDate === todayKey);
     const examShift = String(activeConfig.examShift || '').trim();
-    const archiveKey = buildSeatingArchiveKey(examDate, examShift);
+    const archiveKey = buildSeatingArchiveKey(effectiveExamDate, examShift);
 
-    const matchingRoomsCfg = activeConfig.rooms.filter((r) =>
+    const matchingRoomsCfg = !onlyToday || isExamToday ? activeConfig.rooms.filter((r) =>
       doesRoomBelongToTeacher({
         roomInvigilator: r.invigilator,
         roomInvigilatorId: r.invigilatorId,
@@ -2062,7 +2066,7 @@ export function findTeacherAssignedRooms(opts: {
         teacherName,
         teacherUsername,
       })
-    );
+    ) : [];
 
     if (matchingRoomsCfg.length > 0) {
       const fullPlan = generateCustomSeatingPlan({
@@ -2123,7 +2127,7 @@ export function findTeacherAssignedRooms(opts: {
 
         results.push({
           archiveKey,
-          examDate,
+          examDate: effectiveExamDate,
           examShift,
           examType: String(config.examType || 'Half-Yearly'),
           session: String(config.session || '2026-27'),
@@ -2157,8 +2161,10 @@ export function findTeacherAssignedRooms(opts: {
 
   // Fallback / additional rooms from Today's saved Exam_Seating_History if not already present
   for (const entry of historyEntries) {
-    if (entry.examDate !== todayKey && results.length > 0) continue;
-    if (results.length > 0 && entry.examDate !== results[0]?.examDate) continue;
+    const entryDateNorm = normalizeExamDateKey(entry.examDate || '');
+    if (onlyToday && entryDateNorm !== todayKey) continue;
+    if (entryDateNorm !== todayKey && results.length > 0) continue;
+    if (results.length > 0 && entryDateNorm !== normalizeExamDateKey(results[0]?.examDate || '')) continue;
     const rebuilt = buildExamSeatingPlanFromHistoryEntry(entry);
     for (const roomPlan of rebuilt.plan.rooms) {
       const uniq = `${entry.archiveKey}::${roomPlan.slotKey}`;
