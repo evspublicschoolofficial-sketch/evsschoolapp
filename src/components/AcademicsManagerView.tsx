@@ -15,6 +15,7 @@ import {
   TimetableEntry,
   WeekdayKey,
 } from '../types';
+import { ManagerPeriodBellPanel } from './ManagerPeriodBellPanel';
 import {
   WEEKDAYS,
   WEEKDAY_LABELS_HI,
@@ -4218,11 +4219,13 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
       {/* SUB-TAB 3: PERIOD TIMING SETS                                     */}
       {/* ================================================================= */}
       {subTab === 'periods' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-            <div>
-              <h3 className="text-sm sm:text-base font-black text-slate-900">
-                पीरियड टाइमिंग सेट (Period Sets &amp; School Bell Timings)
+        <div className="space-y-4">
+          <ManagerPeriodBellPanel />
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900">
+                  पीरियड टाइमिंग सेट (Period Sets &amp; School Bell Timings)
               </h3>
               <p className="text-xs text-slate-500">
                 गर्मी/सर्दी या अलग कक्षाओं के लिए पीरियड का समय और लंच ब्रेक तय करें
@@ -4464,6 +4467,7 @@ export const AcademicsManagerView: React.FC<AcademicsManagerViewProps> = ({
               </div>
             </div>
           )}
+        </div>
         </div>
       )}
 

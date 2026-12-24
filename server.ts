@@ -1582,6 +1582,7 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'fln_progress', label: 'FLN Progress (FLN प्रगति)', group: 'academics', gasAction: 'getFlnProgressData' },
   { key: 'student_skill_tags', label: 'Student Skill Tags (स्किल टैग्स)', group: 'academics', gasAction: 'getStudentSkillTags', preferredField: 'tags' },
   { key: 'academics_config', label: 'Academics Config (शैक्षणिक सेटिंग)', group: 'academics', gasAction: 'getAcademicsConfig', preferredField: 'config' },
+  { key: 'period_bell_config', label: 'Period Bell Config (बेल व अनाउंसमेंट)', group: 'academics', gasAction: '', preferredField: 'config' },
   // School Operations (6)
   { key: 'gate_passes', label: 'Gate Passes (गेट पास)', group: 'operations', gasAction: 'getGatePasses', preferredField: 'passes' },
   { key: 'school_holidays', label: 'School Holidays (छुट्टियाँ)', group: 'operations', gasAction: 'getSchoolHolidays', preferredField: 'holidays' },
@@ -2870,6 +2871,87 @@ function saveStaffSalaryConfigCache() {
   } catch (e) {
     console.warn('Could not write staff salary config cache file:', e);
   }
+}
+
+// =========================================================================
+// SCHOOL PERIOD BELL & VOICE ANNOUNCEMENT PERSISTENCE (/api/period-bell-config)
+// =========================================================================
+const PERIOD_BELL_CONFIG_FILE = '/tmp/evs_period_bell_config.json';
+const DEFAULT_PERIOD_BELL_SERVER_CONFIG: Record<string, any> = {
+  masterEnabled: true,
+  tone: 'brass_bell',
+  customAudioDataUrl: '',
+  customAudioFileName: '',
+  volume: 0.9,
+  preAlert2Min: true,
+  voiceEnabled: true,
+  voiceLang: 'hi',
+  voicePrefixHi: 'ध्यान दें!',
+  voicePrefixEn: 'Attention please!',
+  vibrate: true,
+  pauseOnHolidays: true,
+  allowTeacherMute: true,
+};
+let periodBellConfigStore: Record<string, any> = { ...DEFAULT_PERIOD_BELL_SERVER_CONFIG };
+try {
+  if (fs.existsSync(PERIOD_BELL_CONFIG_FILE)) {
+    const rawBell = fs.readFileSync(PERIOD_BELL_CONFIG_FILE, 'utf-8');
+    const parsedBell = JSON.parse(rawBell);
+    if (parsedBell && typeof parsedBell === 'object') {
+      periodBellConfigStore = { ...DEFAULT_PERIOD_BELL_SERVER_CONFIG, ...parsedBell };
+    }
+  }
+} catch {
+  periodBellConfigStore = { ...DEFAULT_PERIOD_BELL_SERVER_CONFIG };
+}
+
+function savePeriodBellConfigCache() {
+  try {
+    fs.writeFileSync(PERIOD_BELL_CONFIG_FILE, JSON.stringify(periodBellConfigStore, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn('Could not write period bell config cache file:', e);
+  }
+}
+
+function sanitizePeriodBellConfigServer(raw: any): Record<string, any> {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const validTones = new Set(['brass_bell', 'temple_gong', 'soft_chime', 'custom_audio']);
+  const validLangs = new Set(['hi', 'en', 'auto']);
+  const rawVol = Number(src.volume);
+  const volume = Number.isFinite(rawVol) ? Math.min(1, Math.max(0.1, rawVol)) : 0.9;
+  const rawAudio =
+    typeof src.customAudioDataUrl === 'string' &&
+    src.customAudioDataUrl.startsWith('data:audio/') &&
+    src.customAudioDataUrl.length <= 2_100_000
+      ? src.customAudioDataUrl
+      : '';
+  const requestedTone = validTones.has(src.tone) ? String(src.tone) : 'brass_bell';
+  const tone = requestedTone === 'custom_audio' && !rawAudio ? 'brass_bell' : requestedTone;
+  const voiceLang = validLangs.has(src.voiceLang) ? String(src.voiceLang) : 'hi';
+
+  return {
+    masterEnabled: src.masterEnabled !== undefined ? Boolean(src.masterEnabled) : true,
+    tone,
+    customAudioDataUrl: rawAudio,
+    customAudioFileName: typeof src.customAudioFileName === 'string' ? src.customAudioFileName.slice(0, 120) : '',
+    volume,
+    preAlert2Min: src.preAlert2Min !== undefined ? Boolean(src.preAlert2Min) : true,
+    voiceEnabled: src.voiceEnabled !== undefined ? Boolean(src.voiceEnabled) : true,
+    voiceLang,
+    voicePrefixHi:
+      typeof src.voicePrefixHi === 'string' && src.voicePrefixHi.trim()
+        ? src.voicePrefixHi.trim().slice(0, 60)
+        : 'ध्यान दें!',
+    voicePrefixEn:
+      typeof src.voicePrefixEn === 'string' && src.voicePrefixEn.trim()
+        ? src.voicePrefixEn.trim().slice(0, 60)
+        : 'Attention please!',
+    vibrate: src.vibrate !== undefined ? Boolean(src.vibrate) : true,
+    pauseOnHolidays: src.pauseOnHolidays !== undefined ? Boolean(src.pauseOnHolidays) : true,
+    allowTeacherMute: src.allowTeacherMute !== undefined ? Boolean(src.allowTeacherMute) : true,
+    updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : undefined,
+    updatedBy: typeof src.updatedBy === 'string' ? src.updatedBy.slice(0, 80) : undefined,
+  };
 }
 
 // =========================================================================
@@ -8874,6 +8956,78 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Error saving salary config' });
+    }
+  });
+
+  // =========================================================================
+  // SCHOOL PERIOD BELL & VOICE ANNOUNCEMENT ROUTES (/api/period-bell-config)
+  // =========================================================================
+  app.get('/api/period-bell-config', async (req, res) => {
+    try {
+      const shouldRefresh = !periodBellConfigStore?.updatedAt || req.query.refresh === '1';
+      if (shouldRefresh) {
+        const sb = await readPhase3ModuleRowsFromSupabase('period_bell_config', 5000);
+        if (sb.ok && sb.records.length > 0) {
+          const def = sb.records.find((r) => r.record_key === 'default') || sb.records[0];
+          if (def?.raw_data && typeof def.raw_data === 'object') {
+            periodBellConfigStore = sanitizePeriodBellConfigServer(def.raw_data);
+            savePeriodBellConfigCache();
+          }
+        }
+      }
+    } catch {}
+    res.json({ success: true, config: sanitizePeriodBellConfigServer(periodBellConfigStore) });
+  });
+
+  app.post('/api/period-bell-config', async (req, res) => {
+    try {
+      const rawCfg = req.body?.config || req.body;
+      if (!rawCfg || typeof rawCfg !== 'object') {
+        return res.status(400).json({ success: false, error: 'Invalid bell config payload' });
+      }
+      if (
+        typeof rawCfg.customAudioDataUrl === 'string' &&
+        rawCfg.customAudioDataUrl.length > 2_100_000
+      ) {
+        return res.status(413).json({
+          success: false,
+          error: 'Audio file is too large (max ~1.4 MB MP3/WAV/OGG).',
+        });
+      }
+
+      const saved = sanitizePeriodBellConfigServer({
+        ...rawCfg,
+        updatedAt: getLocalTimestampIST(),
+      });
+      periodBellConfigStore = saved;
+      savePeriodBellConfigCache();
+
+      const dbRes = await upsertPhase3ModuleRows(
+        'period_bell_config',
+        [{ record_key: 'default', raw_data: saved }],
+        8000
+      );
+
+      const broadcastMsg = JSON.stringify({
+        type: 'APP_DATA_UPDATED',
+        entity: 'period_bell_config',
+        action: 'save',
+        timestamp: Date.now(),
+      });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.send(broadcastMsg);
+        }
+      }
+
+      return res.json({
+        success: true,
+        dbSynced: Boolean(dbRes.ok),
+        dbError: dbRes.ok ? undefined : dbRes.error,
+        config: saved,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Error saving period bell config' });
     }
   });
 
@@ -16015,6 +16169,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadMap('report_card_meta', (m) => { reportCardMetaStore = { ...reportCardMetaStore, ...m }; }),
         loadSingleton('upi_settings', (o) => { upiSettingsStore = { ...upiSettingsStore, ...o }; }),
         loadSingleton('hall_pass_config', (o) => { hallPassConfigStore = { ...hallPassConfigStore, ...o }; }),
+        loadSingleton('period_bell_config', (o) => { periodBellConfigStore = sanitizePeriodBellConfigServer(o); savePeriodBellConfigCache(); }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

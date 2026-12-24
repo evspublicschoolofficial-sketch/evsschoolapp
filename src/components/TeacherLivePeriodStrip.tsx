@@ -4,20 +4,28 @@ import { getTodayWeekdayKey } from '../utils/academicsHelper';
 import { getLocalDateYMD } from '../utils/localTime';
 import { findHolidayForDate, loadLocalSchoolHolidays } from '../utils/schoolHolidaysHelper';
 import {
+  buildAnnouncementText,
   downloadTimetableIcs,
   entryMatchesTeacher,
+  fetchSchoolBellConfigFromServer,
   findPeriodSlot,
+  getBellNotificationStatus,
   hasBellAlreadyFired,
-  loadPeriodBellSettings,
+  isInsideIframe,
+  loadLocalSchoolBellConfig,
+  loadTeacherBellPrefs,
   markBellFired,
   parseSlotTimeToMinutes,
-  PeriodBellSettings,
-  playPeriodBellSound,
+  PeriodBellKind,
+  playFullPeriodBellAlert,
   requestBellNotificationPermission,
-  savePeriodBellSettings,
+  saveTeacherBellPrefs,
+  SchoolPeriodBellConfig,
+  stopAllBellAudio,
+  subscribeSchoolBellConfigUpdates,
+  TeacherBellLocalPrefs,
   triggerPeriodBrowserNotification,
   unlockBellAudio,
-  vibrateDevice,
 } from '../utils/periodBellHelper';
 
 interface TeacherLivePeriodStripProps {
@@ -29,10 +37,25 @@ interface TeacherLivePeriodStripProps {
 }
 
 interface ActiveBellBanner {
-  kind: 'start' | 'warning' | 'break';
+  kind: PeriodBellKind;
   title: string;
   subtitle: string;
+  detailLine?: string;
 }
+
+const TONE_LABELS_HI: Record<SchoolPeriodBellConfig['tone'], string> = {
+  brass_bell: 'असली पीतल की घंटी',
+  temple_gong: 'गहरी घंटी (Gong)',
+  soft_chime: 'हल्की मीठी टोन',
+  custom_audio: 'कस्टम स्कूल बेल',
+};
+
+const TONE_LABELS_EN: Record<SchoolPeriodBellConfig['tone'], string> = {
+  brass_bell: 'Brass School Bell',
+  temple_gong: 'Deep Gong',
+  soft_chime: 'Soft Chime',
+  custom_audio: 'Custom School Bell',
+};
 
 export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
   config,
@@ -46,34 +69,61 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
   });
-  const [settings, setSettings] = useState<PeriodBellSettings>(() => loadPeriodBellSettings());
+  const [schoolBellCfg, setSchoolBellCfg] = useState<SchoolPeriodBellConfig>(() => loadLocalSchoolBellConfig());
+  const [prefs, setPrefs] = useState<TeacherBellLocalPrefs>(() => loadTeacherBellPrefs());
   const [isBellPanelOpen, setIsBellPanelOpen] = useState(false);
   const [activeBanner, setActiveBanner] = useState<ActiveBellBanner | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
   const statusTimerRef = useRef<number | null>(null);
 
+  const inIframe = useMemo(() => isInsideIframe(), []);
+  const notifStatus = useMemo(() => getBellNotificationStatus(), [prefs.browserNotifications]);
+
+  // Load & live-subscribe to Manager's database-saved school bell settings
+  useEffect(() => {
+    fetchSchoolBellConfigFromServer(false).then(setSchoolBellCfg).catch(() => {});
+    return subscribeSchoolBellConfigUpdates((latest) => {
+      setSchoolBellCfg(latest);
+    });
+  }, []);
+
   const showTempStatus = (msg: string) => {
     setStatusMsg(msg);
     if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
-    statusTimerRef.current = window.setTimeout(() => setStatusMsg(null), 4000);
+    statusTimerRef.current = window.setTimeout(() => setStatusMsg(null), 5000);
+  };
+
+  const dismissBanner = () => {
+    stopAllBellAudio();
+    setActiveBanner(null);
+    if (bannerTimerRef.current) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
   };
 
   const showBanner = (banner: ActiveBellBanner) => {
     setActiveBanner(banner);
     if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => setActiveBanner(null), 45000);
+    bannerTimerRef.current = window.setTimeout(() => setActiveBanner(null), 35000);
   };
 
-  const updateSettings = (patch: Partial<PeriodBellSettings>) => {
-    setSettings((prev) => {
+  const updatePrefs = (patch: Partial<TeacherBellLocalPrefs>) => {
+    setPrefs((prev) => {
       const next = { ...prev, ...patch };
-      savePeriodBellSettings(next);
+      saveTeacherBellPrefs(next);
       return next;
     });
   };
 
-  // Poll every 15 seconds so period bells chime right on time
+  // Effective ON/OFF: respects Manager master switch + optional teacher mute override
+  const isBellEffectivelyOn =
+    schoolBellCfg.masterEnabled && (schoolBellCfg.allowTeacherMute ? prefs.localEnabled : true);
+  const effectivePreAlert2Min =
+    prefs.preAlert2MinOverride !== undefined ? prefs.preAlert2MinOverride : schoolBellCfg.preAlert2Min;
+
+  // Poll clock every 15 seconds so bells chime promptly on the minute
   useEffect(() => {
     const timer = window.setInterval(() => {
       const d = new Date();
@@ -90,8 +140,13 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     const todayYmd = getLocalDateYMD();
     const isSunday = new Date().getDay() === 0;
     const holiday = findHolidayForDate(todayYmd, loadLocalSchoolHolidays());
-    return { todayYmd, isSunday, holiday, isOffDay: isSunday || Boolean(holiday) };
-  }, [nowMinutes]);
+    return {
+      todayYmd,
+      isSunday,
+      holiday,
+      isPausedToday: schoolBellCfg.pauseOnHolidays && (isSunday || Boolean(holiday)),
+    };
+  }, [nowMinutes, schoolBellCfg.pauseOnHolidays]);
 
   const scheduleData = useMemo(() => {
     const todayWeekday = getTodayWeekdayKey();
@@ -109,33 +164,43 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       })
       .sort((a, b) => slotOrder(a.periodId) - slotOrder(b.periodId));
 
-    return { allSlots, myTodayEntries, slotOrder };
+    const lastNonBreakSlotEndMin = allSlots
+      .filter((s) => !s.isBreak)
+      .reduce((mx, s) => Math.max(mx, parseSlotTimeToMinutes(s.endTime)), -1);
+
+    return { allSlots, myTodayEntries, slotOrder, lastNonBreakSlotEndMin };
   }, [config, teacherUser]);
 
-  // Automatic Live Period Bell Trigger (strictly muted on Sundays & school calendar holidays)
+  // Automatic Live Brass Bell + Hindi/English Voice Announcement
   useEffect(() => {
-    if (!settings.enabled || todayContext.isOffDay) return;
+    if (!isBellEffectivelyOn || todayContext.isPausedToday) return;
 
-    const { allSlots, myTodayEntries } = scheduleData;
+    const { allSlots, myTodayEntries, lastNonBreakSlotEndMin } = scheduleData;
     const { todayYmd } = todayContext;
 
     const fireBell = (
       dedupKey: string,
-      kind: 'start' | 'warning' | 'break',
+      kind: PeriodBellKind,
       title: string,
-      subtitle: string
+      subtitle: string,
+      announcementText: string,
+      detailLine?: string
     ) => {
       if (hasBellAlreadyFired(dedupKey)) return;
       markBellFired(dedupKey);
-      playPeriodBellSound(kind, settings.tone);
-      if (settings.vibrate) vibrateDevice(kind);
-      if (settings.browserNotifications) {
+      playFullPeriodBellAlert({
+        kind,
+        config: schoolBellCfg,
+        announcementText,
+        vibrate: schoolBellCfg.vibrate,
+      });
+      if (prefs.browserNotifications && !inIframe) {
         triggerPeriodBrowserNotification(title, subtitle);
       }
-      showBanner({ kind, title, subtitle });
+      showBanner({ kind, title, subtitle, detailLine });
     };
 
-    if (settings.scope === 'mine') {
+    if (prefs.scope === 'mine') {
       for (const entry of myTodayEntries) {
         const slot = findPeriodSlot(config, entry.periodId, entry.classKey);
         if (!slot) continue;
@@ -151,16 +216,36 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
             `${todayYmd}_start_${slot.id}_${entry.classKey}`,
             'start',
             isEn ? `Now: ${slot.label}` : `अब शुरू: ${slot.label}`,
-            `${detail}${timeRange ? ` · ${timeRange}` : ''}`
+            detail,
+            buildAnnouncementText({
+              kind: 'start',
+              config: schoolBellCfg,
+              periodLabel: slot.label,
+              classLabel: cls,
+              subjectName: entry.subjectName,
+              roomNumber: entry.roomNumber,
+              fallbackIsEn: isEn,
+            }),
+            timeRange
           );
           return;
         }
-        if (settings.preAlert2Min && nowMinutes === startMin - 2) {
+        if (effectivePreAlert2Min && nowMinutes === startMin - 2) {
           fireBell(
             `${todayYmd}_warn_${slot.id}_${entry.classKey}`,
             'warning',
             isEn ? `In 2 min: ${slot.label}` : `2 मिनट में शुरू: ${slot.label}`,
-            `${detail}${timeRange ? ` · ${timeRange}` : ''}`
+            detail,
+            buildAnnouncementText({
+              kind: 'warning',
+              config: schoolBellCfg,
+              periodLabel: slot.label,
+              classLabel: cls,
+              subjectName: entry.subjectName,
+              roomNumber: entry.roomNumber,
+              fallbackIsEn: isEn,
+            }),
+            timeRange
           );
           return;
         }
@@ -170,8 +255,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         const startMin = parseSlotTimeToMinutes(slot.startTime);
         if (startMin === -1) continue;
         const myEntry = myTodayEntries.find((e) => e.periodId === slot.id);
+        const cls = myEntry ? getClassName(myEntry.classKey) : undefined;
         const clsDetail = myEntry
-          ? `${isEn ? 'Class' : 'कक्षा'} ${getClassName(myEntry.classKey)} (${myEntry.subjectName})${myEntry.roomNumber ? ` · R-${myEntry.roomNumber}` : ''}`
+          ? `${isEn ? 'Class' : 'कक्षा'} ${cls} (${myEntry.subjectName})${myEntry.roomNumber ? ` · R-${myEntry.roomNumber}` : ''}`
           : slot.isBreak
           ? isEn
             ? 'Break / Lunch Time'
@@ -182,9 +268,10 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         const timeRange = slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : slot.startTime;
 
         if (nowMinutes === startMin) {
+          const kind: PeriodBellKind = slot.isBreak ? 'break' : 'start';
           fireBell(
             `${todayYmd}_all_start_${slot.id}`,
-            slot.isBreak ? 'break' : 'start',
+            kind,
             slot.isBreak
               ? isEn
                 ? `Break: ${slot.label}`
@@ -192,22 +279,71 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
               : isEn
               ? `Now: ${slot.label}`
               : `अब शुरू: ${slot.label}`,
-            `${clsDetail}${timeRange ? ` · ${timeRange}` : ''}`
+            clsDetail,
+            buildAnnouncementText({
+              kind,
+              config: schoolBellCfg,
+              periodLabel: slot.label,
+              classLabel: cls,
+              subjectName: myEntry?.subjectName,
+              roomNumber: myEntry?.roomNumber,
+              fallbackIsEn: isEn,
+            }),
+            timeRange
           );
           return;
         }
-        if (settings.preAlert2Min && !slot.isBreak && nowMinutes === startMin - 2) {
+        if (effectivePreAlert2Min && !slot.isBreak && nowMinutes === startMin - 2) {
           fireBell(
             `${todayYmd}_all_warn_${slot.id}`,
             'warning',
             isEn ? `In 2 min: ${slot.label}` : `2 मिनट में शुरू: ${slot.label}`,
-            `${clsDetail}${timeRange ? ` · ${timeRange}` : ''}`
+            clsDetail,
+            buildAnnouncementText({
+              kind: 'warning',
+              config: schoolBellCfg,
+              periodLabel: slot.label,
+              classLabel: cls,
+              subjectName: myEntry?.subjectName,
+              roomNumber: myEntry?.roomNumber,
+              fallbackIsEn: isEn,
+            }),
+            timeRange
           );
           return;
         }
       }
     }
-  }, [nowMinutes, settings, scheduleData, todayContext, config, getClassName, isEn]);
+
+    // Final dismissal bell when last period finishes
+    if (lastNonBreakSlotEndMin > 0 && nowMinutes === lastNonBreakSlotEndMin) {
+      fireBell(
+        `${todayYmd}_dismissal`,
+        'dismissal',
+        isEn ? 'School Hours Over' : 'आज के सभी पीरियड समाप्त',
+        isEn ? 'Triple dismissal bell' : 'छुट्टी की घंटी',
+        buildAnnouncementText({
+          kind: 'dismissal',
+          config: schoolBellCfg,
+          periodLabel: '',
+          fallbackIsEn: isEn,
+        })
+      );
+    }
+  }, [
+    nowMinutes,
+    isBellEffectivelyOn,
+    effectivePreAlert2Min,
+    schoolBellCfg,
+    prefs.scope,
+    prefs.browserNotifications,
+    inIframe,
+    scheduleData,
+    todayContext,
+    config,
+    getClassName,
+    isEn,
+  ]);
 
   const periodInfo = useMemo(() => {
     const { allSlots, myTodayEntries, slotOrder } = scheduleData;
@@ -225,11 +361,15 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     if (todayContext.holiday) {
       return {
         hasSchedule: myTodayEntries.length > 0,
-        currentText: isEn
-          ? `Holiday: ${todayContext.holiday.title}`
-          : `अवकाश: ${todayContext.holiday.title}`,
+        currentText: isEn ? `Holiday: ${todayContext.holiday.title}` : `अवकाश: ${todayContext.holiday.title}`,
         currentSub: '',
-        nextText: isEn ? 'Bell auto-paused today' : 'आज बेल अपने-आप शांत है',
+        nextText: schoolBellCfg.pauseOnHolidays
+          ? isEn
+            ? 'Bell auto-paused today'
+            : 'आज बेल अपने-आप शांत है'
+          : isEn
+          ? 'View timetable'
+          : 'टाइमटेबल देखें',
         nextSub: '',
       };
     }
@@ -266,9 +406,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       if (runningSlot.isBreak) {
         currentText = isEn ? `Break (${runningSlot.label})` : `ब्रेक / लंच (${runningSlot.label})`;
         currentSub =
-          runningSlot.startTime && runningSlot.endTime
-            ? `${runningSlot.startTime}–${runningSlot.endTime}`
-            : '';
+          runningSlot.startTime && runningSlot.endTime ? `${runningSlot.startTime}–${runningSlot.endTime}` : '';
       } else {
         const currentEntry = myTodayEntries.find((e) => e.periodId === runningSlot.id);
         if (currentEntry) {
@@ -278,9 +416,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         } else {
           currentText = isEn ? `${runningSlot.label} · Free Period` : `${runningSlot.label} · फ़्री पीरियड`;
           currentSub =
-            runningSlot.startTime && runningSlot.endTime
-              ? `${runningSlot.startTime}–${runningSlot.endTime}`
-              : '';
+            runningSlot.startTime && runningSlot.endTime ? `${runningSlot.startTime}–${runningSlot.endTime}` : '';
         }
       }
 
@@ -329,56 +465,118 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     }
 
     return { hasSchedule: myTodayEntries.length > 0, currentText, currentSub, nextText, nextSub };
-  }, [scheduleData, todayContext, config, getClassName, isEn, nowMinutes]);
+  }, [scheduleData, todayContext, schoolBellCfg.pauseOnHolidays, config, getClassName, isEn, nowMinutes]);
 
   if (!periodInfo) return null;
 
-  const handleToggleBell = () => {
-    const nextEnabled = !settings.enabled;
+  const handleToggleLocalBell = () => {
+    if (!schoolBellCfg.masterEnabled) {
+      showTempStatus(
+        isEn
+          ? 'School bell is currently turned OFF by the Manager.'
+          : 'अभी मैनेजर द्वारा स्कूल बेल बंद रखी गई है।'
+      );
+      return;
+    }
+    if (!schoolBellCfg.allowTeacherMute) {
+      showTempStatus(
+        isEn
+          ? 'Bell ON/OFF is controlled by Manager settings.'
+          : 'बेल चालू/बंद करने की अनुमति मैनेजर सेटिंग में लॉक है।'
+      );
+      return;
+    }
+    const nextEnabled = !prefs.localEnabled;
     if (nextEnabled) {
       unlockBellAudio();
-      playPeriodBellSound('warning', settings.tone);
-      showTempStatus(isEn ? 'Period bell turned ON' : 'पीरियड बेल चालू हो गई');
+      playFullPeriodBellAlert({
+        kind: 'warning',
+        config: schoolBellCfg,
+        announcementText: isEn ? 'Period bell is now ON' : 'पीरियड बेल चालू हो गई है',
+        vibrate: schoolBellCfg.vibrate,
+      });
+      showTempStatus(isEn ? 'Period bell turned ON on this phone!' : 'इस फ़ोन पर पीरियड बेल चालू हो गई!');
     } else {
-      showTempStatus(isEn ? 'Period bell muted' : 'पीरियड बेल बंद कर दी गई');
+      stopAllBellAudio();
+      showTempStatus(isEn ? 'Period bell muted on this phone.' : 'इस फ़ोन पर पीरियड बेल बंद कर दी गई।');
     }
-    updateSettings({ enabled: nextEnabled });
+    updatePrefs({ localEnabled: nextEnabled });
   };
 
   const handleToggleBrowserNotification = async () => {
-    if (settings.browserNotifications) {
-      updateSettings({ browserNotifications: false });
+    if (prefs.browserNotifications) {
+      updatePrefs({ browserNotifications: false });
       return;
     }
     const perm = await requestBellNotificationPermission();
     if (perm === 'granted') {
-      updateSettings({ browserNotifications: true });
-      showTempStatus(isEn ? 'Browser notifications enabled' : 'मोबाइल नोटिफिकेशन चालू हो गया');
+      updatePrefs({ browserNotifications: true });
+      showTempStatus(isEn ? 'Mobile notifications enabled!' : 'मोबाइल नोटिफिकेशन चालू हो गया!');
+    } else if (perm === 'iframe_blocked') {
+      showTempStatus(
+        isEn
+          ? 'Preview window does not allow notifications. Use Phone Alarm (.ics) or open the live link directly in Chrome.'
+          : 'प्रीव्यू विंडो में नोटिफिकेशन बंद रहता है। लॉक-स्क्रीन अलार्म के लिए नीचे "फ़ोन अलार्म (.ics)" जोड़ें या लाइव लिंक सीधे Chrome में खोलें।'
+      );
     } else if (perm === 'denied') {
       showTempStatus(
         isEn
-          ? 'Notifications blocked in browser settings'
-          : 'ब्राउज़र सेटिंग में नोटिफिकेशन ब्लॉक है'
+          ? 'Notifications are blocked in browser Site Settings. Use Phone Alarm (.ics) instead.'
+          : 'ब्राउज़र Site Settings में नोटिफिकेशन बंद है। लॉक-स्क्रीन अलर्ट के लिए "फ़ोन अलार्म (.ics)" डाउनलोड करें।'
       );
     } else {
       showTempStatus(
         isEn
-          ? 'Use Calendar (.ics) alarm for lock-screen alerts'
-          : 'स्क्रीन बंद होने पर अलर्ट के लिए कैलेंडर (.ics) जोड़ें'
+          ? 'Use Phone Alarm (.ics) for reliable lock-screen alerts.'
+          : 'स्क्रीन बंद होने पर पक्के अलार्म के लिए "फ़ोन अलार्म (.ics)" जोड़ें।'
       );
     }
   };
 
-  const handleTestBell = () => {
+  const handleTestBell = (kind: PeriodBellKind = 'start') => {
     unlockBellAudio();
-    playPeriodBellSound('start', settings.tone);
-    if (settings.vibrate) vibrateDevice('start');
+    const announcement = buildAnnouncementText({
+      kind,
+      config: schoolBellCfg,
+      periodLabel: kind === 'break' ? (isEn ? 'Lunch Break' : 'लंच ब्रेक') : isEn ? 'Period 2' : 'दूसरा पीरियड',
+      classLabel: '5',
+      subjectName: isEn ? 'Maths' : 'गणित',
+      roomNumber: '3',
+      fallbackIsEn: isEn,
+    });
+    playFullPeriodBellAlert({
+      kind,
+      config: schoolBellCfg,
+      announcementText: announcement,
+      vibrate: schoolBellCfg.vibrate,
+    });
     showBanner({
-      kind: 'start',
-      title: isEn ? 'Test Bell: Period Started' : 'टेस्ट बेल: पीरियड शुरू',
-      subtitle: isEn
-        ? 'Your mobile bell & vibration are working!'
-        : 'आपके मोबाइल की बेल और वाइब्रेशन काम कर रहे हैं!',
+      kind,
+      title:
+        kind === 'warning'
+          ? isEn
+            ? 'In 2 min: Period 2'
+            : '2 मिनट में शुरू: दूसरा पीरियड'
+          : kind === 'break'
+          ? isEn
+            ? 'Lunch / Break Bell'
+            : 'लंच / ब्रेक बेल'
+          : isEn
+          ? 'Now: Period 2 (Test Bell)'
+          : 'अब शुरू: दूसरा पीरियड (टेस्ट बेल)',
+      subtitle:
+        kind === 'break'
+          ? isEn
+            ? 'Break time started'
+            : 'लंच का समय हो गया है'
+          : isEn
+          ? 'Class 5 (Maths) · R-3'
+          : 'कक्षा 5 (गणित) · R-3',
+      detailLine: schoolBellCfg.voiceEnabled
+        ? isEn
+          ? 'Voice alert playing'
+          : 'बेल + हिंदी अनाउंसमेंट'
+        : TONE_LABELS_HI[schoolBellCfg.tone],
     });
   };
 
@@ -387,27 +585,83 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       config,
       teacherUser,
       getClassName,
-      scope: settings.scope,
-      preAlert2Min: settings.preAlert2Min,
+      scope: prefs.scope,
+      preAlert2Min: effectivePreAlert2Min,
       isEn,
     });
     if (res.ok) {
       showTempStatus(
         isEn
-          ? `Added ${res.eventCount} period alarm(s) — open the downloaded .ics file to save in Calendar`
-          : `${res.eventCount} पीरियड अलार्म फ़ाइल डाउनलोड हुई — खोलकर कैलेंडर में सेव करें`
+          ? `Downloaded ${res.eventCount} period alarm(s) — open the .ics file to save in Google/Apple Calendar.`
+          : `${res.eventCount} पीरियड अलार्म फ़ाइल डाउनलोड हुई — खोलकर Google/Apple कैलेंडर में सेव करें।`
       );
     } else {
       showTempStatus(
         isEn
-          ? 'No timed periods found yet in master timetable'
-          : 'मास्टर टाइमटेबल में अभी समय वाले पीरियड नहीं मिले'
+          ? 'No timed periods found yet in master timetable.'
+          : 'मास्टर टाइमटेबल में अभी समय वाले पीरियड नहीं मिले।'
       );
     }
   };
 
   return (
     <div className="space-y-2">
+      {/* Bold Animated Ringing Bell Overlay Card */}
+      {activeBanner && (
+        <div
+          className={`fixed top-3 left-1/2 -translate-x-1/2 z-[100] w-[92vw] max-w-md rounded-2xl border-2 shadow-2xl p-4 flex items-start justify-between gap-3 ${
+            activeBanner.kind === 'warning'
+              ? 'bg-amber-50 border-amber-500 text-amber-950'
+              : activeBanner.kind === 'break'
+              ? 'bg-sky-50 border-sky-500 text-sky-950'
+              : activeBanner.kind === 'dismissal'
+              ? 'bg-indigo-50 border-indigo-600 text-indigo-950'
+              : 'bg-emerald-50 border-emerald-600 text-emerald-950'
+          }`}
+          role="alert"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-white text-lg shadow-sm animate-bounce ${
+                activeBanner.kind === 'warning'
+                  ? 'bg-amber-500 text-slate-950'
+                  : activeBanner.kind === 'break'
+                  ? 'bg-sky-600'
+                  : activeBanner.kind === 'dismissal'
+                  ? 'bg-indigo-700'
+                  : 'bg-emerald-600'
+              }`}
+            >
+              <i
+                className={`fa-solid ${
+                  activeBanner.kind === 'break'
+                    ? 'fa-mug-hot'
+                    : activeBanner.kind === 'warning'
+                    ? 'fa-hourglass-half'
+                    : 'fa-bell'
+                }`}
+                aria-hidden="true"
+              ></i>
+            </div>
+            <div className="min-w-0">
+              <div className="font-black text-sm leading-tight">{activeBanner.title}</div>
+              <div className="text-xs font-bold opacity-90 mt-0.5">{activeBanner.subtitle}</div>
+              {activeBanner.detailLine && (
+                <div className="text-[11px] opacity-75 mt-0.5">{activeBanner.detailLine}</div>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={dismissBanner}
+            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black shrink-0 cursor-pointer"
+          >
+            {isEn ? 'Stop' : 'बंद करें'}
+          </button>
+        </div>
+      )}
+
       {/* Main Slim Current/Next Period Strip + Bell Button */}
       <div className="flex items-stretch gap-1.5">
         <button
@@ -449,81 +703,47 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           type="button"
           onClick={() => setIsBellPanelOpen((v) => !v)}
           className={`px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
-            settings.enabled
+            isBellEffectivelyOn
               ? 'bg-amber-400 hover:bg-amber-300 border-amber-500/70 text-slate-950 shadow-2xs'
               : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600'
           }`}
-          title={isEn ? 'Period Bell & Phone Alarm (.ics)' : 'पीरियड बेल व फ़ोन अलार्म (.ics)'}
+          title={isEn ? 'Period Bell & Phone Alarm' : 'पीरियड बेल व फ़ोन अलार्म'}
           aria-expanded={isBellPanelOpen}
         >
           <i
-            className={`fa-solid ${settings.enabled ? 'fa-bell' : 'fa-bell-slash'} text-sm`}
+            className={`fa-solid ${isBellEffectivelyOn ? 'fa-bell' : 'fa-bell-slash'} text-sm`}
             aria-hidden="true"
           ></i>
           <span className="hidden sm:inline">{isEn ? 'Bell' : 'बेल'}</span>
         </button>
       </div>
 
-      {/* Live Period Bell Alert Banner */}
-      {activeBanner && (
-        <div
-          className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs shadow-sm ${
-            activeBanner.kind === 'warning'
-              ? 'bg-amber-50 border-amber-300 text-amber-950'
-              : activeBanner.kind === 'break'
-              ? 'bg-sky-50 border-sky-300 text-sky-950'
-              : 'bg-emerald-50 border-emerald-300 text-emerald-950'
-          }`}
-          role="alert"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <i
-              className={`fa-solid ${
-                activeBanner.kind === 'warning'
-                  ? 'fa-hourglass-half text-amber-600'
-                  : activeBanner.kind === 'break'
-                  ? 'fa-mug-hot text-sky-600'
-                  : 'fa-bell text-emerald-600'
-              } text-base shrink-0`}
-              aria-hidden="true"
-            ></i>
-            <div className="min-w-0">
-              <div className="font-black leading-tight">{activeBanner.title}</div>
-              <div className="text-[11px] opacity-90 truncate">{activeBanner.subtitle}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveBanner(null)}
-            className="text-xs font-bold px-2 py-1 rounded-lg hover:bg-black/5 cursor-pointer shrink-0"
-            aria-label={isEn ? 'Dismiss alert' : 'बंद करें'}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* Compact Inline Bell & Phone Alarm Settings Panel */}
+      {/* Inline Bell & Phone Alarm Control Panel */}
       {isBellPanelOpen && (
         <div className="p-3.5 rounded-2xl bg-white border border-indigo-200 shadow-md space-y-3 text-xs text-slate-800">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <i className="fa-solid fa-bell text-amber-500" aria-hidden="true"></i>
-              <span className="font-black text-slate-900">
-                {isEn ? 'Period Bell & Phone Alarm' : 'पीरियड बेल व फ़ोन अलार्म'}
-              </span>
+            <div>
+              <div className="flex items-center gap-2 font-black text-slate-900">
+                <i className="fa-solid fa-bell text-amber-500" aria-hidden="true"></i>
+                <span>{isEn ? 'School Bell & Phone Alarm' : 'पीरियड बेल व फ़ोन अलार्म'}</span>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {isEn
+                  ? `School tone: ${TONE_LABELS_EN[schoolBellCfg.tone]}${schoolBellCfg.voiceEnabled ? ' + Voice Alert' : ''}`
+                  : `स्कूल आवाज़: ${TONE_LABELS_HI[schoolBellCfg.tone]}${schoolBellCfg.voiceEnabled ? ' + हिंदी बोलने वाला अलर्ट' : ''}`}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleToggleBell}
-                className={`px-3 py-1 rounded-lg font-bold text-xs cursor-pointer transition-colors ${
-                  settings.enabled
+                onClick={handleToggleLocalBell}
+                className={`px-3 py-1.5 rounded-lg font-bold text-xs cursor-pointer transition-colors ${
+                  isBellEffectivelyOn
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
                 }`}
               >
-                {settings.enabled
+                {isBellEffectivelyOn
                   ? isEn
                     ? 'Bell: ON'
                     : 'बेल: चालू'
@@ -543,33 +763,18 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {/* 2-Min Warning Alert */}
             <label className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
               <span className="font-semibold text-slate-700">
-                {isEn ? '2-min early alert' : '2 मिनट पहले चेतावनी अलर्ट'}
+                {isEn ? '2-min early warning bell' : '2 मिनट पहले चेतावनी घंटी'}
               </span>
               <input
                 type="checkbox"
-                checked={settings.preAlert2Min}
-                onChange={(e) => updateSettings({ preAlert2Min: e.target.checked })}
+                checked={effectivePreAlert2Min}
+                onChange={(e) => updatePrefs({ preAlert2MinOverride: e.target.checked })}
                 className="w-4 h-4 accent-indigo-600 cursor-pointer"
               />
             </label>
 
-            {/* Vibration */}
-            <label className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <span className="font-semibold text-slate-700">
-                {isEn ? 'Phone vibration' : 'मोबाइल वाइब्रेशन'}
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.vibrate}
-                onChange={(e) => updateSettings({ vibrate: e.target.checked })}
-                className="w-4 h-4 accent-indigo-600 cursor-pointer"
-              />
-            </label>
-
-            {/* Scope */}
             <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
               <span className="font-semibold text-slate-700 shrink-0">
                 {isEn ? 'Alert for:' : 'अलर्ट किसके लिए:'}
@@ -577,9 +782,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => updateSettings({ scope: 'mine' })}
+                  onClick={() => updatePrefs({ scope: 'mine' })}
                   className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
-                    settings.scope === 'mine'
+                    prefs.scope === 'mine'
                       ? 'bg-[#0c2340] text-amber-300'
                       : 'bg-white border border-slate-200 text-slate-600'
                   }`}
@@ -588,9 +793,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => updateSettings({ scope: 'all' })}
+                  onClick={() => updatePrefs({ scope: 'all' })}
                   className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
-                    settings.scope === 'all'
+                    prefs.scope === 'all'
                       ? 'bg-[#0c2340] text-amber-300'
                       : 'bg-white border border-slate-200 text-slate-600'
                   }`}
@@ -599,77 +804,25 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* Bell Tone */}
-            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="font-semibold text-slate-700 shrink-0">
-                {isEn ? 'Tone:' : 'आवाज़:'}
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateSettings({ tone: 'school_bell' });
-                    unlockBellAudio();
-                    playPeriodBellSound('warning', 'school_bell');
-                  }}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
-                    settings.tone === 'school_bell'
-                      ? 'bg-[#0c2340] text-amber-300'
-                      : 'bg-white border border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {isEn ? 'School Bell' : 'स्कूल बेल'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateSettings({ tone: 'soft_chime' });
-                    unlockBellAudio();
-                    playPeriodBellSound('warning', 'soft_chime');
-                  }}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
-                    settings.tone === 'soft_chime'
-                      ? 'bg-[#0c2340] text-amber-300'
-                      : 'bg-white border border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {isEn ? 'Soft Chime' : 'हल्की टोन'}
-                </button>
-              </div>
-            </div>
           </div>
 
-          {/* Action Buttons: Test Bell, Browser Notification, and Option B (.ics Phone Calendar Alarm) */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleTestBell}
-              className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              onClick={() => handleTestBell('start')}
+              className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-500 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <i className="fa-solid fa-volume-high text-[11px]" aria-hidden="true"></i>
-              <span>{isEn ? 'Test Bell' : 'बेल टेस्ट करें'}</span>
+              <i className="fa-solid fa-bell text-[11px]" aria-hidden="true"></i>
+              <span>{isEn ? 'Test Brass Bell' : 'घंटी + आवाज़ टेस्ट करें'}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleToggleBrowserNotification}
-              className={`px-3 py-1.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
-                settings.browserNotifications
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-              }`}
+              onClick={() => handleTestBell('break')}
+              className="px-3 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <i className="fa-solid fa-mobile-screen-button text-[11px]" aria-hidden="true"></i>
-              <span>
-                {settings.browserNotifications
-                  ? isEn
-                    ? 'Notifications: ON'
-                    : 'नोटिफिकेशन: चालू'
-                  : isEn
-                  ? 'Enable Notifications'
-                  : 'नोटिफिकेशन चालू करें'}
-              </span>
+              <i className="fa-solid fa-mug-hot text-[11px]" aria-hidden="true"></i>
+              <span>{isEn ? 'Test Lunch Bell' : 'लंच बेल सुनें'}</span>
             </button>
 
             <button
@@ -678,14 +831,46 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
               className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-slate-800 text-amber-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
             >
               <i className="fa-regular fa-calendar-plus text-[11px]" aria-hidden="true"></i>
-              <span>{isEn ? 'Phone Alarm (.ics)' : 'फ़ोन अलार्म (.ics) डाउनलोड'}</span>
+              <span>{isEn ? 'Phone Alarm (.ics)' : 'फ़ोन अलार्म (.ics) जोड़ें'}</span>
             </button>
+
+            {/* Hide noisy "Blocked" notification button inside preview iFrames */}
+            {!inIframe && notifStatus !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={handleToggleBrowserNotification}
+                className={`px-3 py-1.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                  prefs.browserNotifications && notifStatus === 'granted'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                }`}
+              >
+                <i className="fa-solid fa-mobile-screen-button text-[11px]" aria-hidden="true"></i>
+                <span>
+                  {prefs.browserNotifications && notifStatus === 'granted'
+                    ? isEn
+                      ? 'Alert: ON'
+                      : 'नोटिफिकेशन: चालू'
+                    : notifStatus === 'denied'
+                    ? isEn
+                      ? 'Notification Info'
+                      : 'नोटिफिकेशन जानकारी'
+                    : isEn
+                    ? 'Allow Alerts'
+                    : 'नोटिफिकेशन चालू करें'}
+                </span>
+              </button>
+            )}
           </div>
 
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            {isEn
-              ? 'In-app bell stays silent on Sundays & school holidays. For alerts even when the screen is locked or app is closed, tap "Phone Alarm (.ics)" and open it in Google/Apple Calendar.'
-              : 'रविवार और स्कूल कैलेंडर की छुट्टी पर बेल अपने-आप शांत रहेगी। स्क्रीन लॉक या ऐप बंद होने पर भी अलार्म बजाने के लिए "फ़ोन अलार्म (.ics)" डाउनलोड कर Google/Apple कैलेंडर में खोलें।'}
+            {inIframe
+              ? isEn
+                ? 'Sound & animated bell card work right here! For lock-screen alerts when Chrome is closed, tap "Phone Alarm (.ics)" and open it in Google/Apple Calendar.'
+                : 'यहाँ पीतल की घंटी, हिंदी अनाउंसमेंट और हिलता बेल कार्ड अभी लाइव बजेंगे! स्क्रीन बंद या ऐप बंद होने पर भी अलार्म बजाने के लिए "फ़ोन अलार्म (.ics)" जोड़ें।'
+              : isEn
+              ? 'Bell stays auto-silent on Sundays & holidays. Tap "Phone Alarm (.ics)" to add recurring alarms directly to your phone calendar.'
+              : 'रविवार व स्कूल छुट्टी के दिन बेल अपने-आप शांत रहेगी। स्क्रीन लॉक होने पर भी अलार्म के लिए "फ़ोन अलार्म (.ics)" से अपने फ़ोन कैलेंडर में जोड़ें।'}
           </p>
 
           {statusMsg && (
