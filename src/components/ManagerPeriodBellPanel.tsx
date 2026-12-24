@@ -49,20 +49,35 @@ export const ManagerPeriodBellPanel: React.FC<ManagerPeriodBellPanelProps> = ({ 
     setConfig((prev) => ({ ...prev, ...partial }));
   };
 
-  const handleTest = (kind: PeriodBellKind, overrideTone?: PeriodBellTone) => {
+  const handleTest = (kind: PeriodBellKind, overrideTone?: PeriodBellTone, periodNumber?: number) => {
     unlockBellAudio();
     const effectiveCfg = overrideTone ? { ...config, tone: overrideTone } : config;
+    const pLabel =
+      kind === 'prayer_start'
+        ? 'प्रार्थना शुरू'
+        : kind === 'prayer_end'
+        ? 'प्रार्थना समाप्त'
+        : kind === 'break'
+        ? 'लंच ब्रेक'
+        : kind === 'break_end'
+        ? 'लंच समाप्त'
+        : kind === 'dismissal'
+        ? 'पूरी छुट्टी'
+        : periodNumber
+        ? `पीरियड ${periodNumber}`
+        : 'दूसरा पीरियड';
     const text = buildAnnouncementText({
       kind,
       config: effectiveCfg,
-      periodLabel: kind === 'break' ? 'लंच ब्रेक' : 'दूसरा पीरियड',
-      classLabel: '5',
-      subjectName: 'गणित',
-      roomNumber: '3',
+      periodLabel: pLabel,
+      classLabel: kind === 'start' || kind === 'warning' ? '5' : undefined,
+      subjectName: kind === 'start' || kind === 'warning' ? 'गणित' : undefined,
+      roomNumber: kind === 'start' || kind === 'warning' ? '3' : undefined,
     });
     playFullPeriodBellAlert({
       kind,
       config: effectiveCfg,
+      periodNumber,
       announcementText: text,
       vibrate: effectiveCfg.vibrate,
     });
@@ -286,6 +301,24 @@ export const ManagerPeriodBellPanel: React.FC<ManagerPeriodBellPanelProps> = ({ 
             />
             <div className="space-y-2 pt-1">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="font-semibold text-slate-700">फुल लाउड साउंड बूस्ट (Extra Loud Bell)</span>
+                <input
+                  type="checkbox"
+                  checked={config.loudnessBoost}
+                  onChange={(e) => patch({ loudnessBoost: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="font-semibold text-slate-700">पीरियड नंबर जितनी घंटी (P1=1 टन, P2=2 टन, P3=3 टन...)</span>
+                <input
+                  type="checkbox"
+                  checked={config.periodCountStrikes}
+                  onChange={(e) => patch({ periodCountStrikes: e.target.checked })}
+                  className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
                 <span className="font-semibold text-slate-700">पीरियड से 2 मिनट पहले चेतावनी घंटी</span>
                 <input
                   type="checkbox"
@@ -321,6 +354,52 @@ export const ManagerPeriodBellPanel: React.FC<ManagerPeriodBellPanelProps> = ({ 
                   className="w-4 h-4 accent-indigo-600 cursor-pointer"
                 />
               </label>
+            </div>
+
+            {/* Prayer Assembly Continuous Bell Timing */}
+            <div className="pt-2.5 mt-2 border-t border-slate-200 space-y-2">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="font-black text-amber-900">🙏 प्रार्थना की लंबी घंटी (शुरू व समाप्ति)</span>
+                <input
+                  type="checkbox"
+                  checked={config.prayerBellEnabled}
+                  onChange={(e) => patch({ prayerBellEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 cursor-pointer"
+                />
+              </label>
+              {config.prayerBellEnabled && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                      शुरू: P1 से कितने मिनट पहले?
+                    </label>
+                    <input
+                      type="number"
+                      min="5"
+                      max="90"
+                      value={config.prayerStartMinutesBeforeFirst}
+                      onChange={(e) => patch({ prayerStartMinutesBeforeFirst: Number(e.target.value) || 30 })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                      समाप्ति: P1 से कितने मिनट पहले?
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="45"
+                      value={config.prayerEndMinutesBeforeFirst}
+                      onChange={(e) => patch({ prayerEndMinutesBeforeFirst: Number(e.target.value) || 0 })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-bold text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="text-[10px] text-slate-500">
+                उदाहरण: अगर पहला पीरियड 9:30 AM है तो 30 मिनट पहले 9:00 AM पर प्रार्थना की लंबी घंटी और 5 मिनट पहले 9:25 AM पर समाप्ति की लंबी घंटी बजेगी।
+              </div>
             </div>
           </div>
 
@@ -381,43 +460,71 @@ export const ManagerPeriodBellPanel: React.FC<ManagerPeriodBellPanelProps> = ({ 
         <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
           <div className="font-black text-amber-950 flex items-center gap-1.5">
             <i className="fa-solid fa-volume-high text-amber-600" aria-hidden="true"></i>
-            <span>अभी सुनकर टेस्ट करें:</span>
+            <span>फुल साउंड में अभी टेस्ट करें (1 टन, 2 टन, 3 टन, प्रेयर, लंच, छुट्टी):</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleTest('start')}
+              onClick={() => handleTest('start', undefined, 1)}
               className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
             >
-              🔔 पीरियड बेल + आवाज़
+              🔔 1 टन (P1)
             </button>
             <button
               type="button"
-              onClick={() => handleTest('warning')}
+              onClick={() => handleTest('start', undefined, 2)}
+              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
+            >
+              🔔🔔 2 टन (P2)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTest('start', undefined, 3)}
+              className="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-bold cursor-pointer"
+            >
+              🔔🔔🔔 3 टन (P3)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTest('prayer_start')}
+              className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold cursor-pointer"
+            >
+              🙏 प्रार्थना शुरू (लंबी)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTest('prayer_end')}
               className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold cursor-pointer"
             >
-              ⏳ 2-मिनट चेतावनी
+              🙏 प्रार्थना बंद (लंबी)
             </button>
             <button
               type="button"
               onClick={() => handleTest('break')}
               className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer"
             >
-              ☕ लंच / ब्रेक बेल
+              ☕ लंच शुरू (लंबी)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTest('break_end')}
+              className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold cursor-pointer"
+            >
+              ☕ लंच बंद (लंबी)
             </button>
             <button
               type="button"
               onClick={() => handleTest('dismissal')}
               className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold cursor-pointer"
             >
-              🏁 छुट्टी की ट्रिपल बेल
+              🏁 पूरी छुट्टी (15 टन)
             </button>
             <button
               type="button"
               onClick={stopAllBellAudio}
               className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold cursor-pointer"
             >
-              🔇 बंद करें
+              🔇 तुरंत बंद करें
             </button>
           </div>
         </div>

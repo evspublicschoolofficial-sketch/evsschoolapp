@@ -9,6 +9,7 @@ import {
   entryMatchesTeacher,
   fetchSchoolBellConfigFromServer,
   findPeriodSlot,
+  formatMinutesAsClock,
   getBellNotificationStatus,
   hasBellAlreadyFired,
   isInsideIframe,
@@ -19,6 +20,7 @@ import {
   PeriodBellKind,
   playFullPeriodBellAlert,
   requestBellNotificationPermission,
+  resolvePeriodStrikeNumber,
   saveTeacherBellPrefs,
   SchoolPeriodBellConfig,
   stopAllBellAudio,
@@ -164,18 +166,26 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       })
       .sort((a, b) => slotOrder(a.periodId) - slotOrder(b.periodId));
 
+    const nonBreakStartMins = allSlots
+      .filter((s) => !s.isBreak)
+      .map((s) => parseSlotTimeToMinutes(s.startTime))
+      .filter((m) => m > 0)
+      .sort((a, b) => a - b);
+    const firstNonBreakSlotStartMin = nonBreakStartMins.length > 0 ? nonBreakStartMins[0] : -1;
+
     const lastNonBreakSlotEndMin = allSlots
       .filter((s) => !s.isBreak)
       .reduce((mx, s) => Math.max(mx, parseSlotTimeToMinutes(s.endTime)), -1);
 
-    return { allSlots, myTodayEntries, slotOrder, lastNonBreakSlotEndMin };
+    return { allSlots, myTodayEntries, slotOrder, firstNonBreakSlotStartMin, lastNonBreakSlotEndMin };
   }, [config, teacherUser]);
 
-  // Automatic Live Brass Bell + Hindi/English Voice Announcement
+  // Automatic Loud Indian School Bell:
+  // Prayer Start (30m before P1) / Prayer End / Period N (N strikes!) / Lunch Start & End / Full Dismissal (15 strikes!)
   useEffect(() => {
     if (!isBellEffectivelyOn || todayContext.isPausedToday) return;
 
-    const { allSlots, myTodayEntries, lastNonBreakSlotEndMin } = scheduleData;
+    const { allSlots, myTodayEntries, firstNonBreakSlotStartMin, lastNonBreakSlotEndMin } = scheduleData;
     const { todayYmd } = todayContext;
 
     const fireBell = (
@@ -184,28 +194,141 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       title: string,
       subtitle: string,
       announcementText: string,
-      detailLine?: string
+      detailLine?: string,
+      periodNumber?: number
     ) => {
       if (hasBellAlreadyFired(dedupKey)) return;
       markBellFired(dedupKey);
-      playFullPeriodBellAlert({
+      const strikes = playFullPeriodBellAlert({
         kind,
         config: schoolBellCfg,
+        periodNumber,
         announcementText,
         vibrate: schoolBellCfg.vibrate,
       });
       if (prefs.browserNotifications && !inIframe) {
         triggerPeriodBrowserNotification(title, subtitle);
       }
-      showBanner({ kind, title, subtitle, detailLine });
+      const strikeLabel =
+        kind === 'start' || kind === 'warning'
+          ? `${strikes} ${isEn ? 'bell' : 'टन'}`
+          : isEn
+          ? 'Long continuous bell'
+          : 'लंबी लगातार घंटी';
+      showBanner({
+        kind,
+        title,
+        subtitle,
+        detailLine: detailLine ? `${detailLine} · ${strikeLabel}` : strikeLabel,
+      });
     };
 
+    // 1. Morning Prayer Assembly Start & End Continuous Bells (ALWAYS active school-wide)
+    if (schoolBellCfg.prayerBellEnabled && firstNonBreakSlotStartMin > 0) {
+      const prayerStartMin = firstNonBreakSlotStartMin - (schoolBellCfg.prayerStartMinutesBeforeFirst || 30);
+      const prayerEndBefore = schoolBellCfg.prayerEndMinutesBeforeFirst || 0;
+      const prayerEndMin = prayerEndBefore > 0 ? firstNonBreakSlotStartMin - prayerEndBefore : -1;
+
+      if (prayerStartMin >= 0 && nowMinutes === prayerStartMin) {
+        fireBell(
+          `${todayYmd}_prayer_start`,
+          'prayer_start',
+          isEn ? 'Morning Prayer Assembly' : 'प्रार्थना सभा शुरू (लंबी घंटी)',
+          isEn
+            ? `Assembly bell (${formatMinutesAsClock(prayerStartMin)})`
+            : `सभी छात्र व शिक्षक मैदान में पहुँचें (${formatMinutesAsClock(prayerStartMin)})`,
+          buildAnnouncementText({
+            kind: 'prayer_start',
+            config: schoolBellCfg,
+            periodLabel: '',
+            fallbackIsEn: isEn,
+          })
+        );
+        return;
+      }
+
+      if (prayerEndMin >= 0 && nowMinutes === prayerEndMin) {
+        fireBell(
+          `${todayYmd}_prayer_end`,
+          'prayer_end',
+          isEn ? 'Prayer Assembly Over' : 'प्रार्थना समाप्त (लंबी घंटी)',
+          isEn
+            ? `Proceed to classes (${formatMinutesAsClock(prayerEndMin)})`
+            : `सभी अपनी-अपनी कक्षाओं में चलें (${formatMinutesAsClock(prayerEndMin)})`,
+          buildAnnouncementText({
+            kind: 'prayer_end',
+            config: schoolBellCfg,
+            periodLabel: '',
+            fallbackIsEn: isEn,
+          })
+        );
+        return;
+      }
+    }
+
+    // 2. Lunch / Break Start & End Continuous Bells (ALWAYS active school-wide)
+    for (const slot of allSlots.filter((s) => s.isBreak)) {
+      const bs = parseSlotTimeToMinutes(slot.startTime);
+      const be = parseSlotTimeToMinutes(slot.endTime);
+      if (bs !== -1 && nowMinutes === bs) {
+        fireBell(
+          `${todayYmd}_break_start_${slot.id}`,
+          'break',
+          isEn ? `${slot.label} Started` : `${slot.label} शुरू (लंबी घंटी)`,
+          isEn ? 'Break / Lunch time' : 'लंच / ब्रेक का समय हो गया है',
+          buildAnnouncementText({
+            kind: 'break',
+            config: schoolBellCfg,
+            periodLabel: slot.label,
+            fallbackIsEn: isEn,
+          }),
+          slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : slot.startTime
+        );
+        return;
+      }
+      if (be !== -1 && nowMinutes === be) {
+        fireBell(
+          `${todayYmd}_break_end_${slot.id}`,
+          'break_end',
+          isEn ? `${slot.label} Over` : `${slot.label} समाप्त (लंबी घंटी)`,
+          isEn ? 'Return to classes' : 'कृपया सभी अपनी कक्षाओं में लौट आएँ',
+          buildAnnouncementText({
+            kind: 'break_end',
+            config: schoolBellCfg,
+            periodLabel: slot.label,
+            fallbackIsEn: isEn,
+          }),
+          slot.endTime
+        );
+        return;
+      }
+    }
+
+    // 3. Full School Dismissal Continuous Bell (15 strikes!)
+    if (lastNonBreakSlotEndMin > 0 && nowMinutes === lastNonBreakSlotEndMin) {
+      fireBell(
+        `${todayYmd}_dismissal`,
+        'dismissal',
+        isEn ? 'Full School Dismissal' : 'पूरी छुट्टी (लंबी घंटी)',
+        isEn ? 'All school periods finished today' : 'आज के सभी पीरियड समाप्त हो गए हैं',
+        buildAnnouncementText({
+          kind: 'dismissal',
+          config: schoolBellCfg,
+          periodLabel: '',
+          fallbackIsEn: isEn,
+        })
+      );
+      return;
+    }
+
+    // 4. Period Bells (exact countable strikes matching Period Number: P1=1 ton, P2=2 ton, P3=3 ton...)
     if (prefs.scope === 'mine') {
       for (const entry of myTodayEntries) {
         const slot = findPeriodSlot(config, entry.periodId, entry.classKey);
-        if (!slot) continue;
+        if (!slot || slot.isBreak) continue;
         const startMin = parseSlotTimeToMinutes(slot.startTime);
         if (startMin === -1) continue;
+        const strikeNum = resolvePeriodStrikeNumber(slot, allSlots);
         const cls = getClassName(entry.classKey);
         const room = entry.roomNumber ? ` · R-${entry.roomNumber}` : '';
         const detail = `${isEn ? 'Class' : 'कक्षा'} ${cls} (${entry.subjectName})${room}`;
@@ -226,7 +349,8 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
               roomNumber: entry.roomNumber,
               fallbackIsEn: isEn,
             }),
-            timeRange
+            timeRange,
+            strikeNum
           );
           return;
         }
@@ -251,37 +375,27 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         }
       }
     } else {
-      for (const slot of allSlots) {
+      for (const slot of allSlots.filter((s) => !s.isBreak)) {
         const startMin = parseSlotTimeToMinutes(slot.startTime);
         if (startMin === -1) continue;
+        const strikeNum = resolvePeriodStrikeNumber(slot, allSlots);
         const myEntry = myTodayEntries.find((e) => e.periodId === slot.id);
         const cls = myEntry ? getClassName(myEntry.classKey) : undefined;
         const clsDetail = myEntry
           ? `${isEn ? 'Class' : 'कक्षा'} ${cls} (${myEntry.subjectName})${myEntry.roomNumber ? ` · R-${myEntry.roomNumber}` : ''}`
-          : slot.isBreak
-          ? isEn
-            ? 'Break / Lunch Time'
-            : 'ब्रेक / लंच समय'
           : isEn
-          ? 'Free Period'
-          : 'फ़्री पीरियड';
+          ? 'School Period Change'
+          : 'सभी कक्षाओं के लिए पीरियड बदल गया';
         const timeRange = slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : slot.startTime;
 
         if (nowMinutes === startMin) {
-          const kind: PeriodBellKind = slot.isBreak ? 'break' : 'start';
           fireBell(
             `${todayYmd}_all_start_${slot.id}`,
-            kind,
-            slot.isBreak
-              ? isEn
-                ? `Break: ${slot.label}`
-                : `ब्रेक / लंच: ${slot.label}`
-              : isEn
-              ? `Now: ${slot.label}`
-              : `अब शुरू: ${slot.label}`,
+            'start',
+            isEn ? `Now: ${slot.label}` : `अब शुरू: ${slot.label}`,
             clsDetail,
             buildAnnouncementText({
-              kind,
+              kind: 'start',
               config: schoolBellCfg,
               periodLabel: slot.label,
               classLabel: cls,
@@ -289,11 +403,12 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
               roomNumber: myEntry?.roomNumber,
               fallbackIsEn: isEn,
             }),
-            timeRange
+            timeRange,
+            strikeNum
           );
           return;
         }
-        if (effectivePreAlert2Min && !slot.isBreak && nowMinutes === startMin - 2) {
+        if (effectivePreAlert2Min && nowMinutes === startMin - 2) {
           fireBell(
             `${todayYmd}_all_warn_${slot.id}`,
             'warning',
@@ -313,22 +428,6 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           return;
         }
       }
-    }
-
-    // Final dismissal bell when last period finishes
-    if (lastNonBreakSlotEndMin > 0 && nowMinutes === lastNonBreakSlotEndMin) {
-      fireBell(
-        `${todayYmd}_dismissal`,
-        'dismissal',
-        isEn ? 'School Hours Over' : 'आज के सभी पीरियड समाप्त',
-        isEn ? 'Triple dismissal bell' : 'छुट्टी की घंटी',
-        buildAnnouncementText({
-          kind: 'dismissal',
-          config: schoolBellCfg,
-          periodLabel: '',
-          fallbackIsEn: isEn,
-        })
-      );
     }
   }, [
     nowMinutes,
@@ -533,49 +632,87 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     }
   };
 
-  const handleTestBell = (kind: PeriodBellKind = 'start') => {
+  const handleTestBell = (kind: PeriodBellKind = 'start', periodNumber?: number) => {
     unlockBellAudio();
+    const pLabel =
+      kind === 'prayer_start'
+        ? isEn
+          ? 'Morning Prayer'
+          : 'प्रार्थना सभा'
+        : kind === 'prayer_end'
+        ? isEn
+          ? 'Prayer Over'
+          : 'प्रार्थना समाप्त'
+        : kind === 'break'
+        ? isEn
+          ? 'Lunch Break'
+          : 'लंच ब्रेक'
+        : kind === 'break_end'
+        ? isEn
+          ? 'Break Over'
+          : 'लंच समाप्त'
+        : kind === 'dismissal'
+        ? isEn
+          ? 'School Dismissal'
+          : 'पूरी छुट्टी'
+        : isEn
+        ? `Period ${periodNumber || 2}`
+        : `पीरियड ${periodNumber || 2}`;
+
     const announcement = buildAnnouncementText({
       kind,
       config: schoolBellCfg,
-      periodLabel: kind === 'break' ? (isEn ? 'Lunch Break' : 'लंच ब्रेक') : isEn ? 'Period 2' : 'दूसरा पीरियड',
-      classLabel: '5',
-      subjectName: isEn ? 'Maths' : 'गणित',
-      roomNumber: '3',
+      periodLabel: pLabel,
+      classLabel: kind === 'start' || kind === 'warning' ? '5' : undefined,
+      subjectName: kind === 'start' || kind === 'warning' ? (isEn ? 'Maths' : 'गणित') : undefined,
+      roomNumber: kind === 'start' || kind === 'warning' ? '3' : undefined,
       fallbackIsEn: isEn,
     });
-    playFullPeriodBellAlert({
+    const strikes = playFullPeriodBellAlert({
       kind,
       config: schoolBellCfg,
+      periodNumber,
       announcementText: announcement,
       vibrate: schoolBellCfg.vibrate,
     });
     showBanner({
       kind,
       title:
-        kind === 'warning'
+        kind === 'prayer_start'
           ? isEn
-            ? 'In 2 min: Period 2'
-            : '2 मिनट में शुरू: दूसरा पीरियड'
+            ? 'Morning Prayer Bell'
+            : 'प्रार्थना सभा शुरू (लंबी घंटी)'
+          : kind === 'prayer_end'
+          ? isEn
+            ? 'Prayer Over Bell'
+            : 'प्रार्थना समाप्त (लंबी घंटी)'
           : kind === 'break'
           ? isEn
-            ? 'Lunch / Break Bell'
-            : 'लंच / ब्रेक बेल'
-          : isEn
-          ? 'Now: Period 2 (Test Bell)'
-          : 'अब शुरू: दूसरा पीरियड (टेस्ट बेल)',
-      subtitle:
-        kind === 'break'
+            ? 'Lunch Break Start Bell'
+            : 'लंच शुरू (लंबी घंटी)'
+          : kind === 'break_end'
           ? isEn
-            ? 'Break time started'
-            : 'लंच का समय हो गया है'
+            ? 'Lunch Break Over Bell'
+            : 'लंच समाप्त (लंबी घंटी)'
+          : kind === 'dismissal'
+          ? isEn
+            ? 'Full School Dismissal Bell'
+            : 'पूरी छुट्टी (लंबी घंटी)'
           : isEn
-          ? 'Class 5 (Maths) · R-3'
-          : 'कक्षा 5 (गणित) · R-3',
+          ? `Now: ${pLabel} (${strikes} bell)`
+          : `अब शुरू: ${pLabel} (${strikes} टन)`,
+      subtitle:
+        kind === 'start' || kind === 'warning'
+          ? isEn
+            ? 'Class 5 (Maths) · R-3'
+            : 'कक्षा 5 (गणित) · R-3'
+          : isEn
+          ? 'Long continuous brass bell'
+          : 'लगातार बजने वाली तेज़ स्कूल बेल',
       detailLine: schoolBellCfg.voiceEnabled
         ? isEn
-          ? 'Voice alert playing'
-          : 'बेल + हिंदी अनाउंसमेंट'
+          ? 'Full sound + Voice Alert'
+          : 'फुल साउंड + हिंदी अनाउंसमेंट'
         : TONE_LABELS_HI[schoolBellCfg.tone],
     });
   };
@@ -587,6 +724,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       getClassName,
       scope: prefs.scope,
       preAlert2Min: effectivePreAlert2Min,
+      bellConfig: schoolBellCfg,
       isEn,
     });
     if (res.ok) {
@@ -612,7 +750,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           className={`fixed top-3 left-1/2 -translate-x-1/2 z-[100] w-[92vw] max-w-md rounded-2xl border-2 shadow-2xl p-4 flex items-start justify-between gap-3 ${
             activeBanner.kind === 'warning'
               ? 'bg-amber-50 border-amber-500 text-amber-950'
-              : activeBanner.kind === 'break'
+              : activeBanner.kind === 'prayer_start' || activeBanner.kind === 'prayer_end'
+              ? 'bg-orange-50 border-orange-500 text-orange-950'
+              : activeBanner.kind === 'break' || activeBanner.kind === 'break_end'
               ? 'bg-sky-50 border-sky-500 text-sky-950'
               : activeBanner.kind === 'dismissal'
               ? 'bg-indigo-50 border-indigo-600 text-indigo-950'
@@ -625,7 +765,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
               className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-white text-lg shadow-sm animate-bounce ${
                 activeBanner.kind === 'warning'
                   ? 'bg-amber-500 text-slate-950'
-                  : activeBanner.kind === 'break'
+                  : activeBanner.kind === 'prayer_start' || activeBanner.kind === 'prayer_end'
+                  ? 'bg-orange-500'
+                  : activeBanner.kind === 'break' || activeBanner.kind === 'break_end'
                   ? 'bg-sky-600'
                   : activeBanner.kind === 'dismissal'
                   ? 'bg-indigo-700'
@@ -634,7 +776,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
             >
               <i
                 className={`fa-solid ${
-                  activeBanner.kind === 'break'
+                  activeBanner.kind === 'prayer_start' || activeBanner.kind === 'prayer_end'
+                    ? 'fa-hands-praying'
+                    : activeBanner.kind === 'break' || activeBanner.kind === 'break_end'
                     ? 'fa-mug-hot'
                     : activeBanner.kind === 'warning'
                     ? 'fa-hourglass-half'
@@ -809,20 +953,45 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleTestBell('start')}
-              className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-500 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer"
+              onClick={() => handleTestBell('start', 1)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
             >
-              <i className="fa-solid fa-bell text-[11px]" aria-hidden="true"></i>
-              <span>{isEn ? 'Test Brass Bell' : 'घंटी + आवाज़ टेस्ट करें'}</span>
+              🔔 1 टन (P1)
             </button>
-
+            <button
+              type="button"
+              onClick={() => handleTestBell('start', 2)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer"
+            >
+              🔔🔔 2 टन (P2)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTestBell('start', 3)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs cursor-pointer"
+            >
+              🔔🔔🔔 3 टन (P3)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTestBell('prayer_start')}
+              className="px-2.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer"
+            >
+              🙏 {isEn ? 'Prayer' : 'प्रार्थना'}
+            </button>
             <button
               type="button"
               onClick={() => handleTestBell('break')}
-              className="px-3 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer"
             >
-              <i className="fa-solid fa-mug-hot text-[11px]" aria-hidden="true"></i>
-              <span>{isEn ? 'Test Lunch Bell' : 'लंच बेल सुनें'}</span>
+              ☕ {isEn ? 'Lunch' : 'लंच'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTestBell('dismissal')}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs cursor-pointer"
+            >
+              🏁 {isEn ? 'Dismissal' : 'छुट्टी'}
             </button>
 
             <button

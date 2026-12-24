@@ -2882,7 +2882,12 @@ const DEFAULT_PERIOD_BELL_SERVER_CONFIG: Record<string, any> = {
   tone: 'brass_bell',
   customAudioDataUrl: '',
   customAudioFileName: '',
-  volume: 0.9,
+  volume: 1.0,
+  loudnessBoost: true,
+  periodCountStrikes: true,
+  prayerBellEnabled: true,
+  prayerStartMinutesBeforeFirst: 30,
+  prayerEndMinutesBeforeFirst: 5,
   preAlert2Min: true,
   voiceEnabled: true,
   voiceLang: 'hi',
@@ -2918,7 +2923,7 @@ function sanitizePeriodBellConfigServer(raw: any): Record<string, any> {
   const validTones = new Set(['brass_bell', 'temple_gong', 'soft_chime', 'custom_audio']);
   const validLangs = new Set(['hi', 'en', 'auto']);
   const rawVol = Number(src.volume);
-  const volume = Number.isFinite(rawVol) ? Math.min(1, Math.max(0.1, rawVol)) : 0.9;
+  const volume = Number.isFinite(rawVol) ? Math.min(1, Math.max(0.1, rawVol)) : 1.0;
   const rawAudio =
     typeof src.customAudioDataUrl === 'string' &&
     src.customAudioDataUrl.startsWith('data:audio/') &&
@@ -2928,6 +2933,11 @@ function sanitizePeriodBellConfigServer(raw: any): Record<string, any> {
   const requestedTone = validTones.has(src.tone) ? String(src.tone) : 'brass_bell';
   const tone = requestedTone === 'custom_audio' && !rawAudio ? 'brass_bell' : requestedTone;
   const voiceLang = validLangs.has(src.voiceLang) ? String(src.voiceLang) : 'hi';
+  const clampInt = (v: any, min: number, max: number, fb: number) => {
+    if (v === '' || v === null || v === undefined) return fb;
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb;
+  };
 
   return {
     masterEnabled: src.masterEnabled !== undefined ? Boolean(src.masterEnabled) : true,
@@ -2935,6 +2945,11 @@ function sanitizePeriodBellConfigServer(raw: any): Record<string, any> {
     customAudioDataUrl: rawAudio,
     customAudioFileName: typeof src.customAudioFileName === 'string' ? src.customAudioFileName.slice(0, 120) : '',
     volume,
+    loudnessBoost: src.loudnessBoost !== undefined ? Boolean(src.loudnessBoost) : true,
+    periodCountStrikes: src.periodCountStrikes !== undefined ? Boolean(src.periodCountStrikes) : true,
+    prayerBellEnabled: src.prayerBellEnabled !== undefined ? Boolean(src.prayerBellEnabled) : true,
+    prayerStartMinutesBeforeFirst: clampInt(src.prayerStartMinutesBeforeFirst, 5, 90, 30),
+    prayerEndMinutesBeforeFirst: clampInt(src.prayerEndMinutesBeforeFirst, 0, 45, 5),
     preAlert2Min: src.preAlert2Min !== undefined ? Boolean(src.preAlert2Min) : true,
     voiceEnabled: src.voiceEnabled !== undefined ? Boolean(src.voiceEnabled) : true,
     voiceLang,

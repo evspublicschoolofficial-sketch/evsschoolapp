@@ -4,7 +4,14 @@ import { getLocalDateYMD } from './localTime';
 export type PeriodBellTone = 'brass_bell' | 'temple_gong' | 'soft_chime' | 'custom_audio';
 export type PeriodBellScope = 'mine' | 'all';
 export type PeriodBellVoiceLang = 'hi' | 'en' | 'auto';
-export type PeriodBellKind = 'start' | 'warning' | 'break' | 'dismissal';
+export type PeriodBellKind =
+  | 'start'
+  | 'warning'
+  | 'prayer_start'
+  | 'prayer_end'
+  | 'break'
+  | 'break_end'
+  | 'dismissal';
 
 /**
  * School-wide Period Bell & Voice Announcement configuration.
@@ -16,7 +23,12 @@ export interface SchoolPeriodBellConfig {
   tone: PeriodBellTone;
   customAudioDataUrl?: string;
   customAudioFileName?: string;
-  volume: number; // 0.1 to 1.0
+  volume: number; // 0.1 to 1.0 (default 1.0 full volume)
+  loudnessBoost: boolean; // DynamicsCompressor + extra brass punch
+  periodCountStrikes: boolean; // Period 1 = 1 strike, Period 2 = 2 strikes, Period 3 = 3 strikes...
+  prayerBellEnabled: boolean; // Prayer start & end continuous bells
+  prayerStartMinutesBeforeFirst: number; // Default 30 (e.g. 9:00 AM if P1 is 9:30 AM)
+  prayerEndMinutesBeforeFirst: number; // Default 5 (e.g. 9:25 AM if P1 is 9:30 AM; 0 = disabled)
   preAlert2Min: boolean;
   voiceEnabled: boolean;
   voiceLang: PeriodBellVoiceLang;
@@ -34,7 +46,12 @@ export const DEFAULT_SCHOOL_BELL_CONFIG: SchoolPeriodBellConfig = {
   tone: 'brass_bell',
   customAudioDataUrl: '',
   customAudioFileName: '',
-  volume: 0.9,
+  volume: 1.0,
+  loudnessBoost: true,
+  periodCountStrikes: true,
+  prayerBellEnabled: true,
+  prayerStartMinutesBeforeFirst: 30,
+  prayerEndMinutesBeforeFirst: 5,
   preAlert2Min: true,
   voiceEnabled: true,
   voiceLang: 'hi',
@@ -57,7 +74,7 @@ export interface TeacherBellLocalPrefs {
 
 export const DEFAULT_TEACHER_BELL_PREFS: TeacherBellLocalPrefs = {
   localEnabled: false,
-  scope: 'mine',
+  scope: 'all',
   browserNotifications: false,
 };
 
@@ -88,6 +105,11 @@ export function sanitizeSchoolBellConfig(raw: any): SchoolPeriodBellConfig {
     typeof src.customAudioDataUrl === 'string' && src.customAudioDataUrl.startsWith('data:audio/')
       ? src.customAudioDataUrl
       : '';
+  const clampInt = (v: any, min: number, max: number, fallback: number) => {
+    if (v === '' || v === null || v === undefined) return fallback;
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  };
 
   return {
     masterEnabled: src.masterEnabled !== undefined ? Boolean(src.masterEnabled) : DEFAULT_SCHOOL_BELL_CONFIG.masterEnabled,
@@ -95,6 +117,13 @@ export function sanitizeSchoolBellConfig(raw: any): SchoolPeriodBellConfig {
     customAudioDataUrl,
     customAudioFileName: typeof src.customAudioFileName === 'string' ? src.customAudioFileName.slice(0, 120) : '',
     volume,
+    loudnessBoost: src.loudnessBoost !== undefined ? Boolean(src.loudnessBoost) : DEFAULT_SCHOOL_BELL_CONFIG.loudnessBoost,
+    periodCountStrikes:
+      src.periodCountStrikes !== undefined ? Boolean(src.periodCountStrikes) : DEFAULT_SCHOOL_BELL_CONFIG.periodCountStrikes,
+    prayerBellEnabled:
+      src.prayerBellEnabled !== undefined ? Boolean(src.prayerBellEnabled) : DEFAULT_SCHOOL_BELL_CONFIG.prayerBellEnabled,
+    prayerStartMinutesBeforeFirst: clampInt(src.prayerStartMinutesBeforeFirst, 5, 90, 30),
+    prayerEndMinutesBeforeFirst: clampInt(src.prayerEndMinutesBeforeFirst, 0, 45, 5),
     preAlert2Min: src.preAlert2Min !== undefined ? Boolean(src.preAlert2Min) : DEFAULT_SCHOOL_BELL_CONFIG.preAlert2Min,
     voiceEnabled: src.voiceEnabled !== undefined ? Boolean(src.voiceEnabled) : DEFAULT_SCHOOL_BELL_CONFIG.voiceEnabled,
     voiceLang,
@@ -269,6 +298,15 @@ export function parseSlotTimeToMinutes(t?: string): number {
   return hr * 60 + min;
 }
 
+export function formatMinutesAsClock(totalMinutes: number): string {
+  const safe = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h24 = Math.floor(safe / 60);
+  const m = safe % 60;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
 export function hasBellAlreadyFired(key: string): boolean {
   try {
     const today = getLocalDateYMD();
@@ -295,21 +333,28 @@ export function markBellFired(key: string): void {
     }
     if (!keys.includes(key)) {
       keys.push(key);
-      localStorage.setItem(STORAGE_KEY_FIRED, JSON.stringify({ date: today, keys: keys.slice(-100) }));
+      localStorage.setItem(STORAGE_KEY_FIRED, JSON.stringify({ date: today, keys: keys.slice(-120) }));
     }
   } catch {}
 }
 
 // =========================================================================
-// AUTHENTIC BRASS SCHOOL BELL ("टंनन... टं... टं...") + VOICE ANNOUNCEMENT
+// LOUD REALISTIC INDIAN SCHOOL BRASS BELL ENGINE + VOICE ANNOUNCEMENT
+// Supports:
+//  - Period 1 = 1 टन | Period 2 = 2 टन | Period 3 = 3 टन ... Period N = N टन!
+//  - Prayer Start / End = Continuous rolling bell (10-12 rapid strikes!)
+//  - Lunch / Break Start / End = Continuous rolling bell (10-12 rapid strikes!)
+//  - School Dismissal = Extra-long continuous rolling bell (15 rapid strikes!)
 // =========================================================================
 let sharedAudioCtx: AudioContext | null = null;
 let activeCustomAudioEl: HTMLAudioElement | null = null;
+let activeMasterBus: GainNode | null = null;
 let pendingSpeechTimer: number | null = null;
 
 function getAudioContext(): AudioContext | null {
   try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const Ctx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return null;
     if (!sharedAudioCtx) {
       sharedAudioCtx = new Ctx();
@@ -336,6 +381,12 @@ export function stopAllBellAudio(): void {
     pendingSpeechTimer = null;
   }
   try {
+    if (activeMasterBus) {
+      activeMasterBus.disconnect();
+      activeMasterBus = null;
+    }
+  } catch {}
+  try {
     if (activeCustomAudioEl) {
       activeCustomAudioEl.pause();
       activeCustomAudioEl.currentTime = 0;
@@ -350,14 +401,51 @@ export function stopAllBellAudio(): void {
 }
 
 /**
- * Generates a realistic metallic strike burst (hammer hitting brass bell) using filtered noise.
+ * Creates a loud, punchy, distortion-free master output bus using a DynamicsCompressor.
  */
-function triggerMetalHammerStrike(ctx: AudioContext, startTime: number, gainLevel: number, centerFreq: number): void {
-  const bufferLen = Math.floor(ctx.sampleRate * 0.045);
+function createLoudOutputBus(ctx: AudioContext, volume: number, boost: boolean): GainNode {
+  if (activeMasterBus) {
+    try {
+      activeMasterBus.disconnect();
+    } catch {}
+  }
+
+  const bus = ctx.createGain();
+  // Much louder than the earlier quiet 0.42 cap!
+  bus.gain.setValueAtTime(boost ? Math.min(2.6, volume * 2.2) : volume * 1.1, ctx.currentTime);
+
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.setValueAtTime(-10, ctx.currentTime);
+  comp.knee.setValueAtTime(12, ctx.currentTime);
+  comp.ratio.setValueAtTime(8, ctx.currentTime);
+  comp.attack.setValueAtTime(0.002, ctx.currentTime);
+  comp.release.setValueAtTime(0.14, ctx.currentTime);
+
+  const limiter = ctx.createGain();
+  limiter.gain.setValueAtTime(0.98, ctx.currentTime);
+
+  bus.connect(comp);
+  comp.connect(limiter);
+  limiter.connect(ctx.destination);
+  activeMasterBus = bus;
+  return bus;
+}
+
+/**
+ * Generates a crisp metallic hammer-on-brass attack burst.
+ */
+function triggerMetalHammerStrike(
+  ctx: AudioContext,
+  dest: AudioNode,
+  startTime: number,
+  strength: number,
+  centerFreq: number
+): void {
+  const bufferLen = Math.floor(ctx.sampleRate * 0.038);
   const buffer = ctx.createBuffer(1, bufferLen, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < bufferLen; i++) {
-    const env = Math.exp(-i / (bufferLen * 0.16));
+    const env = Math.exp(-i / (bufferLen * 0.14));
     data[i] = (Math.random() * 2 - 1) * env;
   }
 
@@ -367,96 +455,113 @@ function triggerMetalHammerStrike(ctx: AudioContext, startTime: number, gainLeve
   const filter = ctx.createBiquadFilter();
   filter.type = 'bandpass';
   filter.frequency.setValueAtTime(centerFreq, startTime);
-  filter.Q.setValueAtTime(2.6, startTime);
+  filter.Q.setValueAtTime(3.2, startTime);
 
   const g = ctx.createGain();
-  g.gain.setValueAtTime(gainLevel * 0.65, startTime);
-  g.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.05);
+  g.gain.setValueAtTime(strength, startTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.042);
 
   noise.connect(filter);
   filter.connect(g);
-  g.connect(ctx.destination);
+  g.connect(dest);
   noise.start(startTime);
-  noise.stop(startTime + 0.06);
+  noise.stop(startTime + 0.048);
 }
 
 /**
- * Plays a rich resonant hanging brass school bell using inharmonic partials
- * (real bell modes: 1.0, 2.0, 2.756, 4.07, 5.404) so it sounds like "टंननन... टं... टं..."!
+ * Plays ONE authentic resonant strike of a hanging Indian school brass bell ("टंनन!").
  */
-function playSynthesizedBellStrike(
+function playSingleBellStrike(
   ctx: AudioContext,
-  startOffset: number,
+  dest: AudioNode,
+  startOffsetSec: number,
   fundamental: number,
   decaySec: number,
-  volume: number,
+  amplitude: number,
   tone: PeriodBellTone
 ): void {
-  const t = ctx.currentTime + startOffset;
+  const t = ctx.currentTime + startOffsetSec;
 
-  // Real metallic brass/gong partial ratios & decay multipliers
   const partials =
     tone === 'temple_gong'
       ? [
-          { ratio: 0.5, amp: 0.55, decay: 1.25 },
+          { ratio: 0.5, amp: 0.72, decay: 1.25 },
           { ratio: 1.0, amp: 1.0, decay: 1.0 },
-          { ratio: 1.503, amp: 0.42, decay: 0.8 },
-          { ratio: 2.012, amp: 0.52, decay: 0.68 },
-          { ratio: 2.76, amp: 0.3, decay: 0.52 },
-          { ratio: 3.92, amp: 0.16, decay: 0.35 },
+          { ratio: 1.503, amp: 0.5, decay: 0.8 },
+          { ratio: 2.012, amp: 0.58, decay: 0.65 },
+          { ratio: 2.76, amp: 0.36, decay: 0.5 },
+          { ratio: 3.92, amp: 0.22, decay: 0.35 },
         ]
       : tone === 'soft_chime'
       ? [
-          { ratio: 1.0, amp: 0.85, decay: 0.85 },
-          { ratio: 1.5, amp: 0.45, decay: 0.7 },
-          { ratio: 2.0, amp: 0.3, decay: 0.55 },
-          { ratio: 3.0, amp: 0.14, decay: 0.38 },
+          { ratio: 1.0, amp: 0.9, decay: 0.85 },
+          { ratio: 1.5, amp: 0.5, decay: 0.7 },
+          { ratio: 2.0, amp: 0.38, decay: 0.55 },
+          { ratio: 3.0, amp: 0.18, decay: 0.36 },
         ]
       : [
-          // Authentic brass school bell ("टंननन...")
-          { ratio: 1.0, amp: 0.95, decay: 1.0 },
-          { ratio: 1.004, amp: 0.35, decay: 0.95 }, // natural warm beating shimmer
-          { ratio: 2.0, amp: 0.68, decay: 0.72 },
-          { ratio: 2.756, amp: 0.56, decay: 0.55 }, // classic bell third partial
-          { ratio: 4.07, amp: 0.32, decay: 0.38 },
-          { ratio: 5.404, amp: 0.2, decay: 0.25 },
+          // Real heavy Indian school iron/brass bell ("टं... टं... टंनन!")
+          { ratio: 1.0, amp: 1.0, decay: 1.0 },
+          { ratio: 1.005, amp: 0.48, decay: 0.92 }, // metallic shimmer beat
+          { ratio: 2.0, amp: 0.82, decay: 0.72 },
+          { ratio: 2.756, amp: 0.68, decay: 0.55 }, // bright brass ring
+          { ratio: 4.07, amp: 0.44, decay: 0.36 },
+          { ratio: 5.404, amp: 0.28, decay: 0.24 },
         ];
 
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(volume * 0.42, t);
-  master.connect(ctx.destination);
-
   if (tone !== 'soft_chime') {
-    triggerMetalHammerStrike(ctx, t, volume * 0.42, fundamental * (tone === 'temple_gong' ? 2.4 : 4.2));
+    triggerMetalHammerStrike(ctx, dest, t, amplitude * 0.95, fundamental * (tone === 'temple_gong' ? 2.5 : 4.1));
   }
 
   for (const p of partials) {
     const osc = ctx.createOscillator();
-    osc.type = 'sine';
+    osc.type = p.ratio === 1.0 && tone === 'brass_bell' ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(fundamental * p.ratio, t);
 
     const g = ctx.createGain();
-    const peak = p.amp * 0.55;
-    const dur = Math.max(0.25, decaySec * p.decay);
+    const peak = p.amp * amplitude * 0.52;
+    const dur = Math.max(0.28, decaySec * p.decay);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + 0.006);
+    g.gain.linearRampToValueAtTime(peak, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     osc.connect(g);
-    g.connect(master);
+    g.connect(dest);
     osc.start(t);
     osc.stop(t + dur + 0.06);
   }
 }
 
+export function getDefaultStrikeCountForKind(
+  kind: PeriodBellKind,
+  periodNumber?: number,
+  usePeriodCount = true
+): number {
+  if (kind === 'dismissal') return 15; // Extra-long continuous school-over bell
+  if (kind === 'prayer_start' || kind === 'prayer_end') return 11; // Long rapid prayer bell ("टन टन टन...")
+  if (kind === 'break' || kind === 'break_end') return 10; // Long rapid lunch/break bell
+  if (kind === 'warning') return 1; // Single gentle warning strike
+  // Period start: exact count matching periodNumber (1 = 1 ton, 2 = 2 ton, 3 = 3 ton...)
+  if (usePeriodCount && typeof periodNumber === 'number' && periodNumber >= 1) {
+    return Math.min(10, Math.round(periodNumber));
+  }
+  return 2;
+}
+
 export function playPeriodBellSound(
   kind: PeriodBellKind,
-  config?: Partial<SchoolPeriodBellConfig>
+  config?: Partial<SchoolPeriodBellConfig>,
+  strikeCountOverride?: number
 ): number {
   const tone: PeriodBellTone = config?.tone || 'brass_bell';
   const vol = Number.isFinite(Number(config?.volume))
     ? Math.min(1, Math.max(0.1, Number(config?.volume)))
-    : 0.9;
+    : 1.0;
+  const boost = config?.loudnessBoost !== false;
+  const strikes =
+    typeof strikeCountOverride === 'number' && strikeCountOverride >= 1
+      ? Math.min(18, Math.round(strikeCountOverride))
+      : getDefaultStrikeCountForKind(kind, undefined, config?.periodCountStrikes !== false);
 
   // Custom uploaded MP3/WAV/OGG school bell file
   if (tone === 'custom_audio' && config?.customAudioDataUrl) {
@@ -466,22 +571,23 @@ export function playPeriodBellSound(
       audio.volume = vol;
       activeCustomAudioEl = audio;
       audio.play().catch(() => {
-        // Fallback to synthesized brass bell if browser refuses custom audio element
-        playSynthesizedSequence(kind, 'brass_bell', vol);
+        playSynthesizedSequence(kind, 'brass_bell', vol, boost, strikes);
       });
-      return kind === 'warning' ? 1600 : 2800;
+      return kind === 'warning' ? 1600 : 3200;
     } catch {
-      return playSynthesizedSequence(kind, 'brass_bell', vol);
+      return playSynthesizedSequence(kind, 'brass_bell', vol, boost, strikes);
     }
   }
 
-  return playSynthesizedSequence(kind, tone, vol);
+  return playSynthesizedSequence(kind, tone, vol, boost, strikes);
 }
 
 function playSynthesizedSequence(
   kind: PeriodBellKind,
   tone: PeriodBellTone,
-  vol: number
+  vol: number,
+  boost: boolean,
+  strikes: number
 ): number {
   const ctx = getAudioContext();
   if (!ctx) return 0;
@@ -489,36 +595,33 @@ function playSynthesizedSequence(
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+    const dest = createLoudOutputBus(ctx, vol, boost);
 
     const basePitch =
-      tone === 'temple_gong' ? 293.66 : tone === 'soft_chime' ? 587.33 : 659.25; // D4 gong / D5 chime / E5 classic brass bell
+      tone === 'temple_gong' ? 311.13 : tone === 'soft_chime' ? 659.25 : 739.99; // Bright ringing F#5 brass bell cuts through noise!
 
-    if (kind === 'warning') {
-      // Single gentle warning strike ("टं...")
-      playSynthesizedBellStrike(ctx, 0, basePitch * 1.12, 1.5, vol * 0.72, tone);
-      return 1200;
+    const isContinuousLongBell =
+      kind === 'prayer_start' ||
+      kind === 'prayer_end' ||
+      kind === 'break' ||
+      kind === 'break_end' ||
+      kind === 'dismissal';
+
+    // Continuous rapid bell ("टन टन टन टन टन...") vs distinct countable period strikes ("टन ... टन ... टन")
+    const gapSec = isContinuousLongBell ? 0.28 : strikes <= 3 ? 0.68 : 0.56;
+    const decayBase = isContinuousLongBell ? 0.95 : 1.55;
+
+    for (let i = 0; i < strikes; i++) {
+      const offset = i * gapSec;
+      const isLast = i === strikes - 1;
+      const pitchShift = isContinuousLongBell ? (i % 2 === 0 ? 1.0 : 1.03) : 1.0;
+      const amp = kind === 'warning' ? 0.85 : isLast ? 1.1 : 1.0;
+      const decay = isLast ? decayBase + 0.85 : decayBase;
+      playSingleBellStrike(ctx, dest, offset, basePitch * pitchShift, decay, amp, tone);
     }
 
-    if (kind === 'break') {
-      // Rolling lunch/break bell ("टंन... टंन... टंननन!")
-      playSynthesizedBellStrike(ctx, 0, basePitch, 1.4, vol, tone);
-      playSynthesizedBellStrike(ctx, 0.52, basePitch * 1.06, 1.5, vol, tone);
-      playSynthesizedBellStrike(ctx, 1.04, basePitch * 1.19, 2.3, vol, tone);
-      return 2400;
-    }
-
-    if (kind === 'dismissal') {
-      // Long triple school-over bell
-      playSynthesizedBellStrike(ctx, 0, basePitch, 1.5, vol, tone);
-      playSynthesizedBellStrike(ctx, 0.6, basePitch, 1.5, vol, tone);
-      playSynthesizedBellStrike(ctx, 1.2, basePitch * 1.26, 2.6, vol, tone);
-      return 2700;
-    }
-
-    // Standard period change: crisp double brass bell ("टंनन... टंनन!")
-    playSynthesizedBellStrike(ctx, 0, basePitch, 1.7, vol, tone);
-    playSynthesizedBellStrike(ctx, 0.72, basePitch * 1.06, 2.1, vol, tone);
-    return 1900;
+    const totalMs = Math.round(((strikes - 1) * gapSec + decayBase + 0.35) * 1000);
+    return totalMs;
   } catch {
     return 0;
   }
@@ -527,7 +630,7 @@ function playSynthesizedSequence(
 export function speakBellAnnouncement(
   text: string,
   langPref: PeriodBellVoiceLang = 'hi',
-  volume = 0.9,
+  volume = 1.0,
   delayMs = 0
 ): void {
   if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -569,35 +672,55 @@ export function speakBellAnnouncement(
   }
 }
 
-export function vibrateDevice(kind: PeriodBellKind): void {
+export function vibrateDevice(kind: PeriodBellKind, strikes = 2): void {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       if (kind === 'warning') {
-        navigator.vibrate([120, 80, 120]);
-      } else if (kind === 'break' || kind === 'dismissal') {
-        navigator.vibrate([260, 100, 260, 100, 380]);
+        navigator.vibrate([160]);
+      } else if (
+        kind === 'prayer_start' ||
+        kind === 'prayer_end' ||
+        kind === 'break' ||
+        kind === 'break_end' ||
+        kind === 'dismissal'
+      ) {
+        navigator.vibrate([300, 100, 300, 100, 300, 100, 450]);
       } else {
-        navigator.vibrate([300, 120, 300]);
+        const pattern: number[] = [];
+        const n = Math.min(6, Math.max(1, strikes));
+        for (let i = 0; i < n; i++) {
+          pattern.push(280);
+          if (i < n - 1) pattern.push(140);
+        }
+        navigator.vibrate(pattern);
       }
     }
   } catch {}
 }
 
 /**
- * Triggers the full bell experience: authentic brass bell + vibration + Hindi/English voice announcement!
+ * Triggers the full loud bell experience: countable brass strikes / rolling bell + vibration + Hindi/English voice announcement!
  */
 export function playFullPeriodBellAlert(opts: {
   kind: PeriodBellKind;
   config: SchoolPeriodBellConfig;
+  periodNumber?: number;
+  strikeCountOverride?: number;
   announcementText?: string;
   vibrate?: boolean;
-}): void {
-  const { kind, config, announcementText, vibrate = config.vibrate } = opts;
-  const bellDurationMs = playPeriodBellSound(kind, config);
-  if (vibrate) vibrateDevice(kind);
+}): number {
+  const { kind, config, periodNumber, strikeCountOverride, announcementText, vibrate = config.vibrate } = opts;
+  const strikes =
+    typeof strikeCountOverride === 'number' && strikeCountOverride >= 1
+      ? strikeCountOverride
+      : getDefaultStrikeCountForKind(kind, periodNumber, config.periodCountStrikes);
+
+  const bellDurationMs = playPeriodBellSound(kind, config, strikes);
+  if (vibrate) vibrateDevice(kind, strikes);
   if (config.voiceEnabled && announcementText) {
-    speakBellAnnouncement(announcementText, config.voiceLang, config.volume, Math.max(900, bellDurationMs - 200));
+    speakBellAnnouncement(announcementText, config.voiceLang, config.volume, Math.max(900, bellDurationMs - 450));
   }
+  return strikes;
 }
 
 export function buildAnnouncementText(opts: {
@@ -614,8 +737,11 @@ export function buildAnnouncementText(opts: {
 
   if (useEn) {
     const prefix = config.voicePrefixEn || 'Attention please!';
-    if (kind === 'break') return `${prefix} It is ${periodLabel} time.`;
-    if (kind === 'dismissal') return `${prefix} School periods for today are now finished.`;
+    if (kind === 'prayer_start') return `${prefix} It is morning prayer assembly time.`;
+    if (kind === 'prayer_end') return `${prefix} Prayer assembly is over. Please proceed to your classes.`;
+    if (kind === 'break') return `${prefix} It is ${periodLabel || 'lunch break'} time.`;
+    if (kind === 'break_end') return `${prefix} ${periodLabel || 'Lunch break'} is over. Please return to your classes.`;
+    if (kind === 'dismissal') return `${prefix} School hours are over for today. Have a great day.`;
     const cls = classLabel ? `, Class ${classLabel}` : '';
     const sub = subjectName ? `, ${subjectName}` : '';
     const rm = roomNumber ? `, Room ${roomNumber}` : '';
@@ -624,8 +750,11 @@ export function buildAnnouncementText(opts: {
   }
 
   const prefix = config.voicePrefixHi || 'ध्यान दें!';
-  if (kind === 'break') return `${prefix} अब ${periodLabel} का समय हो गया है।`;
-  if (kind === 'dismissal') return `${prefix} आज के सभी पीरियड समाप्त हो गए हैं।`;
+  if (kind === 'prayer_start') return `${prefix} प्रार्थना सभा का समय हो गया है। कृपया सभी छात्र व शिक्षक मैदान में पहुँचें।`;
+  if (kind === 'prayer_end') return `${prefix} प्रार्थना समाप्त हो गई है। कृपया सभी अपनी-अपनी कक्षाओं में चलें।`;
+  if (kind === 'break') return `${prefix} अब ${periodLabel || 'लंच ब्रेक'} शुरू हो गया है।`;
+  if (kind === 'break_end') return `${prefix} ${periodLabel || 'लंच ब्रेक'} समाप्त हो गया है। कृपया सभी अपनी कक्षाओं में लौट आएँ।`;
+  if (kind === 'dismissal') return `${prefix} आज की पूरी छुट्टी हो गई है। सभी छात्र सुरक्षित घर जाएँ।`;
   const cls = classLabel ? `, कक्षा ${classLabel}` : '';
   const sub = subjectName ? `, ${subjectName}` : '';
   const rm = roomNumber ? `, कमरा नंबर ${roomNumber}` : '';
@@ -685,6 +814,22 @@ export function findPeriodSlot(
   return undefined;
 }
 
+/**
+ * Resolves the countable bell strike number (1, 2, 3...) for a period slot.
+ */
+export function resolvePeriodStrikeNumber(slot: PeriodSlot, allSlots: PeriodSlot[]): number {
+  if (typeof slot.periodNumber === 'number' && slot.periodNumber >= 1) {
+    return slot.periodNumber;
+  }
+  const m = String(slot.label || '').match(/(\d+)/);
+  if (m) {
+    const n = Number(m[1]);
+    if (n >= 1) return n;
+  }
+  const nonBreakIdx = allSlots.filter((s) => !s.isBreak).findIndex((s) => s.id === slot.id);
+  return nonBreakIdx >= 0 ? nonBreakIdx + 1 : 1;
+}
+
 export function entryMatchesTeacher(entry: TimetableEntry, teacherUser: SchoolUser): boolean {
   const myId = String(teacherUser?.User_ID || teacherUser?.Username || '').trim().toLowerCase();
   const myUsername = String(teacherUser?.Username || '').trim().toLowerCase();
@@ -739,11 +884,12 @@ export interface BuildIcsOptions {
   getClassName: (cls?: string | null) => string;
   scope: PeriodBellScope;
   preAlert2Min: boolean;
+  bellConfig?: SchoolPeriodBellConfig;
   isEn: boolean;
 }
 
 export function buildTimetableIcsContent(opts: BuildIcsOptions): { content: string; eventCount: number } {
-  const { config, teacherUser, getClassName, scope, preAlert2Min, isEn } = opts;
+  const { config, teacherUser, getClassName, scope, preAlert2Min, bellConfig, isEn } = opts;
   const now = new Date();
   const dtStamp =
     `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}` +
@@ -755,7 +901,7 @@ export function buildTimetableIcsContent(opts: BuildIcsOptions): { content: stri
     'PRODID:-//School Portal//Timetable Period Bell//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${escapeIcsText(isEn ? `School Timetable - ${teacherUser?.Name || 'Teacher'}` : `स्कूल टाइमटेबल - ${teacherUser?.Name || 'शिक्षक'}`)}`,
+    `X-WR-CALNAME:${escapeIcsText(isEn ? `School Bell - ${teacherUser?.Name || 'Teacher'}` : `स्कूल बेल अलार्म - ${teacherUser?.Name || 'शिक्षक'}`)}`,
   ];
 
   let eventCount = 0;
@@ -768,10 +914,11 @@ export function buildTimetableIcsContent(opts: BuildIcsOptions): { content: stri
     jsDay: number,
     byday: string,
     startMin: number,
-    endMin: number
+    endMin: number,
+    includePreAlert = preAlert2Min
   ) => {
     const startDate = getNextDateForJsDay(jsDay);
-    const safeEnd = endMin > startMin ? endMin : startMin + 40;
+    const safeEnd = endMin > startMin ? endMin : startMin + 10;
     lines.push('BEGIN:VEVENT');
     lines.push(`UID:${uid}`);
     lines.push(`DTSTAMP:${dtStamp}`);
@@ -781,21 +928,110 @@ export function buildTimetableIcsContent(opts: BuildIcsOptions): { content: stri
     lines.push(`SUMMARY:${escapeIcsText(title)}`);
     if (description) lines.push(`DESCRIPTION:${escapeIcsText(description)}`);
     if (location) lines.push(`LOCATION:${escapeIcsText(location)}`);
-    if (preAlert2Min) {
+    if (includePreAlert) {
       lines.push('BEGIN:VALARM');
       lines.push('TRIGGER:-PT2M');
       lines.push('ACTION:DISPLAY');
-      lines.push(`DESCRIPTION:${escapeIcsText(isEn ? `In 2 min: ${title}` : `2 मिनट में शुरू: ${title}`)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText(isEn ? `In 2 min: ${title}` : `2 मिनट में: ${title}`)}`);
       lines.push('END:VALARM');
     }
     lines.push('BEGIN:VALARM');
     lines.push('TRIGGER:PT0M');
     lines.push('ACTION:DISPLAY');
-    lines.push(`DESCRIPTION:${escapeIcsText(isEn ? `Starts now: ${title}` : `अब शुरू: ${title}`)}`);
+    lines.push(`DESCRIPTION:${escapeIcsText(title)}`);
     lines.push('END:VALARM');
     lines.push('END:VEVENT');
     eventCount++;
   };
+
+  const allSlots = config.periodSets?.[0]?.slots || [];
+  const firstPeriodStartMin = allSlots
+    .filter((s) => !s.isBreak)
+    .map((s) => parseSlotTimeToMinutes(s.startTime))
+    .filter((m) => m > 0)
+    .sort((a, b) => a - b)[0];
+  const lastPeriodEndMin = allSlots
+    .filter((s) => !s.isBreak)
+    .map((s) => parseSlotTimeToMinutes(s.endTime))
+    .filter((m) => m > 0)
+    .sort((a, b) => b - a)[0];
+
+  // Always include Prayer Start/End, Break Start/End & Full Dismissal alarms (Mon-Sat)
+  if (bellConfig?.prayerBellEnabled !== false && firstPeriodStartMin) {
+    const startBefore = bellConfig?.prayerStartMinutesBeforeFirst ?? 30;
+    const endBefore = bellConfig?.prayerEndMinutesBeforeFirst ?? 5;
+    if (startBefore > 0 && firstPeriodStartMin - startBefore >= 0) {
+      pushEvent(
+        `prayer-start@schoolportal`,
+        isEn ? 'Prayer Assembly Start Bell' : 'प्रार्थना सभा शुरू (लंबी घंटी)',
+        isEn ? 'Continuous prayer bell' : 'लगातार घंटी — प्रार्थना सभा शुरू',
+        '',
+        1,
+        'MO,TU,WE,TH,FR,SA',
+        firstPeriodStartMin - startBefore,
+        firstPeriodStartMin - Math.max(endBefore, 0),
+        false
+      );
+    }
+    if (endBefore > 0 && firstPeriodStartMin - endBefore >= 0) {
+      pushEvent(
+        `prayer-end@schoolportal`,
+        isEn ? 'Prayer Assembly End Bell' : 'प्रार्थना समाप्त (लंबी घंटी)',
+        isEn ? 'Continuous bell — proceed to classes' : 'लगातार घंटी — कक्षाओं में चलें',
+        '',
+        1,
+        'MO,TU,WE,TH,FR,SA',
+        firstPeriodStartMin - endBefore,
+        firstPeriodStartMin,
+        false
+      );
+    }
+  }
+
+  for (const slot of allSlots.filter((s) => s.isBreak)) {
+    const bs = parseSlotTimeToMinutes(slot.startTime);
+    const be = parseSlotTimeToMinutes(slot.endTime);
+    if (bs !== -1) {
+      pushEvent(
+        `break-start-${slot.id}@schoolportal`,
+        isEn ? `${slot.label} Start Bell` : `${slot.label} शुरू (लंबी घंटी)`,
+        isEn ? 'Continuous lunch/break bell' : 'लगातार घंटी — लंच/ब्रेक शुरू',
+        '',
+        1,
+        'MO,TU,WE,TH,FR,SA',
+        bs,
+        be > bs ? be : bs + 20,
+        false
+      );
+    }
+    if (be !== -1) {
+      pushEvent(
+        `break-end-${slot.id}@schoolportal`,
+        isEn ? `${slot.label} Over Bell` : `${slot.label} समाप्त (लंबी घंटी)`,
+        isEn ? 'Continuous bell — back to classes' : 'लगातार घंटी — कक्षाओं में लौटें',
+        '',
+        1,
+        'MO,TU,WE,TH,FR,SA',
+        be,
+        be + 5,
+        false
+      );
+    }
+  }
+
+  if (lastPeriodEndMin) {
+    pushEvent(
+      `school-dismissal@schoolportal`,
+      isEn ? 'Full School Dismissal Bell' : 'पूरी छुट्टी की घंटी (लंबी बेल)',
+      isEn ? 'School hours finished' : 'आज की पूरी छुट्टी हो गई',
+      '',
+      1,
+      'MO,TU,WE,TH,FR,SA',
+      lastPeriodEndMin,
+      lastPeriodEndMin + 5,
+      false
+    );
+  }
 
   if (scope === 'mine') {
     const myEntries = (config.timetable || []).filter(
@@ -809,10 +1045,11 @@ export function buildTimetableIcsContent(opts: BuildIcsOptions): { content: stri
       const startMin = parseSlotTimeToMinutes(slot.startTime);
       const endMin = parseSlotTimeToMinutes(slot.endTime);
       if (startMin === -1) continue;
+      const strikes = resolvePeriodStrikeNumber(slot, allSlots);
       const cls = getClassName(entry.classKey);
       const title = isEn
-        ? `${slot.label}: Class ${cls} - ${entry.subjectName}`
-        : `${slot.label}: कक्षा ${cls} - ${entry.subjectName}`;
+        ? `${slot.label} (${strikes} bell): Class ${cls} - ${entry.subjectName}`
+        : `${slot.label} (${strikes} टन): कक्षा ${cls} - ${entry.subjectName}`;
       const location = entry.roomNumber ? `Room ${entry.roomNumber}` : '';
       const desc = isEn
         ? `Class ${cls}${entry.sectionName ? ` (${entry.sectionName})` : ''} | ${entry.subjectName}`
@@ -829,18 +1066,14 @@ export function buildTimetableIcsContent(opts: BuildIcsOptions): { content: stri
       );
     }
   } else {
-    const slots = config.periodSets?.[0]?.slots || [];
-    for (const slot of slots) {
+    for (const slot of allSlots.filter((s) => !s.isBreak)) {
       const startMin = parseSlotTimeToMinutes(slot.startTime);
       const endMin = parseSlotTimeToMinutes(slot.endTime);
       if (startMin === -1) continue;
-      const title = slot.isBreak
-        ? isEn
-          ? `School Break: ${slot.label}`
-          : `ब्रेक / लंच: ${slot.label}`
-        : isEn
-        ? `School Bell: ${slot.label}`
-        : `स्कूल बेल: ${slot.label}`;
+      const strikes = resolvePeriodStrikeNumber(slot, allSlots);
+      const title = isEn
+        ? `${slot.label} (${strikes} bell)`
+        : `${slot.label} (${strikes} टन)`;
       pushEvent(
         `all-slot-${slot.id}@schoolportal`,
         title,
