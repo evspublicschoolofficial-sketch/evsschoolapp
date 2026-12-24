@@ -8740,24 +8740,72 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   // =========================================================================
   // FEATURE 5: STAFF SALARY & LATE/OVERTIME CONFIG & PAYROLL BACKUP ROUTES
   // =========================================================================
+  const parseSalaryUpdatedTs = (val?: any): number => {
+    if (!val) return 0;
+    const s = String(val).trim();
+    if (!s) return 0;
+    const t = Date.parse(s.includes('T') ? s : s.replace(' ', 'T'));
+    return Number.isFinite(t) ? t : 0;
+  };
+
+  const mergeServerSalaryConfigs = (
+    current: Record<string, any>,
+    incoming: Record<string, any>
+  ): Record<string, any> => {
+    const out: Record<string, any> = { ...(current || {}) };
+    if (!incoming || typeof incoming !== 'object') return out;
+    for (const [k, inc] of Object.entries(incoming)) {
+      if (!inc || typeof inc !== 'object') continue;
+      const uid = String((inc as any).userId || k).trim();
+      if (!uid) continue;
+      const prev = out[uid];
+      if (!prev || parseSalaryUpdatedTs((inc as any).updatedAt) >= parseSalaryUpdatedTs(prev.updatedAt)) {
+        out[uid] = { ...(inc as any), userId: uid };
+      }
+    }
+    return out;
+  };
+
   app.get('/api/staff-salary-config', async (req, res) => {
     try {
       const targetUrl = resolveTargetAppsScriptUrl(req);
-      if (Object.keys(staffSalaryConfigStore).length === 0 || req.query.refresh === '1') {
+      const shouldRefresh = Object.keys(staffSalaryConfigStore).length === 0 || req.query.refresh === '1';
+      if (shouldRefresh) {
+        let loadedFromSupabase = false;
         try {
-          const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getStaffSalaryConfig&_t=${Date.now()}`), {
-            redirect: 'follow',
-            signal: AbortSignal.timeout(7000),
-          });
-          const txt = await sRes.text();
-          if (sRes.ok && !txt.trim().startsWith('<')) {
-            const parsed = JSON.parse(txt);
-            if (parsed?.configs && typeof parsed.configs === 'object') {
-              staffSalaryConfigStore = { ...parsed.configs, ...staffSalaryConfigStore };
-              saveStaffSalaryConfigCache();
+          const sb = await readPhase3ModuleRowsFromSupabase('staff_salary_config', 5000);
+          if (sb.ok && sb.records.length > 0) {
+            const sbMap: Record<string, any> = {};
+            for (const rec of sb.records) {
+              const k = String(rec.raw_data?._key || rec.raw_data?.userId || rec.record_key || '').trim();
+              if (!k) continue;
+              const copy = { ...rec.raw_data };
+              delete copy._key;
+              sbMap[k] = copy;
             }
+            staffSalaryConfigStore = mergeServerSalaryConfigs(staffSalaryConfigStore, sbMap);
+            saveStaffSalaryConfigCache();
+            loadedFromSupabase = Object.keys(sbMap).length > 0;
           }
         } catch {}
+
+        // Only fall back to Google Apps Script if Supabase has no saved salary configs yet
+        if (!loadedFromSupabase && Object.keys(staffSalaryConfigStore).length === 0) {
+          try {
+            const sRes = await fetch(attachSecretToGasUrl(`${targetUrl}?action=getStaffSalaryConfig&_t=${Date.now()}`), {
+              redirect: 'follow',
+              signal: AbortSignal.timeout(7000),
+            });
+            const txt = await sRes.text();
+            if (sRes.ok && !txt.trim().startsWith('<')) {
+              const parsed = JSON.parse(txt);
+              if (parsed?.configs && typeof parsed.configs === 'object') {
+                staffSalaryConfigStore = mergeServerSalaryConfigs(staffSalaryConfigStore, parsed.configs);
+                saveStaffSalaryConfigCache();
+              }
+            }
+          } catch {}
+        }
       }
     } catch {}
     res.json({ success: true, configs: staffSalaryConfigStore });
@@ -8771,13 +8819,33 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       if (!userId) {
         return res.status(400).json({ success: false, error: 'userId is required' });
       }
+      const numVal = (v: any, fb: number) => {
+        if (v === '' || v === null || v === undefined) return fb;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : fb;
+      };
       const savedEntry = {
         ...cfg,
         userId,
+        baseSalary: Math.max(0, numVal(cfg.baseSalary, 0)),
+        paidLeaveDays: Math.max(0, numVal(cfg.paidLeaveDays, 0)),
+        lateThresholdDays: Math.max(0, numVal(cfg.lateThresholdDays, 0)),
+        latePenaltyPerDay: Math.max(0, numVal(cfg.latePenaltyPerDay, 0)),
+        lateDeductionPerMinute: Math.max(0, numVal(cfg.lateDeductionPerMinute, 0)),
+        halfDayFactor: Math.min(1, Math.max(0, numVal(cfg.halfDayFactor, 0.5))),
+        overtimeHourlyRate: Math.max(0, numVal(cfg.overtimeHourlyRate, 0)),
+        extraDutyDayBonus: Math.max(0, numVal(cfg.extraDutyDayBonus, 0)),
+        allowances: Math.max(0, numVal(cfg.allowances, 0)),
+        manualDeduction: Math.max(0, numVal(cfg.manualDeduction, 0)),
         updatedAt: getLocalTimestampIST(),
       };
       staffSalaryConfigStore[userId] = savedEntry;
       saveStaffSalaryConfigCache();
+
+      // Persist immediately to Supabase so all devices get exact values including explicit 0s
+      upsertPhase3ModuleRows('staff_salary_config', [
+        { record_key: userId, raw_data: { ...savedEntry, _key: userId } },
+      ], 6000).catch(() => {});
 
       const gasResult = await forwardToGoogleAppsScript({
         action: 'saveStaffSalaryConfig',

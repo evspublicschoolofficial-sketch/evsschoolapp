@@ -22,6 +22,7 @@ import {
   saveStaffSalaryConfigToServer,
   subscribeSalaryConfigUpdates,
   getDefaultStaffSalaryConfig,
+  findSalaryConfigForStaff,
   calculateStaffMonthlySalary,
   StaffSalaryCalculation,
   syncAllPayrollBackupToSheet,
@@ -129,7 +130,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
   }, []);
 
   useEffect(() => {
-    fetchSalaryConfigsFromServer().then(setSalaryConfigs).catch(() => {});
+    fetchSalaryConfigsFromServer(true).then(setSalaryConfigs).catch(() => {});
     const unsubscribe = subscribeSalaryConfigUpdates((latest) => {
       setSalaryConfigs(latest);
     });
@@ -1242,8 +1243,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
             const targetReports = isManager ? filteredReports : currentSelectedReport ? [currentSelectedReport] : [];
             const rows = targetReports.map((rep) => {
               const cfg =
-                salaryConfigs[rep.userId] ||
-                salaryConfigs[String(rep.mobile || '').trim()] ||
+                findSalaryConfigForStaff(salaryConfigs, rep) ||
                 getDefaultStaffSalaryConfig(rep.userId, rep.name);
               const calc: StaffSalaryCalculation = calculateStaffMonthlySalary(rep, cfg);
               return { rep, cfg, calc };
@@ -1505,6 +1505,16 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
                               <div className="text-[11px] text-slate-500">
                                 {rep.designation} · ₹{calc.perDaySalary.toLocaleString('en-IN')}/दिन
                               </div>
+                              {isManager && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSalary(rep, cfg)}
+                                  className="mt-1.5 md:hidden px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-[10px] inline-flex items-center gap-1 border border-amber-300 cursor-pointer"
+                                >
+                                  <i className="fa-solid fa-sliders text-[9px]"></i>
+                                  <span>नियम सेट</span>
+                                </button>
+                              )}
                             </td>
                             <td className="px-3.5 py-3.5 text-right font-bold text-slate-800 whitespace-nowrap">
                               ₹{calc.baseSalary.toLocaleString('en-IN')}
@@ -1797,8 +1807,7 @@ export const StaffMonthlyReportView: React.FC<StaffMonthlyReportViewProps> = ({
       {/* ============================================================== */}
       {paySlipStaff && (() => {
         const cfg =
-          salaryConfigs[paySlipStaff.userId] ||
-          salaryConfigs[String(paySlipStaff.mobile || '').trim()] ||
+          findSalaryConfigForStaff(salaryConfigs, paySlipStaff) ||
           getDefaultStaffSalaryConfig(paySlipStaff.userId, paySlipStaff.name);
         const calc = calculateStaffMonthlySalary(paySlipStaff, cfg);
 

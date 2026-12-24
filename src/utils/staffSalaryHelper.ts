@@ -11,11 +11,11 @@ export const DEFAULT_SALARY_VALUES: Omit<StaffSalaryConfig, 'userId'> = {
   baseSalary: 8000,
   paidLeaveDays: 1,
   lateThresholdDays: 2,
-  latePenaltyPerDay: 100,
+  latePenaltyPerDay: 0,
   lateDeductionPerMinute: 0,
   halfDayFactor: 0.5,
-  overtimeHourlyRate: 80,
-  extraDutyDayBonus: 350,
+  overtimeHourlyRate: 0,
+  extraDutyDayBonus: 0,
   allowances: 0,
   manualDeduction: 0,
 };
@@ -44,6 +44,77 @@ export const saveLocalSalaryConfigs = (configs: Record<string, StaffSalaryConfig
   } catch {}
 };
 
+const parseConfigTs = (val?: string): number => {
+  if (!val) return 0;
+  const s = String(val).trim();
+  if (!s) return 0;
+  const isoCandidate = s.includes('T') ? s : s.replace(' ', 'T');
+  const t = Date.parse(isoCandidate);
+  return Number.isFinite(t) ? t : 0;
+};
+
+export const mergeSalaryConfigsByFreshness = (
+  base: Record<string, StaffSalaryConfig>,
+  incoming: Record<string, StaffSalaryConfig>
+): Record<string, StaffSalaryConfig> => {
+  const out: Record<string, StaffSalaryConfig> = { ...(base || {}) };
+  if (!incoming || typeof incoming !== 'object') return out;
+  for (const [k, inc] of Object.entries(incoming)) {
+    if (!inc || typeof inc !== 'object') continue;
+    const key = String(inc.userId || k).trim();
+    if (!key) continue;
+    const prev = out[key];
+    if (!prev) {
+      out[key] = inc;
+      continue;
+    }
+    const prevTs = parseConfigTs(prev.updatedAt);
+    const incTs = parseConfigTs(inc.updatedAt);
+    if (incTs >= prevTs) {
+      out[key] = inc;
+    }
+  }
+  return out;
+};
+
+export const findSalaryConfigForStaff = (
+  configs: Record<string, StaffSalaryConfig>,
+  staff: { userId?: string; mobile?: string | number; name?: string; user?: { User_ID?: string; Username?: string; Mobile_number?: string | number } }
+): StaffSalaryConfig | undefined => {
+  if (!configs || typeof configs !== 'object') return undefined;
+  const candidates = [
+    staff.userId,
+    staff.user?.User_ID,
+    staff.user?.Username,
+    staff.mobile,
+    staff.user?.Mobile_number,
+  ]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean);
+
+  for (const c of candidates) {
+    if (configs[c]) return configs[c];
+  }
+
+  const lowerCandidates = new Set(candidates.map((c) => c.toLowerCase()));
+  const mobileDigits = String(staff.mobile || staff.user?.Mobile_number || '').replace(/\D/g, '');
+  const mobile10 = mobileDigits.length >= 10 ? mobileDigits.slice(-10) : '';
+
+  for (const [k, v] of Object.entries(configs)) {
+    if (!v) continue;
+    const kl = String(k).trim().toLowerCase();
+    const vl = String(v.userId || '').trim().toLowerCase();
+    if (lowerCandidates.has(kl) || (vl && lowerCandidates.has(vl))) {
+      return v;
+    }
+    if (mobile10) {
+      const kDigits = k.replace(/\D/g, '');
+      if (kDigits.length >= 10 && kDigits.slice(-10) === mobile10) return v;
+    }
+  }
+  return undefined;
+};
+
 export const fetchSalaryConfigsFromServer = async (forceRefresh = false): Promise<Record<string, StaffSalaryConfig>> => {
   const local = loadLocalSalaryConfigs();
   try {
@@ -54,7 +125,7 @@ export const fetchSalaryConfigsFromServer = async (forceRefresh = false): Promis
     if (res.ok) {
       const data = await res.json();
       if (data && data.configs && typeof data.configs === 'object') {
-        const merged = { ...local, ...data.configs };
+        const merged = mergeSalaryConfigsByFreshness(local, data.configs);
         saveLocalSalaryConfigs(merged);
         return merged;
       }
@@ -229,16 +300,22 @@ export const calculateStaffMonthlySalary = (
     ...(rawConfig || {}),
   };
 
-  const baseSalary = Math.max(0, Number(config.baseSalary) || 0);
-  const paidLeaveDays = Math.max(0, Number(config.paidLeaveDays) || 0);
-  const lateThresholdDays = Math.max(0, Number(config.lateThresholdDays) || 0);
-  const latePenaltyPerDay = Math.max(0, Number(config.latePenaltyPerDay) || 0);
-  const lateDeductionPerMinute = Math.max(0, Number(config.lateDeductionPerMinute) || 0);
-  const halfDayFactor = Math.min(1, Math.max(0, Number(config.halfDayFactor ?? 0.5)));
-  const overtimeHourlyRate = Math.max(0, Number(config.overtimeHourlyRate) || 0);
-  const extraDutyDayBonus = Math.max(0, Number(config.extraDutyDayBonus) || 0);
-  const allowances = Math.max(0, Number(config.allowances) || 0);
-  const manualDeduction = Math.max(0, Number(config.manualDeduction) || 0);
+  const finiteOr = (val: any, fallback: number): number => {
+    if (val === '' || val === null || val === undefined) return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  const baseSalary = Math.max(0, finiteOr(config.baseSalary, 0));
+  const paidLeaveDays = Math.max(0, finiteOr(config.paidLeaveDays, 0));
+  const lateThresholdDays = Math.max(0, finiteOr(config.lateThresholdDays, 0));
+  const latePenaltyPerDay = Math.max(0, finiteOr(config.latePenaltyPerDay, 0));
+  const lateDeductionPerMinute = Math.max(0, finiteOr(config.lateDeductionPerMinute, 0));
+  const halfDayFactor = Math.min(1, Math.max(0, finiteOr(config.halfDayFactor, 0.5)));
+  const overtimeHourlyRate = Math.max(0, finiteOr(config.overtimeHourlyRate, 0));
+  const extraDutyDayBonus = Math.max(0, finiteOr(config.extraDutyDayBonus, 0));
+  const allowances = Math.max(0, finiteOr(config.allowances, 0));
+  const manualDeduction = Math.max(0, finiteOr(config.manualDeduction, 0));
 
   const denomDays = Math.max(report.workingDays, 1);
   const rawPerDaySalary = baseSalary / denomDays;

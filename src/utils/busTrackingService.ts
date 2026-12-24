@@ -3351,6 +3351,11 @@ function handleGetStaffSalaryConfig(ss) {
   }
   var rows = sheet.getDataRange().getValues();
   var configs = {};
+  var numOr = function(val, fallback) {
+    if (val === "" || val === null || val === undefined) return fallback;
+    var n = Number(val);
+    return isNaN(n) ? fallback : n;
+  };
   for (var r = 1; r < rows.length; r++) {
     var row = rows[r];
     var uid = String(row[0] || "").trim();
@@ -3358,16 +3363,16 @@ function handleGetStaffSalaryConfig(ss) {
     configs[uid] = {
       userId: uid,
       name: String(row[1] || ""),
-      baseSalary: Number(row[2] || 8000),
-      paidLeaveDays: Number(row[3] || 1),
-      lateThresholdDays: Number(row[4] || 2),
-      latePenaltyPerDay: Number(row[5] || 100),
-      lateDeductionPerMinute: Number(row[6] || 0),
-      halfDayFactor: Number(row[7] !== "" ? row[7] : 0.5),
-      overtimeHourlyRate: Number(row[8] || 80),
-      extraDutyDayBonus: Number(row[9] || 350),
-      allowances: Number(row[10] || 0),
-      manualDeduction: Number(row[11] || 0),
+      baseSalary: numOr(row[2], 8000),
+      paidLeaveDays: numOr(row[3], 1),
+      lateThresholdDays: numOr(row[4], 2),
+      latePenaltyPerDay: numOr(row[5], 0),
+      lateDeductionPerMinute: numOr(row[6], 0),
+      halfDayFactor: numOr(row[7], 0.5),
+      overtimeHourlyRate: numOr(row[8], 0),
+      extraDutyDayBonus: numOr(row[9], 0),
+      allowances: numOr(row[10], 0),
+      manualDeduction: numOr(row[11], 0),
       notes: String(row[12] || ""),
       updatedAt: String(row[13] || "")
     };
