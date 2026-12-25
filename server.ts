@@ -1593,6 +1593,8 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'parent_student_leaves', label: 'Student Leave Requests (छुट्टी आवेदन)', group: 'operations', gasAction: '', preferredField: 'leaves' },
   { key: 'parent_homework_acks', label: 'Homework Acknowledgements (होमवर्क पुष्टि)', group: 'academics', gasAction: '', preferredField: 'acks' },
   { key: 'parent_profile_corrections', label: 'Profile Corrections (सुधार अनुरोध)', group: 'operations', gasAction: '', preferredField: 'requests' },
+  { key: 'parent_auth_credentials', label: 'Parent MPIN Credentials (अभिभावक MPIN)', group: 'operations', gasAction: '', preferredField: 'credentials' },
+  { key: 'staff_mpin_credentials', label: 'Staff MPIN Credentials (स्टाफ MPIN)', group: 'operations', gasAction: '', preferredField: 'credentials' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -2879,6 +2881,294 @@ function saveStaffSalaryConfigCache() {
 let studentLeavesStore: any[] = [];
 let homeworkAcksStore: Record<string, any> = {};
 let profileCorrectionsStore: any[] = [];
+
+// =========================================================================
+// SECURE FAMILY-LEVEL PARENT MPIN & AUTH LOCKOUT STORE (SCRYPT-HASHED)
+// =========================================================================
+const PARENT_AUTH_FILE = `/tmp/${SERVER_TMP_PREFIX}_parent_auth_credentials.json`;
+const AUTH_LOCKOUTS_FILE = `/tmp/${SERVER_TMP_PREFIX}_auth_lockouts.json`;
+const AUTH_MAX_FAILED_ATTEMPTS = 5;
+const AUTH_LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+
+interface ParentAuthCredentialRecord {
+  key: string; // `${schoolCodeLower}:${mobileLast10}`
+  schoolCode: string;
+  mobileLast10: string;
+  mpinHash: string; // `scrypt$<saltHex>$<hashHex>` or '' when reset by manager
+  mpinSet: boolean;
+  setAt: string;
+  updatedAt: string;
+  resetAt?: string;
+  resetBy?: string;
+}
+
+interface AuthLockoutEntry {
+  attempts: number;
+  lockedUntilMs: number;
+  updatedAtMs: number;
+}
+
+let parentAuthCredentialsStore: Record<string, ParentAuthCredentialRecord> = {};
+try {
+  if (fs.existsSync(PARENT_AUTH_FILE)) {
+    const raw = fs.readFileSync(PARENT_AUTH_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') parentAuthCredentialsStore = parsed;
+  }
+} catch {
+  parentAuthCredentialsStore = {};
+}
+
+let authLockoutsStore: Record<string, AuthLockoutEntry> = {};
+try {
+  if (fs.existsSync(AUTH_LOCKOUTS_FILE)) {
+    const raw = fs.readFileSync(AUTH_LOCKOUTS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') authLockoutsStore = parsed;
+  }
+} catch {
+  authLockoutsStore = {};
+}
+
+function saveParentAuthCache() {
+  try {
+    fs.writeFileSync(PARENT_AUTH_FILE, JSON.stringify(parentAuthCredentialsStore, null, 2), 'utf-8');
+  } catch {}
+}
+
+function saveAuthLockoutsCache() {
+  try {
+    fs.writeFileSync(AUTH_LOCKOUTS_FILE, JSON.stringify(authLockoutsStore, null, 2), 'utf-8');
+  } catch {}
+}
+
+function hashSecretScrypt(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(plain), salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifySecretScrypt(plain: string, stored: string): { ok: boolean; needsUpgrade: boolean } {
+  const p = String(plain || '');
+  const s = String(stored || '');
+  if (!p || !s) return { ok: false, needsUpgrade: false };
+  if (s.startsWith('scrypt$')) {
+    const parts = s.split('$');
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return { ok: false, needsUpgrade: false };
+    try {
+      const derived = crypto.scryptSync(p, parts[1], 64);
+      const expected = Buffer.from(parts[2], 'hex');
+      if (derived.length !== expected.length) return { ok: false, needsUpgrade: false };
+      return { ok: crypto.timingSafeEqual(derived, expected), needsUpgrade: false };
+    } catch {
+      return { ok: false, needsUpgrade: false };
+    }
+  }
+  const a = Buffer.from(p, 'utf-8');
+  const b = Buffer.from(s, 'utf-8');
+  if (a.length !== b.length) return { ok: false, needsUpgrade: false };
+  const ok = crypto.timingSafeEqual(a, b);
+  return { ok, needsUpgrade: ok };
+}
+
+function getAuthLockoutStatus(key: string): { locked: boolean; attempts: number; lockedUntilMs: number; remainingMinutes: number } {
+  const now = Date.now();
+  const entry = authLockoutsStore[key];
+  if (!entry) return { locked: false, attempts: 0, lockedUntilMs: 0, remainingMinutes: 0 };
+  if (entry.lockedUntilMs && entry.lockedUntilMs > now) {
+    const remainingMinutes = Math.max(1, Math.ceil((entry.lockedUntilMs - now) / 60000));
+    return { locked: true, attempts: entry.attempts || AUTH_MAX_FAILED_ATTEMPTS, lockedUntilMs: entry.lockedUntilMs, remainingMinutes };
+  }
+  if (entry.lockedUntilMs && entry.lockedUntilMs <= now) {
+    delete authLockoutsStore[key];
+    saveAuthLockoutsCache();
+    return { locked: false, attempts: 0, lockedUntilMs: 0, remainingMinutes: 0 };
+  }
+  return { locked: false, attempts: entry.attempts || 0, lockedUntilMs: 0, remainingMinutes: 0 };
+}
+
+function recordAuthFailure(key: string): { locked: boolean; attempts: number; remainingAttempts: number; lockedUntilMs: number; remainingMinutes: number } {
+  const now = Date.now();
+  const prev = authLockoutsStore[key];
+  const baseAttempts = prev && now - (prev.updatedAtMs || 0) <= AUTH_LOCKOUT_DURATION_MS ? prev.attempts || 0 : 0;
+  const attempts = baseAttempts + 1;
+  if (attempts >= AUTH_MAX_FAILED_ATTEMPTS) {
+    const lockedUntilMs = now + AUTH_LOCKOUT_DURATION_MS;
+    authLockoutsStore[key] = { attempts, lockedUntilMs, updatedAtMs: now };
+    saveAuthLockoutsCache();
+    return { locked: true, attempts, remainingAttempts: 0, lockedUntilMs, remainingMinutes: 15 };
+  }
+  authLockoutsStore[key] = { attempts, lockedUntilMs: 0, updatedAtMs: now };
+  saveAuthLockoutsCache();
+  return {
+    locked: false,
+    attempts,
+    remainingAttempts: Math.max(0, AUTH_MAX_FAILED_ATTEMPTS - attempts),
+    lockedUntilMs: 0,
+    remainingMinutes: 0,
+  };
+}
+
+function clearAuthFailure(key: string) {
+  if (authLockoutsStore[key]) {
+    delete authLockoutsStore[key];
+    saveAuthLockoutsCache();
+  }
+}
+
+const parentAuthIpBuckets = new Map<string, number[]>();
+function checkParentAuthIpRateLimit(req: express.Request): boolean {
+  const rawIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxPerMin = 40;
+  const prev = (parentAuthIpBuckets.get(rawIp) || []).filter((ts) => now - ts < windowMs);
+  if (prev.length >= maxPerMin) return false;
+  prev.push(now);
+  parentAuthIpBuckets.set(rawIp, prev);
+  if (parentAuthIpBuckets.size > 500) {
+    for (const [k, arr] of parentAuthIpBuckets.entries()) {
+      const alive = arr.filter((ts) => now - ts < windowMs);
+      if (alive.length === 0) parentAuthIpBuckets.delete(k);
+      else parentAuthIpBuckets.set(k, alive);
+    }
+  }
+  return true;
+}
+
+function normalizeSchoolCodeInput(input: any): string {
+  return String(input || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
+
+function matchesServerSchoolCode(input: any): boolean {
+  const clean = normalizeSchoolCodeInput(input);
+  if (!clean) return false;
+  const expectedCode = normalizeSchoolCodeInput(SERVER_SCHOOL_CODE);
+  const expectedId = normalizeSchoolCodeInput(SERVER_SCHOOL_ID);
+  return clean === expectedCode || (Boolean(expectedId) && clean === expectedId);
+}
+
+function extractDobCanonical(raw: any): string {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  const digitsOnly = str.replace(/\D/g, '');
+  // DDMMYYYY
+  if (/^\d{8}$/.test(digitsOnly) && !/[-/.]/.test(str)) {
+    const a = Number(digitsOnly.slice(0, 2));
+    const b = Number(digitsOnly.slice(2, 4));
+    const c = Number(digitsOnly.slice(4, 8));
+    if (c >= 1990 && c <= 2035 && b >= 1 && b <= 12 && a >= 1 && a <= 31) {
+      return `${c}-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`;
+    }
+    const y2 = Number(digitsOnly.slice(0, 4));
+    const m2 = Number(digitsOnly.slice(4, 6));
+    const d2 = Number(digitsOnly.slice(6, 8));
+    if (y2 >= 1990 && y2 <= 2035 && m2 >= 1 && m2 <= 12 && d2 >= 1 && d2 <= 31) {
+      return `${y2}-${String(m2).padStart(2, '0')}-${String(d2).padStart(2, '0')}`;
+    }
+  }
+  // YYYY-MM-DD or ISO
+  const isoMatch = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (y >= 1990 && y <= 2035 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  // DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = str.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]);
+    const y = Number(dmyMatch[3]);
+    if (y >= 1990 && y <= 2035 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  // Fallback Date parser
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getUTCFullYear();
+    const m = parsed.getUTCMonth() + 1;
+    const d = parsed.getUTCDate();
+    if (y >= 1990 && y <= 2035) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  return '';
+}
+
+function findFamilyByMobileLast10(allStudents: any[], mobileLast10: string): any[] {
+  if (!mobileLast10 || mobileLast10.length !== 10) return [];
+  return (allStudents || []).filter((s: any) => {
+    const mob = String(s?.Parent_Mobile || '').replace(/\D/g, '');
+    return mob.length >= 10 && mob.slice(-10) === mobileLast10;
+  });
+}
+
+function isWeakMpin(mpin: string): boolean {
+  if (/^(\d)\1{3}$/.test(mpin)) return true; // 0000, 1111, etc.
+  return ['1234', '4321', '1212', '2580'].includes(mpin);
+}
+
+// =========================================================================
+// STAFF & MANAGER OPTIONAL 4-DIGIT MPIN STORE (SCRYPT-HASHED)
+// =========================================================================
+const STAFF_MPIN_FILE = `/tmp/${SERVER_TMP_PREFIX}_staff_mpin_credentials.json`;
+interface StaffMpinRecord {
+  key: string; // `${schoolCodeLower}:${userKeyLower}`
+  schoolCode: string;
+  userId: string;
+  username: string;
+  mpinHash: string;
+  mpinSet: boolean;
+  setAt: string;
+  updatedAt: string;
+  resetBy?: string;
+}
+
+let staffMpinStore: Record<string, StaffMpinRecord> = {};
+try {
+  if (fs.existsSync(STAFF_MPIN_FILE)) {
+    const raw = fs.readFileSync(STAFF_MPIN_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') staffMpinStore = parsed;
+  }
+} catch {
+  staffMpinStore = {};
+}
+
+function saveStaffMpinCache() {
+  try {
+    fs.writeFileSync(STAFF_MPIN_FILE, JSON.stringify(staffMpinStore, null, 2), 'utf-8');
+  } catch {}
+}
+
+function getStaffMpinKey(userIdOrUsername: string): string {
+  return `${SERVER_SCHOOL_CODE.toLowerCase()}:${String(userIdOrUsername || '').trim().toLowerCase()}`;
+}
+
+function findStaffMpinRecord(u: { userId?: string; username?: string }): StaffMpinRecord | null {
+  const candidates = [
+    String(u?.userId || '').trim().toLowerCase(),
+    String(u?.username || '').trim().toLowerCase(),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    const k = getStaffMpinKey(c);
+    const hit = staffMpinStore[k];
+    if (hit && hit.mpinSet && hit.mpinHash) return hit;
+  }
+  // Fallback scan by matching userId/username fields
+  for (const rec of Object.values(staffMpinStore)) {
+    if (!rec?.mpinSet || !rec?.mpinHash) continue;
+    const rId = String(rec.userId || '').trim().toLowerCase();
+    const rUn = String(rec.username || '').trim().toLowerCase();
+    if (candidates.some((c) => (rId && c === rId) || (rUn && c === rUn))) return rec;
+  }
+  return null;
+}
 
 // =========================================================================
 // SCHOOL PERIOD BELL & VOICE ANNOUNCEMENT PERSISTENCE (/api/period-bell-config)
@@ -6776,11 +7066,15 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         ) ||
         {};
 
+      const hashedPassword = password
+        ? (password.startsWith('scrypt$') ? password : hashSecretScrypt(password))
+        : (prevEntry.Password || '');
+
       const nextRecord = {
         User_ID: userId,
         Mobile_number: mobile,
         Username: username || prevEntry.Username || mobile.replace(/\D/g, '').slice(-10),
-        Password: password || prevEntry.Password || '',
+        Password: hashedPassword,
         Name: name,
         Designation: designation,
         Assigned_Class: assignedClass,
@@ -13879,60 +14173,496 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     return mergeCustomUsersWithBase(cachedUsersForAuth.users, true);
   }
 
-  // Server-verified Parent Login (verifies child match & issues HttpOnly scoped cookie)
+  // =========================================================================
+  // SECURE FAMILY-LEVEL PARENT MPIN AUTH (School Code + Mobile + DOB/Adm + MPIN)
+  // =========================================================================
+
+  // Step 1: Check whether a mobile + school code has an MPIN set (no PII leaked!)
+  app.post('/api/parent-auth/check', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      if (!checkParentAuthIpRateLimit(req)) {
+        return res.status(429).json({
+          success: false,
+          code: 'RATE_LIMITED',
+          error: 'बहुत अधिक प्रयास किए गए। कृपया 1 मिनट बाद पुनः प्रयास करें।',
+        });
+      }
+
+      const schoolCodeRaw = normalizeSchoolCodeInput(req.body?.schoolCode || SERVER_SCHOOL_CODE);
+      if (!matchesServerSchoolCode(schoolCodeRaw)) {
+        return res.status(404).json({
+          success: false,
+          code: 'INVALID_SCHOOL_CODE',
+          error: 'स्कूल कोड गलत है। कृपया सही स्कूल कोड दर्ज करें।',
+        });
+      }
+
+      const mobileDigits = String(req.body?.mobile || '').replace(/\D/g, '');
+      const mobileLast10 = mobileDigits.length >= 10 ? mobileDigits.slice(-10) : '';
+      if (mobileLast10.length !== 10) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_MOBILE',
+          error: 'कृपया 10-अंकीय पंजीकृत मोबाइल नंबर दर्ज करें।',
+        });
+      }
+
+      const credKey = `${SERVER_SCHOOL_CODE.toLowerCase()}:${mobileLast10}`;
+      const loginLock = getAuthLockoutStatus(`parent:${credKey}`);
+      const setupLock = getAuthLockoutStatus(`parent_setup:${credKey}`);
+
+      const dataset = await fetchSheetDatasetServer('students', false, resolveTargetAppsScriptUrl(req));
+      const allStudents = dataset?.rows || [];
+      if (allStudents.length === 0 && lastGasAuthErrors.has('students')) {
+        return res.status(503).json({
+          success: false,
+          code: 'APPS_SCRIPT_SECRET_MISMATCH',
+          error: 'स्कूल डेटा अभी लोड नहीं हो सका। कृपया कुछ देर बाद प्रयास करें।',
+        });
+      }
+
+      const matched = findFamilyByMobileLast10(allStudents, mobileLast10);
+      if (matched.length === 0) {
+        return res.status(404).json({
+          success: false,
+          code: 'NOT_FOUND',
+          error: 'यह मोबाइल नंबर स्कूल रिकॉर्ड में दर्ज नहीं है। कृपया ऑफिस से संपर्क करें।',
+        });
+      }
+
+      const cred = parentAuthCredentialsStore[credKey];
+      const hasMpin = Boolean(cred && cred.mpinSet && cred.mpinHash);
+      const hasDob = matched.some((s: any) => Boolean(extractDobCanonical(s?.DOB || s?.Date_of_Birth || s?.dob)));
+      const hasAdmission = matched.some((s: any) => Boolean(String(s?.Admission_Number || s?.Student_ID || '').trim()));
+
+      const activeLock = hasMpin ? loginLock : setupLock;
+      return res.json({
+        success: true,
+        found: true,
+        schoolCode: SERVER_SCHOOL_CODE,
+        hasMpin,
+        childrenCount: matched.length,
+        hasDob,
+        hasAdmission,
+        isLocked: activeLock.locked,
+        lockedUntilMs: activeLock.lockedUntilMs,
+        remainingMinutes: activeLock.remainingMinutes,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Verification check failed' });
+    }
+  });
+
+  // Step 2A (First Time / After Manager Reset): Verify child's DOB or Admission No. and save hashed family MPIN
+  app.post('/api/parent-auth/setup-mpin', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      if (!checkParentAuthIpRateLimit(req)) {
+        return res.status(429).json({
+          success: false,
+          code: 'RATE_LIMITED',
+          error: 'बहुत अधिक प्रयास किए गए। कृपया 1 मिनट बाद पुनः प्रयास करें।',
+        });
+      }
+
+      const schoolCodeRaw = normalizeSchoolCodeInput(req.body?.schoolCode || SERVER_SCHOOL_CODE);
+      if (!matchesServerSchoolCode(schoolCodeRaw)) {
+        return res.status(404).json({
+          success: false,
+          code: 'INVALID_SCHOOL_CODE',
+          error: 'स्कूल कोड गलत है।',
+        });
+      }
+
+      const mobileDigits = String(req.body?.mobile || '').replace(/\D/g, '');
+      const mobileLast10 = mobileDigits.length >= 10 ? mobileDigits.slice(-10) : '';
+      const dobInput = String(req.body?.dob || '').trim();
+      const admissionInput = String(req.body?.admissionNo || '').trim().toLowerCase();
+      const mpin = String(req.body?.mpin || '').replace(/\D/g, '');
+
+      if (mobileLast10.length !== 10) {
+        return res.status(400).json({ success: false, error: 'कृपया सही 10-अंकीय मोबाइल नंबर दर्ज करें।' });
+      }
+      if (!/^\d{4}$/.test(mpin)) {
+        return res.status(400).json({ success: false, error: 'कृपया 4 अंकों का MPIN चुनें (उदा. 4829)।' });
+      }
+      if (isWeakMpin(mpin)) {
+        return res.status(400).json({
+          success: false,
+          code: 'WEAK_MPIN',
+          error: 'कृपया आसान MPIN (जैसे 1234 या 0000) न रखें — कोई अलग 4-अंक चुनें।',
+        });
+      }
+      if (!dobInput && !admissionInput) {
+        return res.status(400).json({
+          success: false,
+          error: 'कृपया किसी भी एक बच्चे की जन्मतिथि (DOB) या Admission नंबर दर्ज करें।',
+        });
+      }
+
+      const credKey = `${SERVER_SCHOOL_CODE.toLowerCase()}:${mobileLast10}`;
+      const lockKey = `parent_setup:${credKey}`;
+      const lockStatus = getAuthLockoutStatus(lockKey);
+      if (lockStatus.locked) {
+        return res.status(429).json({
+          success: false,
+          code: 'LOCKED',
+          lockedUntilMs: lockStatus.lockedUntilMs,
+          remainingMinutes: lockStatus.remainingMinutes,
+          error: `सुरक्षा कारण से यह नंबर ${lockStatus.remainingMinutes} मिनट के लिए लॉक है।`,
+        });
+      }
+
+      // Never allow overwriting an already-set MPIN via DOB/Admission Number!
+      const existing = parentAuthCredentialsStore[credKey];
+      if (existing && existing.mpinSet && existing.mpinHash) {
+        return res.status(403).json({
+          success: false,
+          code: 'MPIN_ALREADY_SET',
+          error: 'इस नंबर का MPIN पहले से सेट है। भूलने पर मैनेजर से WhatsApp पर रीसेट करवाएं।',
+        });
+      }
+
+      const dataset = await fetchSheetDatasetServer('students', false, resolveTargetAppsScriptUrl(req));
+      const matched = findFamilyByMobileLast10(dataset?.rows || [], mobileLast10);
+      if (matched.length === 0) {
+        return res.status(404).json({
+          success: false,
+          code: 'NOT_FOUND',
+          error: 'यह मोबाइल नंबर स्कूल रिकॉर्ड में नहीं मिला।',
+        });
+      }
+
+      const canonicalInputDob = dobInput ? extractDobCanonical(dobInput) : '';
+      const dobMatched =
+        Boolean(canonicalInputDob) &&
+        matched.some((s: any) => {
+          const sDob = extractDobCanonical(s?.DOB || s?.Date_of_Birth || s?.dob);
+          return Boolean(sDob) && sDob === canonicalInputDob;
+        });
+
+      const admissionMatched =
+        Boolean(admissionInput) &&
+        matched.some((s: any) => {
+          const adm = String(s?.Admission_Number || '').trim().toLowerCase();
+          const sId = String(s?.Student_ID || '').trim().toLowerCase();
+          return (adm && adm === admissionInput) || (sId && sId === admissionInput);
+        });
+
+      if (!dobMatched && !admissionMatched) {
+        const fail = recordAuthFailure(lockKey);
+        if (fail.locked) {
+          return res.status(429).json({
+            success: false,
+            code: 'LOCKED',
+            lockedUntilMs: fail.lockedUntilMs,
+            remainingMinutes: fail.remainingMinutes,
+            error: '5 बार गलत जानकारी डालने के कारण यह खाता 15 मिनट के लिए लॉक हो गया है।',
+          });
+        }
+        return res.status(401).json({
+          success: false,
+          code: 'VERIFICATION_FAILED',
+          remainingAttempts: fail.remainingAttempts,
+          error: `जन्मतिथि या Admission नंबर मेल नहीं खाया। (${fail.remainingAttempts} प्रयास शेष)`,
+        });
+      }
+
+      const nowIst = getLocalTimestampIST();
+      const record: ParentAuthCredentialRecord = {
+        key: credKey,
+        schoolCode: SERVER_SCHOOL_CODE,
+        mobileLast10,
+        mpinHash: hashSecretScrypt(mpin),
+        mpinSet: true,
+        setAt: nowIst,
+        updatedAt: nowIst,
+      };
+      parentAuthCredentialsStore[credKey] = record;
+      saveParentAuthCache();
+      clearAuthFailure(lockKey);
+      clearAuthFailure(`parent:${credKey}`);
+      void upsertPhase3ModuleRows('parent_auth_credentials', [{ record_key: credKey, raw_data: record }], 8000).catch(() => {});
+
+      const studentIds = matched.map((s: any) => String(s.Student_ID || '').trim()).filter(Boolean);
+      const parentToken = signParentSessionToken({
+        studentIds,
+        mobile: mobileLast10,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
+      setAuthSessionCookie(res, 'evs_parent_session', parentToken, 7 * 24 * 60 * 60);
+
+      return res.json({
+        success: true,
+        matchedChildren: matched,
+        mpinCreated: true,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'MPIN setup failed' });
+    }
+  });
+
+  // Step 2B (Returning Parent): Verify School Code + Mobile + 4-digit MPIN
+  app.post('/api/parent-auth/login', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      if (!checkParentAuthIpRateLimit(req)) {
+        return res.status(429).json({
+          success: false,
+          code: 'RATE_LIMITED',
+          error: 'बहुत अधिक प्रयास किए गए। कृपया 1 मिनट बाद पुनः प्रयास करें।',
+        });
+      }
+
+      const schoolCodeRaw = normalizeSchoolCodeInput(req.body?.schoolCode || SERVER_SCHOOL_CODE);
+      if (!matchesServerSchoolCode(schoolCodeRaw)) {
+        return res.status(404).json({
+          success: false,
+          code: 'INVALID_SCHOOL_CODE',
+          error: 'स्कूल कोड गलत है।',
+        });
+      }
+
+      const mobileDigits = String(req.body?.mobile || '').replace(/\D/g, '');
+      const mobileLast10 = mobileDigits.length >= 10 ? mobileDigits.slice(-10) : '';
+      const mpin = String(req.body?.mpin || '').replace(/\D/g, '');
+      if (mobileLast10.length !== 10 || !/^\d{4}$/.test(mpin)) {
+        return res.status(400).json({ success: false, error: 'कृपया सही मोबाइल नंबर और 4-अंक का MPIN दर्ज करें।' });
+      }
+
+      const credKey = `${SERVER_SCHOOL_CODE.toLowerCase()}:${mobileLast10}`;
+      const lockKey = `parent:${credKey}`;
+      const lockStatus = getAuthLockoutStatus(lockKey);
+      if (lockStatus.locked) {
+        return res.status(429).json({
+          success: false,
+          code: 'LOCKED',
+          lockedUntilMs: lockStatus.lockedUntilMs,
+          remainingMinutes: lockStatus.remainingMinutes,
+          error: `5 गलत प्रयास के बाद यह नंबर ${lockStatus.remainingMinutes} मिनट के लिए लॉक है।`,
+        });
+      }
+
+      const cred = parentAuthCredentialsStore[credKey];
+      if (!cred || !cred.mpinSet || !cred.mpinHash) {
+        return res.status(409).json({
+          success: false,
+          code: 'MPIN_NOT_SET',
+          error: 'इस नंबर का MPIN अभी सेट नहीं है। कृपया पहले अपना MPIN बनाएं।',
+        });
+      }
+
+      const check = verifySecretScrypt(mpin, cred.mpinHash);
+      if (!check.ok) {
+        const fail = recordAuthFailure(lockKey);
+        if (fail.locked) {
+          return res.status(429).json({
+            success: false,
+            code: 'LOCKED',
+            lockedUntilMs: fail.lockedUntilMs,
+            remainingMinutes: fail.remainingMinutes,
+            error: '5 बार गलत MPIN डालने से यह खाता 15 मिनट के लिए लॉक हो गया है।',
+          });
+        }
+        return res.status(401).json({
+          success: false,
+          code: 'INVALID_MPIN',
+          remainingAttempts: fail.remainingAttempts,
+          error: `गलत MPIN! (${fail.remainingAttempts} प्रयास शेष)`,
+        });
+      }
+
+      const dataset = await fetchSheetDatasetServer('students', false, resolveTargetAppsScriptUrl(req));
+      const matched = findFamilyByMobileLast10(dataset?.rows || [], mobileLast10);
+      if (matched.length === 0) {
+        return res.status(404).json({
+          success: false,
+          code: 'NOT_FOUND',
+          error: 'इस मोबाइल नंबर से कोई छात्र रिकॉर्ड नहीं मिला।',
+        });
+      }
+
+      clearAuthFailure(lockKey);
+      const studentIds = matched.map((s: any) => String(s.Student_ID || '').trim()).filter(Boolean);
+      const parentToken = signParentSessionToken({
+        studentIds,
+        mobile: mobileLast10,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
+      setAuthSessionCookie(res, 'evs_parent_session', parentToken, 7 * 24 * 60 * 60);
+
+      return res.json({
+        success: true,
+        matchedChildren: matched,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Parent login error' });
+    }
+  });
+
+  // Manager-Only: Family MPIN Status List (NEVER exposes MPIN or hash!)
+  app.get('/api/parent-auth/manager-families', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || !isAdminDesignationServer(staff.designation)) {
+        return res.status(403).json({ success: false, error: 'केवल Manager/Admin ही यह सूची देख सकते हैं।' });
+      }
+      const dataset = await fetchSheetDatasetServer('students', false, resolveTargetAppsScriptUrl(req));
+      const allStudents = dataset?.rows || [];
+      const familyMap = new Map<string, any>();
+
+      for (const s of allStudents) {
+        const mobDigits = String(s?.Parent_Mobile || '').replace(/\D/g, '');
+        if (mobDigits.length < 10) continue;
+        const last10 = mobDigits.slice(-10);
+        const cur = familyMap.get(last10) || {
+          mobileLast10: last10,
+          fatherName: String(s?.Father_Name || '').trim(),
+          studentNames: [] as string[],
+          classes: [] as string[],
+          admissionNumbers: [] as string[],
+          hasDob: false,
+        };
+        const name = String(s?.Student_Name || '').trim();
+        if (name && !cur.studentNames.includes(name)) cur.studentNames.push(name);
+        const cls = String(s?.Class || '').trim();
+        if (cls && !cur.classes.includes(cls)) cur.classes.push(cls);
+        const adm = String(s?.Admission_Number || '').trim();
+        if (adm && !cur.admissionNumbers.includes(adm)) cur.admissionNumbers.push(adm);
+        if (extractDobCanonical(s?.DOB || s?.Date_of_Birth || s?.dob)) cur.hasDob = true;
+        familyMap.set(last10, cur);
+      }
+
+      const families = Array.from(familyMap.values())
+        .map((fam) => {
+          const credKey = `${SERVER_SCHOOL_CODE.toLowerCase()}:${fam.mobileLast10}`;
+          const cred = parentAuthCredentialsStore[credKey];
+          const loginLock = getAuthLockoutStatus(`parent:${credKey}`);
+          const setupLock = getAuthLockoutStatus(`parent_setup:${credKey}`);
+          const isLocked = loginLock.locked || setupLock.locked;
+          return {
+            mobileLast10: fam.mobileLast10,
+            fatherName: fam.fatherName,
+            studentNames: fam.studentNames,
+            studentCount: fam.studentNames.length,
+            classes: fam.classes,
+            hasDob: fam.hasDob,
+            hasAdmission: fam.admissionNumbers.length > 0,
+            mpinSet: Boolean(cred && cred.mpinSet && cred.mpinHash),
+            setAt: cred?.setAt || '',
+            resetAt: cred?.resetAt || '',
+            resetBy: cred?.resetBy || '',
+            isLocked,
+            lockedUntilMs: Math.max(loginLock.lockedUntilMs, setupLock.lockedUntilMs),
+            remainingMinutes: Math.max(loginLock.remainingMinutes, setupLock.remainingMinutes),
+            failedAttempts: Math.max(loginLock.attempts, setupLock.attempts),
+          };
+        })
+        .sort((a, b) => {
+          if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
+          if (a.mpinSet !== b.mpinSet) return a.mpinSet ? -1 : 1;
+          return (a.studentNames[0] || '').localeCompare(b.studentNames[0] || '');
+        });
+
+      const stats = {
+        totalFamilies: families.length,
+        mpinSetCount: families.filter((f) => f.mpinSet).length,
+        pendingSetupCount: families.filter((f) => !f.mpinSet).length,
+        lockedCount: families.filter((f) => f.isLocked).length,
+      };
+
+      return res.json({ success: true, schoolCode: SERVER_SCHOOL_CODE, stats, families });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to load family MPIN list' });
+    }
+  });
+
+  // Manager-Only: 1-Click Reset Parent MPIN & Clear Lockout + Ready WhatsApp Confirmation Message
+  app.post('/api/parent-auth/manager-reset', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || !isAdminDesignationServer(staff.designation)) {
+        return res.status(403).json({ success: false, error: 'केवल Manager/Admin ही MPIN रीसेट कर सकते हैं।' });
+      }
+
+      const mobileDigits = String(req.body?.mobile || '').replace(/\D/g, '');
+      const mobileLast10 = mobileDigits.length >= 10 ? mobileDigits.slice(-10) : '';
+      if (mobileLast10.length !== 10) {
+        return res.status(400).json({ success: false, error: 'सही 10-अंकीय मोबाइल नंबर आवश्यक है।' });
+      }
+
+      const credKey = `${SERVER_SCHOOL_CODE.toLowerCase()}:${mobileLast10}`;
+      const nowIst = getLocalTimestampIST();
+      const updated: ParentAuthCredentialRecord = {
+        key: credKey,
+        schoolCode: SERVER_SCHOOL_CODE,
+        mobileLast10,
+        mpinHash: '',
+        mpinSet: false,
+        setAt: '',
+        updatedAt: nowIst,
+        resetAt: nowIst,
+        resetBy: String(staff.name || staff.username || 'Manager').slice(0, 80),
+      };
+      parentAuthCredentialsStore[credKey] = updated;
+      saveParentAuthCache();
+      clearAuthFailure(`parent:${credKey}`);
+      clearAuthFailure(`parent_setup:${credKey}`);
+      void upsertPhase3ModuleRows('parent_auth_credentials', [{ record_key: credKey, raw_data: updated }], 8000).catch(() => {});
+
+      const msg =
+        `नमस्ते, आपके ${SERVER_SCHOOL_CODE} स्कूल ऐप का MPIN रीसेट कर दिया गया है।\n` +
+        `अब आप ऐप खोलकर अपना मोबाइल नंबर (${mobileLast10}) और बच्चे की जन्मतिथि या Admission No. डालकर नया 4-अंक का MPIN बना सकते हैं।`;
+      const whatsappHref = `https://wa.me/91${mobileLast10}?text=${encodeURIComponent(msg)}`;
+
+      return res.json({
+        success: true,
+        mobileLast10,
+        resetAt: nowIst,
+        whatsappHref,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'MPIN reset failed' });
+    }
+  });
+
+  // Legacy /api/parent-login hardened: never issues session from bare mobile/Student ID!
+  // Allows renewal ONLY when caller already presents a valid HttpOnly evs_parent_session cookie.
   app.post('/api/parent-login', async (req, res) => {
     try {
       if (!verifyMutationOriginOrHeader(req)) {
         return res.status(403).json({ success: false, error: 'Forbidden origin' });
       }
-      const query = String(req.body?.query || '').trim();
-      const cleanDigits = query.replace(/\D/g, '');
-      const cleanLower = query.toLowerCase();
-      if (!cleanDigits && !cleanLower) {
-        return res.status(400).json({ success: false, error: 'कृपया मोबाइल नंबर या Student ID दर्ज करें।' });
+      const existingSession = verifyParentSessionToken(req);
+      if (!existingSession || !existingSession.mobile) {
+        return res.status(401).json({
+          success: false,
+          code: 'MPIN_REQUIRED',
+          error: 'सुरक्षा के लिए अब School Code + मोबाइल नंबर + 4-अंक MPIN से लॉगिन आवश्यक है।',
+        });
       }
 
+      const mobileLast10 = String(existingSession.mobile).replace(/\D/g, '').slice(-10);
       const dataset = await fetchSheetDatasetServer('students', false, resolveTargetAppsScriptUrl(req));
-      const allStudents = dataset?.rows || [];
-      let matched: any[] = [];
-
-      if (cleanDigits.length >= 4) {
-        matched = allStudents.filter((s: any) => {
-          const mob = String(s.Parent_Mobile || '').replace(/\D/g, '');
-          return mob && (mob === cleanDigits || (cleanDigits.length >= 10 && mob.endsWith(cleanDigits.slice(-10))) || (mob.length >= 10 && cleanDigits.endsWith(mob.slice(-10))));
-        });
-      }
+      const matched = findFamilyByMobileLast10(dataset?.rows || [], mobileLast10);
       if (matched.length === 0) {
-        const directHits = allStudents.filter((s: any) => {
-          const sId = String(s.Student_ID || '').trim().toLowerCase();
-          const adm = String(s.Admission_Number || '').trim().toLowerCase();
-          return (sId && sId === cleanLower) || (adm && adm === cleanLower);
-        });
-        if (directHits.length > 0) {
-          const hitMob = String(directHits[0].Parent_Mobile || '').replace(/\D/g, '').slice(-10);
-          matched = hitMob.length >= 10
-            ? allStudents.filter((s: any) => String(s.Parent_Mobile || '').replace(/\D/g, '').slice(-10) === hitMob)
-            : directHits;
-        }
-      }
-
-      if (matched.length === 0) {
-        if (allStudents.length === 0 && lastGasAuthErrors.has('students')) {
-          return res.status(503).json({
-            success: false,
-            code: 'APPS_SCRIPT_SECRET_MISMATCH',
-            matchedChildren: [],
-            error: 'Google Sheet प्राइवेट है और Apps Script Security Lock चालू है, लेकिन इस सर्वर में APPS_SCRIPT_SECRET सेट नहीं है या मेल नहीं खा रहा।',
-          });
-        }
         return res.status(404).json({ success: false, matchedChildren: [], error: 'कोई छात्र रिकॉर्ड नहीं मिला।' });
       }
 
       const studentIds = matched.map((s: any) => String(s.Student_ID || '').trim()).filter(Boolean);
-      const primaryMob = String(matched[0].Parent_Mobile || cleanDigits).replace(/\D/g, '').slice(-10);
       const parentToken = signParentSessionToken({
         studentIds,
-        mobile: primaryMob,
+        mobile: mobileLast10,
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       });
       setAuthSessionCookie(res, 'evs_parent_session', parentToken, 7 * 24 * 60 * 60);
@@ -13982,7 +14712,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       }
       const body = req.body || {};
       const query = String(body.username || body.userId || body.mobile || '').trim().toLowerCase();
+      const authMode: 'password' | 'mpin' = body.authMode === 'mpin' ? 'mpin' : 'password';
       const password = String(body.password || '').trim();
+      const mpin = String(body.mpin || (authMode === 'mpin' ? password : '')).replace(/\D/g, '');
       const portalType: 'manager' | 'teacher' | 'driver' | 'guard' =
         body.portalType === 'manager'
           ? 'manager'
@@ -13992,8 +14724,26 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
           ? 'guard'
           : 'teacher';
 
-      if (!query || !password) {
-        return res.status(400).json({ success: false, error: 'यूजरनेम/मोबाइल और पासवर्ड दोनों आवश्यक हैं।' });
+      if (!query || (authMode === 'mpin' ? mpin.length !== 4 : !password)) {
+        return res.status(400).json({
+          success: false,
+          error:
+            authMode === 'mpin'
+              ? 'कृपया यूजरनेम/मोबाइल और 4-अंक का MPIN दोनों दर्ज करें।'
+              : 'यूजरनेम/मोबाइल और पासवर्ड दोनों आवश्यक हैं।',
+        });
+      }
+
+      const staffLockKey = `staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${query}`;
+      const staffLock = getAuthLockoutStatus(staffLockKey);
+      if (staffLock.locked) {
+        return res.status(429).json({
+          success: false,
+          code: 'LOCKED',
+          lockedUntilMs: staffLock.lockedUntilMs,
+          remainingMinutes: staffLock.remainingMinutes,
+          error: `5 गलत प्रयास के बाद यह खाता ${staffLock.remainingMinutes} मिनट के लिए लॉक है।`,
+        });
       }
 
       let matchedUser: any = null;
@@ -14001,12 +14751,60 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       let gasSecretRejected = false;
       const targetUrl = resolveTargetAppsScriptUrl(req);
 
+      // Optional fast path: Staff/Manager 4-digit MPIN Login
+      if (authMode === 'mpin') {
+        const users = await loadServerUsersList();
+        const cleanDigits = query.replace(/\D/g, '');
+        matchedUser = users.find((u: any) => {
+          const uName = String(u.Username || '').trim().toLowerCase();
+          const uId = String(u.User_ID || '').trim().toLowerCase();
+          const uFull = String(u.Name || '').trim().toLowerCase();
+          const uMob = String(u.Mobile_number || '').replace(/\D/g, '');
+          return (
+            uName === query ||
+            uId === query ||
+            uFull === query ||
+            (cleanDigits.length >= 4 &&
+              (uMob === cleanDigits ||
+                uMob.endsWith(cleanDigits) ||
+                (cleanDigits.length >= 10 && uMob.length >= 10 && uMob.slice(-10) === cleanDigits.slice(-10))))
+          );
+        });
+        if (!matchedUser) {
+          recordAuthFailure(staffLockKey);
+          return res.status(404).json({ success: false, error: 'यूजर नहीं मिला। कृपया सही यूजरनेम या मोबाइल डालें।' });
+        }
+        const mpinRec = findStaffMpinRecord({
+          userId: String(matchedUser.User_ID || ''),
+          username: String(matchedUser.Username || ''),
+        });
+        if (!mpinRec) {
+          return res.status(409).json({
+            success: false,
+            code: 'MPIN_NOT_SET',
+            error: 'इस खाते का 4-अंक MPIN अभी सेट नहीं है। पहले पासवर्ड से लॉगिन करके अपना MPIN बनाएं।',
+          });
+        }
+        const check = verifySecretScrypt(mpin, mpinRec.mpinHash);
+        if (!check.ok) {
+          const fail = recordAuthFailure(staffLockKey);
+          return res.status(fail.locked ? 429 : 401).json({
+            success: false,
+            code: fail.locked ? 'LOCKED' : 'INVALID_MPIN',
+            error: fail.locked
+              ? '5 गलत MPIN डालने के बाद यह खाता 15 मिनट के लिए लॉक हो गया है।'
+              : `गलत MPIN! (${fail.remainingAttempts} प्रयास शेष)`,
+          });
+        }
+        verifiedByGas = true;
+      }
+
       // 0. Check in-app custom user override / newly added staff / updated password first
-      try {
+      if (!verifiedByGas) try {
         const store = getCustomUsersStore();
         const deletedSet = new Set(store.deletedIds.map((x) => String(x || '').trim().toLowerCase()));
         const cleanDigits = query.replace(/\D/g, '');
-        const customHit = Object.values(store.users || {}).find((u: any) => {
+        const customEntry = Object.entries(store.users || {}).find(([, u]: [string, any]) => {
           const uName = String(u.Username || '').trim().toLowerCase();
           const uId = String(u.User_ID || '').trim().toLowerCase();
           const uFull = String(u.Name || '').trim().toLowerCase();
@@ -14021,6 +14819,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
                 (cleanDigits.length >= 10 && uMob.length >= 10 && uMob.slice(-10) === cleanDigits.slice(-10))))
           );
         });
+        const customHitKey = customEntry?.[0] || '';
+        const customHit: any = customEntry?.[1] || null;
         if (customHit) {
           const cIdL = String(customHit.User_ID || '').trim().toLowerCase();
           const cUnL = String(customHit.Username || '').trim().toLowerCase();
@@ -14029,8 +14829,20 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
           }
           const customPass = String(customHit.Password || '').trim();
           if (customPass) {
-            if (customPass !== password) {
-              return res.status(401).json({ success: false, error: 'Invalid credentials' });
+            const check = verifySecretScrypt(password, customPass);
+            if (!check.ok) {
+              const fail = recordAuthFailure(staffLockKey);
+              return res.status(fail.locked ? 429 : 401).json({
+                success: false,
+                code: fail.locked ? 'LOCKED' : 'INVALID_CREDENTIALS',
+                error: fail.locked
+                  ? '5 गलत प्रयास के बाद यह खाता 15 मिनट के लिए लॉक हो गया है।'
+                  : `गलत पासवर्ड! (${fail.remainingAttempts} प्रयास शेष)`,
+              });
+            }
+            if (check.needsUpgrade && customHitKey) {
+              store.users[customHitKey] = { ...customHit, Password: hashSecretScrypt(password) };
+              writeCustomUsersStore(store);
             }
             matchedUser = customHit;
             verifiedByGas = true;
@@ -14063,9 +14875,13 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
               matchedUser = gasJson.user;
               verifiedByGas = true;
             } else if (gasJson?.status === 'error' && (gasJson?.code === 401 || gasJson?.code === 403 || gasJson?.code === 404)) {
-              return res.status(Number(gasJson.code) || 401).json({
+              const fail = recordAuthFailure(staffLockKey);
+              return res.status(fail.locked ? 429 : (Number(gasJson.code) || 401)).json({
                 success: false,
-                error: gasJson.message || 'Invalid credentials',
+                code: fail.locked ? 'LOCKED' : 'INVALID_CREDENTIALS',
+                error: fail.locked
+                  ? '5 गलत प्रयास के बाद यह खाता 15 मिनट के लिए लॉक हो गया है।'
+                  : (gasJson.message || `गलत यूजरनेम या पासवर्ड! (${fail.remainingAttempts} प्रयास शेष)`),
               });
             } else if (gasJson?.status === 'error' && /unauthorized|secret/i.test(String(gasJson?.message || ''))) {
               gasSecretRejected = true;
@@ -14104,12 +14920,23 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
               error: 'Google Sheet प्राइवेट है और Apps Script Security Lock चालू है, लेकिन इस सर्वर (Vercel/Settings) में APPS_SCRIPT_SECRET सेट नहीं है या मेल नहीं खा रहा।',
             });
           }
+          recordAuthFailure(staffLockKey);
           return res.status(404).json({ success: false, error: 'User not found' });
         }
 
         const expectedPass = String(matchedUser.Password || '').trim();
-        if (expectedPass && expectedPass !== password) {
-          return res.status(401).json({ success: false, error: 'Invalid credentials' });
+        if (expectedPass) {
+          const check = verifySecretScrypt(password, expectedPass);
+          if (!check.ok) {
+            const fail = recordAuthFailure(staffLockKey);
+            return res.status(fail.locked ? 429 : 401).json({
+              success: false,
+              code: fail.locked ? 'LOCKED' : 'INVALID_CREDENTIALS',
+              error: fail.locked
+                ? '5 गलत प्रयास के बाद यह खाता 15 मिनट के लिए लॉक हो गया है।'
+                : `गलत पासवर्ड! (${fail.remainingAttempts} प्रयास शेष)`,
+            });
+          }
         }
       }
 
@@ -14133,6 +14960,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
           return res.status(403).json({ success: false, error: 'Guard or Admin role required' });
         }
       }
+
+      clearAuthFailure(staffLockKey);
 
       const userId = String(matchedUser.User_ID || matchedUser.Username || '').trim();
       const username = String(matchedUser.Username || '').trim();
@@ -14164,6 +14993,235 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Auth session failed' });
+    }
+  });
+
+  // =========================================================================
+  // STAFF & MANAGER SELF PASSWORD CHANGE + 4-DIGIT MPIN MANAGEMENT
+  // =========================================================================
+
+  app.get('/api/staff-auth/my-security-status', (req, res) => {
+    const staff = verifyStaffSessionToken(req);
+    if (!staff) {
+      return res.status(401).json({ success: false, error: 'लॉगिन आवश्यक है।' });
+    }
+    const rec = findStaffMpinRecord({ userId: staff.userId, username: staff.username });
+    return res.json({
+      success: true,
+      hasMpin: Boolean(rec),
+      mpinSetAt: rec?.setAt || '',
+      userName: staff.name,
+      designation: staff.designation,
+    });
+  });
+
+  app.post('/api/staff-auth/set-mpin', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff) {
+        return res.status(401).json({ success: false, error: 'पहले लॉगिन करें।' });
+      }
+      const mpin = String(req.body?.mpin || '').replace(/\D/g, '');
+      if (!/^\d{4}$/.test(mpin)) {
+        return res.status(400).json({ success: false, error: 'कृपया 4 अंकों का MPIN चुनें (उदा. 4829)।' });
+      }
+      if (isWeakMpin(mpin)) {
+        return res.status(400).json({
+          success: false,
+          code: 'WEAK_MPIN',
+          error: 'कृपया आसान MPIN (जैसे 1234 या 0000) न रखें — कोई अलग 4-अंक चुनें।',
+        });
+      }
+      const primaryId = String(staff.userId || staff.username || '').trim();
+      const key = getStaffMpinKey(primaryId);
+      const nowIst = getLocalTimestampIST();
+      const record: StaffMpinRecord = {
+        key,
+        schoolCode: SERVER_SCHOOL_CODE,
+        userId: String(staff.userId || '').trim(),
+        username: String(staff.username || '').trim(),
+        mpinHash: hashSecretScrypt(mpin),
+        mpinSet: true,
+        setAt: nowIst,
+        updatedAt: nowIst,
+      };
+      staffMpinStore[key] = record;
+      saveStaffMpinCache();
+      clearAuthFailure(`staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${String(staff.username || '').toLowerCase()}`);
+      clearAuthFailure(`staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${String(staff.userId || '').toLowerCase()}`);
+      void upsertPhase3ModuleRows('staff_mpin_credentials', [{ record_key: key, raw_data: record }], 8000).catch(() => {});
+
+      return res.json({ success: true, hasMpin: true, mpinSetAt: nowIst });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'MPIN सेव नहीं हो सका।' });
+    }
+  });
+
+  app.post('/api/staff-auth/remove-mpin', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff) {
+        return res.status(401).json({ success: false, error: 'पहले लॉगिन करें।' });
+      }
+      const rec = findStaffMpinRecord({ userId: staff.userId, username: staff.username });
+      if (rec) {
+        const cleared: StaffMpinRecord = { ...rec, mpinHash: '', mpinSet: false, updatedAt: getLocalTimestampIST() };
+        staffMpinStore[rec.key] = cleared;
+        saveStaffMpinCache();
+        void upsertPhase3ModuleRows('staff_mpin_credentials', [{ record_key: rec.key, raw_data: cleared }], 8000).catch(() => {});
+      }
+      return res.json({ success: true, hasMpin: false });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'MPIN हटाया नहीं जा सका।' });
+    }
+  });
+
+  app.post('/api/staff-auth/change-password', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff) {
+        return res.status(401).json({ success: false, error: 'पहले लॉगिन करें।' });
+      }
+      const currentPassword = String(req.body?.currentPassword || '').trim();
+      const newPassword = String(req.body?.newPassword || '').trim();
+      if (!currentPassword || !newPassword) {
+        return res.status(400).json({ success: false, error: 'पुराना और नया पासवर्ड दोनों दर्ज करें।' });
+      }
+      if (newPassword.length < 4) {
+        return res.status(400).json({ success: false, error: 'नया पासवर्ड कम से कम 4 अक्षरों का रखें।' });
+      }
+      if (newPassword.length > 64) {
+        return res.status(400).json({ success: false, error: 'पासवर्ड बहुत लंबा है (अधिकतम 64 अक्षर)।' });
+      }
+
+      const idQuery = String(staff.userId || staff.username || '').trim().toLowerCase();
+      const targetUrl = resolveTargetAppsScriptUrl(req);
+      const store = getCustomUsersStore();
+      const users = await loadServerUsersList();
+      const baseUser = users.find((u: any) => {
+        const uId = String(u.User_ID || '').trim().toLowerCase();
+        const uUn = String(u.Username || '').trim().toLowerCase();
+        return (idQuery && uId === idQuery) || (staff.username && uUn === String(staff.username).trim().toLowerCase());
+      });
+
+      if (!baseUser) {
+        return res.status(404).json({ success: false, error: 'स्टाफ खाता नहीं मिला।' });
+      }
+
+      // Verify current password against custom store / sheet / GAS
+      let currentOk = false;
+      const expectedLocal = String(baseUser.Password || '').trim();
+      if (expectedLocal) {
+        currentOk = verifySecretScrypt(currentPassword, expectedLocal).ok;
+      } else {
+        try {
+          const gasRes = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'verifyUserLogin',
+              username: staff.username || staff.userId,
+              userId: staff.userId,
+              password: currentPassword,
+              portalType: staff.portalType,
+              ...(APPS_SCRIPT_SECRET ? { api_secret: APPS_SCRIPT_SECRET } : {}),
+            }),
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000),
+          });
+          const txt = await gasRes.text();
+          if (txt && !txt.trim().startsWith('<')) {
+            const parsed = JSON.parse(txt);
+            currentOk = Boolean(parsed?.status === 'success' && parsed?.verified);
+          }
+        } catch {}
+      }
+
+      if (!currentOk) {
+        return res.status(401).json({ success: false, error: 'पुराना पासवर्ड गलत है।' });
+      }
+
+      const storeKey = String(baseUser.User_ID || baseUser.Username || idQuery).trim().toLowerCase();
+      const nextRecord = {
+        ...baseUser,
+        User_ID: String(baseUser.User_ID || staff.userId || storeKey).trim(),
+        Username: String(baseUser.Username || staff.username || '').trim(),
+        Password: hashSecretScrypt(newPassword),
+        updatedAt: getLocalTimestampIST(),
+      };
+      store.users[storeKey] = nextRecord;
+      writeCustomUsersStore(store);
+      cachedUsersForAuth.fetchedAt = 0;
+      serverSheetCache.delete('users_safe');
+      clearAuthFailure(`staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${idQuery}`);
+      clearAuthFailure(`staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${String(nextRecord.Username || '').toLowerCase()}`);
+
+      if (isSupabasePrimaryEnabled()) {
+        void writePhaseAPrimaryToSupabase('saveUser', nextRecord).catch(() => {});
+      }
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'पासवर्ड बदला नहीं जा सका।' });
+    }
+  });
+
+  // Manager-Only: View which staff members have MPIN active (NEVER exposes MPIN or hash!)
+  app.get('/api/staff-auth/manager-mpin-status', (req, res) => {
+    const staff = verifyStaffSessionToken(req);
+    if (!staff || !isAdminDesignationServer(staff.designation)) {
+      return res.status(403).json({ success: false, error: 'केवल Manager/Admin ही देख सकते हैं।' });
+    }
+    const statusMap: Record<string, { mpinSet: boolean; setAt: string }> = {};
+    for (const rec of Object.values(staffMpinStore)) {
+      if (!rec?.mpinSet || !rec?.mpinHash) continue;
+      if (rec.userId) statusMap[rec.userId.toLowerCase()] = { mpinSet: true, setAt: rec.setAt || '' };
+      if (rec.username) statusMap[rec.username.toLowerCase()] = { mpinSet: true, setAt: rec.setAt || '' };
+    }
+    return res.json({ success: true, statusMap });
+  });
+
+  // Manager-Only: 1-Click Reset Staff MPIN & Clear Lockout
+  app.post('/api/staff-auth/manager-reset-mpin', async (req, res) => {
+    try {
+      if (!verifyMutationOriginOrHeader(req)) {
+        return res.status(403).json({ success: false, error: 'Forbidden origin' });
+      }
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || !isAdminDesignationServer(staff.designation)) {
+        return res.status(403).json({ success: false, error: 'केवल Manager/Admin ही स्टाफ MPIN रीसेट कर सकते हैं।' });
+      }
+      const userId = String(req.body?.userId || '').trim();
+      const username = String(req.body?.username || '').trim();
+      if (!userId && !username) {
+        return res.status(400).json({ success: false, error: 'Staff ID or username required.' });
+      }
+      const rec = findStaffMpinRecord({ userId, username });
+      if (rec) {
+        const cleared: StaffMpinRecord = {
+          ...rec,
+          mpinHash: '',
+          mpinSet: false,
+          updatedAt: getLocalTimestampIST(),
+          resetBy: String(staff.name || staff.username || 'Manager').slice(0, 80),
+        };
+        staffMpinStore[rec.key] = cleared;
+        saveStaffMpinCache();
+        void upsertPhase3ModuleRows('staff_mpin_credentials', [{ record_key: rec.key, raw_data: cleared }], 8000).catch(() => {});
+      }
+      if (userId) clearAuthFailure(`staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${userId.toLowerCase()}`);
+      if (username) clearAuthFailure(`staff:${SERVER_SCHOOL_CODE.toLowerCase()}:${username.toLowerCase()}`);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'MPIN रीसेट नहीं हो सका।' });
     }
   });
 
@@ -16377,6 +17435,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadArray('parent_student_leaves', (arr) => { studentLeavesStore = arr; }),
         loadMap('parent_homework_acks', (m) => { homeworkAcksStore = { ...homeworkAcksStore, ...m }; }),
         loadArray('parent_profile_corrections', (arr) => { profileCorrectionsStore = arr; }),
+        loadMap('parent_auth_credentials', (m) => { parentAuthCredentialsStore = { ...parentAuthCredentialsStore, ...m }; saveParentAuthCache(); }),
+        loadMap('staff_mpin_credentials', (m) => { staffMpinStore = { ...staffMpinStore, ...m }; saveStaffMpinCache(); }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

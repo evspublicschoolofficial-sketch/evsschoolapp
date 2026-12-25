@@ -97,7 +97,8 @@ export const getStaffAuthHeaders = (includeJson = false): Record<string, string>
 export const ensureStaffSessionToken = async (
   user: Partial<SchoolUser> | null | undefined,
   portalType: 'manager' | 'teacher' | 'driver' | 'guard',
-  password?: string
+  password?: string,
+  authMode: 'password' | 'mpin' = 'password'
 ): Promise<{
   token: string;
   effectiveRole: EffectiveFeeRecoveryRole;
@@ -109,7 +110,7 @@ export const ensureStaffSessionToken = async (
   const activeUrl = (getAppsScriptUrl() || '').trim();
   const cleanPassword = String(password || '').trim();
 
-  // When explicit password is supplied (Login action), verify against server + Apps Script
+  // When explicit password or MPIN is supplied (Login action), verify against server + Apps Script
   if (cleanPassword) {
     try {
       const res = await fetch('/api/auth/staff-session', {
@@ -125,6 +126,7 @@ export const ensureStaffSessionToken = async (
           userId: user?.User_ID || '',
           mobile: user?.Mobile_number || '',
           password: cleanPassword,
+          ...(authMode === 'mpin' ? { authMode: 'mpin', mpin: cleanPassword.replace(/\D/g, '') } : {}),
           portalType,
         }),
         signal: AbortSignal.timeout(12000),

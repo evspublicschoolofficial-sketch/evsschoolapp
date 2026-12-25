@@ -382,14 +382,14 @@ export const ParentFeePromiseCard: React.FC<ParentFeePromiseCardProps> = ({
             </span>
             <div className="flex flex-wrap gap-1.5">
               {[
-                { label: bi('Tomorrow', 'कल'), date: addDaysYmd(todayYmd, 1) },
-                { label: bi('In 3 Days', '3 दिन बाद'), date: addDaysYmd(todayYmd, 3) },
-                { label: bi('In 7 Days', '7 दिन बाद'), date: addDaysYmd(todayYmd, 7) },
-                { label: bi('Next 1st', 'अगली 1 तारीख'), date: getNextMonthDayYmd(1) },
-                { label: bi('Next 10th', 'अगली 10 तारीख'), date: getNextMonthDayYmd(10) },
+                { id: 'plus1', label: bi('Tomorrow', 'कल'), date: addDaysYmd(todayYmd, 1) },
+                { id: 'plus3', label: bi('In 3 Days', '3 दिन बाद'), date: addDaysYmd(todayYmd, 3) },
+                { id: 'plus7', label: bi('In 7 Days', '7 दिन बाद'), date: addDaysYmd(todayYmd, 7) },
+                { id: 'next1', label: bi('Next 1st', 'अगली 1 तारीख'), date: getNextMonthDayYmd(1) },
+                { id: 'next10', label: bi('Next 10th', 'अगली 10 तारीख'), date: getNextMonthDayYmd(10) },
               ].map((preset) => (
                 <button
-                  key={preset.date}
+                  key={preset.id}
                   type="button"
                   onClick={() => setPromisedDate(preset.date)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
 import type { StudentBehaviorInput } from './components/StudentBehaviorModal';
 import { StudentAvatar } from './components/StudentAvatar';
 import { compressStudentPhotoForUpload, uploadStudentPhotoToDrive } from './utils/studentPhotoUpload';
@@ -145,6 +145,9 @@ const ManagerFeeDashboard = lazyWithRetry(() => import('./components/ManagerFeeD
 const ManagerVanTracker = lazyWithRetry(() => import('./components/ManagerVanTracker').then((m) => ({ default: m.ManagerVanTracker })));
 const DriverPortal = lazyWithRetry(() => import('./components/DriverPortal').then((m) => ({ default: m.DriverPortal })));
 const ClassroomBulkAttendanceRegister = lazyWithRetry(() => import('./components/ClassroomBulkAttendanceRegister').then((m) => ({ default: m.ClassroomBulkAttendanceRegister })));
+const ParentMpinLoginForm = lazyWithRetry(() => import('./components/ParentMpinLoginForm').then((m) => ({ default: m.ParentMpinLoginForm })));
+const ManagerParentMpinPanel = lazyWithRetry(() => import('./components/ManagerParentMpinPanel').then((m) => ({ default: m.ManagerParentMpinPanel })));
+const StaffSecurityModal = lazyWithRetry(() => import('./components/StaffSecurityModal').then((m) => ({ default: m.StaffSecurityModal })));
 const TeacherHomeworkChecker = lazyWithRetry(() => import('./components/TeacherHomeworkChecker').then((m) => ({ default: m.TeacherHomeworkChecker })));
 const StaffAttendanceView = lazyWithRetry(() => import('./components/StaffAttendanceView').then((m) => ({ default: m.StaffAttendanceView })));
 const StaffAttendanceScannerModal = lazyWithRetry(() => import('./components/StaffAttendanceScannerModal').then((m) => ({ default: m.StaffAttendanceScannerModal })));
@@ -1712,6 +1715,91 @@ export default function App() {
   const [trackerStatusFilter, setTrackerStatusFilter] = useState<'all' | 'completed' | 'incompleted'>('all');
   const [parentHomeworkAcks, setParentHomeworkAcks] = useState<Record<string, ParentHomeworkAck>>(() => loadLocalHomeworkAcks());
 
+  // School Van / Transport commuter map (synced from Manager's Village/Auto Route Manager)
+  const [transportStudentAutoMap, setTransportStudentAutoMap] = useState<Record<string, boolean>>(() => {
+    try {
+      const storageKey =
+        schoolCfg.schoolCode === 'EVS'
+          ? 'evs_auto_students_map'
+          : getScopedStorageKey('auto_students_map', schoolCfg);
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const normalized: Record<string, boolean> = {};
+          Object.entries(parsed).forEach(([k, v]) => {
+            const nk = normalizeStudentId(k);
+            if (nk) normalized[nk] = Boolean(v);
+          });
+          return normalized;
+        }
+      }
+    } catch {}
+    return {};
+  });
+  const [transportConfigLoaded, setTransportConfigLoaded] = useState<boolean>(false);
+
+  const refreshTransportAutoConfig = useCallback(async () => {
+    try {
+      const res = await fetch('/api/transport-auto-config');
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const rawMap = data?.config?.studentAutoMap;
+      if (rawMap && typeof rawMap === 'object') {
+        const normalized: Record<string, boolean> = {};
+        Object.entries(rawMap).forEach(([k, v]) => {
+          const nk = normalizeStudentId(k);
+          if (nk) normalized[nk] = Boolean(v);
+        });
+        setTransportStudentAutoMap(normalized);
+        try {
+          const storageKey =
+            schoolCfg.schoolCode === 'EVS'
+              ? 'evs_auto_students_map'
+              : getScopedStorageKey('auto_students_map', schoolCfg);
+          localStorage.setItem(storageKey, JSON.stringify(normalized));
+        } catch {}
+      }
+    } catch {
+      // Ignore network hiccup — cached state remains intact
+    } finally {
+      setTransportConfigLoaded(true);
+    }
+  }, [schoolCfg]);
+
+  useEffect(() => {
+    if (parentLoggedIn) {
+      refreshTransportAutoConfig();
+    }
+  }, [parentLoggedIn, refreshTransportAutoConfig]);
+
+  const isSelectedStudentVanUser = useMemo(() => {
+    if (!selectedStudent) return false;
+    const sid = normalizeStudentId(selectedStudent.Student_ID);
+    if (!sid) return false;
+    if (Object.prototype.hasOwnProperty.call(transportStudentAutoMap, sid)) {
+      return Boolean(transportStudentAutoMap[sid]);
+    }
+    return feeRecords.some((r) => {
+      if (normalizeStudentId(r.Student_ID) !== sid) return false;
+      const status = String(r.Status || '').trim().toLowerCase();
+      if (status === 'reversed' || status === 'cancelled') return false;
+      const amt = Number(r.Amount_Paid) || 0;
+      return amt > 0 && /transport|वाहन|bus|van|auto/i.test(String(r.Fee_Type || ''));
+    });
+  }, [selectedStudent, transportStudentAutoMap, feeRecords]);
+
+  useEffect(() => {
+    if (
+      parentLoggedIn &&
+      transportConfigLoaded &&
+      parentActiveSection === 'vanTracking' &&
+      !isSelectedStudentVanUser
+    ) {
+      setParentActiveSection('overview');
+    }
+  }, [parentLoggedIn, transportConfigLoaded, parentActiveSection, isSelectedStudentVanUser]);
+
   useEffect(() => {
     if (activeTab === 'parent' && selectedStudent?.Student_ID) {
       fetchHomeworkAcksFromServer(selectedStudent.Student_ID).then(setParentHomeworkAcks).catch(() => {});
@@ -2005,6 +2093,13 @@ export default function App() {
   const [showManagerPassword, setShowManagerPassword] = useState<boolean>(false);
   const [staffSearchTerm, setStaffSearchTerm] = useState<string>('');
   const [staffRoleFilter, setStaffRoleFilter] = useState<string>('all');
+  const [usersDirectorySubTab, setUsersDirectorySubTab] = useState<'staff' | 'parentMpin'>('staff');
+  const [staffSecurityModalOpen, setStaffSecurityModalOpen] = useState<boolean>(false);
+  const [teacherAuthMode, setTeacherAuthMode] = useState<'password' | 'mpin'>('password');
+  const [managerAuthMode, setManagerAuthMode] = useState<'password' | 'mpin'>('password');
+  const [guardAuthMode, setGuardAuthMode] = useState<'password' | 'mpin'>('password');
+  const [staffMpinStatusMap, setStaffMpinStatusMap] = useState<Record<string, { mpinSet: boolean; setAt: string }>>({});
+  const [resettingStaffMpinKey, setResettingStaffMpinKey] = useState<string | null>(null);
   const [managerFeeSearchTerm, setManagerFeeSearchTerm] = useState<string>('');
 
   // Selected/Active Teacher for Homework Upload
@@ -4439,6 +4534,9 @@ export default function App() {
       setUpgradeModalModule(reqMod);
       return;
     }
+    if (sec === 'vanTracking' && !isSelectedStudentVanUser) {
+      return;
+    }
     if (sec === 'reportCard') {
       fetchReportCardAllData(false);
     } else if (sec === 'hallPass') {
@@ -5419,6 +5517,8 @@ export default function App() {
         syncFeeWaiversWithServer();
       } else if (event.entity === 'parent_reviews') {
         refreshParentReviews(true);
+      } else if (event.entity === 'transport_auto') {
+        refreshTransportAutoConfig();
       } else if (event.entity === 'fee_promises') {
         invalidateFeePromisesCache();
         fetchFeePromisesFromServer(true)
@@ -5557,6 +5657,8 @@ export default function App() {
                 fetchFeeCollection();
                 fetchHomeworkTracker();
                 fetchStudentBehavior();
+              } else if (pRes.status === 401 && isMounted) {
+                purgeAllSessionsExcept('none');
               }
             } catch {}
           }
@@ -5821,6 +5923,54 @@ export default function App() {
       setSelectedStudent(null);
       setParentLoggedIn(false);
     }
+  };
+
+  // Shared post-auth handler for verified Parent MPIN login / first-time setup
+  const completeParentLoginSuccess = (rawChildren: any[], mobileLast10: string) => {
+    const matched: Student[] = (rawChildren || []).map((s) => {
+      const existingQr = String(s['QR code'] || s['QR_code'] || s['QRCode'] || s.qr_code || '').trim();
+      const sId = String(s.Student_ID || '').trim();
+      return {
+        ...s,
+        'QR code': existingQr || (sId ? `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(sId)}&size=250x250` : ''),
+        Session_Start_Month:
+          s.Session_Start_Month ||
+          s.session_start_month ||
+          s['Session_Start_Month'] ||
+          s['Fee_Start_Month'] ||
+          s['Start_Month'] ||
+          'April',
+        Gender: String(s.Gender ?? (s as any).gender ?? '').trim(),
+        Section: String(s.Section ?? (s as any).section ?? '').trim(),
+      };
+    });
+    if (matched.length === 0) return;
+
+    purgeAllSessionsExcept('parent');
+    setParentChildren(matched);
+    setSelectedStudent(matched[0]);
+    setParentLoggedIn(true);
+    setParentActiveSection('overview');
+    setIsParentMenuOpen(false);
+    setParentSearchAttempted(false);
+    setParentMobileInput(mobileLast10);
+    setActiveTab('parent');
+    try {
+      localStorage.setItem('evs_parent_logged_in', 'true');
+      localStorage.setItem('evs_parent_selected_student', JSON.stringify(matched[0]));
+      localStorage.setItem('evs_parent_children', JSON.stringify(matched));
+      localStorage.setItem('evs_parent_mobile', mobileLast10);
+      localStorage.setItem('evs_parent_mobile_input', mobileLast10);
+      localStorage.setItem('evs_active_tab', 'parent');
+    } catch {}
+
+    Promise.allSettled([
+      fetchStudents(true),
+      fetchFeeCollection(matched),
+      fetchHomeworkTracker(false, false),
+      fetchStudentBehavior(false, false),
+      refreshGatePasses(true),
+    ]).catch(() => {});
   };
 
   // Parent Portal: Link another child manually by Student ID or Admission No
@@ -6951,8 +7101,12 @@ export default function App() {
       setManagerLoginError('कृपया यूजरनेम, ईमेल या पंजीकृत 10-अंकीय मोबाइल नंबर दर्ज करें।');
       return;
     }
-    if (!pass) {
-      setManagerLoginError('कृपया पासवर्ड दर्ज करें।');
+    if (!pass || (managerAuthMode === 'mpin' && pass.replace(/\D/g, '').length !== 4)) {
+      setManagerLoginError(
+        managerAuthMode === 'mpin'
+          ? 'कृपया 4-अंक का MPIN दर्ज करें।'
+          : 'कृपया पासवर्ड दर्ज करें।'
+      );
       return;
     }
 
@@ -6961,7 +7115,8 @@ export default function App() {
       const authResult = await ensureStaffSessionToken(
         { Username: cleanInput, User_ID: cleanInput, Mobile_number: cleanInput },
         'manager',
-        pass
+        managerAuthMode === 'mpin' ? pass.replace(/\D/g, '') : pass,
+        managerAuthMode
       );
 
       if (!authResult.token || !authResult.user) {
@@ -7034,8 +7189,12 @@ export default function App() {
     const query = teacherLoginInput.trim();
     const password = teacherPasswordInput.trim();
 
-    if (!query || !password) {
-      setTeacherLoginError('कृपया यूजरनेम/मोबाइल और पासवर्ड दोनों दर्ज करें।');
+    if (!query || (teacherAuthMode === 'mpin' ? password.replace(/\D/g, '').length !== 4 : !password)) {
+      setTeacherLoginError(
+        teacherAuthMode === 'mpin'
+          ? 'कृपया यूजरनेम/मोबाइल और 4-अंक का MPIN दर्ज करें।'
+          : 'कृपया यूजरनेम/मोबाइल और पासवर्ड दोनों दर्ज करें।'
+      );
       setTeacherLoginSubmitting(false);
       return;
     }
@@ -7044,7 +7203,8 @@ export default function App() {
       const authResult = await ensureStaffSessionToken(
         { Username: query, User_ID: query, Mobile_number: query },
         'teacher',
-        password
+        teacherAuthMode === 'mpin' ? password.replace(/\D/g, '') : password,
+        teacherAuthMode
       );
 
       if (!authResult.token || !authResult.user) {
@@ -7157,8 +7317,12 @@ export default function App() {
       setGuardLoginError('कृपया यूजरनेम, यूजर आईडी या मोबाइल नंबर दर्ज करें।');
       return;
     }
-    if (!pass) {
-      setGuardLoginError('कृपया पासवर्ड दर्ज करें।');
+    if (!pass || (guardAuthMode === 'mpin' && pass.replace(/\D/g, '').length !== 4)) {
+      setGuardLoginError(
+        guardAuthMode === 'mpin'
+          ? 'कृपया 4-अंक का MPIN दर्ज करें।'
+          : 'कृपया पासवर्ड दर्ज करें।'
+      );
       return;
     }
     setGuardLoginSubmitting(true);
@@ -7166,7 +7330,8 @@ export default function App() {
       const authResult = await ensureStaffSessionToken(
         { Username: cleanInput, User_ID: cleanInput, Mobile_number: cleanInput },
         'guard',
-        pass
+        guardAuthMode === 'mpin' ? pass.replace(/\D/g, '') : pass,
+        guardAuthMode
       );
       if (!authResult.token || !authResult.user) {
         setGuardLoginError(authResult.error || 'अमान्य गार्ड/स्टाफ लॉगिन या पासवर्ड!');
@@ -7192,6 +7357,58 @@ export default function App() {
   const handleGuardLogout = () => {
     purgeAllSessionsExcept('none');
     setActiveTab('home');
+  };
+
+  // Load which staff members have 4-digit MPIN enabled (Manager-only; never returns MPIN!)
+  const refreshStaffMpinStatusMap = useCallback(async () => {
+    if (!managerUser) return;
+    try {
+      const headers = getStaffAuthHeaders(false);
+      const res = await fetch('/api/staff-auth/manager-mpin-status', {
+        credentials: 'include',
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.statusMap && typeof data.statusMap === 'object') {
+          setStaffMpinStatusMap(data.statusMap);
+        }
+      }
+    } catch {}
+  }, [managerUser]);
+
+  useEffect(() => {
+    if (activeTab === 'manager' && managerUser && managerTab === 'users' && usersDirectorySubTab === 'staff') {
+      refreshStaffMpinStatusMap();
+    }
+  }, [activeTab, managerUser, managerTab, usersDirectorySubTab, refreshStaffMpinStatusMap]);
+
+  const handleManagerResetStaffMpin = async (user: SchoolUser) => {
+    const key = String(user.User_ID || user.Username || '').trim().toLowerCase();
+    if (!key) return;
+    setResettingStaffMpinKey(key);
+    try {
+      const headers = getStaffAuthHeaders(true);
+      headers['X-Requested-With'] = 'XMLHttpRequest';
+      const res = await fetch('/api/staff-auth/manager-reset-mpin', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ userId: user.User_ID || '', username: user.Username || '' }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        await refreshStaffMpinStatusMap();
+        setSyncToastMessage(
+          currentLang === 'en'
+            ? `MPIN reset for ${user.Name}. They can login with password and set a new MPIN.`
+            : `${user.Name} का MPIN रीसेट हो गया! वे पासवर्ड से लॉगिन करके नया MPIN बना सकते हैं।`
+        );
+      }
+    } finally {
+      setResettingStaffMpinKey(null);
+    }
   };
 
   // Driver Authentication Handlers
@@ -9435,6 +9652,16 @@ export default function App() {
                   )}
 
                   <button
+                    type="button"
+                    onClick={() => setStaffSecurityModalOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-300/40 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+                    title={currentLang === 'en' ? 'Change Password / Set MPIN' : 'पासवर्ड / MPIN बदलें'}
+                  >
+                    <i className="fa-solid fa-key text-xs"></i>
+                    <span className="hidden lg:inline">{currentLang === 'en' ? 'MPIN / Pass' : 'MPIN / पासवर्ड'}</span>
+                  </button>
+
+                  <button
                     onClick={handleManagerLogout}
                     className="px-3 py-1.5 rounded-xl bg-[#e11d48] hover:bg-[#be123c] text-[#ffffff] text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
                     title={t.logout}
@@ -9477,6 +9704,16 @@ export default function App() {
                       <span className="hidden sm:inline">{currentLang === 'en' ? 'Parent Portal' : 'अभिभावक पोर्टल'}</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => setStaffSecurityModalOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-300/40 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+                    title={currentLang === 'en' ? 'Change Password / Set MPIN' : 'पासवर्ड / MPIN बदलें'}
+                  >
+                    <i className="fa-solid fa-key text-xs"></i>
+                    <span className="hidden sm:inline">{currentLang === 'en' ? 'MPIN / Pass' : 'MPIN / पासवर्ड'}</span>
+                  </button>
 
                   <button
                     onClick={handleTeacherLogout}
@@ -9813,7 +10050,7 @@ export default function App() {
                     <p className="text-[11px] sm:text-xs text-slate-500 mt-2 font-medium flex items-center gap-1.5">
                       <i className="fa-solid fa-circle-info text-indigo-500"></i>
                       <span>
-                        {homeSelectedRole === 'parent' && (currentLang === 'en' ? 'Parents can log in directly using their 10-digit registered mobile number to view their ward\'s portal.' : 'अभिभावक केवल अपना रजिस्टर्ड 10-अंकीय फोन नंबर डालकर सीधे अपने बच्चे के पोर्टल में लॉगिन कर सकते हैं।')}
+                        {homeSelectedRole === 'parent' && (currentLang === 'en' ? 'Parents log in securely using School Code, 10-digit mobile number, and 4-digit MPIN (first-time setup uses child DOB/Admission No.).' : 'अभिभावक स्कूल कोड, रजिस्टर्ड मोबाइल नंबर और 4-अंक के MPIN से सुरक्षित लॉगिन करें (पहली बार जन्मतिथि/Admission नं. से MPIN बनाएं)।')}
                         {homeSelectedRole === 'teacher' && (currentLang === 'en' ? 'Teachers enter their ID/mobile number and password to access the teacher portal.' : 'शिक्षक अपनी आईडी/मोबाइल और पासवर्ड दर्ज करके शिक्षक पोर्टल में प्रवेश करें।')}
                         {homeSelectedRole === 'manager' && (currentLang === 'en' ? 'School managers enter username and password to access the administration portal.' : 'प्रबंधक अपना यूजरनेम और पासवर्ड दर्ज करके स्कूल एडमिनिस्ट्रेशन पोर्टल में लॉगिन करें।')}
                         {homeSelectedRole === 'driver' && (currentLang === 'en' ? 'School van driver portal for live route sharing and GPS tracking.' : 'स्कूल वैन ड्राइवर लाइव रूट शेयरिंग व जीपीएस ट्रैकिंग पोर्टल खोलें।')}
@@ -9824,90 +10061,50 @@ export default function App() {
 
                   {/* DYNAMIC FORM ACCORDING TO ROLE */}
                   <div className="bg-slate-50/70 rounded-2xl p-4 sm:p-6 border border-slate-200/80">
-                    {/* ROLE 1: PARENT LOGIN (DEFAULT) */}
+                    {/* ROLE 1: PARENT SECURE MPIN LOGIN (DEFAULT) */}
                     {homeSelectedRole === 'parent' && (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          handleParentLogin(e);
-                        }}
-                        className="space-y-4"
-                      >
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
-                            <span className="flex items-center gap-1.5">
-                              <i className="fa-solid fa-phone text-indigo-600"></i>
-                              <span>{t.parentMobileLabel}</span>
-                            </span>
-                            <span className="text-[11px] text-emerald-700 font-semibold">
-                              {currentLang === 'en' ? 'Direct Mobile Login' : 'केवल फोन नंबर डालें'}
-                            </span>
-                          </label>
-
-                          <div className="relative">
-                            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500 font-semibold text-sm">
-                              <span>+91</span>
-                              <span className="mx-2 text-slate-300">|</span>
-                            </div>
-                            <input
-                              type="tel"
-                              maxLength={15}
-                              value={parentMobileInput}
-                              onChange={(e) => {
-                                setParentMobileInput(e.target.value);
-                                if (parentSearchAttempted) setParentSearchAttempted(false);
-                              }}
-                              placeholder={t.parentMobilePlaceholder}
-                              className="w-full pl-16 pr-10 py-3.5 bg-white text-slate-900 font-bold text-base sm:text-lg rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-500/15 outline-none transition-all placeholder:text-slate-400 placeholder:font-normal"
-                              autoFocus
-                            />
-                            {parentMobileInput && (
-                              <button
-                                type="button"
-                                onClick={() => setParentMobileInput('')}
-                                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 cursor-pointer"
-                                title={t.close}
-                              >
-                                ✕
-                              </button>
-                            )}
+                      <Suspense
+                        fallback={
+                          <div className="py-6 text-center text-xs font-semibold text-slate-500">
+                            <i className="fa-solid fa-spinner fa-spin mr-1.5"></i>
+                            {currentLang === 'en' ? 'Loading secure login...' : 'सुरक्षित लॉगिन खुल रहा है...'}
                           </div>
-
-                          {parentSearchAttempted && !parentLoggedIn && parentChildren.length === 0 && (
-                            <div className="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
-                              <i className="fa-solid fa-circle-exclamation text-rose-600 text-base shrink-0"></i>
-                              <span>
-                                {currentLang === 'en'
-                                  ? <>No student found with mobile number <strong>"{parentMobileInput}"</strong>. Please verify the 10-digit registered number or enter Student ID (e.g. S-9031319).</>
-                                  : <>मोबाइल नंबर <strong>"{parentMobileInput}"</strong> से कोई छात्र नहीं मिला। कृपया स्कूल रिकॉर्ड में दर्ज 10-अंकीय नंबर डालें या छात्र आईडी दर्ज करें।</>}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={parentLoginSubmitting || !parentMobileInput.trim()}
-                          className="w-full py-3.5 px-6 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-md shadow-indigo-600/20 hover:shadow-lg transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-98"
-                        >
-                          {parentLoginSubmitting ? (
-                            <>
-                              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                              <span>{t.parentFetchingData}</span>
-                            </>
-                          ) : (
-                            <>
-                              <i className="fa-solid fa-arrow-right-to-bracket text-white text-base"></i>
-                              <span>{t.parentFetchDataBtn} →</span>
-                            </>
-                          )}
-                        </button>
-                      </form>
+                        }
+                      >
+                        <ParentMpinLoginForm
+                          schoolCfg={schoolCfg}
+                          currentLang={currentLang}
+                          mobileValue={parentMobileInput}
+                          onMobileChange={(v) => {
+                            setParentMobileInput(v);
+                            if (parentSearchAttempted) setParentSearchAttempted(false);
+                          }}
+                          apiUrl={getEffectiveApiUrl()}
+                          onAuthenticated={completeParentLoginSuccess}
+                          variant="home"
+                        />
+                      </Suspense>
                     )}
 
                     {/* ROLE 2: TEACHER LOGIN */}
                     {homeSelectedRole === 'teacher' && (
                       <form onSubmit={handleTeacherLogin} className="space-y-4">
+                        <div className="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl max-w-xs">
+                          <button
+                            type="button"
+                            onClick={() => { setTeacherAuthMode('password'); setTeacherPasswordInput(''); setTeacherLoginError(null); }}
+                            className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${teacherAuthMode === 'password' ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-600'}`}
+                          >
+                            {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setTeacherAuthMode('mpin'); setTeacherPasswordInput(''); setTeacherLoginError(null); }}
+                            className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${teacherAuthMode === 'mpin' ? 'bg-blue-800 text-white shadow-xs' : 'text-slate-600'}`}
+                          >
+                            {currentLang === 'en' ? '4-Digit MPIN' : '4-अंक MPIN'}
+                          </button>
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -9926,26 +10123,29 @@ export default function App() {
                           </div>
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
-                              {t.teacherPasswordLabel}
+                              {teacherAuthMode === 'mpin' ? (currentLang === 'en' ? '4-Digit MPIN:' : '4-अंक का MPIN:') : t.teacherPasswordLabel}
                             </label>
                             <div className="relative">
                               <input
                                 type={showTeacherPassword ? 'text' : 'password'}
+                                inputMode={teacherAuthMode === 'mpin' ? 'numeric' : undefined}
+                                maxLength={teacherAuthMode === 'mpin' ? 4 : undefined}
                                 value={teacherPasswordInput}
                                 onChange={(e) => {
-                                  setTeacherPasswordInput(e.target.value);
+                                  const val = teacherAuthMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                                  setTeacherPasswordInput(val);
                                   if (teacherLoginError) setTeacherLoginError(null);
                                 }}
-                                placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                                className="w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-blue-700 outline-none"
+                                placeholder={teacherAuthMode === 'mpin' ? '••••' : (currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें')}
+                                className={`w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-blue-700 outline-none ${teacherAuthMode === 'mpin' ? 'tracking-[0.5em] text-center text-lg' : ''}`}
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowTeacherPassword((v) => !v)}
                                 aria-label={
                                   currentLang === 'en'
-                                    ? showTeacherPassword ? 'Hide password' : 'Show password'
-                                    : showTeacherPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'
+                                    ? showTeacherPassword ? 'Hide' : 'Show'
+                                    : showTeacherPassword ? 'छुपाएं' : 'देखें'
                                 }
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                               >
@@ -9975,6 +10175,22 @@ export default function App() {
                     {/* ROLE 3: MANAGER / PRINCIPAL LOGIN */}
                     {homeSelectedRole === 'manager' && (
                       <form onSubmit={handleManagerLogin} className="space-y-4">
+                        <div className="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl max-w-xs">
+                          <button
+                            type="button"
+                            onClick={() => { setManagerAuthMode('password'); setManagerPasswordInput(''); setManagerLoginError(null); }}
+                            className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${managerAuthMode === 'password' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'}`}
+                          >
+                            {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setManagerAuthMode('mpin'); setManagerPasswordInput(''); setManagerLoginError(null); }}
+                            className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${managerAuthMode === 'mpin' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600'}`}
+                          >
+                            {currentLang === 'en' ? '4-Digit MPIN' : '4-अंक MPIN'}
+                          </button>
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -9993,26 +10209,29 @@ export default function App() {
                           </div>
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
-                              {t.teacherPasswordLabel}
+                              {managerAuthMode === 'mpin' ? (currentLang === 'en' ? '4-Digit MPIN:' : '4-अंक का MPIN:') : t.teacherPasswordLabel}
                             </label>
                             <div className="relative">
                               <input
                                 type={showManagerPassword ? 'text' : 'password'}
+                                inputMode={managerAuthMode === 'mpin' ? 'numeric' : undefined}
+                                maxLength={managerAuthMode === 'mpin' ? 4 : undefined}
                                 value={managerPasswordInput}
                                 onChange={(e) => {
-                                  setManagerPasswordInput(e.target.value);
+                                  const val = managerAuthMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                                  setManagerPasswordInput(val);
                                   if (managerLoginError) setManagerLoginError(null);
                                 }}
-                                placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                                className="w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-emerald-600 outline-none"
+                                placeholder={managerAuthMode === 'mpin' ? '••••' : (currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें')}
+                                className={`w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-emerald-600 outline-none ${managerAuthMode === 'mpin' ? 'tracking-[0.5em] text-center text-lg' : ''}`}
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowManagerPassword((v) => !v)}
                                 aria-label={
                                   currentLang === 'en'
-                                    ? showManagerPassword ? 'Hide password' : 'Show password'
-                                    : showManagerPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'
+                                    ? showManagerPassword ? 'Hide' : 'Show'
+                                    : showManagerPassword ? 'छुपाएं' : 'देखें'
                                 }
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                               >
@@ -10088,6 +10307,22 @@ export default function App() {
                     {/* ROLE 5: GUARD / GATEKEEPER LOGIN (WHEN ENABLED) */}
                     {homeSelectedRole === 'guard' && gatePassConfig.guardPortalEnabled && (
                       <form onSubmit={handleGuardLogin} className="space-y-4">
+                        <div className="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl max-w-xs">
+                          <button
+                            type="button"
+                            onClick={() => { setGuardAuthMode('password'); setGuardPasswordInput(''); setGuardLoginError(null); }}
+                            className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${guardAuthMode === 'password' ? 'bg-white text-[#0c2340] shadow-xs' : 'text-slate-600'}`}
+                          >
+                            {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setGuardAuthMode('mpin'); setGuardPasswordInput(''); setGuardLoginError(null); }}
+                            className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${guardAuthMode === 'mpin' ? 'bg-[#0c2340] text-amber-300 shadow-xs' : 'text-slate-600'}`}
+                          >
+                            {currentLang === 'en' ? '4-Digit MPIN' : '4-अंक MPIN'}
+                          </button>
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -10106,26 +10341,29 @@ export default function App() {
                           </div>
                           <div>
                             <label className="block text-xs font-bold text-slate-700 mb-1">
-                              {t.teacherPasswordLabel}
+                              {guardAuthMode === 'mpin' ? (currentLang === 'en' ? '4-Digit MPIN:' : '4-अंक का MPIN:') : t.teacherPasswordLabel}
                             </label>
                             <div className="relative">
                               <input
                                 type={showGuardPassword ? 'text' : 'password'}
+                                inputMode={guardAuthMode === 'mpin' ? 'numeric' : undefined}
+                                maxLength={guardAuthMode === 'mpin' ? 4 : undefined}
                                 value={guardPasswordInput}
                                 onChange={(e) => {
-                                  setGuardPasswordInput(e.target.value);
+                                  const val = guardAuthMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                                  setGuardPasswordInput(val);
                                   if (guardLoginError) setGuardLoginError(null);
                                 }}
-                                placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                                className="w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none"
+                                placeholder={guardAuthMode === 'mpin' ? '••••' : (currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें')}
+                                className={`w-full pl-3.5 pr-10 py-2.5 bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none ${guardAuthMode === 'mpin' ? 'tracking-[0.5em] text-center text-lg' : ''}`}
                               />
                               <button
                                 type="button"
                                 onClick={() => setShowGuardPassword((v) => !v)}
                                 aria-label={
                                   currentLang === 'en'
-                                    ? showGuardPassword ? 'Hide password' : 'Show password'
-                                    : showGuardPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'
+                                    ? showGuardPassword ? 'Hide' : 'Show'
+                                    : showGuardPassword ? 'छुपाएं' : 'देखें'
                                 }
                                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                               >
@@ -10496,80 +10734,50 @@ export default function App() {
                     <i className="fa-solid fa-mobile-screen-button"></i>
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-center text-slate-900">
-                    {currentLang === 'en' ? 'Enter Your Mobile Number' : 'अपना मोबाइल नंबर दर्ज करें'}
+                    {currentLang === 'en' ? 'Secure Parent Login' : 'सुरक्षित अभिभावक लॉगिन'}
                   </h2>
                   <p className="text-xs text-center text-amber-700 font-bold mt-0.5">
-                    {currentLang === 'en' ? 'Parent Verification · Direct Mobile Login' : 'अभिभावक सत्यापन · मोबाइल लॉगिन'}
+                    {currentLang === 'en' ? 'School Code · Mobile · 4-Digit MPIN' : 'स्कूल कोड · मोबाइल · 4-अंक MPIN'}
                   </p>
-                  <p className="text-xs text-center text-slate-500 mt-2 mb-6">
-                    {t.parentLoginDesc}
+                  <p className="text-xs text-center text-slate-500 mt-2 mb-5">
+                    {currentLang === 'en'
+                      ? 'First-time users can create a 4-digit MPIN using their child\'s DOB or Admission No.'
+                      : 'पहली बार अपने बच्चे की जन्मतिथि या Admission नं. से खुद 4-अंक का MPIN बनाएं।'}
                   </p>
 
-                  <form onSubmit={handleParentLogin} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        {t.parentMobileLabel}
-                      </label>
-                      <div className="relative">
-                        <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 text-sm">
-                          <i className="fa-solid fa-phone"></i>
-                        </span>
-                        <input
-                          type="tel"
-                          value={parentMobileInput}
-                          onChange={(e) => setParentMobileInput(e.target.value)}
-                          placeholder={t.parentMobilePlaceholder}
-                          maxLength={20}
-                          autoFocus
-                          required
-                          className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 focus:border-blue-800 focus:ring-2 focus:ring-blue-800/20 text-sm font-medium outline-none transition-all"
-                        />
+                  <Suspense
+                    fallback={
+                      <div className="py-6 text-center text-xs font-semibold text-slate-500">
+                        <i className="fa-solid fa-spinner fa-spin mr-1.5"></i>
+                        {currentLang === 'en' ? 'Loading secure login...' : 'सुरक्षित लॉगिन खुल रहा है...'}
                       </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={loadingStudents || parentLoginSubmitting}
-                      className="w-full py-3 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 hover:text-amber-200 font-bold text-sm rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                    >
-                      {loadingStudents || parentLoginSubmitting ? (
-                        <>
-                          <i className="fa-solid fa-spinner fa-spin"></i>
-                          <span>{t.parentFetchingData}</span>
-                        </>
-                      ) : (
-                        <>
-                          <i className="fa-solid fa-cloud-arrow-down"></i>
-                          <span>{t.parentFetchDataBtn}</span>
-                        </>
-                      )}
-                    </button>
-                  </form>
+                    }
+                  >
+                    <ParentMpinLoginForm
+                      schoolCfg={schoolCfg}
+                      currentLang={currentLang}
+                      mobileValue={parentMobileInput}
+                      onMobileChange={(v) => {
+                        setParentMobileInput(v);
+                        if (parentSearchAttempted) setParentSearchAttempted(false);
+                      }}
+                      apiUrl={getEffectiveApiUrl()}
+                      onAuthenticated={completeParentLoginSuccess}
+                      variant="portal"
+                    />
+                  </Suspense>
 
                   {/* Security Notice */}
                   <div className="mt-5 pt-4 border-t border-slate-100 text-center">
                     <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
                       <i className="fa-solid fa-lock text-amber-500"></i>
-                      <span>{t.parentSecurityNote}</span>
+                      <span>
+                        {currentLang === 'en'
+                          ? 'Your MPIN is encrypted and not visible even to the School Manager. 5 wrong attempts lock the account for 15 min.'
+                          : 'आपका MPIN एन्क्रिप्टेड है — मैनेजर को भी नहीं दिखता। 5 गलत प्रयास पर खाता 15 मिनट के लिए लॉक होगा।'}
+                      </span>
                     </p>
                   </div>
-
-                  {/* Search Attempt Failed Notice */}
-                  {parentSearchAttempted && !selectedStudent && (
-                    <div className="mt-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-start gap-2.5">
-                      <i className="fa-solid fa-circle-exclamation text-rose-600 mt-0.5 shrink-0 text-sm"></i>
-                      <div>
-                        <div className="font-bold">
-                          {currentLang === 'en' ? 'No Student Record Found' : 'कोई छात्र रिकॉर्ड नहीं मिला'}
-                        </div>
-                        <p className="mt-0.5 text-rose-700">
-                          {currentLang === 'en'
-                            ? 'The entered mobile number was not found in school records. Please enter the mobile number registered with the school.'
-                            : 'दर्ज किया गया मोबाइल नंबर स्कूल रिकॉर्ड में नहीं मिला। कृपया वही मोबाइल नंबर दर्ज करें जो स्कूल में पंजीकृत है।'}
-                        </p>
-                      </div>
-                    </div>
-                  )}
 
                   {/* Device Push Notification Opt-in for Parents */}
                   <div className="mt-4 pt-4 border-t border-slate-100">
@@ -10641,6 +10849,7 @@ export default function App() {
                         isRefreshing={loadingHomework || loadingHwTracker || loadingBehavior || loadingFees}
                         onOpenAppQrModal={() => setParentAppQrModalOpen(true)}
                         license={license}
+                        showVanTracking={isSelectedStudentVanUser}
                         counts={{
                           homeworkCount: parentHomework.length,
                           incompleteTrackerCount: trackerStats.incompleted,
@@ -10724,6 +10933,70 @@ export default function App() {
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {parentChildren.length > 1 && (
+                            <div className="flex items-center gap-1">
+                              <select
+                                value={selectedStudent?.Student_ID || ''}
+                                onChange={(e) => {
+                                  const next = parentChildren.find((c) => c.Student_ID === e.target.value);
+                                  if (next) setSelectedStudent(next);
+                                }}
+                                aria-label={currentLang === 'en' ? 'Select Child' : 'बच्चा चुनें'}
+                                className="max-w-[135px] sm:max-w-[190px] px-2.5 py-1.5 bg-[#0c2340] text-amber-300 border border-[#0c2340] rounded-xl text-xs font-extrabold cursor-pointer outline-none focus:ring-2 focus:ring-amber-400/50 truncate"
+                              >
+                                {parentChildren.map((child) => {
+                                  const childBal = getStudentBalance(child);
+                                  const balTag =
+                                    childBal > 0
+                                      ? ` (₹${childBal} ${currentLang === 'en' ? 'Due' : 'बाकी'})`
+                                      : childBal < 0
+                                      ? ` (-₹${Math.abs(childBal)})`
+                                      : '';
+                                  return (
+                                    <option
+                                      key={child.Student_ID}
+                                      value={child.Student_ID}
+                                      className="bg-white text-slate-900 font-semibold"
+                                    >
+                                      {child.Student_Name}{balTag}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setManualLinkOpen(!manualLinkOpen);
+                                  setManualLinkError(null);
+                                  setManualLinkSuccess(null);
+                                }}
+                                className="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                                title={
+                                  manualLinkOpen
+                                    ? currentLang === 'en'
+                                      ? 'Close'
+                                      : 'बंद करें'
+                                    : currentLang === 'en'
+                                    ? 'Add Child'
+                                    : 'दूसरा बच्चा जोड़ें'
+                                }
+                                aria-label={
+                                  manualLinkOpen
+                                    ? currentLang === 'en'
+                                      ? 'Close Add Child'
+                                      : 'बच्चा जोड़ना बंद करें'
+                                    : currentLang === 'en'
+                                    ? 'Add Child'
+                                    : 'दूसरा बच्चा जोड़ें'
+                                }
+                              >
+                                <i
+                                  className={`fa-solid ${manualLinkOpen ? 'fa-xmark text-rose-600' : 'fa-user-plus text-[#0c2340]'} text-xs`}
+                                  aria-hidden="true"
+                                ></i>
+                              </button>
+                            </div>
+                          )}
                           {selectedStudent && (
                             <button
                               type="button"
@@ -10761,81 +11034,6 @@ export default function App() {
                     </>
                   );
                 })()}
-
-                {/* SIBLINGS / MULTI-CHILD SELECTION TOOLBAR (Compact switcher accessible in all views) */}
-                {parentChildren.length > 1 && (
-                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mr-1">
-                        <i className="fa-solid fa-users text-[#0c2340]"></i>
-                        <span>{currentLang === 'en' ? 'Select Child:' : 'बच्चा चुनें:'}</span>
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {parentChildren.map((child) => {
-                          const isCurrent = selectedStudent && selectedStudent.Student_ID === child.Student_ID;
-                          const childPhoto = getStudentPhoto(child);
-                          const childBal = getStudentBalance(child);
-                          return (
-                            <button
-                              key={child.Student_ID}
-                              type="button"
-                              onClick={() => setSelectedStudent(child)}
-                              className={`group inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                                isCurrent
-                                  ? 'bg-[#0c2340] text-amber-300 border-[#0c2340] shadow-xs ring-2 ring-amber-400/40'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
-                              }`}
-                            >
-                              <StudentAvatar student={child} photoUrl={childPhoto} size="xs" />
-                              <span className="font-extrabold">{child.Student_Name}</span>
-                              {childBal > 0 ? (
-                                <span
-                                  className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                                    isCurrent ? 'bg-rose-500/30 text-rose-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  }`}
-                                >
-                                  ₹{childBal} {currentLang === 'en' ? 'Due' : 'बाकी'}
-                                </span>
-                              ) : childBal < 0 ? (
-                                <span
-                                  className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                                    isCurrent ? 'bg-purple-500/30 text-purple-200' : 'bg-purple-50 text-purple-700 border border-purple-200'
-                                  }`}
-                                >
-                                  -₹{Math.abs(childBal)} {currentLang === 'en' ? 'Adv' : 'अग्रिम'}
-                                </span>
-                              ) : null}
-                              {isCurrent && (
-                                <i className="fa-solid fa-circle-check text-[11px] text-amber-300"></i>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualLinkOpen(!manualLinkOpen);
-                        setManualLinkError(null);
-                        setManualLinkSuccess(null);
-                      }}
-                      className="text-[11px] font-semibold px-2.5 py-1 text-slate-600 hover:text-blue-900 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <i className={`fa-solid ${manualLinkOpen ? 'fa-xmark text-rose-500' : 'fa-user-plus text-blue-900'}`}></i>
-                      <span>
-                        {manualLinkOpen
-                          ? currentLang === 'en'
-                            ? 'Close'
-                            : 'बंद करें'
-                          : currentLang === 'en'
-                          ? '+ Add Child'
-                          : '+ दूसरा बच्चा जोड़ें'}
-                      </span>
-                    </button>
-                  </div>
-                )}
 
                 {/* Sibling Manual Link Drawer if opened */}
                 {manualLinkOpen && (
@@ -11178,14 +11376,16 @@ export default function App() {
                                 <i className="fa-solid fa-bullhorn text-[10px]"></i>
                                 <span>{currentLang === 'en' ? `Notices (${schoolNotices.length})` : `सूचनाएं (${schoolNotices.length})`}</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectParentSection('vanTracking')}
-                                className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-400 hover:text-slate-950 text-emerald-100 border border-emerald-400/40 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
-                              >
-                                <i className="fa-solid fa-van-shuttle text-[10px]"></i>
-                                <span>{currentLang === 'en' ? 'Live Van' : 'लाइव वैन'}</span>
-                              </button>
+                              {isSelectedStudentVanUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectParentSection('vanTracking')}
+                                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-400 hover:text-slate-950 text-emerald-100 border border-emerald-400/40 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                                >
+                                  <i className="fa-solid fa-van-shuttle text-[10px]"></i>
+                                  <span>{currentLang === 'en' ? 'Live Van' : 'लाइव वैन'}</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleSelectParentSection('testsSyllabus')}
@@ -12032,32 +12232,6 @@ export default function App() {
 
                       {/* Tracker Filter Controls */}
                       <div className="flex flex-wrap items-center gap-2">
-                        {/* Multiple Children Quick Switcher (if family has >1 child) */}
-                        {parentChildren.length > 1 && (
-                          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
-                            <span className="text-slate-500 px-1 text-[11px] font-bold">
-                              {currentLang === 'en' ? 'Child:' : 'बच्चा:'}
-                            </span>
-                            {parentChildren.map((child) => {
-                              const isCurrent = selectedStudent && selectedStudent.Student_ID === child.Student_ID;
-                              return (
-                                <button
-                                  key={child.Student_ID}
-                                  type="button"
-                                  onClick={() => setSelectedStudent(child)}
-                                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                                    isCurrent
-                                      ? 'bg-[#0c2340] text-amber-300 shadow-xs font-bold'
-                                      : 'text-slate-600 hover:text-slate-900'
-                                  }`}
-                                >
-                                  {child.Student_Name}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
                         {/* Status Filter */}
                         <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
                           <button
@@ -12326,32 +12500,6 @@ export default function App() {
 
                       {/* Filter Controls */}
                       <div className="flex flex-wrap items-center gap-2">
-                        {/* Multiple Children Quick Switcher (if family has >1 child) */}
-                        {parentChildren.length > 1 && (
-                          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
-                            <span className="text-slate-500 px-1 text-[11px] font-bold">
-                              {currentLang === 'en' ? 'Select Child:' : 'बच्चा चुनें:'}
-                            </span>
-                            {parentChildren.map((child) => {
-                              const isCurrent = selectedStudent && selectedStudent.Student_ID === child.Student_ID;
-                              return (
-                                <button
-                                  key={child.Student_ID}
-                                  type="button"
-                                  onClick={() => setSelectedStudent(child)}
-                                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                                    isCurrent
-                                      ? 'bg-[#0c2340] text-amber-300 shadow-xs font-bold'
-                                      : 'text-slate-600 hover:text-slate-900'
-                                  }`}
-                                >
-                                  {child.Student_Name}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
                         {/* Date Filter Dropdown */}
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs text-slate-500 font-bold hidden sm:inline">
@@ -14160,22 +14308,38 @@ export default function App() {
                   </div>
                 )}
 
-                {/* VIEW 11: LIVE SCHOOL VAN TRACKING (Read-only + Manager Contact ONLY) */}
+                {/* VIEW 11: LIVE SCHOOL VAN TRACKING (Only for Van/Transport students; Read-only + Manager Contact ONLY) */}
                 {parentActiveSection === 'vanTracking' && selectedStudent && (
                   <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4 animate-fadeIn">
-                    <Suspense
-                      fallback={
-                        <div className="p-10 text-center text-slate-500 font-bold">
-                          <i className="fa-solid fa-circle-notch fa-spin text-blue-900 mr-2"></i>
-                          {currentLang === 'en' ? 'Loading live van map...' : 'लाइव वैन मैप लोड हो रहा है...'}
-                        </div>
-                      }
-                    >
-                      <ParentVanTrackingView
-                        student={selectedStudent}
-                        currentLang={currentLang}
-                      />
-                    </Suspense>
+                    {isSelectedStudentVanUser ? (
+                      <Suspense
+                        fallback={
+                          <div className="p-10 text-center text-slate-500 font-bold">
+                            <i className="fa-solid fa-circle-notch fa-spin text-blue-900 mr-2"></i>
+                            {currentLang === 'en' ? 'Loading live van map...' : 'लाइव वैन मैप लोड हो रहा है...'}
+                          </div>
+                        }
+                      >
+                        <ParentVanTrackingView
+                          student={selectedStudent}
+                          currentLang={currentLang}
+                        />
+                      </Suspense>
+                    ) : (
+                      <div className="p-8 text-center space-y-2">
+                        <i className="fa-solid fa-van-shuttle text-3xl text-slate-300" aria-hidden="true"></i>
+                        <p className="text-sm font-bold text-slate-700">
+                          {currentLang === 'en'
+                            ? 'Live school van tracking is available only for students using school van/transport.'
+                            : 'लाइव स्कूल वैन ट्रैकिंग केवल उन्हीं बच्चों के लिए उपलब्ध है जो स्कूल वैन में आते हैं।'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {currentLang === 'en'
+                            ? 'If your child uses the school van, please contact the School Office / Manager.'
+                            : 'यदि आपका बच्चा स्कूल वैन से आता है, तो कृपया स्कूल ऑफिस / मैनेजर से संपर्क करें।'}
+                        </p>
+                      </div>
+                    )}
                     <div className="pt-2 border-t border-slate-200 flex justify-center">
                       <button
                         type="button"
@@ -14319,8 +14483,24 @@ export default function App() {
                 </div>
 
                 <div>
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-3">
+                    <button
+                      type="button"
+                      onClick={() => { setTeacherAuthMode('password'); setTeacherPasswordInput(''); setTeacherLoginError(null); }}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${teacherAuthMode === 'password' ? 'bg-white text-indigo-800 shadow-xs' : 'text-slate-600'}`}
+                    >
+                      {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setTeacherAuthMode('mpin'); setTeacherPasswordInput(''); setTeacherLoginError(null); }}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${teacherAuthMode === 'mpin' ? 'bg-indigo-700 text-white shadow-xs' : 'text-slate-600'}`}
+                    >
+                      {currentLang === 'en' ? '4-Digit MPIN' : '4-अंक MPIN'}
+                    </button>
+                  </div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                    {teacherAuthMode === 'mpin' ? (currentLang === 'en' ? '4-Digit MPIN' : '4-अंक का MPIN') : (currentLang === 'en' ? 'Password' : 'पासवर्ड')}
                   </label>
                   <div className="relative">
                     <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">
@@ -14328,16 +14508,17 @@ export default function App() {
                     </span>
                     <input
                       type={showTeacherPassword ? 'text' : 'password'}
+                      inputMode={teacherAuthMode === 'mpin' ? 'numeric' : undefined}
+                      maxLength={teacherAuthMode === 'mpin' ? 4 : undefined}
                       value={teacherPasswordInput}
                       onChange={(e) => {
-                        setTeacherPasswordInput(e.target.value);
+                        const val = teacherAuthMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                        setTeacherPasswordInput(val);
                         if (teacherLoginError) setTeacherLoginError(null);
                       }}
-                      placeholder={
-                        currentLang === 'en' ? 'Enter your secret password' : 'अपना गुप्त पासवर्ड दर्ज करें'
-                      }
+                      placeholder={teacherAuthMode === 'mpin' ? '••••' : (currentLang === 'en' ? 'Enter your secret password' : 'अपना गुप्त पासवर्ड दर्ज करें')}
                       required
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 text-xs sm:text-sm outline-none transition-all"
+                      className={`w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 text-xs sm:text-sm outline-none transition-all ${teacherAuthMode === 'mpin' ? 'tracking-[0.5em] text-center font-black text-lg' : ''}`}
                     />
                     <button
                       type="button"
@@ -16926,8 +17107,24 @@ export default function App() {
                 </div>
 
                 <div>
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-3">
+                    <button
+                      type="button"
+                      onClick={() => { setManagerAuthMode('password'); setManagerPasswordInput(''); setManagerLoginError(null); }}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${managerAuthMode === 'password' ? 'bg-white text-indigo-800 shadow-xs' : 'text-slate-600'}`}
+                    >
+                      {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setManagerAuthMode('mpin'); setManagerPasswordInput(''); setManagerLoginError(null); }}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${managerAuthMode === 'mpin' ? 'bg-indigo-700 text-white shadow-xs' : 'text-slate-600'}`}
+                    >
+                      {currentLang === 'en' ? '4-Digit MPIN' : '4-अंक MPIN'}
+                    </button>
+                  </div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                    {managerAuthMode === 'mpin' ? (currentLang === 'en' ? '4-Digit MPIN' : '4-अंक का MPIN') : (currentLang === 'en' ? 'Password' : 'पासवर्ड')}
                   </label>
                   <div className="relative">
                     <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">
@@ -16935,16 +17132,17 @@ export default function App() {
                     </span>
                     <input
                       type={showManagerPassword ? 'text' : 'password'}
+                      inputMode={managerAuthMode === 'mpin' ? 'numeric' : undefined}
+                      maxLength={managerAuthMode === 'mpin' ? 4 : undefined}
                       value={managerPasswordInput}
                       onChange={(e) => {
-                        setManagerPasswordInput(e.target.value);
+                        const val = managerAuthMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                        setManagerPasswordInput(val);
                         if (managerLoginError) setManagerLoginError(null);
                       }}
-                      placeholder={
-                        currentLang === 'en' ? 'Enter your secret password' : 'अपना गुप्त पासवर्ड दर्ज करें'
-                      }
+                      placeholder={managerAuthMode === 'mpin' ? '••••' : (currentLang === 'en' ? 'Enter your secret password' : 'अपना गुप्त पासवर्ड दर्ज करें')}
                       required
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 text-xs sm:text-sm outline-none transition-all"
+                      className={`w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 text-xs sm:text-sm outline-none transition-all ${managerAuthMode === 'mpin' ? 'tracking-[0.5em] text-center font-black text-lg' : ''}`}
                     />
                     <button
                       type="button"
@@ -18692,25 +18890,74 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={openAddStaffModal}
-                      className="px-3.5 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
-                    >
-                      <i className="fa-solid fa-user-plus"></i>
-                      <span>{currentLang === 'en' ? 'Add New Staff' : 'नया स्टाफ जोड़ें'}</span>
-                    </button>
-                    <button
-                      onClick={fetchUsers}
-                      disabled={loadingUsers}
-                      className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <i className={`fa-solid fa-rotate-right ${loadingUsers ? 'fa-spin' : ''}`}></i>
-                      <span>{currentLang === 'en' ? 'Refresh' : 'रिफ्रेश'}</span>
-                    </button>
+                    {usersDirectorySubTab === 'staff' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openAddStaffModal}
+                          className="px-3.5 py-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                        >
+                          <i className="fa-solid fa-user-plus"></i>
+                          <span>{currentLang === 'en' ? 'Add New Staff' : 'नया स्टाफ जोड़ें'}</span>
+                        </button>
+                        <button
+                          onClick={fetchUsers}
+                          disabled={loadingUsers}
+                          className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <i className={`fa-solid fa-rotate-right ${loadingUsers ? 'fa-spin' : ''}`}></i>
+                          <span>{currentLang === 'en' ? 'Refresh' : 'रिफ्रेश'}</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
+                {/* Sub-Tab Switch: Staff Directory vs Parent MPIN Reset */}
+                <div className="flex flex-wrap gap-2 bg-slate-100 p-1.5 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => setUsersDirectorySubTab('staff')}
+                    className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      usersDirectorySubTab === 'staff'
+                        ? 'bg-white text-[#0c2340] shadow-xs border border-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <i className="fa-solid fa-id-card-clip"></i>
+                    <span>{currentLang === 'en' ? 'Staff & Passwords' : 'स्टाफ व पासवर्ड'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUsersDirectorySubTab('parentMpin')}
+                    className={`flex-1 min-w-[140px] py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      usersDirectorySubTab === 'parentMpin'
+                        ? 'bg-[#0c2340] text-amber-300 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <i className="fa-solid fa-shield-halved"></i>
+                    <span>{currentLang === 'en' ? 'Parent MPIN Reset' : 'पैरेंट MPIN रीसेट'}</span>
+                  </button>
+                </div>
+
+                {usersDirectorySubTab === 'parentMpin' ? (
+                  <Suspense
+                    fallback={
+                      <div className="py-10 text-center text-xs font-semibold text-slate-500">
+                        <i className="fa-solid fa-spinner fa-spin mr-1.5"></i>
+                        {currentLang === 'en' ? 'Loading Parent MPIN manager...' : 'पैरेंट MPIN पैनल खुल रहा है...'}
+                      </div>
+                    }
+                  >
+                    <ManagerParentMpinPanel
+                      currentLang={currentLang}
+                      getClassName={getClassName}
+                      apiUrl={getEffectiveApiUrl()}
+                    />
+                  </Suspense>
+                ) : (
+                  <>
                 {/* Staff Summary Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
@@ -18951,6 +19198,25 @@ export default function App() {
                                     : (currentLang === 'en' ? 'Fee Off' : 'फीस बंद')}
                                 </span>
                               )}
+                              {(() => {
+                                const uIdL = String(user.User_ID || '').trim().toLowerCase();
+                                const uUnL = String(user.Username || '').trim().toLowerCase();
+                                const hasMpinActive = Boolean(staffMpinStatusMap[uIdL]?.mpinSet || staffMpinStatusMap[uUnL]?.mpinSet);
+                                if (!hasMpinActive) return null;
+                                const isResetting = resettingStaffMpinKey === (uIdL || uUnL);
+                                return (
+                                  <button
+                                    type="button"
+                                    disabled={isResetting}
+                                    onClick={() => handleManagerResetStaffMpin(user)}
+                                    title={currentLang === 'en' ? 'Reset staff 4-digit MPIN' : 'स्टाफ का 4-अंक MPIN रीसेट करें'}
+                                    className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 hover:bg-rose-50 text-indigo-800 hover:text-rose-700 border border-indigo-200 hover:border-rose-200 cursor-pointer transition-colors disabled:opacity-50"
+                                  >
+                                    <i className={`fa-solid ${isResetting ? 'fa-spinner fa-spin' : 'fa-rotate-left'} mr-1`}></i>
+                                    {currentLang === 'en' ? 'MPIN On · Reset' : 'MPIN चालू · रीसेट'}
+                                  </button>
+                                );
+                              })()}
                             </div>
 
                             {/* 1-Click Toggle for Class, Subject & Recovery Drawer */}
@@ -19384,6 +19650,8 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                )}
+                  </>
                 )}
               </div>
             )}
@@ -19889,24 +20157,43 @@ export default function App() {
                   />
                 </div>
                 <div>
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-3">
+                    <button
+                      type="button"
+                      onClick={() => { setGuardAuthMode('password'); setGuardPasswordInput(''); setGuardLoginError(null); }}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${guardAuthMode === 'password' ? 'bg-white text-[#0c2340] shadow-xs' : 'text-slate-600'}`}
+                    >
+                      {currentLang === 'en' ? 'Password' : 'पासवर्ड'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setGuardAuthMode('mpin'); setGuardPasswordInput(''); setGuardLoginError(null); }}
+                      className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${guardAuthMode === 'mpin' ? 'bg-[#0c2340] text-amber-300 shadow-xs' : 'text-slate-600'}`}
+                    >
+                      {currentLang === 'en' ? '4-Digit MPIN' : '4-अंक MPIN'}
+                    </button>
+                  </div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {t.teacherPasswordLabel}
+                    {guardAuthMode === 'mpin' ? (currentLang === 'en' ? '4-Digit MPIN:' : '4-अंक का MPIN:') : t.teacherPasswordLabel}
                   </label>
                   <div className="relative">
                     <input
                       type={showGuardPassword ? 'text' : 'password'}
+                      inputMode={guardAuthMode === 'mpin' ? 'numeric' : undefined}
+                      maxLength={guardAuthMode === 'mpin' ? 4 : undefined}
                       value={guardPasswordInput}
                       onChange={(e) => {
-                        setGuardPasswordInput(e.target.value);
+                        const val = guardAuthMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                        setGuardPasswordInput(val);
                         if (guardLoginError) setGuardLoginError(null);
                       }}
-                      placeholder={currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें'}
-                      className="w-full min-h-[46px] pl-4 pr-10 py-2.5 bg-slate-50 focus:bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none"
+                      placeholder={guardAuthMode === 'mpin' ? '••••' : (currentLang === 'en' ? 'Enter password' : 'पासवर्ड दर्ज करें')}
+                      className={`w-full min-h-[46px] pl-4 pr-10 py-2.5 bg-slate-50 focus:bg-white text-slate-900 font-bold text-sm rounded-xl border-2 border-slate-300 focus:border-[#0c2340] outline-none ${guardAuthMode === 'mpin' ? 'tracking-[0.5em] text-center text-lg' : ''}`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowGuardPassword((v) => !v)}
-                      aria-label={showGuardPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                      aria-label={showGuardPassword ? 'छुपाएं' : 'देखें'}
                       className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 text-xs cursor-pointer"
                     >
                       <i className={`fa-solid ${showGuardPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
@@ -19947,6 +20234,14 @@ export default function App() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStaffSecurityModalOpen(true)}
+                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-solid fa-key"></i>
+                  <span>{currentLang === 'en' ? 'MPIN / Pass' : 'MPIN / पासवर्ड'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('home')}
@@ -21352,6 +21647,19 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {(managerUser || teacherUser || guardUser) && staffSecurityModalOpen && (
+        <Suspense fallback={null}>
+          <StaffSecurityModal
+            isOpen={staffSecurityModalOpen}
+            onClose={() => setStaffSecurityModalOpen(false)}
+            currentLang={currentLang}
+            userName={(managerUser || teacherUser || guardUser)?.Name}
+            designation={(managerUser || teacherUser || guardUser)?.Designation}
+            apiUrl={getEffectiveApiUrl()}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

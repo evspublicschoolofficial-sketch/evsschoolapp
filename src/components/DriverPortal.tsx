@@ -19,6 +19,7 @@ import {
   calculateDistanceKm,
 } from '../utils/busTrackingService';
 import { ensureStaffSessionToken, setStoredStaffToken } from '../utils/feeRecoveryHelper';
+import { StaffSecurityModal } from './StaffSecurityModal';
 import { isCleanTemplateMode } from '../config/schoolConfig';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 
@@ -84,8 +85,10 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
   // Login credentials state
   const [loginInput, setLoginInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [authMode, setAuthMode] = useState<'password' | 'mpin'>('password');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
 
   // Sheet Bus_Tracking records
   const [sheetBuses, setSheetBuses] = useState<BusTrackingRecord[]>([]);
@@ -1033,15 +1036,20 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
     const cleanIn = loginInput.trim();
     const cleanPass = passwordInput.trim();
 
-    if (!cleanIn || !cleanPass) {
-      setLoginError('कृपया मोबाइल नंबर/यूज़रनेम और पासवर्ड दोनों दर्ज करें।');
+    if (!cleanIn || (authMode === 'mpin' ? cleanPass.replace(/\D/g, '').length !== 4 : !cleanPass)) {
+      setLoginError(
+        authMode === 'mpin'
+          ? 'कृपया मोबाइल नंबर/यूज़रनेम और 4-अंक का MPIN दर्ज करें।'
+          : 'कृपया मोबाइल नंबर/यूज़रनेम और पासवर्ड दोनों दर्ज करें।'
+      );
       return;
     }
 
     const authResult = await ensureStaffSessionToken(
       { Username: cleanIn, User_ID: cleanIn, Mobile_number: cleanIn },
       'driver',
-      cleanPass
+      authMode === 'mpin' ? cleanPass.replace(/\D/g, '') : cleanPass,
+      authMode
     );
 
     if (authResult.token && authResult.user) {
@@ -1205,9 +1213,26 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode('password'); setPasswordInput(''); setLoginError(null); }}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${authMode === 'password' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'}`}
+                >
+                  पासवर्ड
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode('mpin'); setPasswordInput(''); setLoginError(null); }}
+                  className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${authMode === 'mpin' ? 'bg-emerald-700 text-white shadow-xs' : 'text-slate-600'}`}
+                >
+                  4-अंक MPIN
+                </button>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  पासवर्ड (Password)
+                  {authMode === 'mpin' ? '4-अंक का MPIN' : 'पासवर्ड (Password)'}
                 </label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-sm pointer-events-none">
@@ -1215,19 +1240,22 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                   </span>
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    inputMode={authMode === 'mpin' ? 'numeric' : undefined}
+                    maxLength={authMode === 'mpin' ? 4 : undefined}
                     value={passwordInput}
                     onChange={(e) => {
-                      setPasswordInput(e.target.value);
+                      const val = authMode === 'mpin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value;
+                      setPasswordInput(val);
                       if (loginError) setLoginError(null);
                     }}
-                    placeholder="पासवर्ड दर्ज करें"
-                    className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                    placeholder={authMode === 'mpin' ? '••••' : 'पासवर्ड दर्ज करें'}
+                    className={`w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none ${authMode === 'mpin' ? 'tracking-[0.5em] text-center font-black text-lg' : ''}`}
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'पासवर्ड छुपाएं' : 'पासवर्ड देखें'}
+                    aria-label={showPassword ? 'छुपाएं' : 'देखें'}
                     className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
                   >
                     <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
@@ -1391,19 +1419,39 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
             )}
 
             {loggedDriver && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="px-3 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-bold transition-all border border-red-400/30 flex items-center gap-1.5 cursor-pointer"
-                title="लॉगआउट करें"
-              >
-                <i className="fa-solid fa-right-from-bracket"></i>
-                <span>लॉगआउट</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSecurityModalOpen(true)}
+                  className="px-3 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 text-xs font-bold transition-all border border-amber-300/30 flex items-center gap-1.5 cursor-pointer"
+                  title="पासवर्ड / MPIN बदलें"
+                >
+                  <i className="fa-solid fa-key"></i>
+                  <span>MPIN / पासवर्ड</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="px-3 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-bold transition-all border border-red-400/30 flex items-center gap-1.5 cursor-pointer"
+                  title="लॉगआउट करें"
+                >
+                  <i className="fa-solid fa-right-from-bracket"></i>
+                  <span>लॉगआउट</span>
+                </button>
+              </>
             )}
           </div>
         </div>
       </div>
+
+      <StaffSecurityModal
+        isOpen={securityModalOpen}
+        onClose={() => setSecurityModalOpen(false)}
+        currentLang="hi"
+        userName={loggedDriver?.Name || 'Driver'}
+        designation={loggedDriver?.Designation || 'Driver'}
+        apiUrl=""
+      />
 
       {/* LOGGED-IN DRIVER ACTIVE WORKSPACE */}
       <div className="space-y-6">

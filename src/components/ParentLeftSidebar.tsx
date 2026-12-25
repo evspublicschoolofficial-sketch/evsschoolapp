@@ -204,6 +204,7 @@ interface ParentLeftSidebarProps {
   isRefreshing: boolean;
   onOpenAppQrModal?: () => void;
   license?: SchoolLicenseState;
+  showVanTracking?: boolean;
   counts: {
     homeworkCount: number;
     incompleteTrackerCount: number;
@@ -224,6 +225,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
   isRefreshing,
   onOpenAppQrModal,
   license,
+  showVanTracking = true,
   counts,
 }) => {
   const schoolCfg = useSchoolConfig();
@@ -265,9 +267,12 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
   };
 
   const filteredItems = useMemo(() => {
+    const baseItems = showVanTracking
+      ? PARENT_MENU_ITEMS
+      : PARENT_MENU_ITEMS.filter((item) => item.id !== 'vanTracking');
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return PARENT_MENU_ITEMS;
-    return PARENT_MENU_ITEMS.filter(
+    if (!q) return baseItems;
+    return baseItems.filter(
       (item) =>
         item.titleHi.toLowerCase().includes(q) ||
         item.titleEn.toLowerCase().includes(q) ||
@@ -275,7 +280,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
         item.subtitleHi.toLowerCase().includes(q) ||
         item.keywords.toLowerCase().includes(q)
     );
-  }, [searchTerm]);
+  }, [searchTerm, showVanTracking]);
 
   const handleChoose = (sec: ParentSectionId) => {
     onSelectSection(sec);
