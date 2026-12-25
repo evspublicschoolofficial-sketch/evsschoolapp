@@ -187,6 +187,19 @@ const SchoolShiftSettingsModal = lazyWithRetry(() => import('./components/School
 const SchoolLocationModal = lazyWithRetry(() => import('./components/SchoolLocationModal').then((m) => ({ default: m.SchoolLocationModal })));
 const ParentGatePassView = lazyWithRetry(() => import('./components/ParentGatePassView').then((m) => ({ default: m.ParentGatePassView })));
 const StaffGatePassManager = lazyWithRetry(() => import('./components/StaffGatePassManager').then((m) => ({ default: m.StaffGatePassManager })));
+const ParentVanTrackingView = lazyWithRetry(() => import('./components/ParentVanTrackingView').then((m) => ({ default: m.ParentVanTrackingView })));
+const ParentLeaveRequestPanel = lazyWithRetry(() => import('./components/ParentLeaveRequestPanel').then((m) => ({ default: m.ParentLeaveRequestPanel })));
+const ParentTestsAndSyllabusView = lazyWithRetry(() => import('./components/ParentTestsAndSyllabusView').then((m) => ({ default: m.ParentTestsAndSyllabusView })));
+const ParentProfileCorrectionPanel = lazyWithRetry(() => import('./components/ParentProfileCorrectionPanel').then((m) => ({ default: m.ParentProfileCorrectionPanel })));
+import { ParentMobileBottomNav } from './components/ParentMobileBottomNav';
+import {
+  buildHomeworkAckKey,
+  buildManagerContactLinks,
+  fetchHomeworkAcksFromServer,
+  loadLocalHomeworkAcks,
+  ParentHomeworkAck,
+  toggleHomeworkAckOnServer,
+} from './utils/parentExtrasHelper';
 import type { GatePassConfig, GatePassRecord } from './types/gatePass';
 import {
   DEFAULT_GATE_PASS_CONFIG,
@@ -1697,6 +1710,13 @@ export default function App() {
   const [parentActiveSection, setParentActiveSection] = useState<ParentSectionId>('overview');
   const [isParentMenuOpen, setIsParentMenuOpen] = useState<boolean>(false);
   const [trackerStatusFilter, setTrackerStatusFilter] = useState<'all' | 'completed' | 'incompleted'>('all');
+  const [parentHomeworkAcks, setParentHomeworkAcks] = useState<Record<string, ParentHomeworkAck>>(() => loadLocalHomeworkAcks());
+
+  useEffect(() => {
+    if (activeTab === 'parent' && selectedStudent?.Student_ID) {
+      fetchHomeworkAcksFromServer(selectedStudent.Student_ID).then(setParentHomeworkAcks).catch(() => {});
+    }
+  }, [activeTab, selectedStudent?.Student_ID]);
 
   // AI Daily Greeting & Activity Summary for Parent Portal
   const [aiGreeting, setAiGreeting] = useState<string>('');
@@ -11148,7 +11168,7 @@ export default function App() {
                               </div>
                             </div>
 
-                            {/* 1-Tap Quick Shortcuts for Notices, Report Card & Timetable */}
+                            {/* 1-Tap Quick Shortcuts + Manager-Only Contact (NEVER any teacher phone) */}
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
@@ -11157,6 +11177,22 @@ export default function App() {
                               >
                                 <i className="fa-solid fa-bullhorn text-[10px]"></i>
                                 <span>{currentLang === 'en' ? `Notices (${schoolNotices.length})` : `सूचनाएं (${schoolNotices.length})`}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectParentSection('vanTracking')}
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-400 hover:text-slate-950 text-emerald-100 border border-emerald-400/40 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                              >
+                                <i className="fa-solid fa-van-shuttle text-[10px]"></i>
+                                <span>{currentLang === 'en' ? 'Live Van' : 'लाइव वैन'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectParentSection('testsSyllabus')}
+                                className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white hover:text-slate-950 text-white border border-white/15 text-[11px] font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                              >
+                                <i className="fa-solid fa-chart-line text-[10px]"></i>
+                                <span>{currentLang === 'en' ? 'Tests & Syllabus' : 'टेस्ट व सिलेबस'}</span>
                               </button>
                               <button
                                 type="button"
@@ -11174,6 +11210,37 @@ export default function App() {
                                 <i className="fa-solid fa-calendar-week text-[10px]"></i>
                                 <span>{currentLang === 'en' ? 'Timetable' : 'टाइमटेबल'}</span>
                               </button>
+                              {(() => {
+                                const mgr = buildManagerContactLinks(
+                                  schoolCfg.schoolPhone,
+                                  currentLang === 'en'
+                                    ? `Hello School Office, inquiry regarding ${selectedStudent.Student_Name} (${getClassName(selectedStudent.Class)}).`
+                                    : `नमस्ते स्कूल ऑफिस, ${selectedStudent.Student_Name} (${getClassName(selectedStudent.Class)}) के बारे में बात करनी है।`
+                                );
+                                if (!mgr) return null;
+                                return (
+                                  <>
+                                    <a
+                                      href={mgr.telHref}
+                                      className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/50 text-[11px] font-extrabold flex items-center gap-1.5 transition-all"
+                                      title={currentLang === 'en' ? 'Call School Manager' : 'स्कूल मैनेजर को कॉल करें'}
+                                    >
+                                      <i className="fa-solid fa-phone text-[10px]"></i>
+                                      <span>{currentLang === 'en' ? 'Call Manager' : 'मैनेजर कॉल'}</span>
+                                    </a>
+                                    <a
+                                      href={mgr.whatsappHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-emerald-500 text-emerald-200 hover:text-white border border-emerald-400/40 text-[11px] font-extrabold flex items-center gap-1 transition-all"
+                                      title={currentLang === 'en' ? 'WhatsApp School Manager' : 'स्कूल मैनेजर को WhatsApp करें'}
+                                    >
+                                      <i className="fa-brands fa-whatsapp text-xs"></i>
+                                      <span>WhatsApp</span>
+                                    </a>
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -11846,6 +11913,61 @@ export default function App() {
                                   </div>
                                 )}
                               </div>
+
+                              {/* Parent Voice Read-Aloud & Done Confirmation */}
+                              {selectedStudent && (() => {
+                                const hwId = String(hw.Homework_ID || `${hw.Date || ''}_${hw.Subject || ''}_${idx}`);
+                                const ackKey = buildHomeworkAckKey(selectedStudent.Student_ID, hwId);
+                                const isParentDone = Boolean(parentHomeworkAcks[ackKey]?.acknowledged);
+                                const speakText = `${hw.Subject || ''}: ${hw.Homework_Detail || ''}`;
+                                return (
+                                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => playAnnouncementPreview(speakText, true, currentLang === 'en' ? 'en' : 'hi')}
+                                      className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <i className="fa-solid fa-volume-high text-amber-700" aria-hidden="true"></i>
+                                      <span>{currentLang === 'en' ? 'Listen' : 'सुनें'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const nextVal = !isParentDone;
+                                        setParentHomeworkAcks((prev) => ({
+                                          ...prev,
+                                          [ackKey]: {
+                                            key: ackKey,
+                                            studentId: selectedStudent.Student_ID,
+                                            homeworkId: hwId,
+                                            subject: hw.Subject || '',
+                                            acknowledged: nextVal,
+                                            acknowledgedAt: new Date().toISOString(),
+                                          },
+                                        }));
+                                        await toggleHomeworkAckOnServer({
+                                          studentId: selectedStudent.Student_ID,
+                                          homeworkId: hwId,
+                                          subject: hw.Subject || '',
+                                          acknowledged: nextVal,
+                                        });
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                        isParentDone
+                                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                                          : 'bg-white hover:bg-emerald-50 border-slate-300 text-slate-700'
+                                      }`}
+                                    >
+                                      <i className={`fa-solid ${isParentDone ? 'fa-circle-check' : 'fa-check'}`} aria-hidden="true"></i>
+                                      <span>
+                                        {isParentDone
+                                          ? currentLang === 'en' ? 'Done at Home ✓' : 'पूरा करवा दिया ✓'
+                                          : currentLang === 'en' ? 'Mark Done' : 'पूरा हुआ?'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                );
+                              })()}
 
                               <div className="mt-3 pt-2.5 border-t border-slate-200/60 flex items-center justify-between text-[11px] text-slate-500">
                                 <span className="flex items-center gap-1 text-slate-600">
@@ -13602,7 +13724,7 @@ export default function App() {
                           {currentLang === 'en' ? 'Roll No:' : 'रोल नं:'}{' '}
                           <strong className="text-slate-800">{selectedStudent.Roll_Number || '1'}</strong> •{' '}
                           {currentLang === 'en' ? 'Class:' : 'कक्षा:'}{' '}
-                          <strong className="text-slate-800">{selectedStudent.Class}</strong>
+                          <strong className="text-slate-800">{getClassName(selectedStudent.Class) || selectedStudent.Class}</strong>
                         </p>
                       </div>
 
@@ -13656,6 +13778,15 @@ export default function App() {
                         schoolName={schoolCfg.schoolName}
                         onSelectStudent={(st) => setSelectedStudent(st)}
                         isParentView={true}
+                      />
+                    </Suspense>
+
+                    {/* Online Leave Application right below Attendance Calendar */}
+                    <Suspense fallback={null}>
+                      <ParentLeaveRequestPanel
+                        student={selectedStudent}
+                        getClassName={getClassName}
+                        currentLang={currentLang}
                       />
                     </Suspense>
 
@@ -13763,8 +13894,34 @@ export default function App() {
                               </span>
                               <span className="font-semibold text-slate-800">{selectedStudent.Mobile || selectedStudent.Parent_Mobile || '—'}</span>
                             </div>
+                            <div>
+                              <span className="text-slate-400 block text-[11px]">
+                                {currentLang === 'en' ? 'Admission No' : 'प्रवेश संख्या'}
+                              </span>
+                              <span className="font-semibold text-slate-800 tabular-nums">{selectedStudent.Admission_Number || '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[11px]">
+                                {currentLang === 'en' ? 'Date of Birth' : 'जन्मतिथि'}
+                              </span>
+                              <span className="font-semibold text-slate-800 tabular-nums">{selectedStudent.DOB || selectedStudent.Date_of_Birth || '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block text-[11px]">
+                                {currentLang === 'en' ? 'Blood Group' : 'ब्लड ग्रुप'}
+                              </span>
+                              <span className="font-semibold text-slate-800">{selectedStudent.Blood_Group || '—'}</span>
+                            </div>
                           </div>
                         </div>
+
+                        <Suspense fallback={null}>
+                          <ParentProfileCorrectionPanel
+                            student={selectedStudent}
+                            getClassName={getClassName}
+                            currentLang={currentLang}
+                          />
+                        </Suspense>
                       </div>
 
                       <div className="lg:col-span-1">
@@ -14002,6 +14159,83 @@ export default function App() {
                     </div>
                   </div>
                 )}
+
+                {/* VIEW 11: LIVE SCHOOL VAN TRACKING (Read-only + Manager Contact ONLY) */}
+                {parentActiveSection === 'vanTracking' && selectedStudent && (
+                  <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4 animate-fadeIn">
+                    <Suspense
+                      fallback={
+                        <div className="p-10 text-center text-slate-500 font-bold">
+                          <i className="fa-solid fa-circle-notch fa-spin text-blue-900 mr-2"></i>
+                          {currentLang === 'en' ? 'Loading live van map...' : 'लाइव वैन मैप लोड हो रहा है...'}
+                        </div>
+                      }
+                    >
+                      <ParentVanTrackingView
+                        student={selectedStudent}
+                        currentLang={currentLang}
+                      />
+                    </Suspense>
+                    <div className="pt-2 border-t border-slate-200 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setParentActiveSection('overview');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="px-5 py-2.5 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95"
+                      >
+                        <i className="fa-solid fa-arrow-left"></i>
+                        <span>{currentLang === 'en' ? 'Back to Home Cards' : 'वापस मुख्य कार्ड्स पर जाएं'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* VIEW 12: WEEKLY TESTS & SYLLABUS PROGRESS */}
+                {parentActiveSection === 'testsSyllabus' && selectedStudent && (
+                  <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4 animate-fadeIn">
+                    <Suspense
+                      fallback={
+                        <div className="p-10 text-center text-slate-500 font-bold">
+                          <i className="fa-solid fa-circle-notch fa-spin text-blue-900 mr-2"></i>
+                          {currentLang === 'en' ? 'Loading tests & syllabus...' : 'टेस्ट व सिलेबस लोड हो रहा है...'}
+                        </div>
+                      }
+                    >
+                      <ParentTestsAndSyllabusView
+                        student={selectedStudent}
+                        weeklyTests={weeklyTestsList}
+                        getClassName={getClassName}
+                        currentLang={currentLang}
+                      />
+                    </Suspense>
+                    <div className="pt-2 border-t border-slate-200 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setParentActiveSection('overview');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="px-5 py-2.5 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95"
+                      >
+                        <i className="fa-solid fa-arrow-left"></i>
+                        <span>{currentLang === 'en' ? 'Back to Home Cards' : 'वापस मुख्य कार्ड्स पर जाएं'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Mobile Spacer & Bottom Nav Bar for Parent Portal */}
+                <div className="h-16 md:hidden" aria-hidden="true" />
+                <ParentMobileBottomNav
+                  activeSection={parentActiveSection}
+                  onSelectSection={handleSelectParentSection}
+                  onOpenMenu={() => setIsParentMenuOpen(true)}
+                  currentLang={currentLang}
+                  homeworkCount={parentHomework.length}
+                  feeDueActive={studentFeeSummary.hasDues}
+                />
               </div>
             )}
           </div>

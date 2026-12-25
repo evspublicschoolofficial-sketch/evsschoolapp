@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
 import {
   getRequiredModuleForParentSection,
   isModuleEnabled,
@@ -19,6 +20,8 @@ export type ParentSectionId =
   | 'hallPass'
   | 'gatePass'
   | 'timetable'
+  | 'vanTracking'
+  | 'testsSyllabus'
   | 'reviews';
 
 export interface ParentMenuItemMeta {
@@ -156,9 +159,31 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     keywords: 'timetable class schedule periods teachers टाइमटेबल कक्षा',
   },
   {
+    id: 'vanTracking',
+    titleEn: '12. Live School Van',
+    titleHi: '12. लाइव स्कूल वैन ट्रैकिंग',
+    subtitleEn: 'Live GPS bus location & stop ETA',
+    subtitleHi: 'लाइव GPS लोकेशन व पहुँचने का समय',
+    iconClass: 'fa-solid fa-van-shuttle',
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-800',
+    keywords: 'van bus gps live tracking transport वैन बस लोकेशन',
+  },
+  {
+    id: 'testsSyllabus',
+    titleEn: '13. Weekly Tests & Syllabus',
+    titleHi: '13. वीकली टेस्ट व सिलेबस',
+    subtitleEn: 'Weekly test scores & chapter progress',
+    subtitleHi: 'साप्ताहिक टेस्ट अंक व सिलेबस प्रगति',
+    iconClass: 'fa-solid fa-chart-line',
+    accentBg: 'bg-indigo-50',
+    accentText: 'text-indigo-800',
+    keywords: 'weekly test marks syllabus chapter टेस्ट सिलेबस अंक',
+  },
+  {
     id: 'reviews',
-    titleEn: '12. School Review',
-    titleHi: '12. स्कूल रिव्यू दें',
+    titleEn: '14. School Review',
+    titleHi: '14. स्कूल रिव्यू दें',
     subtitleEn: 'Share your feedback about our school',
     subtitleHi: 'विद्यालय के बारे में अपना अनुभव लिखें',
     iconClass: 'fa-solid fa-comment-dots',
@@ -446,6 +471,31 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
 
         {/* Drawer Footer */}
         <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+          {/* Strictly Manager / School Office contact ONLY — never any teacher phone */}
+          {(() => {
+            const mgr = buildManagerContactLinks(schoolCfg.schoolPhone);
+            if (!mgr) return null;
+            return (
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={mgr.telHref}
+                  className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <i className="fa-solid fa-phone text-[11px]" aria-hidden="true"></i>
+                  <span>{currentLang === 'en' ? 'Call Manager' : 'मैनेजर कॉल'}</span>
+                </a>
+                <a
+                  href={mgr.whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <i className="fa-brands fa-whatsapp text-sm text-emerald-600" aria-hidden="true"></i>
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            );
+          })()}
           {onOpenAppQrModal && (
             <button
               type="button"

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AcademicsConfigSnapshot, SchoolUser, Student } from '../types';
 import {
   WEEKDAYS,
@@ -9,6 +9,7 @@ import {
   getTodayWeekdayKey,
   resolveStudentClassAndSection,
 } from '../utils/academicsHelper';
+import { parseSlotTimeToMinutes } from '../utils/periodBellHelper';
 
 interface ParentTimetableViewProps {
   config: AcademicsConfigSnapshot;
@@ -29,6 +30,28 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
   const todayDay = getTodayWeekdayKey();
   const todayDate = getTodayDateString();
   const periodSet = useMemo(() => getPeriodSetForClass(config, classKey), [config, classKey]);
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const runningSlot = useMemo(() => {
+    return (
+      periodSet.slots.find((slot) => {
+        const s = parseSlotTimeToMinutes(slot.startTime);
+        const e = parseSlotTimeToMinutes(slot.endTime);
+        return s !== -1 && e !== -1 && nowMinutes >= s && nowMinutes < e;
+      }) || null
+    );
+  }, [periodSet.slots, nowMinutes]);
 
   const sectionCfg = useMemo(() => {
     return config.sections.find(
@@ -113,6 +136,27 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
         </span>
       </div>
 
+      {/* Live Current Period Strip */}
+      {runningSlot && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+          <div className="font-black flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse" />
+            <span>
+              {currentLang === 'en' ? `Live Now: ${runningSlot.label}` : `अभी चल रहा है: ${runningSlot.label}`}
+            </span>
+            {!runningSlot.isBreak && (() => {
+              const sub = todaySubs.find((s) => s.periodId === runningSlot.id);
+              const ent = classTimetable.find((e) => e.day === todayDay && e.periodId === runningSlot.id);
+              const subj = sub?.subjectName || ent?.subjectName;
+              return subj ? <span className="font-bold text-emerald-800">· {subj}</span> : null;
+            })()}
+          </div>
+          <span className="text-[11px] font-bold text-emerald-800 tabular-nums">
+            {formatTime12Hr(runningSlot.startTime)} – {formatTime12Hr(runningSlot.endTime)}
+          </span>
+        </div>
+      )}
+
       {/* Today's Classes Cards */}
       <div className="space-y-2">
         <div className="text-xs font-black text-slate-800">
@@ -122,10 +166,21 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {periodSet.slots.map((slot) => {
+            const isNow = runningSlot?.id === slot.id;
             if (slot.isBreak) {
               return (
-                <div key={slot.id} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  <div className="font-black">{slot.label}</div>
+                <div
+                  key={slot.id}
+                  className={`p-3 rounded-xl border text-xs ${
+                    isNow
+                      ? 'bg-amber-100 border-amber-500 text-amber-950 ring-2 ring-amber-300'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="font-black flex items-center justify-between gap-1">
+                    <span>{slot.label}</span>
+                    {isNow && <span className="text-[10px] font-black text-amber-800">{currentLang === 'en' ? 'NOW' : 'अभी'}</span>}
+                  </div>
                   <div className="text-[11px]">
                     {formatTime12Hr(slot.startTime)} – {formatTime12Hr(slot.endTime)}
                   </div>
@@ -135,9 +190,18 @@ export const ParentTimetableView: React.FC<ParentTimetableViewProps> = ({
             const entry = classTimetable.find((e) => e.day === todayDay && e.periodId === slot.id);
             const sub = todaySubs.find((s) => s.periodId === slot.id);
             return (
-              <div key={slot.id} className="p-3 rounded-xl bg-white border border-slate-200 text-xs">
+              <div
+                key={slot.id}
+                className={`p-3 rounded-xl border text-xs ${
+                  isNow
+                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200'
+                    : 'bg-white border-slate-200'
+                }`}
+              >
                 <div className="flex items-center justify-between font-bold text-slate-500 text-[11px]">
-                  <span>{slot.label}</span>
+                  <span className={isNow ? 'text-emerald-800 font-black' : ''}>
+                    {slot.label} {isNow ? (currentLang === 'en' ? '• NOW' : '• अभी') : ''}
+                  </span>
                   <span>{formatTime12Hr(slot.startTime)}</span>
                 </div>
                 {sub ? (

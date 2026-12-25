@@ -1590,6 +1590,9 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'teacher_profiles', label: 'Teacher Profiles (प्रोफ़ाइल)', group: 'operations', gasAction: 'getTeacherProfiles', preferredField: 'profiles' },
   { key: 'parent_reviews', label: 'Parent Reviews (अभिभावक फ़ीडबैक)', group: 'operations', gasAction: 'getParentReviews', preferredField: 'reviews' },
   { key: 'transport_auto_config', label: 'Transport Auto Config (बस सेटिंग)', group: 'operations', gasAction: 'getTransportAutoConfig', preferredField: 'config' },
+  { key: 'parent_student_leaves', label: 'Student Leave Requests (छुट्टी आवेदन)', group: 'operations', gasAction: '', preferredField: 'leaves' },
+  { key: 'parent_homework_acks', label: 'Homework Acknowledgements (होमवर्क पुष्टि)', group: 'academics', gasAction: '', preferredField: 'acks' },
+  { key: 'parent_profile_corrections', label: 'Profile Corrections (सुधार अनुरोध)', group: 'operations', gasAction: '', preferredField: 'requests' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -2872,6 +2875,10 @@ function saveStaffSalaryConfigCache() {
     console.warn('Could not write staff salary config cache file:', e);
   }
 }
+
+let studentLeavesStore: any[] = [];
+let homeworkAcksStore: Record<string, any> = {};
+let profileCorrectionsStore: any[] = [];
 
 // =========================================================================
 // SCHOOL PERIOD BELL & VOICE ANNOUNCEMENT PERSISTENCE (/api/period-bell-config)
@@ -9043,6 +9050,188 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Error saving period bell config' });
+    }
+  });
+
+  // =========================================================================
+  // PARENT PORTAL: STUDENT LEAVES, HOMEWORK ACKS & PROFILE CORRECTIONS
+  // =========================================================================
+  app.get('/api/student-leaves', (req, res) => {
+    const sid = String(req.query.studentId || '').trim().toLowerCase();
+    const list = sid
+      ? studentLeavesStore.filter((r) => String(r?.studentId || '').trim().toLowerCase() === sid)
+      : studentLeavesStore;
+    res.json({ success: true, leaves: list });
+  });
+
+  app.post('/api/student-leaves', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const studentId = String(b.studentId || '').trim();
+      const fromDate = String(b.fromDate || '').trim();
+      const toDate = String(b.toDate || fromDate).trim();
+      const reason = String(b.reason || '').trim().slice(0, 500);
+      if (!studentId || !fromDate || !reason) {
+        return res.status(400).json({ success: false, error: 'Student, date, and reason are required.' });
+      }
+      if (toDate < fromDate) {
+        return res.status(400).json({ success: false, error: 'End date cannot be before start date.' });
+      }
+      const record = {
+        id: `lv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        studentId,
+        studentName: String(b.studentName || '').trim().slice(0, 120),
+        className: String(b.className || '').trim().slice(0, 60),
+        parentMobile: String(b.parentMobile || '').replace(/\D/g, '').slice(-10),
+        fromDate,
+        toDate,
+        reason,
+        status: 'Pending',
+        createdAt: getLocalTimestampIST(),
+        updatedAt: getLocalTimestampIST(),
+      };
+      studentLeavesStore = [record, ...studentLeavesStore].slice(0, 500);
+      void upsertPhase3ModuleRows('parent_student_leaves', [{ record_key: record.id, raw_data: record }], 8000).catch(() => {});
+      const broadcastMsg = JSON.stringify({ type: 'APP_DATA_UPDATED', entity: 'parent_student_leaves', action: 'create', timestamp: Date.now() });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+      return res.json({
+        success: true,
+        leave: record,
+        leaves: studentLeavesStore.filter((r) => String(r?.studentId || '').trim().toLowerCase() === studentId.toLowerCase()),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Error saving leave request' });
+    }
+  });
+
+  app.post('/api/student-leaves/:id/status', async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const statusRaw = String(req.body?.status || '').trim();
+      const status = statusRaw === 'Approved' || statusRaw === 'Rejected' ? statusRaw : 'Pending';
+      const idx = studentLeavesStore.findIndex((r) => r?.id === id);
+      if (idx === -1) return res.status(404).json({ success: false, error: 'Leave request not found' });
+      const updated = {
+        ...studentLeavesStore[idx],
+        status,
+        managerNote: String(req.body?.managerNote || '').trim().slice(0, 300),
+        reviewedBy: String(req.body?.reviewedBy || '').trim().slice(0, 100),
+        updatedAt: getLocalTimestampIST(),
+      };
+      studentLeavesStore[idx] = updated;
+      void upsertPhase3ModuleRows('parent_student_leaves', [{ record_key: updated.id, raw_data: updated }], 8000).catch(() => {});
+      const broadcastMsg = JSON.stringify({ type: 'APP_DATA_UPDATED', entity: 'parent_student_leaves', action: 'update', timestamp: Date.now() });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+      return res.json({ success: true, leave: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Error updating leave status' });
+    }
+  });
+
+  app.get('/api/homework-acks', (req, res) => {
+    const sid = String(req.query.studentId || '').trim().toLowerCase();
+    if (!sid) return res.json({ success: true, acks: homeworkAcksStore });
+    const filtered: Record<string, any> = {};
+    for (const [k, v] of Object.entries(homeworkAcksStore)) {
+      if (String(v?.studentId || '').trim().toLowerCase() === sid) {
+        filtered[k] = v;
+      }
+    }
+    return res.json({ success: true, acks: filtered });
+  });
+
+  app.post('/api/homework-acks', async (req, res) => {
+    try {
+      const studentId = String(req.body?.studentId || '').trim();
+      const homeworkId = String(req.body?.homeworkId || '').trim();
+      if (!studentId || !homeworkId) {
+        return res.status(400).json({ success: false, error: 'studentId and homeworkId are required.' });
+      }
+      const key = `${studentId.toLowerCase()}::${homeworkId}`;
+      const ack = {
+        key,
+        studentId,
+        homeworkId,
+        subject: String(req.body?.subject || '').trim().slice(0, 80),
+        acknowledged: Boolean(req.body?.acknowledged),
+        acknowledgedAt: new Date().toISOString(),
+      };
+      homeworkAcksStore[key] = ack;
+      void upsertPhase3ModuleRows('parent_homework_acks', [{ record_key: key, raw_data: ack }], 8000).catch(() => {});
+      return res.json({ success: true, ack });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Error saving homework acknowledgement' });
+    }
+  });
+
+  app.get('/api/profile-corrections', (req, res) => {
+    const sid = String(req.query.studentId || '').trim().toLowerCase();
+    const list = sid
+      ? profileCorrectionsStore.filter((r) => String(r?.studentId || '').trim().toLowerCase() === sid)
+      : profileCorrectionsStore;
+    res.json({ success: true, requests: list });
+  });
+
+  app.post('/api/profile-corrections', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const studentId = String(b.studentId || '').trim();
+      const fieldName = String(b.fieldName || '').trim().slice(0, 80);
+      const requestedValue = String(b.requestedValue || '').trim().slice(0, 200);
+      if (!studentId || !fieldName || !requestedValue) {
+        return res.status(400).json({ success: false, error: 'Student, field, and requested value are required.' });
+      }
+      const record = {
+        id: `cor_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        studentId,
+        studentName: String(b.studentName || '').trim().slice(0, 120),
+        className: String(b.className || '').trim().slice(0, 60),
+        parentMobile: String(b.parentMobile || '').replace(/\D/g, '').slice(-10),
+        fieldName,
+        currentValue: String(b.currentValue || '').trim().slice(0, 200),
+        requestedValue,
+        note: String(b.note || '').trim().slice(0, 300),
+        status: 'Pending',
+        createdAt: getLocalTimestampIST(),
+        updatedAt: getLocalTimestampIST(),
+      };
+      profileCorrectionsStore = [record, ...profileCorrectionsStore].slice(0, 400);
+      void upsertPhase3ModuleRows('parent_profile_corrections', [{ record_key: record.id, raw_data: record }], 8000).catch(() => {});
+      const broadcastMsg = JSON.stringify({ type: 'APP_DATA_UPDATED', entity: 'parent_profile_corrections', action: 'create', timestamp: Date.now() });
+      for (const client of clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(broadcastMsg);
+      }
+      return res.json({
+        success: true,
+        request: record,
+        requests: profileCorrectionsStore.filter((r) => String(r?.studentId || '').trim().toLowerCase() === studentId.toLowerCase()),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Error saving correction request' });
+    }
+  });
+
+  app.post('/api/profile-corrections/:id/status', async (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const statusRaw = String(req.body?.status || '').trim();
+      const status = statusRaw === 'Resolved' || statusRaw === 'Rejected' ? statusRaw : 'Pending';
+      const idx = profileCorrectionsStore.findIndex((r) => r?.id === id);
+      if (idx === -1) return res.status(404).json({ success: false, error: 'Request not found' });
+      const updated = {
+        ...profileCorrectionsStore[idx],
+        status,
+        updatedAt: getLocalTimestampIST(),
+      };
+      profileCorrectionsStore[idx] = updated;
+      void upsertPhase3ModuleRows('parent_profile_corrections', [{ record_key: updated.id, raw_data: updated }], 8000).catch(() => {});
+      return res.json({ success: true, request: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Error updating request status' });
     }
   });
 
@@ -16185,6 +16374,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadSingleton('upi_settings', (o) => { upiSettingsStore = { ...upiSettingsStore, ...o }; }),
         loadSingleton('hall_pass_config', (o) => { hallPassConfigStore = { ...hallPassConfigStore, ...o }; }),
         loadSingleton('period_bell_config', (o) => { periodBellConfigStore = sanitizePeriodBellConfigServer(o); savePeriodBellConfigCache(); }),
+        loadArray('parent_student_leaves', (arr) => { studentLeavesStore = arr; }),
+        loadMap('parent_homework_acks', (m) => { homeworkAcksStore = { ...homeworkAcksStore, ...m }; }),
+        loadArray('parent_profile_corrections', (arr) => { profileCorrectionsStore = arr; }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

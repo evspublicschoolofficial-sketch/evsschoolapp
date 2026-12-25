@@ -217,6 +217,8 @@ export function getRequiredModuleForParentSection(sec: ParentSectionId): ModuleF
   switch (sec) {
     case 'fees':
       return 'fees';
+    case 'vanTracking':
+      return 'vanTracking';
     case 'reportCard':
     case 'hallPass':
       return 'examsReports';
