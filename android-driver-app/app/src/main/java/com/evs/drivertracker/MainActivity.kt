@@ -114,14 +114,21 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                     return@setOnClickListener
                 }
-                ScheduleManager.stopTrackingService(this)
+                ScheduleManager.stopTrackingService(this, clearManualOverride = true)
                 refreshUi()
             } else {
                 if (!ScheduleManager.hasLocationPermission(this)) {
                     requestLocationPermissions()
                     return@setOnClickListener
                 }
-                ScheduleManager.startTrackingService(this)
+                val started = ScheduleManager.startTrackingService(this, manual = true)
+                if (!started) {
+                    Toast.makeText(
+                        this,
+                        "GPS सेवा शुरू नहीं हो सकी — Location अनुमति जांचें",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
                 refreshUi()
             }
         }

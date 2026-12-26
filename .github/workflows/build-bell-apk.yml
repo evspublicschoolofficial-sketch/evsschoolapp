@@ -1,0 +1,45 @@
+name: Build EVS School Bell APK
+
+on:
+  push:
+    paths:
+      - "android-bell-app/**"
+      - ".github/workflows/build-bell-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build-bell-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-bell-app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload School Bell APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EVS-School-Bell-APK
+          path: android-bell-app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

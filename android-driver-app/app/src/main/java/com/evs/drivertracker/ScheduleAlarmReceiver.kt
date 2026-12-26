@@ -15,12 +15,13 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     ScheduleManager.ACTION_START_BY_SCHEDULE -> {
                         if (sched.enabled && eval.isWithinWindow) {
-                            ScheduleManager.startTrackingService(context)
+                            Prefs.setManualOverride(context, false)
+                            ScheduleManager.startTrackingService(context, manual = false)
                         }
                     }
                     ScheduleManager.ACTION_STOP_BY_SCHEDULE -> {
-                        if (sched.enabled && !eval.isWithinWindow) {
-                            ScheduleManager.stopTrackingService(context)
+                        if (sched.enabled && !eval.isWithinWindow && !Prefs.isManualOverride(context)) {
+                            ScheduleManager.stopTrackingService(context, clearManualOverride = true)
                         }
                     }
                 }

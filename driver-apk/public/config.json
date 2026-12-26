@@ -2,6 +2,6 @@
   "schoolName": "E.V.S. Public School",
   "appName": "EVS Driver GPS",
   "backgroundTitle": "EVS Driver GPS चालू है",
-  "serverUrl": "https://ais-pre-v6op3uxec6e47xotkm6sw5-790120593606.asia-southeast1.run.app",
+  "serverUrl": "https://evsschoolapp.vercel.app",
   "defaultBusId": "121212"
 }

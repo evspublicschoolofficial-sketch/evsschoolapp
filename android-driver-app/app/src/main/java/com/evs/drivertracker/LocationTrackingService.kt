@@ -44,6 +44,7 @@ class LocationTrackingService : Service() {
         const val EXTRA_ACC = "extra_acc"
         const val EXTRA_SPEED = "extra_speed"
         const val EXTRA_LAST_SYNC = "extra_last_sync"
+        const val EXTRA_MANUAL_START = "extra_manual_start"
         private const val CHANNEL_ID = "evs_driver_gps_channel"
         private const val NOTIF_ID = 4041
     }
@@ -72,7 +73,10 @@ class LocationTrackingService : Service() {
                 val sched = ApiClient.fetchAndSaveSchedule(applicationContext)
                 ScheduleManager.scheduleDailyAlarms(applicationContext, sched)
                 val eval = Prefs.evaluateScheduleIST(sched)
-                if (sched.enabled && !eval.isWithinWindow) {
+                if (eval.isWithinWindow) {
+                    // Once inside a scheduled window, hand back control to the normal auto-stop schedule
+                    Prefs.setManualOverride(applicationContext, false)
+                } else if (sched.enabled && !Prefs.isManualOverride(applicationContext)) {
                     if (lastLat != 0.0 && lastLng != 0.0) {
                         ApiClient.postTelemetry(applicationContext, lastLat, lastLng, lastAcc, 0, 0, "stopped")
                     }
@@ -106,6 +110,9 @@ class LocationTrackingService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.getBooleanExtra(EXTRA_MANUAL_START, false) == true) {
+            Prefs.setManualOverride(this, true)
+        }
         Prefs.setTracking(this, true)
         val notif = buildNotification("स्कूल वैन लाइव GPS चालू है")
         try {
@@ -114,7 +121,7 @@ class LocationTrackingService : Service() {
             } else {
                 startForeground(NOTIF_ID, notif)
             }
-        } catch (_: SecurityException) {
+        } catch (_: Exception) {
             Prefs.setTracking(this, false)
             broadcastStatus(false, lastLat, lastLng, lastAcc, 0, "GPS अनुमति बाकी है — Allow all the time चुनें")
             stopSelf()
@@ -173,8 +180,8 @@ class LocationTrackingService : Service() {
             hasTrueFix = true
         }
 
-        // 1. Reject coarse cell-tower spikes once a true GPS fix exists
-        if (hasTrueFix && rawAcc > 50f) {
+        // 1. Reject very coarse cell-tower spikes once a true GPS fix exists
+        if (hasTrueFix && rawAcc > 100f) {
             return
         }
 

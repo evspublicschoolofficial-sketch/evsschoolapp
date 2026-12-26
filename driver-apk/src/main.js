@@ -439,7 +439,12 @@ async function init() {
       serverUrl: String(cfg.serverUrl || '').trim(),
       defaultBusId: cfg.defaultBusId !== undefined ? String(cfg.defaultBusId).trim() : '',
     };
-    serverUrl = localStorage.getItem(STORAGE_SERVER_KEY) || appConfig.serverUrl || '';
+    const storedUrl = String(localStorage.getItem(STORAGE_SERVER_KEY) || '').trim();
+    const isDeadPreview = !storedUrl || /ais-(pre|dev)-/i.test(storedUrl);
+    serverUrl = isDeadPreview ? (appConfig.serverUrl || 'https://evsschoolapp.vercel.app') : storedUrl;
+    if (isDeadPreview && serverUrl) {
+      localStorage.setItem(STORAGE_SERVER_KEY, serverUrl);
+    }
     el.serverUrlInput.value = serverUrl;
     const savedBusId = localStorage.getItem(STORAGE_BUS_KEY);
     el.busIdInput.value = savedBusId !== null ? savedBusId : appConfig.defaultBusId;

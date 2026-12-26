@@ -739,15 +739,15 @@ function mapRowForPhase1Table(
   }
 
   if (table === 'bus_tracking') {
-    const bus_id = pickSupabaseString(rawRow, ['Bus_ID', 'bus_id', 'Vehicle_No', 'ID', 'id']);
+    const bus_id = pickSupabaseString(rawRow, ['Bus_ID', 'bus_id', 'busId', 'Vehicle_No', 'ID', 'id']);
     if (!bus_id) return null;
     return {
       school_id: schoolId,
       record_key: bus_id.toLowerCase().trim(),
       bus_id,
-      driver_name: pickSupabaseString(rawRow, ['Driver_Name', 'driver_name', 'Driver']),
-      current_location: pickSupabaseString(rawRow, ['Current_Location', 'current_location', 'Location', 'LatLng']),
-      last_updated: pickSupabaseString(rawRow, ['Last_Updated', 'last_updated', 'Updated_At', 'Timestamp']),
+      driver_name: pickSupabaseString(rawRow, ['Driver_Name', 'driver_name', 'driverName', 'Driver']),
+      current_location: pickSupabaseString(rawRow, ['Current_Location', 'current_location', 'currentLocationStr', 'Location', 'LatLng']),
+      last_updated: pickSupabaseString(rawRow, ['Last_Updated', 'last_updated', 'lastUpdated', 'Updated_At', 'Timestamp']),
       raw_data,
       synced_at,
     };
@@ -1521,7 +1521,11 @@ async function writePhaseAPrimaryToSupabase(
       const busKey = String(payload?.bus_id || payload?.busId || 'BUS-1').toLowerCase().trim();
       const nowTs = Date.now();
       const prevTs = busDualWriteLastTs.get(busKey) || 0;
-      if (nowTs - prevTs < 20000) {
+      const isUrgent =
+        String(payload?.status || '').toLowerCase() === 'stopped' ||
+        Boolean(payload?.sosAlert) ||
+        Boolean(payload?.forceSync);
+      if (!isUrgent && nowTs - prevTs < 3000) {
         return { handled: true, ok: true, table: 'bus_tracking' };
       }
       busDualWriteLastTs.set(busKey, nowTs);
@@ -8794,13 +8798,72 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     }
   });
 
+  let lastBusSupabaseReadTs = 0;
+  let busSupabaseReadPromise: Promise<void> | null = null;
+
+  const parseTelemetryEpochMs = (rec: any): number => {
+    const explicit = Number(rec?.lastTelemetryEpochMs || 0);
+    if (Number.isFinite(explicit) && explicit > 0) return explicit;
+    const rawTs = String(rec?.lastServerSync || rec?.lastUpdated || '').trim();
+    if (!rawTs) return 0;
+    const normalized = rawTs.includes('T') ? rawTs : `${rawTs.replace(' ', 'T')}+05:30`;
+    const parsed = Date.parse(normalized);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const fallback = Date.parse(rawTs);
+    return Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+  };
+
+  const syncTelemetryStoreFromSupabase = async (maxAgeMs = 2500): Promise<void> => {
+    if (!isSupabasePrimaryEnabled()) return;
+    if (Date.now() - lastBusSupabaseReadTs < maxAgeMs) return;
+    if (busSupabaseReadPromise) {
+      await busSupabaseReadPromise;
+      return;
+    }
+    busSupabaseReadPromise = (async () => {
+      try {
+        const sbRes = await readPhase1TableRowsFromSupabase('bus_tracking', 3500, 100);
+        lastBusSupabaseReadTs = Date.now();
+        if (!sbRes.ok || !Array.isArray(sbRes.rows)) return;
+        for (const row of sbRes.rows) {
+          const busId = String(row?.busId || row?.bus_id || row?.Bus_ID || '').trim();
+          const lat = typeof row?.latitude === 'number' ? row.latitude : parseFloat(row?.latitude);
+          const lng = typeof row?.longitude === 'number' ? row.longitude : parseFloat(row?.longitude);
+          if (!busId || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
+
+          const existing = liveTelemetryStore[busId];
+          const incomingEpoch = parseTelemetryEpochMs(row);
+          const existingEpoch = parseTelemetryEpochMs(existing);
+          if (!existing || incomingEpoch >= existingEpoch) {
+            liveTelemetryStore[busId] = {
+              ...(existing || {}),
+              ...row,
+              busId,
+              latitude: lat,
+              longitude: lng,
+              currentLocationStr: row?.currentLocationStr || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+              lastTelemetryEpochMs: incomingEpoch || existingEpoch || Date.now(),
+            };
+          }
+        }
+      } catch {
+        // Keep returning best available in-memory store if Supabase temporarily blips
+      } finally {
+        busSupabaseReadPromise = null;
+      }
+    })();
+    await busSupabaseReadPromise;
+  };
+
   // GET live bus telemetry (all buses)
-  app.get('/api/bus-tracking', (_req, res) => {
+  app.get('/api/bus-tracking', async (_req, res) => {
+    await syncTelemetryStoreFromSupabase(2500);
     res.json(liveTelemetryStore);
   });
 
   // GET live bus telemetry for specific bus
-  app.get('/api/bus-tracking/:busId', (req, res) => {
+  app.get('/api/bus-tracking/:busId', async (req, res) => {
+    await syncTelemetryStoreFromSupabase(2500);
     const busId = req.params.busId;
     res.json(liveTelemetryStore[busId] || null);
   });
@@ -8829,15 +8892,18 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         }
       }
 
-      // Phase B Primary: Throttle-safe async Supabase bus_tracking upsert
+      // Persist to Supabase bus_tracking (awaited with timeout so Vercel never drops the write before exit)
       if (isSupabasePrimaryEnabled()) {
-        void writePhaseAPrimaryToSupabase('updateBusTracking', telemetry).catch(() => {});
+        await Promise.race([
+          writePhaseAPrimaryToSupabase('updateBusTracking', telemetry).catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, 4000)),
+        ]);
       }
 
       if (isVercel) {
         await Promise.race([
           forwardToGoogleAppsScript(telemetry).catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 4500)),
+          new Promise((resolve) => setTimeout(resolve, 3500)),
         ]);
       }
 

@@ -32,6 +32,7 @@ object Prefs {
     private const val KEY_DRIVER_NAME = "driver_name"
     private const val KEY_DRIVER_PHONE = "driver_phone"
     private const val KEY_IS_TRACKING = "is_tracking"
+    private const val KEY_MANUAL_OVERRIDE = "manual_override_active"
 
     private const val KEY_SCHED_ENABLED = "sched_enabled"
     private const val KEY_SCHED_START = "sched_start"
@@ -83,6 +84,12 @@ object Prefs {
 
     fun setTracking(ctx: Context, running: Boolean) {
         sp(ctx).edit().putBoolean(KEY_IS_TRACKING, running).apply()
+    }
+
+    fun isManualOverride(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_MANUAL_OVERRIDE, false)
+
+    fun setManualOverride(ctx: Context, active: Boolean) {
+        sp(ctx).edit().putBoolean(KEY_MANUAL_OVERRIDE, active).apply()
     }
 
     fun saveSchedule(ctx: Context, s: ScheduleConfig) {

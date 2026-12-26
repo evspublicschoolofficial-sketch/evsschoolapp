@@ -26,20 +26,35 @@ object ScheduleManager {
         return fine || coarse
     }
 
-    fun startTrackingService(ctx: Context): Boolean {
+    fun startTrackingService(ctx: Context, manual: Boolean = false): Boolean {
         if (!hasLocationPermission(ctx)) return false
+        if (manual) {
+            Prefs.setManualOverride(ctx, true)
+        }
         val intent = Intent(ctx, LocationTrackingService::class.java).apply {
             action = LocationTrackingService.ACTION_START
+            putExtra(LocationTrackingService.EXTRA_MANUAL_START, manual)
         }
-        ContextCompat.startForegroundService(ctx, intent)
-        return true
+        return try {
+            ContextCompat.startForegroundService(ctx, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
-    fun stopTrackingService(ctx: Context) {
+    fun stopTrackingService(ctx: Context, clearManualOverride: Boolean = true) {
+        if (clearManualOverride) {
+            Prefs.setManualOverride(ctx, false)
+        }
         val intent = Intent(ctx, LocationTrackingService::class.java).apply {
             action = LocationTrackingService.ACTION_STOP
         }
-        ctx.startService(intent)
+        try {
+            ctx.startService(intent)
+        } catch (_: Exception) {
+            Prefs.setTracking(ctx, false)
+        }
     }
 
     fun applyScheduleNow(ctx: Context) {
@@ -50,12 +65,13 @@ object ScheduleManager {
         if (!sched.enabled) return
         val eval = Prefs.evaluateScheduleIST(sched)
         if (eval.isWithinWindow) {
+            Prefs.setManualOverride(ctx, false)
             if (!Prefs.isTracking(ctx)) {
-                startTrackingService(ctx)
+                startTrackingService(ctx, manual = false)
             }
         } else {
-            if (Prefs.isTracking(ctx)) {
-                stopTrackingService(ctx)
+            if (Prefs.isTracking(ctx) && !Prefs.isManualOverride(ctx)) {
+                stopTrackingService(ctx, clearManualOverride = true)
             }
         }
     }
