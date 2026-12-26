@@ -104,6 +104,9 @@ export const ensureStaffSessionToken = async (
   effectiveRole: EffectiveFeeRecoveryRole;
   user?: SchoolUser;
   config?: FeeRecoveryAccessConfig;
+  isTenant?: boolean;
+  schoolId?: string;
+  schoolName?: string;
   error?: string;
   status?: number;
 }> => {
@@ -157,6 +160,9 @@ export const ensureStaffSessionToken = async (
           effectiveRole: (data?.effectiveRole as EffectiveFeeRecoveryRole) || 'none',
           user: data?.user as SchoolUser | undefined,
           config: data?.config ? normalizeRecoveryConfig(data.config) : undefined,
+          isTenant: Boolean(data?.isTenant),
+          schoolId: data?.schoolId ? String(data.schoolId) : undefined,
+          schoolName: data?.schoolName ? String(data.schoolName) : undefined,
         };
       }
       return {

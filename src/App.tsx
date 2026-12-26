@@ -225,6 +225,10 @@ import { useSchoolConfig } from './hooks/useSchoolConfig';
 import { useSchoolLicense } from './hooks/useSchoolLicense';
 import { LicenseLockScreen } from './components/LicenseLockScreen';
 import { ModuleUpgradeModal } from './components/ModuleUpgradeModal';
+import { TrialStatusBanner } from './components/TrialStatusBanner';
+import { SaasOwnerHub, type SaasHubTab } from './components/SaasOwnerHub';
+import { SchoolSignupLanding, isReferralSignupUrl } from './components/SchoolSignupLanding';
+import { TenantSchoolWorkspace } from './components/TenantSchoolWorkspace';
 import {
   getRequiredModuleForManagerTab,
   getRequiredModuleForParentSection,
@@ -1504,6 +1508,53 @@ export default function App() {
   const schoolCfg = useSchoolConfig();
   const { license, loadingLicense, refreshLicense } = useSchoolLicense();
   const [upgradeModalModule, setUpgradeModalModule] = useState<ModuleFeatureKey | null>(null);
+  const [saasHubOpen, setSaasHubOpen] = useState(false);
+  const [saasHubTab, setSaasHubTab] = useState<SaasHubTab>('referral');
+  const [referralLandingState, setReferralLandingState] = useState(() => isReferralSignupUrl());
+  const [tenantSession, setTenantSession] = useState<{ schoolId: string; schoolName: string } | null>(null);
+  const openSaasHub = (tab: SaasHubTab) => {
+    setSaasHubTab(tab);
+    setSaasHubOpen(true);
+  };
+  const exitReferralLanding = () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('ref');
+      url.searchParams.delete('referral');
+      url.searchParams.delete('signup');
+      url.searchParams.delete('onboarding');
+      if (url.pathname === '/signup' || url.pathname === '/register') url.pathname = '/';
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {}
+    setReferralLandingState({ active: false, refCode: '' });
+  };
+  const enterTenantSession = (sess: { schoolId: string; schoolName: string }) => {
+    exitReferralLanding();
+    setTenantSession(sess);
+  };
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/auth/session', {
+          credentials: 'include',
+          headers: getStaffAuthHeaders(false),
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!cancelled && data?.authenticated && data?.staff?.isTenant && data?.staff?.schoolId) {
+          setTenantSession({
+            schoolId: String(data.staff.schoolId),
+            schoolName: String(data.staff.schoolName || ''),
+          });
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const initialSession = useMemo(() => getSingleInitialSession(), []);
 
   // Global Language State (reactive across entire app + remembers user choice + school default)
@@ -7127,6 +7178,19 @@ export default function App() {
         return;
       }
 
+      // PhonePe-style Multi-Tenant Routing: non-EVS schools open their own isolated workspace!
+      if (authResult.isTenant && authResult.schoolId) {
+        purgeAllSessionsExcept('none');
+        setManagerLoginInput('');
+        setManagerPasswordInput('');
+        setManagerLoginError(null);
+        setTenantSession({
+          schoolId: authResult.schoolId,
+          schoolName: authResult.schoolName || authResult.schoolId,
+        });
+        return;
+      }
+
       const safeUser: SchoolUser = { ...authResult.user, Password: '' };
       const desig = String(safeUser.Designation || '').trim().toLowerCase();
       const isManager =
@@ -9351,7 +9415,30 @@ export default function App() {
     return 'bg-amber-100 text-amber-800 border-amber-200';
   };
 
-  if (!loadingLicense && license.isLocked) {
+  if (tenantSession) {
+    return (
+      <TenantSchoolWorkspace
+        initialSchoolId={tenantSession.schoolId}
+        initialSchoolName={tenantSession.schoolName}
+        onLogout={() => {
+          setTenantSession(null);
+          setActiveTab('home');
+        }}
+      />
+    );
+  }
+
+  if (referralLandingState.active) {
+    return (
+      <SchoolSignupLanding
+        initialRefCode={referralLandingState.refCode}
+        onExitToPortal={exitReferralLanding}
+        onSignedIn={enterTenantSession}
+      />
+    );
+  }
+
+  if (!loadingLicense && license.isLocked && !license.isReadOnly) {
     return (
       <LicenseLockScreen
         license={license}
@@ -9654,6 +9741,16 @@ export default function App() {
 
                   <button
                     type="button"
+                    onClick={() => openSaasHub('referral')}
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-300/40 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+                    title={currentLang === 'en' ? 'Trial, Backup ZIP, Referral & Super-Admin Hub' : 'ट्रायल, बैकअप ZIP, रेफरल और सुपर-एडमिन पैनल'}
+                  >
+                    <i className="fa-solid fa-crown text-xs text-amber-300"></i>
+                    <span className="hidden lg:inline">{currentLang === 'en' ? 'SaaS / Trial' : 'SaaS / ट्रायल'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setStaffSecurityModalOpen(true)}
                     className="px-2.5 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-300/40 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
                     title={currentLang === 'en' ? 'Change Password / Set MPIN' : 'पासवर्ड / MPIN बदलें'}
@@ -9830,28 +9927,13 @@ export default function App() {
       {/* OFFLINE MODE & AUTO-SYNC QUEUE BANNER */}
       <OfflineSyncBanner lang={currentLang} />
 
-      {/* TRIAL EXPIRY NOTICE BAR (Shown subtly during final 15 days of active Trial) */}
-      {!license.isLocked && license.plan === 'Trial' && license.daysRemaining !== null && license.daysRemaining <= 15 && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-950 no-print">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-            <span className="flex items-center gap-2 tabular-nums">
-              <i className="fa-solid fa-clock text-amber-700" aria-hidden="true"></i>
-              <span>
-                {currentLang === 'en'
-                  ? license.daysRemaining === 0
-                    ? `Free trial ends today (${license.expiryDate}).`
-                    : `${license.daysRemaining} days remaining in free trial (${license.expiryDate}).`
-                  : license.daysRemaining === 0
-                  ? `ट्रायल अवधि आज (${license.expiryDate}) समाप्त हो रही है।`
-                  : `निःशुल्क ट्रायल अवधि समाप्त होने में ${license.daysRemaining} दिन शेष हैं (${license.expiryDate})।`}
-              </span>
-            </span>
-            <span className="text-[11px] font-bold text-amber-800 tabular-nums">
-              School ID: {license.schoolId}
-            </span>
+      {/* TRIAL EXPIRY 7-DAY WARNING & READ-ONLY EXPIRED BANNER (with 1-click ZIP backup) */}
+      {(managerUser || license.isReadOnly) &&
+        (license.isReadOnly || (license.daysRemaining !== null && license.daysRemaining >= 0 && license.daysRemaining <= 7)) && (
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-3 no-print">
+            <TrialStatusBanner license={license} onOpenSaasHub={openSaasHub} />
           </div>
-        </div>
-      )}
+        )}
 
       {/* EMERGENCY SIREN ALERT TOP BANNER & POPUP MODAL */}
       <EmergencyAlertBanner
@@ -21580,6 +21662,15 @@ export default function App() {
         onRefresh={refreshLicense}
       />
 
+      {/* SaaS Trial, Referral, CSV/ZIP Backup & Super-Admin Hub */}
+      <SaasOwnerHub
+        isOpen={saasHubOpen}
+        initialTab={saasHubTab}
+        license={license}
+        onClose={() => setSaasHubOpen(false)}
+        onRefreshLicense={refreshLicense}
+      />
+
       {/* Continuous Floating Social Media Bar - Only on Home screen to avoid blocking work screens */}
       {activeTab === 'home' && (
         <FloatingSocialBar
@@ -21639,6 +21730,20 @@ export default function App() {
                 <span>{currentLang === 'en' ? 'Install School App' : 'स्कूल ऐप इंस्टॉल'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => openSaasHub('signup')}
+              className="text-emerald-300 hover:text-emerald-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              title={
+                currentLang === 'en'
+                  ? 'Register a new school for a 30-day free trial'
+                  : 'नए स्कूल के लिए 30 दिन का फ्री ट्रायल शुरू करें'
+              }
+            >
+              <i className="fa-solid fa-rocket text-xs"></i>
+              <span>{currentLang === 'en' ? 'New School Trial' : 'नया स्कूल ट्रायल'}</span>
+            </button>
 
             <button
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

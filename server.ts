@@ -2242,15 +2242,28 @@ interface ServerLicenseState {
   expiryDate: string;
   daysRemaining: number | null;
   isLocked: boolean;
+  isReadOnly?: boolean;
   lockReason: 'none' | 'inactive' | 'expired' | 'suspended';
   lockMessage: string;
+  referralCode?: string;
   modules: Record<ServerModuleKey, boolean>;
   supportName: string;
   supportPhone: string;
   supportWhatsapp: string;
-  source: 'master_sheet' | 'env' | 'default_open';
+  source: 'master_sheet' | 'supabase_tenant' | 'env' | 'default_open';
   checkedAt: string;
 }
+
+let activeSaasTenantFetcher: (() => Promise<any | null>) | null = null;
+let activeTenantUserLoginVerifier:
+  | ((query: string, password: string, portalType: string) => Promise<{
+      schoolId: string;
+      schoolName: string;
+      user: any;
+      suspended?: boolean;
+      wrongPassword?: boolean;
+    } | null>)
+  | null = null;
 
 const SERVER_SCHOOL_ID = (
   readServerEnv('SCHOOL_ID', 'VITE_SCHOOL_ID') ||
@@ -2340,14 +2353,18 @@ function buildEnvFallbackLicense(): ServerLicenseState {
   const statusLower = envStatus.trim().toLowerCase();
   let isLocked = false;
   let lockReason: ServerLicenseState['lockReason'] = 'none';
+  let isReadOnly = false;
   if (statusLower === 'suspended') {
     isLocked = true;
     lockReason = 'suspended';
+  } else if (statusLower === 'read_only') {
+    isReadOnly = true;
+    lockReason = 'expired';
   } else if (['inactive', 'locked', 'disabled', 'cancelled', 'canceled'].includes(statusLower)) {
     isLocked = true;
     lockReason = 'inactive';
   } else if (daysRemaining !== null && daysRemaining < 0) {
-    isLocked = true;
+    isReadOnly = true;
     lockReason = 'expired';
   }
 
@@ -2359,6 +2376,7 @@ function buildEnvFallbackLicense(): ServerLicenseState {
     expiryDate: envExpiry ? envExpiry.slice(0, 10) : '',
     daysRemaining,
     isLocked,
+    isReadOnly,
     lockReason,
     lockMessage: '',
     modules,
@@ -2387,6 +2405,53 @@ async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerL
   }
 
   const fallback = buildEnvFallbackLicense();
+
+  // Check Supabase multi-tenant `tenants` table first (trial_ends_at + enabled_modules + read_only)
+  if (activeSaasTenantFetcher) {
+    try {
+      const tenant = await activeSaasTenantFetcher();
+      if (tenant && tenant.school_id) {
+        const expRaw = String(tenant.trial_ends_at || '').trim();
+        const expMs = expRaw ? Date.parse(expRaw) : NaN;
+        const expiryDate = Number.isFinite(expMs) ? new Date(expMs).toISOString().slice(0, 10) : '';
+        const daysRemaining = Number.isFinite(expMs)
+          ? Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000))
+          : parseDateDaysRemainingIST(expiryDate);
+        const stLower = String(tenant.status || 'active').toLowerCase();
+        const isSuspended = stLower === 'suspended';
+        const isExpiredOrRo = stLower === 'read_only' || (daysRemaining !== null && daysRemaining < 0);
+        const mods = tenant.enabled_modules || {};
+        const resolved: ServerLicenseState = {
+          schoolId: String(tenant.school_id).toUpperCase(),
+          schoolName: String(tenant.school_name || fallback.schoolName || '').trim(),
+          plan: normalizeLicensePlan(String(tenant.plan || 'trial')),
+          status: isSuspended ? 'Suspended' : isExpiredOrRo ? 'Read-Only' : 'Active',
+          expiryDate,
+          daysRemaining,
+          isLocked: isSuspended,
+          isReadOnly: !isSuspended && isExpiredOrRo,
+          lockReason: isSuspended ? 'suspended' : isExpiredOrRo ? 'expired' : 'none',
+          lockMessage: '',
+          referralCode: String(tenant.referral_code || ''),
+          modules: {
+            fees: typeof mods.fees === 'boolean' ? mods.fees : true,
+            vanTracking: typeof mods.vanTracking === 'boolean' ? mods.vanTracking : true,
+            examsReports: typeof mods.examsReports === 'boolean' ? mods.examsReports : true,
+            staffPayroll: typeof mods.staffPayroll === 'boolean' ? mods.staffPayroll : true,
+            proAcademics: typeof mods.proAcademics === 'boolean' ? mods.proAcademics : true,
+          },
+          supportName: fallback.supportName,
+          supportPhone: fallback.supportPhone,
+          supportWhatsapp: fallback.supportWhatsapp,
+          source: 'supabase_tenant',
+          checkedAt: getLocalTimestampIST(),
+        };
+        cachedLicenseState = { fetchedAtMs: nowMs, license: resolved };
+        return resolved;
+      }
+    } catch {}
+  }
+
   const safeControlUrl = sanitizeMasterControlUrl(MASTER_CONTROL_URL);
   if (!safeControlUrl) {
     cachedLicenseState = { fetchedAtMs: nowMs, license: fallback };
@@ -2417,15 +2482,19 @@ async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerL
         const statusLower = status.toLowerCase();
 
         let isLocked = false;
+        let isReadOnly = false;
         let lockReason: ServerLicenseState['lockReason'] = 'none';
         if (statusLower === 'suspended') {
           isLocked = true;
           lockReason = 'suspended';
+        } else if (statusLower === 'read_only') {
+          isReadOnly = true;
+          lockReason = 'expired';
         } else if (['inactive', 'locked', 'disabled', 'cancelled', 'canceled'].includes(statusLower)) {
           isLocked = true;
           lockReason = 'inactive';
         } else if (daysRemaining !== null && daysRemaining < 0) {
-          isLocked = true;
+          isReadOnly = true;
           lockReason = 'expired';
         }
 
@@ -2439,6 +2508,7 @@ async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerL
           expiryDate,
           daysRemaining,
           isLocked,
+          isReadOnly,
           lockReason,
           lockMessage: String(raw.lockMessage || '').trim(),
           modules: {
@@ -3532,6 +3602,8 @@ function signStaffSessionToken(payload: {
   designation: string;
   assignedClass: string;
   portalType: 'manager' | 'teacher' | 'driver' | 'guard';
+  schoolId?: string;
+  schoolName?: string;
   exp: number;
 }): string {
   const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -3547,6 +3619,8 @@ function verifyStaffSessionToken(req: express.Request): {
   designation: string;
   assignedClass: string;
   portalType: 'manager' | 'teacher' | 'driver' | 'guard';
+  schoolId: string;
+  schoolName: string;
   effectiveRole: 'admin' | 'fee_incharge' | 'class_teacher' | 'none';
 } | null {
   try {
@@ -3573,9 +3647,13 @@ function verifyStaffSessionToken(req: express.Request): {
         : decoded.portalType === 'guard'
         ? 'guard'
         : 'teacher';
+    const tokenSchoolId = String(decoded.schoolId || SERVER_SCHOOL_ID).trim().toUpperCase() || SERVER_SCHOOL_ID;
+    const tokenSchoolName = String(decoded.schoolName || '').trim();
     const effectiveRole =
       portalType === 'driver' || portalType === 'guard'
         ? 'none'
+        : tokenSchoolId !== SERVER_SCHOOL_ID && portalType === 'manager'
+        ? 'admin'
         : resolveEffectiveRecoveryRoleServer({
             userId: decoded.userId,
             username: decoded.username,
@@ -3590,6 +3668,8 @@ function verifyStaffSessionToken(req: express.Request): {
       designation: String(decoded.designation || ''),
       assignedClass: String(decoded.assignedClass || ''),
       portalType,
+      schoolId: tokenSchoolId,
+      schoolName: tokenSchoolName,
       effectiveRole,
     };
   } catch {
@@ -5324,6 +5404,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     '/api/manifest.webmanifest',
     '/api/auth/logout',
     '/api/auth/session',
+    '/api/export/school-backup.zip',
   ]);
 
   function getRequiredModuleForApiMutation(req: express.Request): ServerModuleKey | null {
@@ -5395,25 +5476,38 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
   app.use('/api', async (req, res, next) => {
     const fullPath = `/api${req.path === '/' ? '' : req.path}`;
-    if (LICENSE_EXEMPT_API_PATHS.has(fullPath)) {
+    if (
+      LICENSE_EXEMPT_API_PATHS.has(fullPath) ||
+      fullPath.startsWith('/api/saas/') ||
+      fullPath.startsWith('/api/tenant/') ||
+      fullPath === '/api/auth/staff-session'
+    ) {
       return next();
     }
     try {
       const lic = await resolveServerLicenseStatus(false);
-      if (lic.isLocked) {
+      // Hard lockout ONLY for suspended/inactive schools (expired trial stays Read-Only + Export)
+      if (lic.isLocked && !lic.isReadOnly) {
         return res.status(403).json({
           success: false,
           code: 'LICENSE_LOCKED',
           reason: lic.lockReason,
           error:
             lic.lockMessage ||
-            (lic.lockReason === 'expired'
-              ? 'इस विद्यालय का ट्रायल / लाइसेंस समाप्त हो गया है। पुनः सक्रिय करने के लिए एडमिन से संपर्क करें।'
-              : 'इस विद्यालय का पोर्टल अस्थायी रूप से लॉक है। एडमिन से संपर्क करें।'),
+            'इस विद्यालय का पोर्टल अस्थायी रूप से लॉक है। एडमिन से संपर्क करें।',
         });
       }
 
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+        if (lic.isReadOnly) {
+          return res.status(403).json({
+            success: false,
+            code: 'READ_ONLY_EXPIRED',
+            reason: 'expired',
+            error:
+              'आपका फ्री ट्रायल समाप्त हो गया है। पोर्टल अभी Read-Only मोड में है — आप सारा डेटा देख व CSV/ZIP बैकअप डाउनलोड कर सकते हैं। नया बदलाव करने के लिए सुपर-एडमिन से संपर्क करें।',
+          });
+        }
         const reqMod = getRequiredModuleForApiMutation(req);
         if (reqMod && lic.modules[reqMod] === false) {
           return res.status(403).json({
@@ -5426,6 +5520,1165 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       }
     } catch {}
     return next();
+  });
+
+  // =========================================================================
+  // SAAS MULTI-TENANT TRIAL, REFERRAL CREDIT LEDGER, UTF-8 BOM ZIP BACKUP & SUPER-ADMIN
+  // (Inlined cleanly for Vercel Node ESM compatibility)
+  // =========================================================================
+  const SAAS_STATE_FILE = '/tmp/evs_saas_state_v1.json';
+  const SAAS_SENSITIVE_RE = /(password|mpin|pin_hash|passcode|secret|sessiontoken|auth_token|^pin$|^token$)/i;
+  const SAAS_CRC32_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+  const saasCrc32 = (buf: Buffer): number => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = SAAS_CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const saasCsvCell = (raw: any): string => {
+    if (raw === null || raw === undefined) return '';
+    let s = typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  };
+  const saasBuildCsv = (rows: Record<string, any>[]): Buffer => {
+    const headers = new Set<string>();
+    const cleanRows = rows.map((r) => {
+      const out: Record<string, any> = {};
+      if (r && typeof r === 'object') {
+        for (const [k, v] of Object.entries(r)) {
+          if (SAAS_SENSITIVE_RE.test(k)) continue;
+          out[k] = v;
+          headers.add(k);
+        }
+      }
+      return out;
+    });
+    const cols = Array.from(headers);
+    const lines: string[] = [];
+    if (cols.length > 0) {
+      lines.push(cols.map(saasCsvCell).join(','));
+      for (const row of cleanRows) lines.push(cols.map((h) => saasCsvCell(row[h])).join(','));
+    }
+    return Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf8');
+  };
+  const saasBuildZip = (entries: Array<{ name: string; data: Buffer }>): Buffer => {
+    const locals: Buffer[] = [];
+    const centrals: Buffer[] = [];
+    let offset = 0;
+    for (const entry of entries) {
+      const nb = Buffer.from(entry.name, 'utf8');
+      const db = entry.data;
+      const crc = saasCrc32(db);
+      const sz = db.length;
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0);
+      lh.writeUInt16LE(20, 4);
+      lh.writeUInt16LE(0x0800, 6);
+      lh.writeUInt32LE(crc, 14);
+      lh.writeUInt32LE(sz, 18);
+      lh.writeUInt32LE(sz, 22);
+      lh.writeUInt16LE(nb.length, 26);
+      locals.push(lh, nb, db);
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0);
+      ch.writeUInt16LE(20, 4);
+      ch.writeUInt16LE(20, 6);
+      ch.writeUInt16LE(0x0800, 8);
+      ch.writeUInt32LE(crc, 16);
+      ch.writeUInt32LE(sz, 20);
+      ch.writeUInt32LE(sz, 24);
+      ch.writeUInt16LE(nb.length, 28);
+      ch.writeUInt32LE(offset, 42);
+      centrals.push(ch, nb);
+      offset += lh.length + nb.length + db.length;
+    }
+    const cs = centrals.reduce((s, b) => s + b.length, 0);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entries.length, 8);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(cs, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, ...centrals, eocd]);
+  };
+  const saasHashPass = (plain: string): string => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return `scrypt:${salt}:${crypto.scryptSync(plain, salt, 64).toString('hex')}`;
+  };
+  const saasVerifyPass = (plain: string, stored: string): boolean => {
+    if (!stored || !stored.startsWith('scrypt:')) return false;
+    const [, salt, hex] = stored.split(':');
+    if (!salt || !hex) return false;
+    try {
+      const a = crypto.scryptSync(plain, salt, 64);
+      const b = Buffer.from(hex, 'hex');
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  };
+  const saasDefaultMods = { fees: true, vanTracking: true, examsReports: true, staffPayroll: true, proAcademics: true };
+  const saasSanitizeMods = (raw: any, fb = saasDefaultMods) => ({
+    fees: typeof raw?.fees === 'boolean' ? raw.fees : fb.fees,
+    vanTracking: typeof raw?.vanTracking === 'boolean' ? raw.vanTracking : fb.vanTracking,
+    examsReports: typeof raw?.examsReports === 'boolean' ? raw.examsReports : fb.examsReports,
+    staffPayroll: typeof raw?.staffPayroll === 'boolean' ? raw.staffPayroll : fb.staffPayroll,
+    proAcademics: typeof raw?.proAcademics === 'boolean' ? raw.proAcademics : fb.proAcademics,
+  });
+  let saasLocal: {
+    tenants: Record<string, any>;
+    ledger: any[];
+    config: any;
+    tenantUsers?: Record<string, Record<string, any>>;
+    tenantStudents?: Record<string, Record<string, any>>;
+    tenantFees?: Record<string, Record<string, any>>;
+    tenantAttendance?: Record<string, Record<string, any>>;
+    tenantNotices?: Record<string, Record<string, any>>;
+  } = {
+    tenants: {
+      [SERVER_SCHOOL_ID]: {
+        school_id: SERVER_SCHOOL_ID,
+        school_name: readServerEnv('SCHOOL_DISPLAY_NAME', 'SCHOOL_NAME', 'VITE_SCHOOL_DISPLAY_NAME', 'VITE_SCHOOL_NAME') || 'E.V.S. Public School',
+        owner_name: 'Owner',
+        phone: '',
+        email: '',
+        city: '',
+        plan: 'pro',
+        status: 'active',
+        trial_starts_at: new Date().toISOString(),
+        trial_ends_at: '2099-12-31T23:59:59+05:30',
+        enabled_modules: { ...saasDefaultMods },
+        referral_code: `${SERVER_SCHOOL_ID.slice(0, 3)}-MAIN01`,
+        referred_by_code: '',
+        notes: 'Primary school - permanent active',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    },
+    ledger: [],
+    config: { id: 'default', passcode_hash: '', default_trial_days: 30, default_referral_credit_inr: 0, updated_at: new Date().toISOString() },
+  };
+  try {
+    if (fs.existsSync(SAAS_STATE_FILE)) {
+      const p = JSON.parse(fs.readFileSync(SAAS_STATE_FILE, 'utf8'));
+      if (p?.tenants) saasLocal.tenants = p.tenants;
+      if (Array.isArray(p?.ledger)) saasLocal.ledger = p.ledger;
+      if (p?.config) saasLocal.config = { ...saasLocal.config, ...p.config };
+    }
+  } catch {}
+  const saveSaasLocal = () => {
+    try { fs.writeFileSync(SAAS_STATE_FILE, JSON.stringify(saasLocal, null, 2), 'utf8'); } catch {}
+  };
+  const saasSbFetch = async (q: string, init: RequestInit = {}) => {
+    const cfg = getSupabaseConfig();
+    if (!cfg.configured) return null;
+    try {
+      return await fetch(`${cfg.url}/rest/v1/${q}`, {
+        ...init,
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey, (init.headers as Record<string, string>) || {}),
+        signal: AbortSignal.timeout(4500),
+      });
+    } catch { return null; }
+  };
+  const saasLoadCfg = async () => {
+    const r = await saasSbFetch('saas_super_admin_config?id=eq.default&select=*');
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows) && rows[0]) {
+        saasLocal.config = {
+          id: 'default',
+          passcode_hash: String(rows[0].passcode_hash || ''),
+          default_trial_days: Math.max(1, Number(rows[0].default_trial_days) || 30),
+          default_referral_credit_inr: Math.max(0, Number(rows[0].default_referral_credit_inr) || 0),
+          updated_at: String(rows[0].updated_at || new Date().toISOString()),
+        };
+        saveSaasLocal();
+      }
+    }
+    return saasLocal.config;
+  };
+  const saasSaveCfg = async (cfg: any) => {
+    saasLocal.config = cfg;
+    saveSaasLocal();
+    const r = await saasSbFetch('saas_super_admin_config?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([cfg]),
+    });
+    return Boolean(r && r.ok);
+  };
+  const saasLoadTenants = async () => {
+    const r = await saasSbFetch('tenants?select=*&order=created_at.desc');
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows) && rows.length > 0) {
+        const m: Record<string, any> = {};
+        for (const row of rows) {
+          if (!row?.school_id) continue;
+          const sid = String(row.school_id).toUpperCase();
+          m[sid] = { ...row, school_id: sid, enabled_modules: saasSanitizeMods(row.enabled_modules) };
+        }
+        saasLocal.tenants = m;
+        saveSaasLocal();
+        return Object.values(m);
+      }
+    }
+    return Object.values(saasLocal.tenants);
+  };
+  const saasGetTenant = async (schoolId: string) => {
+    const sid = String(schoolId || '').trim().toUpperCase();
+    if (!sid) return null;
+    const r = await saasSbFetch(`tenants?school_id=eq.${encodeURIComponent(sid)}&select=*&limit=1`);
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows) && rows[0]) {
+        const rec = { ...rows[0], school_id: sid, enabled_modules: saasSanitizeMods(rows[0].enabled_modules) };
+        saasLocal.tenants[sid] = rec;
+        saveSaasLocal();
+        return rec;
+      }
+    }
+    return saasLocal.tenants[sid] || null;
+  };
+  const saasUpsertTenant = async (rec: any) => {
+    saasLocal.tenants[rec.school_id] = rec;
+    saveSaasLocal();
+    const r = await saasSbFetch('tenants?on_conflict=school_id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([rec]),
+    });
+    return Boolean(r && r.ok);
+  };
+  const saasLoadLedger = async () => {
+    const r = await saasSbFetch('referral_ledger?select=*&order=created_at.desc');
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows)) {
+        saasLocal.ledger = rows;
+        saveSaasLocal();
+        return rows;
+      }
+    }
+    return saasLocal.ledger;
+  };
+  const saasUpsertLedger = async (row: any) => {
+    const i = saasLocal.ledger.findIndex((x) => x.id === row.id);
+    if (i >= 0) saasLocal.ledger[i] = row;
+    else saasLocal.ledger.unshift(row);
+    saveSaasLocal();
+    const r = await saasSbFetch('referral_ledger?on_conflict=id', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([row]),
+    });
+    return Boolean(r && r.ok);
+  };
+  const saasSignToken = () => {
+    const b64 = Buffer.from(JSON.stringify({ role: 'saas_super_admin', exp: Date.now() + 8 * 60 * 60 * 1000 }), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(`sa:${b64}`).digest('base64url');
+    return `${b64}.${sig}`;
+  };
+  const saasVerifyToken = (req: express.Request): boolean => {
+    try {
+      const auth = String(req.headers.authorization || '').trim();
+      const tok = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+      if (!tok || !tok.includes('.')) return false;
+      const [b64, sig] = tok.split('.');
+      const exp = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(`sa:${b64}`).digest('base64url');
+      if (sig.length !== exp.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(exp))) return false;
+      const dec = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
+      return dec?.role === 'saas_super_admin' && Number(dec?.exp) > Date.now();
+    } catch { return false; }
+  };
+
+  activeSaasTenantFetcher = async () => saasGetTenant(SERVER_SCHOOL_ID);
+
+  // Per-school data helpers (Supabase primary, /tmp fallback — strictly scoped by school_id)
+  const tEnsureBucket = (k: 'tenantUsers' | 'tenantStudents' | 'tenantFees' | 'tenantAttendance' | 'tenantNotices', sid: string) => {
+    if (!saasLocal[k]) saasLocal[k] = {};
+    if (!saasLocal[k]![sid]) saasLocal[k]![sid] = {};
+    return saasLocal[k]![sid];
+  };
+  const tBuildLicenseFromTenant = (t: any) => {
+    const sid = String(t?.school_id || '').toUpperCase();
+    const endRaw = String(t?.trial_ends_at || '').trim();
+    const endMs = endRaw ? Date.parse(endRaw) : NaN;
+    const daysRemaining = Number.isFinite(endMs)
+      ? Math.max(0, Math.ceil((endMs - Date.now()) / (24 * 60 * 60 * 1000)))
+      : null;
+    const isExpired = Number.isFinite(endMs) && Date.now() > endMs;
+    const status = String(t?.status || 'active').toLowerCase();
+    const isSuspended = status === 'suspended';
+    const isReadOnly = !isSuspended && (status === 'read_only' || isExpired);
+    const planRaw = String(t?.plan || 'trial').toLowerCase();
+    const plan = planRaw === 'pro' ? 'Pro' : planRaw === 'free' ? 'Basic' : 'Trial';
+    return {
+      schoolId: sid,
+      schoolName: String(t?.school_name || sid),
+      plan,
+      status: isSuspended ? 'suspended' : isReadOnly ? 'read_only' : 'active',
+      expiryDate: Number.isFinite(endMs) ? new Date(endMs).toISOString().slice(0, 10) : '',
+      daysRemaining: Number.isFinite(endMs) ? (isExpired ? 0 : daysRemaining) : null,
+      isLocked: isSuspended,
+      isReadOnly,
+      lockReason: isSuspended ? 'suspended' : isReadOnly ? 'expired' : null,
+      lockMessage: isSuspended
+        ? 'यह विद्यालय खाता सुपर-एडमिन द्वारा अस्थायी रूप से रोका गया है।'
+        : isReadOnly
+        ? 'आपका फ्री ट्रायल समाप्त हो चुका है — पोर्टल अभी Read-Only मोड में है।'
+        : '',
+      modules: saasSanitizeMods(t?.enabled_modules),
+      referralCode: String(t?.referral_code || ''),
+      source: 'supabase_tenant' as const,
+      checkedAt: new Date().toISOString(),
+    };
+  };
+  const tLoadRows = async (
+    sbTable: string,
+    bucket: 'tenantUsers' | 'tenantStudents' | 'tenantFees' | 'tenantAttendance' | 'tenantNotices',
+    sid: string
+  ): Promise<any[]> => {
+    const cleanSid = String(sid || '').trim().toUpperCase();
+    if (!cleanSid) return [];
+    const r = await saasSbFetch(`${sbTable}?school_id=eq.${encodeURIComponent(cleanSid)}&select=record_key,raw_data,synced_at&order=synced_at.desc&limit=5000`);
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows)) {
+        const b: Record<string, any> = {};
+        const out: any[] = [];
+        for (const row of rows) {
+          const rk = String(row?.record_key || '').trim();
+          const data = row?.raw_data && typeof row.raw_data === 'object' ? { ...row.raw_data, record_key: rk } : { record_key: rk };
+          if (rk) b[rk] = data;
+          out.push(data);
+        }
+        if (!saasLocal[bucket]) saasLocal[bucket] = {};
+        saasLocal[bucket]![cleanSid] = b;
+        saveSaasLocal();
+        return out;
+      }
+    }
+    return Object.values(tEnsureBucket(bucket, cleanSid));
+  };
+  const tUpsertRow = async (
+    sbTable: string,
+    bucket: 'tenantUsers' | 'tenantStudents' | 'tenantFees' | 'tenantAttendance' | 'tenantNotices',
+    sid: string,
+    recordKey: string,
+    sbRow: Record<string, any>
+  ) => {
+    const cleanSid = String(sid || '').trim().toUpperCase();
+    const rk = String(recordKey || '').trim();
+    const b = tEnsureBucket(bucket, cleanSid);
+    b[rk] = { ...(sbRow.raw_data || {}), record_key: rk };
+    saveSaasLocal();
+    const r = await saasSbFetch(`${sbTable}?on_conflict=school_id,record_key`, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{ ...sbRow, school_id: cleanSid, record_key: rk }]),
+    });
+    return Boolean(r && r.ok);
+  };
+  const tDeleteRow = async (
+    sbTable: string,
+    bucket: 'tenantUsers' | 'tenantStudents' | 'tenantFees' | 'tenantAttendance' | 'tenantNotices',
+    sid: string,
+    recordKey: string
+  ) => {
+    const cleanSid = String(sid || '').trim().toUpperCase();
+    const rk = String(recordKey || '').trim();
+    const b = tEnsureBucket(bucket, cleanSid);
+    delete b[rk];
+    saveSaasLocal();
+    const r = await saasSbFetch(`${sbTable}?school_id=eq.${encodeURIComponent(cleanSid)}&record_key=eq.${encodeURIComponent(rk)}`, {
+      method: 'DELETE',
+    });
+    return Boolean(r && r.ok);
+  };
+
+  // Multi-Tenant Login Verifier (called by /api/auth/staff-session for non-EVS schools)
+  activeTenantUserLoginVerifier = async (query: string, password: string, portalType: string) => {
+    const cleanQ = String(query || '').trim().toLowerCase();
+    const cleanDigits = cleanQ.replace(/\D/g, '').slice(-10);
+    if (!cleanQ || !password) return null;
+
+    // 1) Try Supabase app_users across all non-EVS tenants
+    let candidates: Array<{ school_id: string; raw_data: any }> = [];
+    const r = await saasSbFetch(
+      `app_users?school_id=neq.${encodeURIComponent(SERVER_SCHOOL_ID)}&select=school_id,record_key,username,mobile,raw_data&limit=5000`
+    );
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows)) candidates = rows;
+    }
+    // 2) Merge local fallback tenantUsers (deduped by school_id + record_key)
+    const seen = new Set(candidates.map((c) => `${String(c.school_id).toUpperCase()}::${c.raw_data?.record_key || c.raw_data?.User_ID || ''}`));
+    for (const [sid, map] of Object.entries(saasLocal.tenantUsers || {})) {
+      if (String(sid).toUpperCase() === SERVER_SCHOOL_ID) continue;
+      for (const u of Object.values(map || {})) {
+        const key = `${String(sid).toUpperCase()}::${(u as any)?.record_key || (u as any)?.User_ID || ''}`;
+        if (!seen.has(key)) {
+          candidates.push({ school_id: sid, raw_data: u });
+          seen.add(key);
+        }
+      }
+    }
+
+    const match = candidates.find((c) => {
+      const u = c?.raw_data || {};
+      const uUser = String(u.Username || '').trim().toLowerCase();
+      const uId = String(u.User_ID || '').trim().toLowerCase();
+      const uMob = String(u.Mobile_number || '').replace(/\D/g, '').slice(-10);
+      const uEmail = String(u.Email || '').trim().toLowerCase();
+      return (
+        uUser === cleanQ ||
+        uId === cleanQ ||
+        (uEmail && uEmail === cleanQ) ||
+        (cleanDigits.length === 10 && uMob === cleanDigits)
+      );
+    });
+    if (!match) return null;
+
+    const sid = String(match.school_id || '').trim().toUpperCase();
+    const u = match.raw_data || {};
+    const storedHash = String(u.PasswordHash || u.Password || '').trim();
+    if (!storedHash) return null;
+    const passCheck = verifySecretScrypt(password, storedHash);
+    const tenant = await saasGetTenant(sid);
+    if (!passCheck.ok) {
+      return {
+        schoolId: sid,
+        schoolName: String(tenant?.school_name || sid),
+        user: null,
+        wrongPassword: true,
+      };
+    }
+    if (tenant && String(tenant.status || '').toLowerCase() === 'suspended') {
+      return {
+        schoolId: sid,
+        schoolName: String(tenant?.school_name || sid),
+        user: null,
+        suspended: true,
+      };
+    }
+    const desig = String(u.Designation || '').toLowerCase();
+    if (portalType === 'manager' && !isAdminDesignationServer(String(u.Designation || '')) && !desig.includes('owner') && !desig.includes('principal') && !desig.includes('manager')) {
+      return null;
+    }
+    return {
+      schoolId: sid,
+      schoolName: String(tenant?.school_name || sid),
+      user: stripSensitiveUserFields({ ...u, PasswordHash: undefined, Password: '' }),
+    };
+  };
+
+  // 1) Public Self-Signup (30-day default free trial + immediate PhonePe-style Manager Account!)
+  app.post('/api/saas/signup', async (req, res) => {
+    try {
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const schoolName = String(b.schoolName || '').trim().slice(0, 120);
+      const ownerName = String(b.ownerName || '').trim().slice(0, 80);
+      const phone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+      const email = String(b.email || '').trim().slice(0, 120);
+      const city = String(b.city || '').trim().slice(0, 80);
+      const password = String(b.password || '').trim();
+      const refInput = String(b.referralCode || '').trim().toUpperCase().slice(0, 24);
+      if (!schoolName || !ownerName || phone.length < 10) {
+        return res.status(400).json({ success: false, error: 'कृपया स्कूल का नाम, अपना नाम और 10 अंकों का मोबाइल नंबर दर्ज करें।' });
+      }
+      if (password && password.length < 6) {
+        return res.status(400).json({ success: false, error: 'पासवर्ड कम से कम 6 अक्षर का रखें।' });
+      }
+      const [cfg, allTenants] = await Promise.all([saasLoadCfg(), saasLoadTenants()]);
+      // Prevent duplicate phone registration across self-signup schools
+      const existingByPhone = allTenants.find(
+        (t: any) =>
+          String(t.school_id).toUpperCase() !== SERVER_SCHOOL_ID &&
+          String(t.phone || '').replace(/\D/g, '').slice(-10) === phone
+      );
+      if (existingByPhone) {
+        return res.status(409).json({
+          success: false,
+          error: `यह मोबाइल नंबर पहले से "${existingByPhone.school_name}" (${existingByPhone.school_id}) से जुड़ा है। कृपया सीधे लॉगिन करें।`,
+        });
+      }
+
+      const ids = new Set(allTenants.map((t: any) => String(t.school_id).toUpperCase()));
+      let schoolId = `SCH${Math.floor(1000 + Math.random() * 9000)}`;
+      for (let i = 0; i < 20 && ids.has(schoolId); i++) schoolId = `SCH${Math.floor(1000 + Math.random() * 9000)}`;
+      const trialDays = Math.max(1, Number(cfg.default_trial_days) || 30);
+      const startsAt = new Date().toISOString();
+      const endsAt = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString();
+      const prefix = schoolName.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3).padEnd(3, 'S');
+      const referralCode = `${prefix}-${schoolId.slice(-4)}${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+      const referrer = refInput ? allTenants.find((t: any) => String(t.referral_code || '').toUpperCase() === refInput) : undefined;
+      const tenant = {
+        school_id: schoolId,
+        school_name: schoolName,
+        owner_name: ownerName,
+        phone,
+        email,
+        city,
+        plan: 'trial',
+        status: 'active',
+        trial_starts_at: startsAt,
+        trial_ends_at: endsAt,
+        enabled_modules: { ...saasDefaultMods },
+        referral_code: referralCode,
+        referred_by_code: referrer ? referrer.referral_code : '',
+        notes: 'Self-signup free trial',
+        created_at: startsAt,
+        updated_at: startsAt,
+      };
+      const dbSynced = await saasUpsertTenant(tenant);
+
+      // Create initial Manager account inside app_users strictly scoped to this new school_id
+      let staffToken = '';
+      let safeUser: any = null;
+      if (password.length >= 6) {
+        const userId = `${schoolId}_MGR01`;
+        const passwordHash = hashSecretScrypt(password);
+        const managerRecord = {
+          User_ID: userId,
+          Username: phone,
+          Name: ownerName,
+          Designation: 'Manager',
+          Assigned_Class: 'All',
+          Mobile_number: phone,
+          Email: email,
+          Status: 'Active',
+          PasswordHash: passwordHash,
+          school_id: schoolId,
+          created_at: startsAt,
+        };
+        await tUpsertRow('app_users', 'tenantUsers', schoolId, userId, {
+          user_id: userId,
+          username: phone,
+          full_name: ownerName,
+          designation: 'Manager',
+          assigned_class: 'All',
+          mobile: phone,
+          status: 'Active',
+          raw_data: managerRecord,
+        });
+        staffToken = signStaffSessionToken({
+          userId,
+          username: phone,
+          name: ownerName,
+          designation: 'Manager',
+          assignedClass: 'All',
+          portalType: 'manager',
+          schoolId,
+          schoolName,
+          exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        });
+        setAuthSessionCookie(res, 'evs_staff_session', staffToken, 7 * 24 * 60 * 60);
+        safeUser = stripSensitiveUserFields({ ...managerRecord, PasswordHash: undefined, Password: '' });
+      }
+
+      let referralRecorded = false;
+      if (referrer && referrer.school_id !== schoolId) {
+        await saasUpsertLedger({
+          id: `ref_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          referrer_school_id: referrer.school_id,
+          referred_school_id: schoolId,
+          referred_school_name: schoolName,
+          event_type: 'earned',
+          amount_inr: Math.max(0, Number(cfg.default_referral_credit_inr) || 0),
+          status: 'pending',
+          invoice_ref: '',
+          notes: 'Pending — credit decided/approved by Super-Admin later',
+          created_at: startsAt,
+          updated_at: startsAt,
+        });
+        referralRecorded = true;
+      }
+      return res.json({
+        success: true,
+        dbSynced,
+        trialDays,
+        referralRecorded,
+        staffToken,
+        user: safeUser,
+        tenant: { schoolId, schoolName, plan: 'trial', trialStartsAt: startsAt, trialEndsAt: endsAt, referralCode },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Signup failed' });
+    }
+  });
+
+  // 2) School Referral Summary (own code + pending/available/used credits — strictly per logged-in school)
+  app.get('/api/saas/referrals', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      const requested = String(req.query.schoolId || SERVER_SCHOOL_ID).trim().toUpperCase();
+      const targetId = saasVerifyToken(req)
+        ? requested
+        : staff && staff.valid && staff.schoolId
+        ? staff.schoolId
+        : SERVER_SCHOOL_ID;
+      const [tenant, ledger] = await Promise.all([saasGetTenant(targetId), saasLoadLedger()]);
+      const mine = ledger.filter((r: any) => String(r.referrer_school_id).toUpperCase() === targetId);
+      return res.json({
+        success: true,
+        schoolId: targetId,
+        referralCode: tenant?.referral_code || `${targetId.slice(0, 3)}-MAIN01`,
+        summary: {
+          totalReferred: mine.length,
+          pendingCount: mine.filter((r: any) => r.status === 'pending').length,
+          availableCredit: mine.filter((r: any) => r.status === 'available').reduce((s: number, r: any) => s + (Number(r.amount_inr) || 0), 0),
+          usedCredit: mine.filter((r: any) => r.status === 'used').reduce((s: number, r: any) => s + (Number(r.amount_inr) || 0), 0),
+        },
+        entries: mine.map((e: any) => ({
+          id: e.id,
+          referredSchoolName: e.referred_school_name,
+          amountInr: Number(e.amount_inr) || 0,
+          status: e.status,
+          createdAt: e.created_at,
+        })),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not load referrals' });
+    }
+  });
+
+  // 3) Always-Open 1-Click UTF-8 BOM CSV/ZIP Backup (strictly scoped to caller's school_id!)
+  app.get('/api/export/school-backup.zip', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      const isSuper = saasVerifyToken(req);
+      if (!isSuper && (!staff || !staff.valid || staff.portalType !== 'manager')) {
+        return res.status(401).json({ success: false, error: 'बैकअप डाउनलोड करने के लिए पहले मैनेजर लॉगिन करें।' });
+      }
+      const requestedSid = isSuper && req.query.schoolId ? String(req.query.schoolId).trim().toUpperCase() : '';
+      const exportSchoolId = requestedSid || (staff?.schoolId || SERVER_SCHOOL_ID);
+
+      let zipBuf: Buffer;
+      if (exportSchoolId !== SERVER_SCHOOL_ID) {
+        // Strictly export only this tenant school's data
+        const [students, fees, attendance, staffUsers, notices] = await Promise.all([
+          tLoadRows('students', 'tenantStudents', exportSchoolId),
+          tLoadRows('fee_collection', 'tenantFees', exportSchoolId),
+          tLoadRows('behavior_records', 'tenantAttendance', exportSchoolId),
+          tLoadRows('app_users', 'tenantUsers', exportSchoolId),
+          tLoadRows('notices', 'tenantNotices', exportSchoolId),
+        ]);
+        const safeStaff = staffUsers.map((u: any) => {
+          const copy = { ...u };
+          delete copy.PasswordHash;
+          delete copy.Password;
+          return copy;
+        });
+        zipBuf = saasBuildZip([
+          { name: 'students.csv', data: saasBuildCsv(students) },
+          { name: 'fee_structures.csv', data: saasBuildCsv([]) },
+          { name: 'fee_payments.csv', data: saasBuildCsv(fees) },
+          { name: 'attendance_students.csv', data: saasBuildCsv(attendance) },
+          { name: 'staff.csv', data: saasBuildCsv(safeStaff) },
+          { name: 'exams_marks.csv', data: saasBuildCsv([]) },
+          { name: 'notices.csv', data: saasBuildCsv(notices) },
+        ]);
+      } else {
+        const [studentsRes, feeMasterRes, feePayRes, hwTrackerRes, usersRes] = await Promise.all([
+          readPhase1TableRowsFromSupabase('students', 8000, 15000),
+          readPhase1TableRowsFromSupabase('fee_master', 6000, 5000),
+          readPhase1TableRowsFromSupabase('fee_collection', 8000, 20000),
+          readPhase1TableRowsFromSupabase('homework_tracker', 8000, 20000),
+          readPhase1TableRowsFromSupabase('app_users', 6000, 5000),
+        ]);
+        const attendanceRows = (hwTrackerRes.rows || []).map((r: any) => ({
+          student_id: r.student_id ?? r.Student_ID ?? '',
+          date: r.date ?? r.Date ?? r.hw_date ?? '',
+          class_name: r.class_name ?? r.Class ?? '',
+          attendance_status: r.attendance_status ?? r.Status ?? '',
+          homework_status: r.status ?? r.Homework_Status ?? '',
+          remark: r.remark ?? r.Remark ?? '',
+        }));
+        zipBuf = saasBuildZip([
+          { name: 'students.csv', data: saasBuildCsv(studentsRes.rows || []) },
+          { name: 'fee_structures.csv', data: saasBuildCsv(feeMasterRes.rows || []) },
+          { name: 'fee_payments.csv', data: saasBuildCsv(feePayRes.rows || []) },
+          { name: 'attendance_students.csv', data: saasBuildCsv(attendanceRows) },
+          { name: 'staff.csv', data: saasBuildCsv(usersRes.rows || []) },
+          { name: 'exams_marks.csv', data: saasBuildCsv(Array.isArray(examMarksStore) ? examMarksStore : []) },
+        ]);
+      }
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Content-Disposition', `attachment; filename="${exportSchoolId}_backup_${new Date().toISOString().slice(0, 10)}.zip"`);
+      return res.send(zipBuf);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Backup export failed' });
+    }
+  });
+
+  // =========================================================================
+  // PHONEPE-STYLE ISOLATED TENANT SCHOOL WORKSPACE API (/api/tenant/*)
+  // Always scopes every read/write to session.schoolId — NEVER trusts client schoolId!
+  // =========================================================================
+  const requireTenantSession = async (req: express.Request, res: express.Response, isMutation = false) => {
+    const staff = verifyStaffSessionToken(req);
+    if (!staff || !staff.valid || !staff.schoolId) {
+      res.status(401).json({ success: false, error: 'कृपया पहले अपने स्कूल अकाउंट से लॉगिन करें।' });
+      return null;
+    }
+    const tenant = await saasGetTenant(staff.schoolId);
+    const lic = tenant ? tBuildLicenseFromTenant(tenant) : tBuildLicenseFromTenant({ school_id: staff.schoolId, school_name: staff.schoolName || staff.schoolId, status: 'active', plan: 'trial' });
+    if (lic.isLocked) {
+      res.status(403).json({ success: false, code: 'LICENSE_LOCKED', error: lic.lockMessage || 'खाता लॉक है।' });
+      return null;
+    }
+    if (isMutation && lic.isReadOnly) {
+      res.status(403).json({
+        success: false,
+        code: 'READ_ONLY_EXPIRED',
+        error: 'आपका फ्री ट्रायल समाप्त हो गया है। अभी Read-Only मोड चालू है — आप सारा डेटा देख और ZIP बैकअप डाउनलोड कर सकते हैं।',
+      });
+      return null;
+    }
+    return { staff, tenant, license: lic };
+  };
+
+  app.get('/api/tenant/workspace', async (req, res) => {
+    try {
+      const ctx = await requireTenantSession(req, res, false);
+      if (!ctx) return;
+      const sid = ctx.staff.schoolId;
+      const [students, fees, attendance, staffUsers, notices, ledger] = await Promise.all([
+        tLoadRows('students', 'tenantStudents', sid),
+        tLoadRows('fee_collection', 'tenantFees', sid),
+        tLoadRows('behavior_records', 'tenantAttendance', sid),
+        tLoadRows('app_users', 'tenantUsers', sid),
+        tLoadRows('notices', 'tenantNotices', sid),
+        saasLoadLedger(),
+      ]);
+      const mine = ledger.filter((r: any) => String(r.referrer_school_id).toUpperCase() === sid);
+      const safeStaff = staffUsers.map((u: any) => {
+        const copy = { ...u };
+        delete copy.PasswordHash;
+        delete copy.Password;
+        return copy;
+      });
+      return res.json({
+        success: true,
+        school: ctx.tenant || {
+          school_id: sid,
+          school_name: ctx.staff.schoolName || sid,
+          owner_name: ctx.staff.name,
+          phone: ctx.staff.username,
+          city: '',
+          email: '',
+          referral_code: `${sid.slice(0, 3)}-MAIN01`,
+        },
+        user: {
+          userId: ctx.staff.userId,
+          username: ctx.staff.username,
+          name: ctx.staff.name,
+          designation: ctx.staff.designation,
+          portalType: ctx.staff.portalType,
+        },
+        license: ctx.license,
+        students,
+        fees,
+        attendance,
+        staff: safeStaff,
+        notices,
+        referrals: {
+          referralCode: ctx.tenant?.referral_code || `${sid.slice(0, 3)}-MAIN01`,
+          totalReferred: mine.length,
+          pendingCount: mine.filter((r: any) => r.status === 'pending').length,
+          availableCredit: mine.filter((r: any) => r.status === 'available').reduce((s: number, r: any) => s + (Number(r.amount_inr) || 0), 0),
+          entries: mine.map((e: any) => ({
+            id: e.id,
+            referredSchoolName: e.referred_school_name,
+            amountInr: Number(e.amount_inr) || 0,
+            status: e.status,
+            createdAt: e.created_at,
+          })),
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Workspace load failed' });
+    }
+  });
+
+  app.post('/api/tenant/profile', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const existing = ctx.tenant || { school_id: ctx.staff.schoolId, enabled_modules: { ...saasDefaultMods }, plan: 'trial', status: 'active', trial_starts_at: new Date().toISOString(), trial_ends_at: new Date(Date.now() + 30 * 86400000).toISOString(), referral_code: `${ctx.staff.schoolId.slice(0, 3)}-MAIN01` };
+    const updated = {
+      ...existing,
+      school_name: String(b.schoolName || existing.school_name || '').trim().slice(0, 120) || existing.school_name,
+      owner_name: String(b.ownerName || existing.owner_name || '').trim().slice(0, 80),
+      phone: String(b.phone || existing.phone || '').replace(/\D/g, '').slice(-10),
+      email: String(b.email ?? existing.email ?? '').trim().slice(0, 120),
+      city: String(b.city ?? existing.city ?? '').trim().slice(0, 80),
+      updated_at: new Date().toISOString(),
+    };
+    await saasUpsertTenant(updated);
+    return res.json({ success: true, school: updated });
+  });
+
+  app.post('/api/tenant/students', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const studentName = String(b.studentName || '').trim().slice(0, 100);
+    const className = String(b.className || '').trim().slice(0, 40);
+    if (!studentName || !className) {
+      return res.status(400).json({ success: false, error: 'छात्र का नाम और कक्षा अनिवार्य है।' });
+    }
+    const sid = ctx.staff.schoolId;
+    const rk = String(b.recordKey || `STU_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`).trim();
+    const raw = {
+      record_key: rk,
+      Student_ID: rk,
+      Student_Name: studentName,
+      Class: className,
+      Roll_Number: String(b.rollNumber || '').trim().slice(0, 20),
+      Father_Name: String(b.fatherName || '').trim().slice(0, 80),
+      Parent_Mobile: String(b.parentMobile || '').replace(/\D/g, '').slice(-10),
+      Monthly_Fee: Math.max(0, Number(b.monthlyFee) || 0),
+      Balance_Amount: Math.max(0, Number(b.balanceAmount) || 0),
+      Address: String(b.address || '').trim().slice(0, 150),
+      created_at: new Date().toISOString(),
+    };
+    await tUpsertRow('students', 'tenantStudents', sid, rk, {
+      student_id: rk,
+      roll_number: raw.Roll_Number,
+      student_name: studentName,
+      class_name: className,
+      father_name: raw.Father_Name,
+      parent_mobile: raw.Parent_Mobile,
+      balance_amount: raw.Balance_Amount,
+      raw_data: raw,
+    });
+    return res.json({ success: true, student: raw });
+  });
+
+  app.delete('/api/tenant/students/:recordKey', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    await tDeleteRow('students', 'tenantStudents', ctx.staff.schoolId, String(req.params.recordKey || ''));
+    return res.json({ success: true });
+  });
+
+  app.post('/api/tenant/fees', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    if (ctx.license.modules.fees === false) {
+      return res.status(403).json({ success: false, code: 'MODULE_LOCKED', error: 'फीस मॉड्यूल आपके प्लान में बंद है।' });
+    }
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const studentName = String(b.studentName || '').trim().slice(0, 100);
+    const amountPaid = Math.max(0, Number(b.amountPaid) || 0);
+    if (!studentName || amountPaid <= 0) {
+      return res.status(400).json({ success: false, error: 'छात्र का नाम और सही राशि (₹) दर्ज करें।' });
+    }
+    const sid = ctx.staff.schoolId;
+    const rk = `FEE_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+    const receiptNo = `R-${String(Date.now()).slice(-6)}`;
+    const raw = {
+      record_key: rk,
+      Receipt_No: receiptNo,
+      Student_ID: String(b.studentId || '').trim(),
+      Student_Name: studentName,
+      Class: String(b.className || '').trim().slice(0, 40),
+      Month_Label: String(b.monthLabel || new Date().toLocaleString('en-US', { month: 'short', year: 'numeric' })).trim().slice(0, 30),
+      Amount_Paid: amountPaid,
+      Payment_Date: String(b.paymentDate || new Date().toISOString().slice(0, 10)).slice(0, 10),
+      Payment_Mode: String(b.paymentMode || 'Cash').slice(0, 20),
+      Received_By: ctx.staff.name,
+      Note: String(b.note || '').slice(0, 150),
+    };
+    await tUpsertRow('fee_collection', 'tenantFees', sid, rk, {
+      receipt_no: receiptNo,
+      student_id: raw.Student_ID,
+      student_name: studentName,
+      class_name: raw.Class,
+      month_label: raw.Month_Label,
+      amount_paid: amountPaid,
+      payment_date: raw.Payment_Date,
+      payment_mode: raw.Payment_Mode,
+      received_by: ctx.staff.name,
+      raw_data: raw,
+    });
+    return res.json({ success: true, fee: raw });
+  });
+
+  app.delete('/api/tenant/fees/:recordKey', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    await tDeleteRow('fee_collection', 'tenantFees', ctx.staff.schoolId, String(req.params.recordKey || ''));
+    return res.json({ success: true });
+  });
+
+  app.post('/api/tenant/attendance', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const date = String(b.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const records = Array.isArray(b.records) ? b.records : [];
+    const sid = ctx.staff.schoolId;
+    const saved: any[] = [];
+    for (const item of records.slice(0, 300)) {
+      const studentId = String(item?.studentId || '').trim();
+      if (!studentId) continue;
+      const status = item?.status === 'Absent' ? 'Absent' : item?.status === 'Leave' ? 'Leave' : 'Present';
+      const rk = `ATT_${date}_${studentId}`;
+      const raw = {
+        record_key: rk,
+        Student_ID: studentId,
+        Student_Name: String(item?.studentName || '').trim().slice(0, 100),
+        Class: String(item?.className || '').trim().slice(0, 40),
+        Date: date,
+        Status: status,
+        Remark: String(item?.remark || '').trim().slice(0, 100),
+      };
+      await tUpsertRow('behavior_records', 'tenantAttendance', sid, rk, {
+        behavior_id: rk,
+        student_id: studentId,
+        class_name: raw.Class,
+        record_date: date,
+        is_present: status,
+        discipline: '',
+        remark: raw.Remark,
+        raw_data: raw,
+      });
+      saved.push(raw);
+    }
+    return res.json({ success: true, count: saved.length, records: saved });
+  });
+
+  app.post('/api/tenant/staff', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const name = String(b.name || '').trim().slice(0, 80);
+    const mobile = String(b.mobile || '').replace(/\D/g, '').slice(-10);
+    if (!name || mobile.length < 10) {
+      return res.status(400).json({ success: false, error: 'स्टाफ का नाम और 10 अंकों का मोबाइल नंबर अनिवार्य है।' });
+    }
+    const sid = ctx.staff.schoolId;
+    const rk = `${sid}_STF_${Date.now()}`;
+    const raw: Record<string, any> = {
+      record_key: rk,
+      User_ID: rk,
+      Username: mobile,
+      Name: name,
+      Designation: String(b.designation || 'Teacher').trim().slice(0, 40),
+      Assigned_Class: String(b.assignedClass || '').trim().slice(0, 40),
+      Mobile_number: mobile,
+      Status: 'Active',
+      school_id: sid,
+      created_at: new Date().toISOString(),
+    };
+    const staffPassword = String(b.password || '').trim();
+    if (staffPassword.length >= 6) {
+      raw.PasswordHash = hashSecretScrypt(staffPassword);
+    }
+    await tUpsertRow('app_users', 'tenantUsers', sid, rk, {
+      user_id: rk,
+      username: mobile,
+      full_name: name,
+      designation: raw.Designation,
+      assigned_class: raw.Assigned_Class,
+      mobile,
+      status: 'Active',
+      raw_data: raw,
+    });
+    const safe = { ...raw };
+    delete safe.PasswordHash;
+    return res.json({ success: true, staffMember: safe });
+  });
+
+  app.delete('/api/tenant/staff/:recordKey', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    const rk = String(req.params.recordKey || '');
+    if (rk === ctx.staff.userId) {
+      return res.status(400).json({ success: false, error: 'आप अपना स्वयं का मैनेजर खाता नहीं हटा सकते।' });
+    }
+    await tDeleteRow('app_users', 'tenantUsers', ctx.staff.schoolId, rk);
+    return res.json({ success: true });
+  });
+
+  app.post('/api/tenant/notices', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const title = String(b.title || '').trim().slice(0, 120);
+    const message = String(b.message || '').trim().slice(0, 1000);
+    if (!title || !message) {
+      return res.status(400).json({ success: false, error: 'शीर्षक और संदेश दोनों भरें।' });
+    }
+    const sid = ctx.staff.schoolId;
+    const rk = `NTC_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+    const raw = {
+      record_key: rk,
+      Notice_ID: rk,
+      Title: title,
+      Message: message,
+      Date: new Date().toISOString().slice(0, 10),
+      Audience: String(b.audience || 'All').slice(0, 30),
+      Posted_By: ctx.staff.name,
+    };
+    await tUpsertRow('notices', 'tenantNotices', sid, rk, {
+      notice_id: rk,
+      notice_date: raw.Date,
+      title,
+      target_audience: raw.Audience,
+      message,
+      raw_data: raw,
+    });
+    return res.json({ success: true, notice: raw });
+  });
+
+  app.delete('/api/tenant/notices/:recordKey', async (req, res) => {
+    const ctx = await requireTenantSession(req, res, true);
+    if (!ctx) return;
+    await tDeleteRow('notices', 'tenantNotices', ctx.staff.schoolId, String(req.params.recordKey || ''));
+    return res.json({ success: true });
+  });
+
+  // 4) Super-Admin Control Panel Routes (Env Override + First-Run Claim with scrypt)
+  app.get('/api/saas/super-admin/status', async (_req, res) => {
+    const envOn = Boolean(String(process.env.SUPER_ADMIN_PASSCODE || '').trim());
+    const cfg = await saasLoadCfg();
+    return res.json({
+      success: true,
+      configured: envOn || Boolean(cfg.passcode_hash),
+      source: envOn ? 'env' : cfg.passcode_hash ? 'claimed' : 'unclaimed',
+      defaultTrialDays: cfg.default_trial_days,
+      defaultReferralCreditInr: cfg.default_referral_credit_inr,
+    });
+  });
+
+  app.post('/api/saas/super-admin/claim', async (req, res) => {
+    if (String(process.env.SUPER_ADMIN_PASSCODE || '').trim()) {
+      return res.status(403).json({ success: false, error: 'Super-Admin पासवर्ड सर्वर एनवायरनमेंट में पहले से सेट है।' });
+    }
+    const cfg = await saasLoadCfg();
+    if (cfg.passcode_hash) {
+      return res.status(409).json({ success: false, error: 'पासवर्ड पहले ही सेट किया जा चुका है — लॉगिन करें।' });
+    }
+    const pass = String(req.body?.passcode || '').trim();
+    if (pass.length < 6) {
+      return res.status(400).json({ success: false, error: 'कम से कम 6 अक्षर/अंक का पासवर्ड चुनें।' });
+    }
+    await saasSaveCfg({ ...cfg, passcode_hash: saasHashPass(pass), updated_at: new Date().toISOString() });
+    return res.json({ success: true, token: saasSignToken() });
+  });
+
+  app.post('/api/saas/super-admin/login', async (req, res) => {
+    const pass = String(req.body?.passcode || '').trim();
+    if (!pass) return res.status(400).json({ success: false, error: 'पासवर्ड दर्ज करें।' });
+    const envPass = String(process.env.SUPER_ADMIN_PASSCODE || '').trim();
+    let ok = false;
+    if (envPass) {
+      const a = Buffer.from(pass, 'utf8');
+      const b = Buffer.from(envPass, 'utf8');
+      ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+    } else {
+      const cfg = await saasLoadCfg();
+      ok = saasVerifyPass(pass, cfg.passcode_hash);
+    }
+    if (!ok) return res.status(401).json({ success: false, error: 'गलत Super-Admin पासवर्ड।' });
+    return res.json({ success: true, token: saasSignToken() });
+  });
+
+  app.get('/api/saas/super-admin/tenants', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const [tenants, ledger, cfg] = await Promise.all([saasLoadTenants(), saasLoadLedger(), saasLoadCfg()]);
+    return res.json({
+      success: true,
+      config: { defaultTrialDays: cfg.default_trial_days, defaultReferralCreditInr: cfg.default_referral_credit_inr },
+      tenants,
+      ledger,
+    });
+  });
+
+  app.post('/api/saas/super-admin/tenants/:schoolId', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const sid = String(req.params.schoolId || '').trim().toUpperCase();
+    const existing = await saasGetTenant(sid);
+    if (!existing) return res.status(404).json({ success: false, error: 'School not found' });
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    let nextEnd = existing.trial_ends_at;
+    if (typeof b.adjustDays === 'number' && Number.isFinite(b.adjustDays)) {
+      const curMs = Date.parse(existing.trial_ends_at) || Date.now();
+      const base = b.adjustDays < 0 ? curMs : Math.max(Date.now(), curMs);
+      nextEnd = new Date(base + b.adjustDays * 24 * 60 * 60 * 1000).toISOString();
+    } else if (typeof b.trial_ends_at === 'string' && b.trial_ends_at.trim()) {
+      const raw = b.trial_ends_at.trim();
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(`${raw}T23:59:59+05:30`) : Date.parse(raw);
+      if (Number.isFinite(ms)) nextEnd = new Date(ms).toISOString();
+    }
+    const updated = {
+      ...existing,
+      plan: b.plan === 'pro' || b.plan === 'free' || b.plan === 'trial' ? b.plan : existing.plan,
+      status: b.status === 'active' || b.status === 'read_only' || b.status === 'suspended' ? b.status : existing.status,
+      trial_ends_at: nextEnd,
+      enabled_modules: b.enabled_modules ? saasSanitizeMods(b.enabled_modules, existing.enabled_modules) : existing.enabled_modules,
+      notes: typeof b.notes === 'string' ? b.notes.slice(0, 300) : existing.notes,
+      updated_at: new Date().toISOString(),
+    };
+    const dbSynced = await saasUpsertTenant(updated);
+    if (sid === SERVER_SCHOOL_ID) cachedLicenseState = null;
+    return res.json({ success: true, dbSynced, tenant: updated });
+  });
+
+  app.post('/api/saas/super-admin/referrals/:ledgerId', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const lid = String(req.params.ledgerId || '').trim();
+    const ledger = await saasLoadLedger();
+    const target = ledger.find((r: any) => r.id === lid);
+    if (!target) return res.status(404).json({ success: false, error: 'Referral entry not found' });
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const updated = {
+      ...target,
+      status: b.status === 'pending' || b.status === 'available' || b.status === 'used' ? b.status : target.status,
+      amount_inr: b.amount_inr !== undefined && Number.isFinite(Number(b.amount_inr)) ? Math.max(0, Number(b.amount_inr)) : target.amount_inr,
+      updated_at: new Date().toISOString(),
+    };
+    const dbSynced = await saasUpsertLedger(updated);
+    return res.json({ success: true, dbSynced, entry: updated });
+  });
+
+  app.post('/api/saas/super-admin/settings', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const cfg = await saasLoadCfg();
+    const updated = {
+      ...cfg,
+      default_trial_days:
+        req.body?.defaultTrialDays !== undefined && Number.isFinite(Number(req.body.defaultTrialDays))
+          ? Math.min(3650, Math.max(1, Math.round(Number(req.body.defaultTrialDays))))
+          : cfg.default_trial_days,
+      default_referral_credit_inr:
+        req.body?.defaultReferralCreditInr !== undefined && Number.isFinite(Number(req.body.defaultReferralCreditInr))
+          ? Math.max(0, Number(req.body.defaultReferralCreditInr))
+          : cfg.default_referral_credit_inr,
+      updated_at: new Date().toISOString(),
+    };
+    const dbSynced = await saasSaveCfg(updated);
+    return res.json({
+      success: true,
+      dbSynced,
+      config: { defaultTrialDays: updated.default_trial_days, defaultReferralCreditInr: updated.default_referral_credit_inr },
+    });
   });
 
   // Live App Version endpoint for installed PWA + GitHub update detection
@@ -14790,6 +16043,9 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
             assignedClass: staff.assignedClass,
             portalType: staff.portalType,
             effectiveRole: staff.effectiveRole,
+            schoolId: staff.schoolId,
+            schoolName: staff.schoolName,
+            isTenant: staff.schoolId !== SERVER_SCHOOL_ID,
           }
         : null,
       parent: parent ? { studentIds: parent.studentIds } : null,
@@ -14850,6 +16106,53 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       let verifiedByGas = false;
       let gasSecretRejected = false;
       const targetUrl = resolveTargetAppsScriptUrl(req);
+
+      // PhonePe-style Multi-Tenant Login Check (non-EVS schools registered via referral/signup)
+      if (authMode === 'password' && activeTenantUserLoginVerifier) {
+        const tenantCheck = await activeTenantUserLoginVerifier(query, password, portalType);
+        if (tenantCheck) {
+          if (tenantCheck.suspended) {
+            return res.status(403).json({
+              success: false,
+              code: 'TENANT_SUSPENDED',
+              error: `"${tenantCheck.schoolName}" खाता अभी सुपर-एडमिन द्वारा अस्थायी रूप से रोका गया है।`,
+            });
+          }
+          if (tenantCheck.wrongPassword) {
+            const fail = recordAuthFailure(staffLockKey);
+            return res.status(fail.locked ? 429 : 401).json({
+              success: false,
+              code: fail.locked ? 'LOCKED' : 'INVALID_CREDENTIALS',
+              error: fail.locked
+                ? '5 गलत प्रयास के बाद यह खाता 15 मिनट के लिए लॉक हो गया है।'
+                : `गलत पासवर्ड! (${fail.remainingAttempts} प्रयास शेष)`,
+            });
+          }
+          clearAuthFailure(staffLockKey);
+          const tu = tenantCheck.user;
+          const tToken = signStaffSessionToken({
+            userId: String(tu.User_ID || tu.Username || ''),
+            username: String(tu.Username || ''),
+            name: String(tu.Name || 'Manager'),
+            designation: String(tu.Designation || 'Manager'),
+            assignedClass: String(tu.Assigned_Class || 'All'),
+            portalType: portalType === 'manager' ? 'manager' : 'teacher',
+            schoolId: tenantCheck.schoolId,
+            schoolName: tenantCheck.schoolName,
+            exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+          });
+          setAuthSessionCookie(res, 'evs_staff_session', tToken, 7 * 24 * 60 * 60);
+          return res.json({
+            success: true,
+            staffToken: tToken,
+            effectiveRole: 'admin',
+            isTenant: true,
+            schoolId: tenantCheck.schoolId,
+            schoolName: tenantCheck.schoolName,
+            user: tu,
+          });
+        }
+      }
 
       // Optional fast path: Staff/Manager 4-digit MPIN Login
       if (authMode === 'mpin') {

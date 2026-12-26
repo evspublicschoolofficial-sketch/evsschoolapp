@@ -27,13 +27,15 @@ export interface SchoolLicenseState {
   expiryDate: string;
   daysRemaining: number | null;
   isLocked: boolean;
+  isReadOnly?: boolean;
   lockReason: 'none' | 'inactive' | 'expired' | 'suspended';
   lockMessage: string;
+  referralCode?: string;
   modules: LicenseModulesMap;
   supportName: string;
   supportPhone: string;
   supportWhatsapp: string;
-  source: 'master_sheet' | 'env' | 'default_open';
+  source: 'master_sheet' | 'supabase_tenant' | 'env' | 'default_open';
   checkedAt: string;
 }
 
@@ -45,8 +47,10 @@ export const DEFAULT_UNLOCKED_LICENSE: SchoolLicenseState = {
   expiryDate: '',
   daysRemaining: null,
   isLocked: false,
+  isReadOnly: false,
   lockReason: 'none',
   lockMessage: '',
+  referralCode: '',
   modules: {
     fees: true,
     vanTracking: true,
