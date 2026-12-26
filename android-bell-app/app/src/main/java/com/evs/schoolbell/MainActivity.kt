@@ -10,8 +10,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +34,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvNextBell: TextView
     private lateinit var tvScheduleList: TextView
     private lateinit var etServerUrl: EditText
+    private lateinit var spPeriodSet: Spinner
     private lateinit var switchLocalEnabled: SwitchMaterial
+    private var currentPeriodSets: List<PeriodSetOption> = emptyList()
+    private var suppressSpinnerCallback = false
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -44,7 +51,23 @@ class MainActivity : AppCompatActivity() {
         tvNextBell = findViewById(R.id.tvNextBell)
         tvScheduleList = findViewById(R.id.tvScheduleList)
         etServerUrl = findViewById(R.id.etServerUrl)
+        spPeriodSet = findViewById(R.id.spPeriodSet)
         switchLocalEnabled = findViewById(R.id.switchLocalEnabled)
+
+        spPeriodSet.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressSpinnerCallback) return
+                val chosen = currentPeriodSets.getOrNull(position) ?: return
+                if (chosen.id != BellScheduler.getSelectedPeriodSetId(this@MainActivity)) {
+                    BellScheduler.saveSelectedPeriodSetId(this@MainActivity, chosen.id)
+                    val result = BellScheduler.rescheduleFromCache(this@MainActivity)
+                    renderSyncResult(result)
+                    Toast.makeText(this@MainActivity, "शिफ्ट बदली गई: ${chosen.name}", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         etServerUrl.setText(BellScheduler.getServerUrl(this))
         switchLocalEnabled.isChecked = BellScheduler.isLocalEnabled(this)
@@ -119,6 +142,20 @@ class MainActivity : AppCompatActivity() {
     private fun renderSyncResult(res: SyncResult) {
         val lastSync = BellScheduler.getLastSyncLabel(this)
         tvStatus.text = "${if (res.ok) "✅" else "⚠️"} ${res.message} (सिंक: $lastSync)"
+
+        if (res.periodSets.isNotEmpty()) {
+            currentPeriodSets = res.periodSets
+            val labels = res.periodSets.map { it.name }
+            val selectedIdx = res.periodSets.indexOfFirst { it.id == res.selectedPeriodSetId }.coerceAtLeast(0)
+            suppressSpinnerCallback = true
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            spPeriodSet.adapter = adapter
+            spPeriodSet.setSelection(selectedIdx, false)
+            suppressSpinnerCallback = false
+        }
+
         val next = res.nextEvent
         tvNextBell.text = if (next != null) {
             "अगली घंटी: ${next.title} — ${next.timeLabel}"

@@ -19,6 +19,7 @@ import {
   saveBusScheduleToApi,
   evaluateBusScheduleStatus,
   formatHHMM12Hr,
+  deleteBusTrackingRecord,
 } from '../utils/busTrackingService';
 import { getStaffAuthHeaders } from '../utils/feeRecoveryHelper';
 import {
@@ -96,6 +97,25 @@ const parseTelemetryEpochMs = (t?: Partial<VanTelemetry> | null, fallbackStr?: s
     if (!isNaN(ms)) return ms;
   }
   return 0;
+};
+
+const isTestBusRecord = (busId?: string, driverName?: string): boolean => {
+  const id = String(busId || '').trim().toLowerCase();
+  const drv = String(driverName || '').trim().toLowerCase();
+  const dummyRe = /^(test|testing|demo|dummy|sample|abc|xyz)$/;
+  return dummyRe.test(id) || dummyRe.test(drv);
+};
+
+const formatOfflineDurationHindi = (minutes: number): string => {
+  if (!Number.isFinite(minutes) || minutes < 0) return 'सिग्नल प्रतीक्षा';
+  if (minutes < 60) return `${minutes} मिनट से ऑफलाइन`;
+  if (minutes < 1440) {
+    const hrs = Math.floor(minutes / 60);
+    const rem = minutes % 60;
+    return rem > 0 ? `${hrs} घंटे ${rem} मिनट से ऑफलाइन` : `${hrs} घंटे से ऑफलाइन`;
+  }
+  const days = Math.floor(minutes / 1440);
+  return `${days} दिन से सिग्नल नहीं`;
 };
 
 interface ManagerVanTrackerProps {
@@ -433,15 +453,20 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
     const records = await fetchBusTrackingFromSheet();
     if (records.length > 0) {
       setSheetBuses(records);
-      const amjadBus = records.find(
+      const nonTestRecords = records.filter((b) => !isTestBusRecord(b.Bus_ID, b.Driver_Name));
+      const candidatePool = nonTestRecords.length > 0 ? nonTestRecords : records;
+      const amjadBus = candidatePool.find(
         (b) => String(b.Driver_Name || '').toLowerCase().includes('amjad') || String(b.Bus_ID).includes('121212')
       );
-      // If current selected bus is not present in records, select Amjad's bus or first row
-      if (!records.some((r) => String(r.Bus_ID).trim() === String(selectedBusId).trim())) {
+      const selectedRecord = records.find((r) => String(r.Bus_ID).trim() === String(selectedBusId).trim());
+      const shouldAutoSwitch =
+        !selectedRecord ||
+        (isTestBusRecord(selectedRecord.Bus_ID, selectedRecord.Driver_Name) && nonTestRecords.length > 0);
+      if (shouldAutoSwitch) {
         if (amjadBus) {
           setSelectedBusId(String(amjadBus.Bus_ID).trim());
-        } else if (records[0]) {
-          setSelectedBusId(String(records[0].Bus_ID).trim());
+        } else if (candidatePool[0]) {
+          setSelectedBusId(String(candidatePool[0].Bus_ID).trim());
         }
       }
 
@@ -453,13 +478,16 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
           const bKey = String(rec.Bus_ID).trim();
           if (!isNaN(coords.lat) && !isNaN(coords.lng) && (coords.lat !== 0 || coords.lng !== 0)) {
             const existing = prev[bKey];
+            const existingEpoch = parseTelemetryEpochMs(existing);
+            const recEpoch = parseTelemetryEpochMs(null, rec.Last_Updated);
             const isFreshDriverLive =
               existing &&
               !existing.isLiveFromSheet &&
-              Date.now() - new Date(existing.lastUpdated).getTime() < 60000;
+              existingEpoch > 0 &&
+              Date.now() - existingEpoch < 90000;
 
-            // Never let lagging Google Sheets (which updates after 10-20s) overwrite active real-time GPS
-            if (isFreshDriverLive) {
+            // Never let lagging Google Sheets (or older rows) overwrite newer real-time GPS
+            if (isFreshDriverLive || (existingEpoch > 0 && recEpoch > 0 && recEpoch < existingEpoch)) {
               continue;
             }
 
@@ -473,8 +501,9 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
               accuracy: existing?.accuracy || 8,
               speed: existing?.speed || 0,
               heading: existing?.heading || 0,
-              lastUpdated: rec.Last_Updated || new Date().toLocaleString('hi-IN'),
-              status: 'running',
+              lastUpdated: rec.Last_Updated || existing?.lastUpdated || new Date().toLocaleString('hi-IN'),
+              lastTelemetryEpochMs: recEpoch || existingEpoch || undefined,
+              status: existing?.status || 'running',
               isLiveFromSheet: true,
             };
           }
@@ -659,10 +688,12 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
             for (const [k, v] of Object.entries(serverData as Record<string, any>)) {
               if (!v) continue;
               const prevItem = prev[k];
+              const prevEpoch = parseTelemetryEpochMs(prevItem);
               const isPrevFreshDriver =
                 prevItem &&
                 !prevItem.isLiveFromSheet &&
-                Date.now() - new Date(prevItem.lastUpdated).getTime() < 60000;
+                prevEpoch > 0 &&
+                Date.now() - prevEpoch < 90000;
               if (v.isLiveFromSheet && isPrevFreshDriver) {
                 continue;
               }
@@ -910,18 +941,31 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
         isOffline: false,
         explicitlyStopped: false,
         elapsedMinutes: null as number | null,
+        durationBadge: '',
         reasonText: '',
       };
     }
 
     const busId = String(activeTelemetry.busId || '').trim();
-    const driverName = String(activeTelemetry.driverName || '').trim().toLowerCase();
+    const driverName = String(activeTelemetry.driverName || '').trim();
+    // Never fire an alarming offline siren for stale dummy/test entries
+    if (isTestBusRecord(busId, driverName)) {
+      return {
+        isOffline: false,
+        explicitlyStopped: false,
+        elapsedMinutes: null as number | null,
+        durationBadge: '',
+        reasonText: '',
+      };
+    }
+
+    const driverNameLower = driverName.toLowerCase();
     const liveRecord =
       liveTelemetry[busId] ||
       (Object.values(liveTelemetry) as VanTelemetry[]).find(
         (t) =>
           String(t.busId).trim() === busId ||
-          (driverName && t.driverName && t.driverName.toLowerCase().includes(driverName))
+          (driverNameLower && t.driverName && t.driverName.toLowerCase().includes(driverNameLower))
       );
 
     const explicitlyStopped = Boolean(liveRecord && !liveRecord.isLiveFromSheet && liveRecord.status === 'stopped');
@@ -936,20 +980,30 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
         isOffline: false,
         explicitlyStopped: false,
         elapsedMinutes,
+        durationBadge: '',
         reasonText: '',
       };
     }
 
+    const durationBadge = explicitlyStopped
+      ? 'GPS बंद किया गया'
+      : elapsedMinutes !== null
+      ? formatOfflineDurationHindi(elapsedMinutes)
+      : 'सिग्नल प्रतीक्षा';
+
     const reasonText = explicitlyStopped
       ? `ड्राइवर ने स्कूल समय (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)}) के दौरान GPS ट्रैकिंग बंद कर दी है!`
       : elapsedMinutes !== null
-      ? `पिछले ${elapsedMinutes} मिनट से ड्राइवर की लाइव लोकेशन प्राप्त नहीं हुई है (स्कूल समय: ${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)})`
+      ? elapsedMinutes >= 1440
+        ? `पिछले ${Math.floor(elapsedMinutes / 1440)} दिन से इस वैन की लाइव लोकेशन प्राप्त नहीं हुई है (स्कूल समय: ${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)})`
+        : `पिछले ${formatOfflineDurationHindi(elapsedMinutes).replace(' से ऑफलाइन', '')} से ड्राइवर की लाइव लोकेशन प्राप्त नहीं हुई है (स्कूल समय: ${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)})`
       : `स्कूल समय चालू है (${formatHHMM12Hr(busSchedule.startTime)} – ${formatHHMM12Hr(busSchedule.stopTime)}), लेकिन ड्राइवर का GPS अभी शुरू नहीं हुआ है`;
 
     return {
       isOffline: true,
       explicitlyStopped,
       elapsedMinutes,
+      durationBadge,
       reasonText,
     };
   }, [scheduleStatus.isWithinWindow, busSchedule, activeTelemetry, liveTelemetry, activeBus?.Last_Updated, nowTickMs]);
@@ -1912,11 +1966,7 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                     ⚠️ ड्राइवर ऑफलाइन अलर्ट: {activeTelemetry.driverName} (वैन {activeTelemetry.busId})
                   </strong>
                   <span className="px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 font-black text-[10px]">
-                    {driverOfflineInfo.explicitlyStopped
-                      ? 'GPS बंद किया गया'
-                      : driverOfflineInfo.elapsedMinutes !== null
-                      ? `${driverOfflineInfo.elapsedMinutes} मिनट से ऑफलाइन`
-                      : 'सिग्नल प्रतीक्षा'}
+                    {driverOfflineInfo.durationBadge}
                   </span>
                 </div>
                 <p className="text-rose-100 font-medium">{driverOfflineInfo.reasonText}</p>
@@ -2538,6 +2588,11 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                           (मुख्य चालक)
                         </span>
                       )}
+                      {isTestBusRecord(b.Bus_ID, b.Driver_Name) && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                          टेस्ट
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-600">
                       {b.Current_Location}
@@ -2545,18 +2600,45 @@ export const ManagerVanTracker: React.FC<ManagerVanTrackerProps> = ({
                     <td className="py-3 px-4 text-slate-500">
                       {b.Last_Updated}
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBusId(b.Bus_ID)}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          isCurrent
-                            ? 'bg-blue-900 text-white'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {isCurrent ? 'ट्रैक हो रहा है' : 'मैप पर देखें'}
-                      </button>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBusId(b.Bus_ID)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'bg-blue-900 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {isCurrent ? 'ट्रैक हो रहा है' : 'मैप पर देखें'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await deleteBusTrackingRecord(b.Bus_ID);
+                            if (ok) {
+                              setSheetBuses((prev) => {
+                                const next = prev.filter((item) => item.Bus_ID !== b.Bus_ID);
+                                if (selectedBusId === b.Bus_ID) {
+                                  const nextReal = next.find((item) => !isTestBusRecord(item.Bus_ID, item.Driver_Name));
+                                  setSelectedBusId(nextReal?.Bus_ID || next[0]?.Bus_ID || '');
+                                }
+                                return next;
+                              });
+                              setLiveTelemetry((prev) => {
+                                const copy = { ...prev };
+                                delete copy[b.Bus_ID];
+                                return copy;
+                              });
+                            }
+                          }}
+                          title="यह पुराना / टेस्ट रिकॉर्ड हटाएं"
+                          className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                        >
+                          <i className="fa-solid fa-trash"></i>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

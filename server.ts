@@ -8918,6 +8918,40 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     }
   });
 
+  // DELETE a stale or test bus telemetry record from server memory and Supabase
+  app.delete('/api/bus-tracking/:busId', async (req, res) => {
+    try {
+      const busId = String(req.params.busId || '').trim();
+      if (!busId) {
+        return res.status(400).json({ success: false, error: 'busId required' });
+      }
+      const lower = busId.toLowerCase();
+      for (const key of Object.keys(liveTelemetryStore)) {
+        if (key === busId || key.toLowerCase() === lower) {
+          delete liveTelemetryStore[key];
+        }
+      }
+      saveTelemetryCache();
+
+      if (isSupabasePrimaryEnabled()) {
+        const cfg = getSupabaseConfig();
+        if (cfg.configured) {
+          const endpoint = `${cfg.url}/rest/v1/bus_tracking?school_id=eq.${encodeURIComponent(cfg.schoolId)}&record_key=eq.${encodeURIComponent(lower)}`;
+          await fetch(endpoint, {
+            method: 'DELETE',
+            headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+            signal: AbortSignal.timeout(4500),
+          }).catch(() => null);
+        }
+      }
+      lastBusSupabaseReadTs = 0;
+
+      res.json({ success: true, deletedBusId: busId });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Could not delete bus record' });
+    }
+  });
+
   // =========================================================================
   // ROUTE STOPS API: GET & POST with Google Sheet 'Route_Stops' Tab Forwarding
   // =========================================================================

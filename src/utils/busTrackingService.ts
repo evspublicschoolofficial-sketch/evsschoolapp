@@ -179,10 +179,14 @@ export const fetchBusTrackingFromSheet = async (): Promise<BusTrackingRecord[]> 
             };
           }
           return {
-            Bus_ID: String(r.Bus_ID ?? r.bus_id ?? '').trim(),
-            Driver_Name: String(r.Driver_Name ?? r.driver_name ?? '').trim(),
-            Current_Location: String(r.Current_Location ?? r.current_location ?? '').trim() || '30.056038, 77.419096',
-            Last_Updated: String(r.Last_Updated ?? r.last_updated ?? '').trim() || new Date().toLocaleString('hi-IN'),
+            Bus_ID: String(r.Bus_ID ?? r.bus_id ?? r.busId ?? '').trim(),
+            Driver_Name: String(r.Driver_Name ?? r.driver_name ?? r.driverName ?? '').trim(),
+            Current_Location:
+              String(r.Current_Location ?? r.current_location ?? r.currentLocationStr ?? '').trim() ||
+              '30.056038, 77.419096',
+            Last_Updated:
+              String(r.Last_Updated ?? r.last_updated ?? r.lastUpdated ?? '').trim() ||
+              new Date().toLocaleString('hi-IN'),
           };
         })
         .filter((rec: BusTrackingRecord) => rec.Bus_ID || rec.Driver_Name);
@@ -290,13 +294,29 @@ export const syncLocationToSharedApi = async (telemetry: VanTelemetry) => {
 // Fetch latest live telemetry from cross-device shared server API
 export const fetchTelemetryFromSharedApi = async (): Promise<Record<string, VanTelemetry>> => {
   try {
-    const res = await fetch('/api/bus-tracking');
+    const res = await fetch(`/api/bus-tracking?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' },
+    });
     if (res.ok) {
       const data = await res.json();
       return data || {};
     }
   } catch (e) {}
   return {};
+};
+
+export const deleteBusTrackingRecord = async (busId: string): Promise<boolean> => {
+  const cleanId = String(busId || '').trim();
+  if (!cleanId) return false;
+  try {
+    const res = await fetch(`/api/bus-tracking/${encodeURIComponent(cleanId)}`, {
+      method: 'DELETE',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 };
 
 const getBusScheduleStorageKey = () => {

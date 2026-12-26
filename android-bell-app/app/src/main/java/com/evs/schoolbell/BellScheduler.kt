@@ -33,11 +33,19 @@ data class ScheduledBellEvent(
     val timeLabel: String
 )
 
+data class PeriodSetOption(
+    val id: String,
+    val name: String,
+    val isActiveDefault: Boolean
+)
+
 data class SyncResult(
     val ok: Boolean,
     val message: String,
     val todayEvents: List<ScheduledBellEvent>,
-    val nextEvent: ScheduledBellEvent?
+    val nextEvent: ScheduledBellEvent?,
+    val periodSets: List<PeriodSetOption> = emptyList(),
+    val selectedPeriodSetId: String = ""
 )
 
 object BellScheduler {
@@ -50,19 +58,31 @@ object BellScheduler {
     const val KEY_HOLIDAYS_JSON = "cached_holidays_json"
     const val KEY_LAST_SYNC = "last_sync_label"
     const val KEY_SCHEDULED_IDS = "scheduled_request_codes"
+    const val KEY_SELECTED_PERIOD_SET = "selected_period_set_id"
 
-    const val DEFAULT_SERVER_URL = "https://ais-pre-v6op3uxec6e47xotkm6sw5-790120593606.asia-southeast1.run.app"
+    const val DEFAULT_SERVER_URL = "https://evsschoolapp.vercel.app"
+
+    private fun isDeadPreviewUrl(url: String): Boolean {
+        val lower = url.lowercase(Locale.US)
+        return lower.isBlank() || lower.contains("ais-pre-") || lower.contains("ais-dev-")
+    }
 
     fun getServerUrl(context: Context): String {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return (sp.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL).trim().trimEnd('/')
+        val raw = (sp.getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL).trim().trimEnd('/')
+        if (isDeadPreviewUrl(raw)) {
+            sp.edit().putString(KEY_SERVER_URL, DEFAULT_SERVER_URL).apply()
+            return DEFAULT_SERVER_URL
+        }
+        return raw
     }
 
     fun saveServerUrl(context: Context, url: String) {
         val clean = url.trim().trimEnd('/')
+        val finalUrl = if (isDeadPreviewUrl(clean)) DEFAULT_SERVER_URL else clean
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_SERVER_URL, clean)
+            .putString(KEY_SERVER_URL, finalUrl)
             .apply()
     }
 
@@ -81,6 +101,18 @@ object BellScheduler {
     fun getLastSyncLabel(context: Context): String {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LAST_SYNC, "अभी तक सिंक नहीं हुआ") ?: "अभी तक सिंक नहीं हुआ"
+    }
+
+    fun getSelectedPeriodSetId(context: Context): String {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SELECTED_PERIOD_SET, "") ?: ""
+    }
+
+    fun saveSelectedPeriodSetId(context: Context, setId: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SELECTED_PERIOD_SET, setId.trim())
+            .apply()
     }
 
     fun syncFromServerAndSchedule(context: Context): SyncResult {
@@ -113,7 +145,9 @@ object BellScheduler {
                 false,
                 "इंटरनेट समस्या — पुराने सिंक किए गए टाइमटेबल से अलार्म लगे हैं।",
                 scheduled.todayEvents,
-                scheduled.nextEvent
+                scheduled.nextEvent,
+                scheduled.periodSets,
+                scheduled.selectedPeriodSetId
             )
         }
 
@@ -124,9 +158,23 @@ object BellScheduler {
 
         val result = rescheduleFromCache(context)
         return if (fetchedAny) {
-            SyncResult(true, "सिंक सफल! (${result.todayEvents.size} घंटियाँ तैयार)", result.todayEvents, result.nextEvent)
+            SyncResult(
+                true,
+                "सिंक सफल! (${result.todayEvents.size} घंटियाँ तैयार)",
+                result.todayEvents,
+                result.nextEvent,
+                result.periodSets,
+                result.selectedPeriodSetId
+            )
         } else {
-            SyncResult(false, "सर्वर से डेटा नहीं मिला — URL चेक करें।", result.todayEvents, result.nextEvent)
+            SyncResult(
+                false,
+                "सर्वर से डेटा नहीं मिला — URL चेक करें।",
+                result.todayEvents,
+                result.nextEvent,
+                result.periodSets,
+                result.selectedPeriodSetId
+            )
         }
     }
 
@@ -149,9 +197,11 @@ object BellScheduler {
         }
 
         val holidaysArr = parseHolidays(sp.getString(KEY_HOLIDAYS_JSON, null))
-        val slots = parseAllUniqueSlots(academicsRaw)
+        val availableSets = parsePeriodSetOptions(academicsRaw)
+        val chosenSetId = resolveChosenPeriodSetId(context, availableSets)
+        val slots = parseSlotsForPeriodSet(academicsRaw, chosenSetId)
         if (slots.isEmpty()) {
-            return SyncResult(false, "टाइमटेबल में अभी पीरियड का समय सेट नहीं है।", emptyList(), null)
+            return SyncResult(false, "टाइमटेबल में अभी पीरियड का समय सेट नहीं है।", emptyList(), null, availableSets, chosenSetId)
         }
 
         val eventsToday = buildEventsForDay(Calendar.getInstance(), slots, bellCfgObj, holidaysArr)
@@ -162,7 +212,7 @@ object BellScheduler {
         val futureEvents = (eventsToday + eventsTomorrow)
             .filter { it.triggerAtMillis > nowMs + 1500 }
             .sortedBy { it.triggerAtMillis }
-            .take(40)
+            .take(60)
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val registeredIds = mutableSetOf<String>()
@@ -209,7 +259,7 @@ object BellScheduler {
 
         sp.edit().putStringSet(KEY_SCHEDULED_IDS, registeredIds).apply()
         val nextEv = futureEvents.firstOrNull()
-        return SyncResult(true, "कुल ${futureEvents.size} अलार्म सेट हैं।", eventsToday, nextEv)
+        return SyncResult(true, "कुल ${futureEvents.size} अलार्म सेट हैं।", eventsToday, nextEv, availableSets, chosenSetId)
     }
 
     fun cancelAllScheduledAlarms(context: Context) {
@@ -369,7 +419,12 @@ object BellScheduler {
             )
         }
 
-        // 3. Break / Lunch Start & End
+        // 3. Break / Lunch Start & End (skip break_end if a period starts at the exact same minute)
+        val nonBreakStartMins = nonBreakSlots
+            .map { parseTimeToMinutes(it.optString("startTime")) }
+            .filter { it >= 0 }
+            .toSet()
+
         for (slot in breakSlots) {
             val label = slot.optString("label").ifBlank { "Lunch Break" }
             val bs = parseTimeToMinutes(slot.optString("startTime"))
@@ -384,7 +439,7 @@ object BellScheduler {
                     10
                 )
             }
-            if (be >= 0) {
+            if (be >= 0 && !nonBreakStartMins.contains(be)) {
                 addEvent(
                     seq++, be, "break_end",
                     if (useEn) "$label Over" else "$label समाप्त",
@@ -408,7 +463,9 @@ object BellScheduler {
             )
         }
 
-        return list.sortedBy { it.triggerAtMillis }
+        return list
+            .distinctBy { "${it.minutesOfDay}::${it.kind}" }
+            .sortedBy { it.triggerAtMillis }
     }
 
     private fun parseBellConfig(raw: String?): JSONObject {
@@ -442,23 +499,98 @@ object BellScheduler {
         return false
     }
 
-    private fun parseAllUniqueSlots(academicsRaw: String): List<JSONObject> {
+    private fun parsePeriodSetOptions(academicsRaw: String): List<PeriodSetOption> {
+        val options = mutableListOf<PeriodSetOption>()
+        try {
+            val root = JSONObject(academicsRaw)
+            val cfg = root.optJSONObject("config") ?: root
+            val periodSets = cfg.optJSONArray("periodSets") ?: return emptyList()
+            for (i in 0 until periodSets.length()) {
+                val ps = periodSets.optJSONObject(i) ?: continue
+                val id = ps.optString("id").trim()
+                if (id.isBlank()) continue
+                val rawName = ps.optString("name").ifBlank { id }
+                val assigned = ps.optJSONArray("assignedClassKeys")
+                val hasAll = (0 until (assigned?.length() ?: 0)).any { idx ->
+                    assigned?.optString(idx)?.equals("ALL", ignoreCase = true) == true
+                }
+                val isActive = hasAll || ((assigned?.length() ?: 0) > 0)
+                val slots = ps.optJSONArray("slots")
+                var firstStart = ""
+                var lastEnd = ""
+                if (slots != null) {
+                    val starts = mutableListOf<Pair<Int, String>>()
+                    val ends = mutableListOf<Pair<Int, String>>()
+                    for (j in 0 until slots.length()) {
+                        val s = slots.optJSONObject(j) ?: continue
+                        val st = s.optString("startTime")
+                        val en = s.optString("endTime")
+                        val sm = parseTimeToMinutes(st)
+                        val em = parseTimeToMinutes(en)
+                        if (!s.optBoolean("isBreak", false) && sm >= 0) starts.add(sm to st)
+                        if (!s.optBoolean("isBreak", false) && em >= 0) ends.add(em to en)
+                    }
+                    firstStart = starts.minByOrNull { it.first }?.second ?: ""
+                    lastEnd = ends.maxByOrNull { it.first }?.second ?: ""
+                }
+                val rangeHint = if (firstStart.isNotBlank() && lastEnd.isNotBlank()) " [$firstStart–$lastEnd]" else ""
+                val badge = if (isActive) " ✅" else ""
+                options.add(PeriodSetOption(id, "$rawName$rangeHint$badge", isActive))
+            }
+        } catch (_: Exception) {
+        }
+        return options
+    }
+
+    private fun resolveChosenPeriodSetId(context: Context, options: List<PeriodSetOption>): String {
+        if (options.isEmpty()) return ""
+        val saved = getSelectedPeriodSetId(context)
+        if (saved.isNotBlank() && options.any { it.id == saved }) {
+            return saved
+        }
+        val activeDefault = options.firstOrNull { it.isActiveDefault } ?: options.first()
+        return activeDefault.id
+    }
+
+    private fun parseSlotsForPeriodSet(academicsRaw: String, selectedSetId: String): List<JSONObject> {
         val result = mutableListOf<JSONObject>()
         try {
             val root = JSONObject(academicsRaw)
             val cfg = root.optJSONObject("config") ?: root
             val periodSets = cfg.optJSONArray("periodSets") ?: return emptyList()
-            val seen = mutableSetOf<String>()
-            for (i in 0 until periodSets.length()) {
-                val ps = periodSets.optJSONObject(i) ?: continue
-                val slots = ps.optJSONArray("slots") ?: continue
-                for (j in 0 until slots.length()) {
-                    val s = slots.optJSONObject(j) ?: continue
-                    val id = s.optString("id").trim()
-                    if (id.isNotBlank() && !seen.contains(id)) {
-                        seen.add(id)
-                        result.add(s)
+
+            var targetSet: JSONObject? = null
+            if (selectedSetId.isNotBlank()) {
+                for (i in 0 until periodSets.length()) {
+                    val ps = periodSets.optJSONObject(i) ?: continue
+                    if (ps.optString("id").trim() == selectedSetId) {
+                        targetSet = ps
+                        break
                     }
+                }
+            }
+            if (targetSet == null) {
+                for (i in 0 until periodSets.length()) {
+                    val ps = periodSets.optJSONObject(i) ?: continue
+                    val assigned = ps.optJSONArray("assignedClassKeys")
+                    if ((assigned?.length() ?: 0) > 0) {
+                        targetSet = ps
+                        break
+                    }
+                }
+            }
+            if (targetSet == null && periodSets.length() > 0) {
+                targetSet = periodSets.optJSONObject(0)
+            }
+
+            val slots = targetSet?.optJSONArray("slots") ?: return emptyList()
+            val seen = mutableSetOf<String>()
+            for (j in 0 until slots.length()) {
+                val s = slots.optJSONObject(j) ?: continue
+                val startKey = "${s.optString("startTime").trim()}::${s.optBoolean("isBreak", false)}"
+                if (!seen.contains(startKey)) {
+                    seen.add(startKey)
+                    result.add(s)
                 }
             }
         } catch (_: Exception) {

@@ -866,19 +866,24 @@ export function findPeriodSlot(
 }
 
 /**
- * Merges slots across all configured period sets without duplicates (prefers earlier shift order).
+ * Collects unique slots from active period sets only (assignedClassKeys includes 'ALL' or is non-empty),
+ * falling back to the first configured set. Never mixes inactive shift templates into the active bell schedule.
  */
 export function collectAllUniquePeriodSlots(config: AcademicsConfigSnapshot): PeriodSlot[] {
   const sets = config.periodSets || [];
   if (sets.length === 0) return [];
+  const activeSets = sets.filter(
+    (ps) => Array.isArray(ps.assignedClassKeys) && ps.assignedClassKeys.length > 0
+  );
+  const chosenSets = activeSets.length > 0 ? activeSets : [sets[0]];
   const seen = new Set<string>();
   const result: PeriodSlot[] = [];
-  for (const ps of sets) {
+  for (const ps of chosenSets) {
     for (const slot of ps.slots || []) {
-      const key = `${slot.id}::${slot.startTime || ''}::${slot.endTime || ''}`;
-      if (seen.has(slot.id) || seen.has(key)) continue;
+      const startKey = `${slot.startTime || ''}::${Boolean(slot.isBreak)}`;
+      if (seen.has(slot.id) || (slot.startTime && seen.has(startKey))) continue;
       seen.add(slot.id);
-      seen.add(key);
+      if (slot.startTime) seen.add(startKey);
       result.push(slot);
     }
   }
