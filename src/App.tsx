@@ -7,6 +7,7 @@ import { TeacherLeftSidebar, TEACHER_MENU_ITEMS, type TeacherTabId } from './com
 import { TeacherSectionTabs } from './components/TeacherSectionTabs';
 import { TeacherMobileBottomNav } from './components/TeacherMobileBottomNav';
 import { TeacherLivePeriodStrip } from './components/TeacherLivePeriodStrip';
+import { ManagerBellEngine } from './components/ManagerBellEngine';
 import { ParentLeftSidebar, PARENT_MENU_ITEMS, type ParentSectionId } from './components/ParentLeftSidebar';
 import { SchoolNoticeBoard, DEFAULT_SEED_NOTICES } from './components/SchoolNoticeBoard';
 import { EmergencyAlertBanner } from './components/EmergencyAlertBanner';
@@ -17340,6 +17341,8 @@ export default function App() {
                 gatePassPending: gatePassesList.filter((gp) => gp.status === 'Pending').length,
               }}
             />
+
+            <ManagerBellEngine config={academicsConfig} currentLang={currentLang} />
 
             {/* Single Left-Wall Menu Trigger + Active Context Bar */}
             <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-[#ffffff] rounded-2xl shadow-md border-2 border-[#c7d2fe] pr-3 py-1.5 pl-0">

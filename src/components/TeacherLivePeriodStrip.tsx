@@ -5,6 +5,7 @@ import { getLocalDateYMD } from '../utils/localTime';
 import { findHolidayForDate, loadLocalSchoolHolidays } from '../utils/schoolHolidaysHelper';
 import {
   buildAnnouncementText,
+  collectAllUniquePeriodSlots,
   downloadTimetableIcs,
   entryMatchesTeacher,
   fetchSchoolBellConfigFromServer,
@@ -12,7 +13,9 @@ import {
   formatMinutesAsClock,
   getBellNotificationStatus,
   hasBellAlreadyFired,
+  installAutoAudioUnlock,
   isInsideIframe,
+  isWithinBellWindow,
   loadLocalSchoolBellConfig,
   loadTeacherBellPrefs,
   markBellFired,
@@ -82,8 +85,9 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
   const inIframe = useMemo(() => isInsideIframe(), []);
   const notifStatus = useMemo(() => getBellNotificationStatus(), [prefs.browserNotifications]);
 
-  // Load & live-subscribe to Manager's database-saved school bell settings
+  // Load & live-subscribe to Manager's database-saved school bell settings + auto-unlock audio on first touch
   useEffect(() => {
+    installAutoAudioUnlock();
     fetchSchoolBellConfigFromServer(false).then(setSchoolBellCfg).catch(() => {});
     return subscribeSchoolBellConfigUpdates((latest) => {
       setSchoolBellCfg(latest);
@@ -125,14 +129,22 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
   const effectivePreAlert2Min =
     prefs.preAlert2MinOverride !== undefined ? prefs.preAlert2MinOverride : schoolBellCfg.preAlert2Min;
 
-  // Poll clock every 15 seconds so bells chime promptly on the minute
+  // Poll clock every 5 seconds + immediately on tab/screen wake-up so bells never miss a minute
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const syncNow = () => {
       const d = new Date();
       setNowMinutes(d.getHours() * 60 + d.getMinutes());
-    }, 15000);
+    };
+    const timer = window.setInterval(syncNow, 5000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncNow();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', syncNow);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', syncNow);
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
       if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
     };
@@ -152,7 +164,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
 
   const scheduleData = useMemo(() => {
     const todayWeekday = getTodayWeekdayKey();
-    const allSlots = config.periodSets?.[0]?.slots || [];
+    const allSlots = collectAllUniquePeriodSlots(config);
     const slotOrder = (periodId: string) => {
       const idx = allSlots.findIndex((s) => s.id === periodId);
       return idx === -1 ? 999 : idx;
@@ -229,7 +241,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
       const prayerEndBefore = schoolBellCfg.prayerEndMinutesBeforeFirst || 0;
       const prayerEndMin = prayerEndBefore > 0 ? firstNonBreakSlotStartMin - prayerEndBefore : -1;
 
-      if (prayerStartMin >= 0 && nowMinutes === prayerStartMin) {
+      if (prayerStartMin >= 0 && isWithinBellWindow(nowMinutes, prayerStartMin, 1)) {
         fireBell(
           `${todayYmd}_prayer_start`,
           'prayer_start',
@@ -247,7 +259,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         return;
       }
 
-      if (prayerEndMin >= 0 && nowMinutes === prayerEndMin) {
+      if (prayerEndMin >= 0 && isWithinBellWindow(nowMinutes, prayerEndMin, 1)) {
         fireBell(
           `${todayYmd}_prayer_end`,
           'prayer_end',
@@ -270,7 +282,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     for (const slot of allSlots.filter((s) => s.isBreak)) {
       const bs = parseSlotTimeToMinutes(slot.startTime);
       const be = parseSlotTimeToMinutes(slot.endTime);
-      if (bs !== -1 && nowMinutes === bs) {
+      if (bs !== -1 && isWithinBellWindow(nowMinutes, bs, 1)) {
         fireBell(
           `${todayYmd}_break_start_${slot.id}`,
           'break',
@@ -286,7 +298,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         );
         return;
       }
-      if (be !== -1 && nowMinutes === be) {
+      if (be !== -1 && isWithinBellWindow(nowMinutes, be, 1)) {
         fireBell(
           `${todayYmd}_break_end_${slot.id}`,
           'break_end',
@@ -305,7 +317,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
     }
 
     // 3. Full School Dismissal Continuous Bell (15 strikes!)
-    if (lastNonBreakSlotEndMin > 0 && nowMinutes === lastNonBreakSlotEndMin) {
+    if (lastNonBreakSlotEndMin > 0 && isWithinBellWindow(nowMinutes, lastNonBreakSlotEndMin, 1)) {
       fireBell(
         `${todayYmd}_dismissal`,
         'dismissal',
@@ -334,7 +346,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
         const detail = `${isEn ? 'Class' : 'कक्षा'} ${cls} (${entry.subjectName})${room}`;
         const timeRange = slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : slot.startTime;
 
-        if (nowMinutes === startMin) {
+        if (isWithinBellWindow(nowMinutes, startMin, 1)) {
           fireBell(
             `${todayYmd}_start_${slot.id}_${entry.classKey}`,
             'start',
@@ -354,7 +366,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           );
           return;
         }
-        if (effectivePreAlert2Min && nowMinutes === startMin - 2) {
+        if (effectivePreAlert2Min && isWithinBellWindow(nowMinutes, startMin - 2, 1)) {
           fireBell(
             `${todayYmd}_warn_${slot.id}_${entry.classKey}`,
             'warning',
@@ -388,7 +400,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           : 'सभी कक्षाओं के लिए पीरियड बदल गया';
         const timeRange = slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : slot.startTime;
 
-        if (nowMinutes === startMin) {
+        if (isWithinBellWindow(nowMinutes, startMin, 1)) {
           fireBell(
             `${todayYmd}_all_start_${slot.id}`,
             'start',
@@ -408,7 +420,7 @@ export const TeacherLivePeriodStrip: React.FC<TeacherLivePeriodStripProps> = ({
           );
           return;
         }
-        if (effectivePreAlert2Min && nowMinutes === startMin - 2) {
+        if (effectivePreAlert2Min && isWithinBellWindow(nowMinutes, startMin - 2, 1)) {
           fireBell(
             `${todayYmd}_all_warn_${slot.id}`,
             'warning',

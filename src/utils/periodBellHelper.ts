@@ -73,13 +73,13 @@ export interface TeacherBellLocalPrefs {
 }
 
 export const DEFAULT_TEACHER_BELL_PREFS: TeacherBellLocalPrefs = {
-  localEnabled: false,
+  localEnabled: true,
   scope: 'all',
   browserNotifications: false,
 };
 
 const STORAGE_KEY_SCHOOL_BELL = 'evs_school_period_bell_config_v1';
-const STORAGE_KEY_TEACHER_PREFS = 'evs_teacher_period_bell_prefs_v1';
+const STORAGE_KEY_TEACHER_PREFS = 'evs_teacher_period_bell_prefs_v2';
 const STORAGE_KEY_FIRED = 'evs_period_bell_fired_v2';
 const BELL_CONFIG_EVENT = 'evs-period-bell-config-updated';
 
@@ -365,6 +365,13 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
+let autoUnlockInstalled = false;
+
+export function isBellAudioUnlocked(): boolean {
+  if (!sharedAudioCtx) return false;
+  return sharedAudioCtx.state === 'running';
+}
+
 export function unlockBellAudio(): void {
   const ctx = getAudioContext();
   if (!ctx) return;
@@ -372,7 +379,38 @@ export function unlockBellAudio(): void {
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+    // Play a tiny silent buffer so iOS Safari / Android Chrome truly unlock the audio pipeline
+    const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
   } catch {}
+}
+
+/**
+ * Automatically unlocks the browser AudioContext on the very first user tap/click/key press
+ * anywhere in the app so scheduled period bells are never silently blocked by autoplay rules.
+ */
+export function installAutoAudioUnlock(): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handleUnlock = () => {
+    unlockBellAudio();
+  };
+  if (!autoUnlockInstalled) {
+    autoUnlockInstalled = true;
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'touchstart', 'click', 'keydown'];
+    const listener = () => {
+      unlockBellAudio();
+      if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+        events.forEach((ev) => window.removeEventListener(ev, listener));
+        autoUnlockInstalled = false;
+      }
+    };
+    events.forEach((ev) => window.addEventListener(ev, listener, { passive: true }));
+  }
+  handleUnlock();
+  return () => {};
 }
 
 export function stopAllBellAudio(): void {
@@ -591,36 +629,49 @@ function playSynthesizedSequence(
 ): number {
   const ctx = getAudioContext();
   if (!ctx) return 0;
+
+  const basePitch =
+    tone === 'temple_gong' ? 311.13 : tone === 'soft_chime' ? 659.25 : 739.99; // Bright ringing F#5 brass bell cuts through noise!
+
+  const isContinuousLongBell =
+    kind === 'prayer_start' ||
+    kind === 'prayer_end' ||
+    kind === 'break' ||
+    kind === 'break_end' ||
+    kind === 'dismissal';
+
+  // Continuous rapid bell ("टन टन टन टन टन...") vs distinct countable period strikes ("टन ... टन ... टन")
+  const gapSec = isContinuousLongBell ? 0.28 : strikes <= 3 ? 0.68 : 0.56;
+  const decayBase = isContinuousLongBell ? 0.95 : 1.55;
+  const totalMs = Math.round(((strikes - 1) * gapSec + decayBase + 0.35) * 1000);
+
+  const scheduleAll = () => {
+    try {
+      const dest = createLoudOutputBus(ctx, vol, boost);
+      for (let i = 0; i < strikes; i++) {
+        const offset = i * gapSec;
+        const isLast = i === strikes - 1;
+        const pitchShift = isContinuousLongBell ? (i % 2 === 0 ? 1.0 : 1.03) : 1.0;
+        const amp = kind === 'warning' ? 0.85 : isLast ? 1.1 : 1.0;
+        const decay = isLast ? decayBase + 0.85 : decayBase;
+        playSingleBellStrike(ctx, dest, offset, basePitch * pitchShift, decay, amp, tone);
+      }
+    } catch {}
+  };
+
   try {
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      ctx
+        .resume()
+        .then(() => {
+          scheduleAll();
+        })
+        .catch(() => {
+          scheduleAll();
+        });
+    } else {
+      scheduleAll();
     }
-    const dest = createLoudOutputBus(ctx, vol, boost);
-
-    const basePitch =
-      tone === 'temple_gong' ? 311.13 : tone === 'soft_chime' ? 659.25 : 739.99; // Bright ringing F#5 brass bell cuts through noise!
-
-    const isContinuousLongBell =
-      kind === 'prayer_start' ||
-      kind === 'prayer_end' ||
-      kind === 'break' ||
-      kind === 'break_end' ||
-      kind === 'dismissal';
-
-    // Continuous rapid bell ("टन टन टन टन टन...") vs distinct countable period strikes ("टन ... टन ... टन")
-    const gapSec = isContinuousLongBell ? 0.28 : strikes <= 3 ? 0.68 : 0.56;
-    const decayBase = isContinuousLongBell ? 0.95 : 1.55;
-
-    for (let i = 0; i < strikes; i++) {
-      const offset = i * gapSec;
-      const isLast = i === strikes - 1;
-      const pitchShift = isContinuousLongBell ? (i % 2 === 0 ? 1.0 : 1.03) : 1.0;
-      const amp = kind === 'warning' ? 0.85 : isLast ? 1.1 : 1.0;
-      const decay = isLast ? decayBase + 0.85 : decayBase;
-      playSingleBellStrike(ctx, dest, offset, basePitch * pitchShift, decay, amp, tone);
-    }
-
-    const totalMs = Math.round(((strikes - 1) * gapSec + decayBase + 0.35) * 1000);
     return totalMs;
   } catch {
     return 0;
@@ -812,6 +863,34 @@ export function findPeriodSlot(
     if (hit) return hit;
   }
   return undefined;
+}
+
+/**
+ * Merges slots across all configured period sets without duplicates (prefers earlier shift order).
+ */
+export function collectAllUniquePeriodSlots(config: AcademicsConfigSnapshot): PeriodSlot[] {
+  const sets = config.periodSets || [];
+  if (sets.length === 0) return [];
+  const seen = new Set<string>();
+  const result: PeriodSlot[] = [];
+  for (const ps of sets) {
+    for (const slot of ps.slots || []) {
+      const key = `${slot.id}::${slot.startTime || ''}::${slot.endTime || ''}`;
+      if (seen.has(slot.id) || seen.has(key)) continue;
+      seen.add(slot.id);
+      seen.add(key);
+      result.push(slot);
+    }
+  }
+  return result;
+}
+
+/**
+ * Matches the target minute with a small wake-up grace window (default 1 min) so throttled/sleeping tabs still ring.
+ */
+export function isWithinBellWindow(nowMinutes: number, targetMinutes: number, graceMinutes = 1): boolean {
+  if (targetMinutes < 0) return false;
+  return nowMinutes >= targetMinutes && nowMinutes <= targetMinutes + graceMinutes;
 }
 
 /**
