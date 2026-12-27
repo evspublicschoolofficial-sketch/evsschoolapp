@@ -339,7 +339,9 @@ interface SupabaseConfig {
 function getSupabaseConfig(): SupabaseConfig {
   const rawUrl = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const rawKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const schoolId = String(process.env.SCHOOL_ID || 'SCH001').trim() || 'SCH001';
+  const rawSid = String(process.env.SCHOOL_ID || process.env.VITE_SCHOOL_ID || '').trim().toUpperCase();
+  const rawCode = String(process.env.SCHOOL_CODE || process.env.VITE_SCHOOL_CODE || 'EVS').trim().toUpperCase();
+  const schoolId = rawSid || (rawCode === 'EVS' ? 'SCH001' : rawCode);
 
   if (!rawUrl || !rawKey) {
     return {

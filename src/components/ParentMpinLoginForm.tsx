@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
 import { type SchoolProfileConfig } from '../config/schoolConfig';
 
@@ -25,9 +25,16 @@ export const ParentMpinLoginForm: React.FC<ParentMpinLoginFormProps> = ({
 }) => {
   const isEn = currentLang === 'en';
   const [schoolCode, setSchoolCode] = useState<string>(schoolCfg.schoolCode || 'EVS');
+  const userEditedSchoolCodeRef = useRef<boolean>(false);
   const [step, setStep] = useState<Step>('identify');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userEditedSchoolCodeRef.current && schoolCfg.schoolCode) {
+      setSchoolCode(schoolCfg.schoolCode);
+    }
+  }, [schoolCfg.schoolCode]);
 
   // Metadata returned by /check (never exposes student PII or MPIN)
   const [childrenCount, setChildrenCount] = useState<number>(1);
@@ -282,10 +289,11 @@ export const ParentMpinLoginForm: React.FC<ParentMpinLoginFormProps> = ({
               type="text"
               value={schoolCode}
               onChange={(e) => {
+                userEditedSchoolCodeRef.current = true;
                 setSchoolCode(e.target.value.toUpperCase());
                 if (errorMsg) setErrorMsg(null);
               }}
-              placeholder="EVS"
+              placeholder={schoolCfg.schoolCode || 'SCHOOL'}
               maxLength={20}
               className="w-full px-3.5 py-2.5 bg-white text-slate-900 font-bold tracking-wider uppercase text-sm rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 outline-none"
             />

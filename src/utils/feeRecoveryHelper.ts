@@ -135,7 +135,7 @@ export const ensureStaffSessionToken = async (
         signal: AbortSignal.timeout(12000),
       });
       const contentType = String(res.headers.get('content-type') || '').toLowerCase();
-      if (res.status === 404 || !contentType.includes('application/json')) {
+      if (!contentType.includes('application/json')) {
         return {
           token: '',
           effectiveRole: 'none',
@@ -165,10 +165,14 @@ export const ensureStaffSessionToken = async (
           schoolName: data?.schoolName ? String(data.schoolName) : undefined,
         };
       }
+      const rawErr = String(data?.error || '').trim();
       return {
         token: '',
         effectiveRole: 'none',
-        error: String(data?.error || 'अमान्य यूजरनेम या पासवर्ड'),
+        error:
+          rawErr.toLowerCase() === 'user not found'
+            ? 'यह यूजरनेम या मोबाइल नंबर इस स्कूल के रिकॉर्ड में नहीं मिला।'
+            : rawErr || 'अमान्य यूजरनेम या पासवर्ड',
         status: res.status,
       };
     } catch (err: any) {
