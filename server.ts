@@ -337,10 +337,11 @@ interface SupabaseConfig {
 }
 
 function getSupabaseConfig(): SupabaseConfig {
-  const rawUrl = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const rawKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const rawSid = String(process.env.SCHOOL_ID || process.env.VITE_SCHOOL_ID || '').trim().toUpperCase();
-  const rawCode = String(process.env.SCHOOL_CODE || process.env.VITE_SCHOOL_CODE || 'EVS').trim().toUpperCase();
+  const stripQuotes = (v: string) => v.trim().replace(/^["']+|["']+$/g, '').trim();
+  const rawUrl = stripQuotes(String(process.env.SUPABASE_URL || '')).replace(/\/+$/, '');
+  const rawKey = stripQuotes(String(process.env.SUPABASE_SERVICE_ROLE_KEY || ''));
+  const rawSid = stripQuotes(String(process.env.SCHOOL_ID || process.env.VITE_SCHOOL_ID || '')).toUpperCase();
+  const rawCode = stripQuotes(String(process.env.SCHOOL_CODE || process.env.VITE_SCHOOL_CODE || 'EVS')).toUpperCase();
   const schoolId = rawSid || (rawCode === 'EVS' ? 'SCH001' : rawCode);
 
   if (!rawUrl || !rawKey) {
@@ -5375,8 +5376,8 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   app.use(express.text({ type: ['text/*', 'application/json'] }));
 
   // Health check
-  app.get('/api/health', (_req, res) => {
-    res.json({
+  app.get('/api/health', async (req, res) => {
+    const base: Record<string, any> = {
       status: 'ok',
       schoolId: SERVER_SCHOOL_ID,
       ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED,
@@ -5384,7 +5385,33 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       buses: Object.keys(liveTelemetryStore),
       ...(SERVER_OWNER_TOOLS_ENABLED ? { appsScriptUrl: currentAppsScriptUrl } : {}),
       wsClients: clients.size,
-    });
+    };
+    if (req.query.diag === '1') {
+      const sbCfg = getSupabaseConfig();
+      const diag: Record<string, any> = {
+        hasSupabaseUrl: Boolean(String(process.env.SUPABASE_URL || '').trim()),
+        hasSupabaseKey: Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
+        supabaseConfigured: sbCfg.configured,
+        supabaseConfigError: sbCfg.error || null,
+        supabaseSchoolId: sbCfg.schoolId,
+        dataSourceEnv: String(process.env.DATA_SOURCE || '(unset->supabase)'),
+        supabasePrimaryEnabled: isSupabasePrimaryEnabled(),
+      };
+      if (sbCfg.configured) {
+        const [uRes, sRes] = await Promise.all([
+          readPhase1TableRowsFromSupabase('app_users', 5000, 100),
+          readPhase1TableRowsFromSupabase('students', 5000, 100),
+        ]);
+        diag.usersOk = uRes.ok;
+        diag.usersCount = uRes.rows.length;
+        diag.usersError = uRes.error || null;
+        diag.studentsOk = sRes.ok;
+        diag.studentsCount = sRes.rows.length;
+        diag.studentsError = sRes.error || null;
+      }
+      base.diag = diag;
+    }
+    res.json(base);
   });
 
   // Master Control License Status (never leaks MASTER_CONTROL_URL or secrets)
