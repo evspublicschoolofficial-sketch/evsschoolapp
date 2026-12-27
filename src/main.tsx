@@ -8,10 +8,13 @@ import './index.css';
 import { initPWAUpdater } from './utils/pwaUpdater';
 import { initOfflineSync } from './utils/offlineSyncQueue';
 import { applyDocumentBranding, getSchoolConfig, syncSchoolConfigFromServer } from './config/schoolConfig';
+import { isReferralSignupUrl } from './components/SchoolSignupLanding';
 
-// Apply custom school title & manifest link immediately on boot
-applyDocumentBranding(getSchoolConfig());
-void syncSchoolConfigFromServer();
+// Apply custom school title & manifest link only outside neutral referral/signup onboarding
+if (!isReferralSignupUrl().active) {
+  applyDocumentBranding(getSchoolConfig());
+  void syncSchoolConfigFromServer();
+}
 
 // Initialize PWA Service Worker & Live App Update Checker
 initPWAUpdater();

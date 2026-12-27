@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import type { SchoolLicenseState, LicenseModulesMap } from '../config/licenseConfig';
-import { downloadSchoolBackupZip } from './TrialStatusBanner';
+import { downloadSchoolBackupZip, getPublicShareOrigin } from './TrialStatusBanner';
 
 export type SaasHubTab = 'signup' | 'referral' | 'super_admin';
 
@@ -298,10 +298,10 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
 
   const activeRefCode = refData?.referralCode || license.referralCode || `${license.schoolId.slice(0, 3)}-MAIN01`;
   const referralLink = activeRefCode
-    ? `${window.location.origin}/?signup=1&ref=${encodeURIComponent(activeRefCode)}`
+    ? `${getPublicShareOrigin()}/?signup=1&ref=${encodeURIComponent(activeRefCode)}`
     : '';
   const shareText = referralLink
-    ? `अपने स्कूल के लिए School ERP का 30 दिन का फ्री ट्रायल शुरू करें! नीचे दिए गए लिंक से अपना स्कूल ज़ीरो से रजिस्टर करें (रेफरल कोड "${activeRefCode}" अपने-आप जुड़ जाएगा):\n${referralLink}`
+    ? `अपने स्कूल के लिए School ERP का 30 दिन का निःशुल्क ट्रायल शुरू करें — छात्र, फ़ीस, हाज़िरी और स्टाफ प्रबंधन के लिए अलग सुरक्षित डैशबोर्ड:\n${referralLink}`
     : '';
 
   const copyReferralLink = async () => {

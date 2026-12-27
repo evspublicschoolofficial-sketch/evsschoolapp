@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getStaffAuthHeaders, setStoredStaffToken } from '../utils/feeRecoveryHelper';
-import { downloadSchoolBackupZip } from './TrialStatusBanner';
+import { downloadSchoolBackupZip, getPublicShareOrigin } from './TrialStatusBanner';
 
 interface TenantSchoolWorkspaceProps {
   initialSchoolId: string;
@@ -30,6 +30,7 @@ export const TenantSchoolWorkspace: React.FC<TenantSchoolWorkspaceProps> = ({
     referral_code: '',
   });
   const [license, setLicense] = useState<any>(null);
+  const [currentUserId, setCurrentUserId] = useState<string>('');
   const [students, setStudents] = useState<any[]>([]);
   const [fees, setFees] = useState<any[]>([]);
   const [attendance, setAttendance] = useState<any[]>([]);
@@ -100,6 +101,7 @@ export const TenantSchoolWorkspace: React.FC<TenantSchoolWorkspaceProps> = ({
       }
       setSchool(data.school || {});
       setLicense(data.license || null);
+      if (data.user?.userId) setCurrentUserId(String(data.user.userId));
       setStudents(Array.isArray(data.students) ? data.students : []);
       setFees(Array.isArray(data.fees) ? data.fees : []);
       setAttendance(Array.isArray(data.attendance) ? data.attendance : []);
@@ -286,7 +288,7 @@ export const TenantSchoolWorkspace: React.FC<TenantSchoolWorkspaceProps> = ({
 
   const ownRefCode = referrals?.referralCode || school?.referral_code || '';
   const ownRefLink = ownRefCode
-    ? `${window.location.origin}/?signup=1&ref=${encodeURIComponent(ownRefCode)}`
+    ? `${getPublicShareOrigin()}/?signup=1&ref=${encodeURIComponent(ownRefCode)}`
     : '';
 
   const NAV: Array<{ id: TenantTab; icon: string; label: string }> = [
@@ -718,26 +720,37 @@ export const TenantSchoolWorkspace: React.FC<TenantSchoolWorkspaceProps> = ({
                 </form>
 
                 <div className="bg-white rounded-2xl border border-slate-200 p-4 divide-y divide-slate-100">
-                  {staff.map((m) => (
-                    <div key={m.record_key || m.User_ID} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                      <div>
-                        <div className="font-bold text-slate-900">{m.Name} <span className="text-slate-500">({m.Designation})</span></div>
-                        <div className="text-slate-500 font-mono">{m.Mobile_number} {m.Assigned_Class ? `• ${m.Assigned_Class}` : ''}</div>
+                  {staff.map((m) => {
+                    const isSelf = Boolean(currentUserId && (m.User_ID === currentUserId || m.record_key === currentUserId));
+                    return (
+                      <div key={m.record_key || m.User_ID} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {m.Name} <span className="text-slate-500">({m.Designation})</span>
+                          </div>
+                          <div className="text-slate-500 font-mono">
+                            {m.Mobile_number} {m.Assigned_Class ? `• ${m.Assigned_Class}` : ''}
+                          </div>
+                        </div>
+                        {isSelf ? (
+                          <span className="text-slate-400 font-semibold text-[11px]">आप</span>
+                        ) : (
+                          !isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const out = await apiMutate(`/api/tenant/staff/${encodeURIComponent(m.record_key || m.User_ID)}`, 'DELETE');
+                                if (out) { notify('ok', 'स्टाफ हटाया गया।'); loadWorkspace(); }
+                              }}
+                              className="text-rose-600 font-bold cursor-pointer"
+                            >
+                              हटाएँ
+                            </button>
+                          )
+                        )}
                       </div>
-                      {!isReadOnly && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const out = await apiMutate(`/api/tenant/staff/${encodeURIComponent(m.record_key || m.User_ID)}`, 'DELETE');
-                            if (out) { notify('ok', 'स्टाफ हटाया गया।'); loadWorkspace(); }
-                          }}
-                          className="text-rose-600 font-bold cursor-pointer"
-                        >
-                          हटाएँ
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -837,7 +850,7 @@ export const TenantSchoolWorkspace: React.FC<TenantSchoolWorkspaceProps> = ({
                       लिंक कॉपी करें
                     </button>
                     <a
-                      href={`https://wa.me/?text=${encodeURIComponent(`अपने स्कूल के लिए School ERP का 30 दिन का फ्री ट्रायल शुरू करें! नीचे लिंक से ज़ीरो से रजिस्टर करें:\n${ownRefLink}`)}`}
+                      href={`https://wa.me/?text=${encodeURIComponent(`अपने स्कूल के लिए School ERP का 30 दिन का निःशुल्क ट्रायल शुरू करें — छात्र, फ़ीस, हाज़िरी और स्टाफ प्रबंधन के लिए अलग सुरक्षित डैशबोर्ड:\n${ownRefLink}`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold flex items-center gap-1.5"

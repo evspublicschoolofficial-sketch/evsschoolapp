@@ -7,6 +7,20 @@ interface TrialStatusBannerProps {
   onOpenSaasHub: (tab: 'signup' | 'referral' | 'super_admin') => void;
 }
 
+export const PUBLIC_PRODUCTION_ORIGIN = 'https://evsschoolapp.vercel.app';
+
+export function getPublicShareOrigin(): string {
+  try {
+    const host = String(window.location.hostname || '').toLowerCase();
+    if (!host || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app')) {
+      return PUBLIC_PRODUCTION_ORIGIN;
+    }
+    return window.location.origin;
+  } catch {
+    return PUBLIC_PRODUCTION_ORIGIN;
+  }
+}
+
 export async function downloadSchoolBackupZip(superAdminToken?: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const headers: Record<string, string> = {

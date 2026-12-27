@@ -10102,6 +10102,112 @@ export default function App() {
 
                 {/* ROLE DROPDOWN SELECTOR */}
                 <div className="mt-5 space-y-4">
+                  {/* DEMO QUICK-FILL CREDENTIALS BOX (strictly for DEMO / DEMO01 only — never shown on EVS or real schools) */}
+                  {schoolCfg.schoolCode.toUpperCase() !== 'EVS' &&
+                    String(license?.schoolId || '').toUpperCase() !== 'SCH001' &&
+                    (schoolCfg.schoolCode.toUpperCase().startsWith('DEMO') ||
+                      String(license?.schoolId || '').toUpperCase() === 'DEMO01') && (
+                      <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 sm:p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                            <i className="fa-solid fa-flask text-indigo-600" aria-hidden="true"></i>
+                            <span>
+                              {currentLang === 'en'
+                                ? 'Live Demo — 1-Click Role Auto-Fill'
+                                : 'लाइव डेमो — 1-क्लिक में आईडी/पासवर्ड भरें'}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-semibold text-indigo-700">
+                            {currentLang === 'en' ? 'Password: ' : 'पासवर्ड: '}
+                            <code className="font-mono font-bold text-indigo-900 bg-white/80 px-1.5 py-0.5 rounded border border-indigo-200">
+                              Demo@123
+                            </code>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHomeSelectedRole('manager');
+                              setManagerAuthMode('password');
+                              setManagerLoginInput('9999900001');
+                              setManagerPasswordInput('Demo@123');
+                              setManagerLoginError(null);
+                            }}
+                            className={`px-2.5 py-2 rounded-xl text-left border transition-colors cursor-pointer ${
+                              homeSelectedRole === 'manager'
+                                ? 'bg-emerald-700 border-emerald-700 text-white'
+                                : 'bg-white border-indigo-200 text-slate-800 hover:border-emerald-500'
+                            }`}
+                          >
+                            <span className="block text-xs font-bold leading-tight">Manager</span>
+                            <span className={`block text-[10px] font-mono mt-0.5 ${homeSelectedRole === 'manager' ? 'text-emerald-100' : 'text-slate-500'}`}>
+                              9999900001
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHomeSelectedRole('teacher');
+                              setTeacherAuthMode('password');
+                              setTeacherLoginInput('9999900002');
+                              setTeacherPasswordInput('Demo@123');
+                              setTeacherLoginError(null);
+                            }}
+                            className={`px-2.5 py-2 rounded-xl text-left border transition-colors cursor-pointer ${
+                              homeSelectedRole === 'teacher'
+                                ? 'bg-blue-700 border-blue-700 text-white'
+                                : 'bg-white border-indigo-200 text-slate-800 hover:border-blue-500'
+                            }`}
+                          >
+                            <span className="block text-xs font-bold leading-tight">Teacher</span>
+                            <span className={`block text-[10px] font-mono mt-0.5 ${homeSelectedRole === 'teacher' ? 'text-blue-100' : 'text-slate-500'}`}>
+                              9999900002
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHomeSelectedRole('parent');
+                              setParentMobileInput('9999900003');
+                              if (parentSearchAttempted) setParentSearchAttempted(false);
+                            }}
+                            className={`px-2.5 py-2 rounded-xl text-left border transition-colors cursor-pointer ${
+                              homeSelectedRole === 'parent'
+                                ? 'bg-indigo-700 border-indigo-700 text-white'
+                                : 'bg-white border-indigo-200 text-slate-800 hover:border-indigo-500'
+                            }`}
+                          >
+                            <span className="block text-xs font-bold leading-tight">Parent</span>
+                            <span className={`block text-[10px] font-mono mt-0.5 ${homeSelectedRole === 'parent' ? 'text-indigo-100' : 'text-slate-500'}`}>
+                              9999900003
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHomeSelectedRole('driver');
+                            }}
+                            className={`px-2.5 py-2 rounded-xl text-left border transition-colors cursor-pointer ${
+                              homeSelectedRole === 'driver'
+                                ? 'bg-slate-800 border-slate-800 text-white'
+                                : 'bg-white border-indigo-200 text-slate-800 hover:border-slate-500'
+                            }`}
+                          >
+                            <span className="block text-xs font-bold leading-tight">Driver</span>
+                            <span className={`block text-[10px] font-mono mt-0.5 ${homeSelectedRole === 'driver' ? 'text-slate-200' : 'text-slate-500'}`}>
+                              9999900004
+                            </span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-indigo-800/90 leading-snug">
+                          {currentLang === 'en'
+                            ? 'Parent first-time MPIN setup: Adm No. ADM101 • DOB 2015-05-12 | Driver portal uses 9999900004 / Demo@123.'
+                            : 'अभिभावक पहली बार MPIN सेटअप: Adm No. ADM101 • जन्मतिथि 2015-05-12 | ड्राइवर पोर्टल: 9999900004 / Demo@123'}
+                        </p>
+                      </div>
+                    )}
+
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-2 flex items-center justify-between">
                       <span className="flex items-center gap-1.5">
