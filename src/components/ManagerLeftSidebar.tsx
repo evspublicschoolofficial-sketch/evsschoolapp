@@ -27,7 +27,8 @@ export type ManagerTabId =
   | 'vanTracking'
   | 'notices'
   | 'gatePass'
-  | 'parentReviews';
+  | 'parentReviews'
+  | 'ptm';
 
 export interface ManagerMenuItemMeta {
   id: Exclude<ManagerTabId, 'home'>;
@@ -269,6 +270,18 @@ export const MANAGER_MENU_ITEMS: ManagerMenuItemMeta[] = [
     accentBg: 'bg-amber-50',
     accentText: 'text-amber-800',
     keywords: 'parent reviews marketing poster admission रिव्यू पोस्टर',
+  },
+  {
+    id: 'ptm',
+    category: 'operations',
+    title: 'PTM बैठक प्रबंधन',
+    titleEn: 'PTM Management',
+    subtitle: 'PTM शेड्यूल, RSVP, उपस्थिति व फ़ीडबैक रजिस्टर',
+    subtitleEn: 'Schedule PTMs, track RSVP, attendance & notes',
+    iconClass: 'fa-solid fa-handshake',
+    accentBg: 'bg-indigo-50',
+    accentText: 'text-indigo-800',
+    keywords: 'ptm parent teacher meeting rsvp पीटीएम बैठक अभिभावक',
   },
 ];
 

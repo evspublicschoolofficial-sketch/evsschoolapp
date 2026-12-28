@@ -29,7 +29,8 @@ export type TeacherTabId =
   | 'seating_plan'
   | 'timetable'
   | 'gate_pass'
-  | 'fee_recovery';
+  | 'fee_recovery'
+  | 'ptm';
 
 export interface TeacherMenuItemMeta {
   id: Exclude<TeacherTabId, 'home'>;
@@ -246,6 +247,18 @@ export const TEACHER_MENU_ITEMS: TeacherMenuItemMeta[] = [
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
     keywords: 'gate pass otp verify early exit qr सुरक्षा गेट पास',
+  },
+  {
+    id: 'ptm',
+    category: 'school',
+    titleEn: 'PTM Desk',
+    titleHi: 'PTM बैठक डेस्क',
+    subtitleEn: 'Parent attendance, notes & follow-up',
+    subtitleHi: 'अभिभावक उपस्थिति, 1-लाइन नोट्स व फॉलो-अप',
+    iconClass: 'fa-solid fa-handshake',
+    accentBg: 'bg-indigo-50',
+    accentText: 'text-indigo-800',
+    keywords: 'ptm parent teacher meeting rsvp पीटीएम बैठक',
   },
   {
     id: 'fee_recovery',

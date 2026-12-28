@@ -1602,6 +1602,9 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'parent_profile_corrections', label: 'Profile Corrections (सुधार अनुरोध)', group: 'operations', gasAction: '', preferredField: 'requests' },
   { key: 'parent_auth_credentials', label: 'Parent MPIN Credentials (अभिभावक MPIN)', group: 'operations', gasAction: '', preferredField: 'credentials' },
   { key: 'staff_mpin_credentials', label: 'Staff MPIN Credentials (स्टाफ MPIN)', group: 'operations', gasAction: '', preferredField: 'credentials' },
+  { key: 'ptm_sessions', label: 'PTM Sessions (पीटीएम शेड्यूल)', group: 'operations', gasAction: '', preferredField: 'sessions' },
+  { key: 'ptm_records', label: 'PTM Attendance & Notes (पीटीएम रिकॉर्ड)', group: 'operations', gasAction: '', preferredField: 'records' },
+  { key: 'prospectus_rules', label: 'School Prospectus & Rules (नियम व प्रॉस्पेक्टस)', group: 'operations', gasAction: '', preferredField: 'config' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -1880,6 +1883,7 @@ const PHASE3_SINGLETON_MODULES = new Set<string>([
   'fee_recovery_bundle',
   'exam_seating_plan',
   'fln_progress',
+  'prospectus_rules',
 ]);
 
 async function readPhase3ModuleRowsFromSupabase(
@@ -6708,6 +6712,316 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       dbSynced,
       config: { defaultTrialDays: updated.default_trial_days, defaultReferralCreditInr: updated.default_referral_credit_inr },
     });
+  });
+
+  // =========================================================================
+  // PTM MANAGEMENT & SCHOOL PROSPECTUS / RULES APIs (school_id-isolated)
+  // Uses existing public.app_module_records + /tmp fallback (no extra SQL needed)
+  // =========================================================================
+  const PTM_LOCAL_FILE = `/tmp/${SERVER_TMP_PREFIX}_ptm_store.json`;
+  const PROSPECTUS_LOCAL_FILE = `/tmp/${SERVER_TMP_PREFIX}_prospectus_rules.json`;
+  const DEFAULT_PROSPECTUS_SERVER = {
+    summerTiming: '08:00 AM – 01:30 PM',
+    winterTiming: '09:00 AM – 02:30 PM',
+    feeDueDay: '10',
+    tcNoticeDays: '15',
+    transportNoticeDays: '30',
+    minAttendancePct: '75',
+    customNotesHi: '',
+    customNotesEn: '',
+    updatedBy: '',
+    updatedAt: '',
+  };
+
+  let ptmLocalCache: { sessions: Record<string, any>; records: Record<string, any> } = { sessions: {}, records: {} };
+  try {
+    if (fs.existsSync(PTM_LOCAL_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(PTM_LOCAL_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        ptmLocalCache = {
+          sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+          records: parsed.records && typeof parsed.records === 'object' ? parsed.records : {},
+        };
+      }
+    }
+  } catch {}
+  const savePtmLocal = () => {
+    try { fs.writeFileSync(PTM_LOCAL_FILE, JSON.stringify(ptmLocalCache), 'utf8'); } catch {}
+  };
+
+  let prospectusLocalCache: Record<string, any> = { ...DEFAULT_PROSPECTUS_SERVER };
+  try {
+    if (fs.existsSync(PROSPECTUS_LOCAL_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(PROSPECTUS_LOCAL_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        prospectusLocalCache = { ...DEFAULT_PROSPECTUS_SERVER, ...parsed };
+      }
+    }
+  } catch {}
+  const saveProspectusLocal = () => {
+    try { fs.writeFileSync(PROSPECTUS_LOCAL_FILE, JSON.stringify(prospectusLocalCache), 'utf8'); } catch {}
+  };
+
+  const loadPtmDataServer = async () => {
+    const sbCfg = getSupabaseConfig();
+    if (sbCfg.configured) {
+      const [sRes, rRes] = await Promise.all([
+        readPhase3ModuleRowsFromSupabase('ptm_sessions', 6000, 500),
+        readPhase3ModuleRowsFromSupabase('ptm_records', 6000, 5000),
+      ]);
+      if (sRes.ok) {
+        const sMap: Record<string, any> = {};
+        for (const item of sRes.records) {
+          if (item.raw_data?.id) sMap[String(item.raw_data.id)] = item.raw_data;
+        }
+        ptmLocalCache.sessions = sMap;
+      }
+      if (rRes.ok) {
+        const rMap: Record<string, any> = {};
+        for (const item of rRes.records) {
+          if (item.raw_data?.key) rMap[String(item.raw_data.key)] = item.raw_data;
+        }
+        ptmLocalCache.records = rMap;
+      }
+      if (sRes.ok || rRes.ok) savePtmLocal();
+    }
+    const sessions = Object.values(ptmLocalCache.sessions).sort((a: any, b: any) =>
+      String(b?.date || '').localeCompare(String(a?.date || ''))
+    );
+    const records = Object.values(ptmLocalCache.records);
+    return { sessions, records };
+  };
+
+  const cleanStr = (v: any, max = 300) => String(v ?? '').trim().slice(0, max);
+
+  app.get('/api/ptm/overview', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      const parent = !staff ? verifyParentSessionToken(req) : null;
+      if (!staff && !parent) {
+        return res.status(401).json({ success: false, error: 'कृपया पहले लॉगिन करें।' });
+      }
+      const { sessions, records } = await loadPtmDataServer();
+      if (staff) {
+        return res.json({ success: true, role: staff.portalType, sessions, records });
+      }
+      const allowedIds = new Set(parent!.studentIds.map((id) => id.toLowerCase()));
+      const safeRecords = records
+        .filter((r: any) => allowedIds.has(String(r?.studentId || '').trim().toLowerCase()))
+        .map((r: any) => ({ ...r, parentMobile: '' }));
+      return res.json({ success: true, role: 'parent', sessions, records: safeRecords });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'PTM data load failed' });
+    }
+  });
+
+  app.post('/api/ptm/sessions', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({ success: false, error: 'केवल स्कूल मैनेजर ही PTM शेड्यूल बना या बदल सकते हैं।' });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const title = cleanStr(b.title || 'Parent-Teacher Meeting (PTM)', 120);
+      const date = cleanStr(b.date, 16);
+      const startTime = cleanStr(b.startTime || '09:00', 8);
+      const endTime = cleanStr(b.endTime || '12:30', 8);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({ success: false, error: 'कृपया सही PTM तारीख़ (YYYY-MM-DD) चुनें।' });
+      }
+      const idRaw = cleanStr(b.id, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      const id = idRaw || `ptm_${date.replace(/-/g, '')}_${crypto.randomBytes(3).toString('hex')}`;
+      const existing = ptmLocalCache.sessions[id];
+      const nowIso = new Date().toISOString();
+      const slotMinutesNum = Number(b.slotMinutes);
+      const slotMinutes = [0, 15, 20, 30].includes(slotMinutesNum) ? slotMinutesNum : 0;
+      const statusRaw = String(b.status || 'upcoming').toLowerCase();
+      const status = statusRaw === 'completed' || statusRaw === 'cancelled' ? statusRaw : 'upcoming';
+
+      const session = {
+        id,
+        title,
+        date,
+        startTime,
+        endTime,
+        venue: cleanStr(b.venue, 120),
+        targetClass: cleanStr(b.targetClass || 'All', 60) || 'All',
+        showDues: Boolean(b.showDues),
+        slotMinutes,
+        notes: cleanStr(b.notes, 400),
+        status,
+        createdBy: existing?.createdBy || staff.name || 'Manager',
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      ptmLocalCache.sessions[id] = session;
+      savePtmLocal();
+      await upsertPhase3ModuleRows('ptm_sessions', [{ record_key: id, raw_data: session }], 6000).catch(() => {});
+      return res.json({ success: true, session });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save PTM session' });
+    }
+  });
+
+  app.delete('/api/ptm/sessions/:id', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({ success: false, error: 'केवल स्कूल मैनेजर ही PTM शेड्यूल हटा सकते हैं।' });
+      }
+      const id = cleanStr(req.params.id, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!id) return res.status(400).json({ success: false, error: 'Invalid PTM session ID' });
+      delete ptmLocalCache.sessions[id];
+      const removedRecKeys: string[] = [];
+      for (const k of Object.keys(ptmLocalCache.records)) {
+        if (String(ptmLocalCache.records[k]?.sessionId || '') === id) {
+          removedRecKeys.push(k);
+          delete ptmLocalCache.records[k];
+        }
+      }
+      savePtmLocal();
+      await deletePhase3ModuleRowFromSupabase('ptm_sessions', id).catch(() => {});
+      for (const rk of removedRecKeys.slice(0, 100)) {
+        await deletePhase3ModuleRowFromSupabase('ptm_records', rk).catch(() => {});
+      }
+      return res.json({ success: true, deletedId: id });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not delete PTM session' });
+    }
+  });
+
+  app.post('/api/ptm/records', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && staff.portalType !== 'teacher')) {
+        return res.status(403).json({ success: false, error: 'केवल मैनेजर या शिक्षक ही PTM उपस्थिति व नोट्स सेव कर सकते हैं।' });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const sessionId = cleanStr(b.sessionId, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      const studentId = cleanStr(b.studentId, 64);
+      if (!sessionId || !studentId) {
+        return res.status(400).json({ success: false, error: 'Missing sessionId or studentId' });
+      }
+      const key = `${sessionId}__${studentId}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '_').slice(0, 150);
+      const existing = ptmLocalCache.records[key] || {};
+      const attRaw = String(b.attendanceStatus || existing.attendanceStatus || 'pending').toLowerCase();
+      const attendanceStatus = attRaw === 'attended' || attRaw === 'absent' ? attRaw : 'pending';
+      const attendeeAllowed = new Set(['', 'Father', 'Mother', 'Guardian', 'Other']);
+      const attendee = attendeeAllowed.has(String(b.attendee || '')) ? String(b.attendee || '') : '';
+      const followUpRaw = cleanStr(b.followUpDate, 16);
+      const followUpDate = /^\d{4}-\d{2}-\d{2}$/.test(followUpRaw) ? followUpRaw : '';
+      const record = {
+        key,
+        sessionId,
+        studentId,
+        studentName: cleanStr(b.studentName || existing.studentName, 120),
+        className: cleanStr(b.className || existing.className, 60),
+        parentMobile: cleanStr(b.parentMobile || existing.parentMobile, 20),
+        rsvpStatus: existing.rsvpStatus || 'pending',
+        preferredSlot: existing.preferredSlot || '',
+        attendanceStatus,
+        attendee,
+        note: cleanStr(b.note, 400),
+        followUpDate,
+        updatedBy: staff.name || staff.username || 'Staff',
+        updatedAt: new Date().toISOString(),
+      };
+      ptmLocalCache.records[key] = record;
+      savePtmLocal();
+      await upsertPhase3ModuleRows('ptm_records', [{ record_key: key, raw_data: record }], 6000).catch(() => {});
+      return res.json({ success: true, record });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save PTM record' });
+    }
+  });
+
+  app.post('/api/ptm/rsvp', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      const parent = verifyParentSessionToken(req);
+      if (!staff && !parent) {
+        return res.status(401).json({ success: false, error: 'कृपया पहले लॉगिन करें।' });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const sessionId = cleanStr(b.sessionId, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      const studentId = cleanStr(b.studentId, 64);
+      if (!sessionId || !studentId) {
+        return res.status(400).json({ success: false, error: 'Missing sessionId or studentId' });
+      }
+      if (!staff && parent && !parent.studentIds.includes(studentId.toLowerCase())) {
+        return res.status(403).json({ success: false, error: 'आप केवल अपने बच्चे का RSVP दर्ज कर सकते हैं।' });
+      }
+      const rsvpRaw = String(b.rsvpStatus || '').toLowerCase();
+      const rsvpStatus = rsvpRaw === 'going' || rsvpRaw === 'unavailable' ? rsvpRaw : 'pending';
+      const key = `${sessionId}__${studentId}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '_').slice(0, 150);
+      const existing = ptmLocalCache.records[key] || {};
+      const record = {
+        key,
+        sessionId,
+        studentId,
+        studentName: cleanStr(b.studentName || existing.studentName, 120),
+        className: cleanStr(b.className || existing.className, 60),
+        parentMobile: cleanStr(parent?.mobile || existing.parentMobile || b.parentMobile, 20),
+        rsvpStatus,
+        preferredSlot: cleanStr(b.preferredSlot, 60),
+        attendanceStatus: existing.attendanceStatus || 'pending',
+        attendee: existing.attendee || '',
+        note: existing.note || '',
+        followUpDate: existing.followUpDate || '',
+        updatedBy: staff ? (staff.name || 'Manager') : 'Parent',
+        updatedAt: new Date().toISOString(),
+      };
+      ptmLocalCache.records[key] = record;
+      savePtmLocal();
+      await upsertPhase3ModuleRows('ptm_records', [{ record_key: key, raw_data: record }], 6000).catch(() => {});
+      return res.json({ success: true, record: staff ? record : { ...record, parentMobile: '' } });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save RSVP' });
+    }
+  });
+
+  app.get('/api/prospectus', async (_req, res) => {
+    try {
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const sbRes = await readPhase3ModuleRowsFromSupabase('prospectus_rules', 4500, 5);
+        if (sbRes.ok && sbRes.records[0]?.raw_data) {
+          prospectusLocalCache = { ...DEFAULT_PROSPECTUS_SERVER, ...sbRes.records[0].raw_data };
+          saveProspectusLocal();
+        }
+      }
+      return res.json({ success: true, rules: prospectusLocalCache });
+    } catch {
+      return res.json({ success: true, rules: prospectusLocalCache });
+    }
+  });
+
+  app.post('/api/prospectus', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({ success: false, error: 'केवल स्कूल मैनेजर ही प्रॉस्पेक्टस नियम अपडेट कर सकते हैं।' });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const updated = {
+        summerTiming: cleanStr(b.summerTiming || DEFAULT_PROSPECTUS_SERVER.summerTiming, 80),
+        winterTiming: cleanStr(b.winterTiming || DEFAULT_PROSPECTUS_SERVER.winterTiming, 80),
+        feeDueDay: cleanStr(b.feeDueDay || DEFAULT_PROSPECTUS_SERVER.feeDueDay, 10),
+        tcNoticeDays: cleanStr(b.tcNoticeDays || DEFAULT_PROSPECTUS_SERVER.tcNoticeDays, 10),
+        transportNoticeDays: cleanStr(b.transportNoticeDays || DEFAULT_PROSPECTUS_SERVER.transportNoticeDays, 10),
+        minAttendancePct: cleanStr(b.minAttendancePct || DEFAULT_PROSPECTUS_SERVER.minAttendancePct, 10),
+        customNotesHi: cleanStr(b.customNotesHi, 800),
+        customNotesEn: cleanStr(b.customNotesEn, 800),
+        updatedBy: staff.name || 'Manager',
+        updatedAt: new Date().toISOString(),
+      };
+      prospectusLocalCache = updated;
+      saveProspectusLocal();
+      await upsertPhase3ModuleRows('prospectus_rules', [{ record_key: 'default', raw_data: updated }], 5000).catch(() => {});
+      return res.json({ success: true, rules: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save prospectus rules' });
+    }
   });
 
   // Live App Version endpoint for installed PWA + GitHub update detection

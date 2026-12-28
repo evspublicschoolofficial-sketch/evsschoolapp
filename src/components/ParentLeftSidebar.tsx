@@ -22,7 +22,8 @@ export type ParentSectionId =
   | 'timetable'
   | 'vanTracking'
   | 'testsSyllabus'
-  | 'reviews';
+  | 'reviews'
+  | 'ptm';
 
 export interface ParentMenuItemMeta {
   id: Exclude<ParentSectionId, 'overview'>;
@@ -190,6 +191,17 @@ export const PARENT_MENU_ITEMS: ParentMenuItemMeta[] = [
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-800',
     keywords: 'review rating feedback स्कूल रिव्यू',
+  },
+  {
+    id: 'ptm',
+    titleEn: '15. PTM & Teacher Meet',
+    titleHi: '15. PTM बैठक व सुझाव',
+    subtitleEn: 'Meeting dates, RSVP & teacher feedback',
+    subtitleHi: 'PTM तारीख़, RSVP व शिक्षक सुझाव देखें',
+    iconClass: 'fa-solid fa-handshake',
+    accentBg: 'bg-indigo-50',
+    accentText: 'text-indigo-800',
+    keywords: 'ptm meeting parent teacher rsvp feedback पीटीएम बैठक',
   },
 ];
 

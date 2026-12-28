@@ -106,6 +106,12 @@ export const TEACHER_GROUP_SUBTABS: Record<TeacherGroupKey, TeacherSubTabDef[]> 
       iconClass: 'fa-solid fa-shield-halved',
     },
     {
+      id: 'ptm',
+      labelHi: 'PTM बैठक',
+      labelEn: 'PTM Desk',
+      iconClass: 'fa-solid fa-handshake',
+    },
+    {
       id: 'fee_recovery',
       labelHi: 'फ़ीस फॉलो-अप',
       labelEn: 'Fee Follow-up',

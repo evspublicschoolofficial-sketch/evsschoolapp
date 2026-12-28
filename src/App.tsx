@@ -229,6 +229,15 @@ import { TrialStatusBanner } from './components/TrialStatusBanner';
 import { SaasOwnerHub, type SaasHubTab } from './components/SaasOwnerHub';
 import { SchoolSignupLanding, isReferralSignupUrl } from './components/SchoolSignupLanding';
 import { TenantSchoolWorkspace } from './components/TenantSchoolWorkspace';
+const PtmManagerTeacherView = React.lazy(() =>
+  import('./components/PtmManagerTeacherView').then((m) => ({ default: m.PtmManagerTeacherView }))
+);
+const ParentPtmView = React.lazy(() =>
+  import('./components/ParentPtmView').then((m) => ({ default: m.ParentPtmView }))
+);
+const SchoolProspectusModal = React.lazy(() =>
+  import('./components/SchoolProspectusModal').then((m) => ({ default: m.SchoolProspectusModal }))
+);
 import {
   getRequiredModuleForManagerTab,
   getRequiredModuleForParentSection,
@@ -1510,6 +1519,7 @@ export default function App() {
   const [upgradeModalModule, setUpgradeModalModule] = useState<ModuleFeatureKey | null>(null);
   const [saasHubOpen, setSaasHubOpen] = useState(false);
   const [saasHubTab, setSaasHubTab] = useState<SaasHubTab>('referral');
+  const [prospectusModalOpen, setProspectusModalOpen] = useState(false);
   const [referralLandingState, setReferralLandingState] = useState(() => isReferralSignupUrl());
   const [tenantSession, setTenantSession] = useState<{ schoolId: string; schoolName: string } | null>(null);
   const openSaasHub = (tab: SaasHubTab) => {
@@ -14417,6 +14427,48 @@ export default function App() {
                   </div>
                 )}
 
+                {/* VIEW 8B: PTM & TEACHER MEETINGS */}
+                {parentActiveSection === 'ptm' && selectedStudent && (
+                  <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4 animate-fadeIn">
+                    <Suspense
+                      fallback={
+                        <div className="p-10 text-center text-slate-500 font-bold">
+                          <i className="fa-solid fa-circle-notch fa-spin text-indigo-700 mr-2"></i>
+                          {currentLang === 'en' ? 'Loading PTM schedule...' : 'PTM जानकारी लोड हो रही है...'}
+                        </div>
+                      }
+                    >
+                      <ParentPtmView
+                        student={selectedStudent}
+                        getClassName={getClassName}
+                        currentLang={currentLang}
+                        onOpenReviews={() => setParentActiveSection('reviews')}
+                      />
+                    </Suspense>
+                    <div className="pt-4 border-t border-slate-200 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setProspectusModalOpen(true)}
+                        className="px-5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold rounded-xl text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <i className="fa-solid fa-book-open"></i>
+                        <span>{currentLang === 'en' ? 'School Rules & Prospectus' : 'स्कूल नियम व प्रॉस्पेक्टस'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setParentActiveSection('overview');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="px-5 py-2.5 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-bold rounded-xl text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer transition-all active:scale-95"
+                      >
+                        <i className="fa-solid fa-arrow-left"></i>
+                        <span>{currentLang === 'en' ? 'Back to Home Cards' : 'वापस मुख्य कार्ड्स पर जाएं'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* VIEW 9: CLASS TIMETABLE & SUBJECT TEACHERS */}
                 {parentActiveSection === 'timetable' && selectedStudent && (
                   <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4 animate-fadeIn">
@@ -16403,6 +16455,28 @@ export default function App() {
                     }}
                     getClassName={getClassName}
                     getStudentPhoto={getStudentPhoto}
+                  />
+                </Suspense>
+              </div>
+            )}
+
+            {/* TAB 4C: PTM DESK FOR TEACHER */}
+            {teacherPortalTab === 'ptm' && teacherUser && (
+              <div className="animate-fadeIn">
+                <Suspense
+                  fallback={
+                    <div className="bg-white rounded-2xl p-10 text-center text-slate-500 font-bold border border-slate-200">
+                      <i className="fa-solid fa-circle-notch fa-spin text-indigo-700 mr-2"></i>
+                      {currentLang === 'en' ? 'Loading PTM Desk...' : 'PTM डेस्क लोड हो रहा है...'}
+                    </div>
+                  }
+                >
+                  <PtmManagerTeacherView
+                    mode="teacher"
+                    currentLang={currentLang}
+                    students={students}
+                    getClassName={getClassName}
+                    assignedClass={String(teacherUser.Assigned_Class || '')}
                   />
                 </Suspense>
               </div>
@@ -20206,6 +20280,25 @@ export default function App() {
               </Suspense>
             )}
 
+            {/* VIEW 13B: PTM MANAGEMENT (SCHEDULE, RSVP, ATTENDANCE & NOTES) */}
+            {managerTab === 'ptm' && (
+              <Suspense
+                fallback={
+                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
+                    <i className="fa-solid fa-circle-notch fa-spin text-indigo-600 mr-2 text-2xl"></i>
+                    <span>{currentLang === 'en' ? 'Loading PTM Management...' : 'PTM प्रबंधन लोड हो रहा है...'}</span>
+                  </div>
+                }
+              >
+                <PtmManagerTeacherView
+                  mode="manager"
+                  currentLang={currentLang}
+                  students={students}
+                  getClassName={getClassName}
+                />
+              </Suspense>
+            )}
+
             {/* VIEW 14: ACADEMICS, SESSIONS, SECTIONS, TIMETABLE & PROMOTION ERP */}
             {managerTab === 'academics' && (
               <Suspense
@@ -21839,6 +21932,20 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setProspectusModalOpen(true)}
+              className="text-sky-300 hover:text-sky-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              title={
+                currentLang === 'en'
+                  ? 'School Prospectus, Rules & Regulations, Privacy Policy'
+                  : 'स्कूल प्रॉस्पेक्टस, नियम व गोपनीयता नीति'
+              }
+            >
+              <i className="fa-solid fa-book-open text-xs"></i>
+              <span>{currentLang === 'en' ? 'Rules & Prospectus' : 'नियम व प्रॉस्पेक्टस'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => openSaasHub('signup')}
               className="text-emerald-300 hover:text-emerald-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               title={
@@ -21871,6 +21978,17 @@ export default function App() {
             userName={(managerUser || teacherUser || guardUser)?.Name}
             designation={(managerUser || teacherUser || guardUser)?.Designation}
             apiUrl={getEffectiveApiUrl()}
+          />
+        </Suspense>
+      )}
+
+      {prospectusModalOpen && (
+        <Suspense fallback={null}>
+          <SchoolProspectusModal
+            isOpen={prospectusModalOpen}
+            onClose={() => setProspectusModalOpen(false)}
+            currentLang={currentLang}
+            isManager={Boolean(managerUser)}
           />
         </Suspense>
       )}

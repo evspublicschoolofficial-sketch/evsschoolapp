@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import type { SchoolLicenseState, LicenseModulesMap } from '../config/licenseConfig';
+import { isOwnerToolsEnabled } from '../config/schoolConfig';
+import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { downloadSchoolBackupZip, getPublicShareOrigin } from './TrialStatusBanner';
 
 export type SaasHubTab = 'signup' | 'referral' | 'super_admin';
@@ -53,7 +55,11 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
   onClose,
   onRefreshLicense,
 }) => {
-  const [tab, setTab] = useState<SaasHubTab>(initialTab);
+  const schoolCfg = useSchoolConfig();
+  const showSuperAdminTab = isOwnerToolsEnabled(schoolCfg);
+  const [tab, setTab] = useState<SaasHubTab>(
+    initialTab === 'super_admin' && !isOwnerToolsEnabled(schoolCfg) ? 'referral' : initialTab
+  );
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   // Signup state
@@ -88,7 +94,7 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setTab(initialTab);
+      setTab(initialTab === 'super_admin' && !showSuperAdminTab ? 'referral' : initialTab);
       setToast(null);
       try {
         const params = new URLSearchParams(window.location.search);
@@ -99,7 +105,7 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
         if (ref) setSRef(ref);
       } catch {}
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, showSuperAdminTab]);
 
   const showToast = (kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -322,7 +328,7 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
           <div>
             <h2 className="text-base sm:text-lg font-extrabold flex items-center gap-2 text-amber-300">
               <i className="fa-solid fa-crown"></i>
-              <span>SaaS ट्रायल, रेफरल व सुपर-एडमिन हब</span>
+              <span>{showSuperAdminTab ? 'SaaS ट्रायल, रेफरल व सुपर-एडमिन हब' : 'ट्रायल, बैकअप व रेफरल हब'}</span>
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
               वर्तमान स्कूल: {license.schoolId} · प्लान: {license.plan} ·{' '}
@@ -343,7 +349,9 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
           {[
             { id: 'referral' as SaasHubTab, label: 'रेफरल व बैकअप', icon: 'fa-gift' },
             { id: 'signup' as SaasHubTab, label: 'नया स्कूल (30 दिन फ्री)', icon: 'fa-school' },
-            { id: 'super_admin' as SaasHubTab, label: 'सुपर-एडमिन कंट्रोल', icon: 'fa-shield-halved' },
+            ...(showSuperAdminTab
+              ? [{ id: 'super_admin' as SaasHubTab, label: 'सुपर-एडमिन कंट्रोल', icon: 'fa-shield-halved' }]
+              : []),
           ].map((t) => (
             <button
               key={t.id}
