@@ -66,3 +66,19 @@ export interface EtaCalculationResult {
   effectiveSpeedKmH: number;
   roadPathCoordinates?: [number, number][]; // Actual road polyline
 }
+
+export type CustomRouteSource = 'recorded' | 'manual';
+
+export interface CustomRoutePath {
+  routeId: string;
+  routeName?: string;
+  busId?: string;
+  source: CustomRouteSource;
+  coordinates: [number, number][]; // Leaflet [lat, lng], rounded & simplified <= 450 pts
+  distanceKm: number;
+  pointCount: number;
+  approxBytes: number;
+  recordedBy?: string;
+  updatedAt: string;
+}
+

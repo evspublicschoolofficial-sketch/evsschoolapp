@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { Student } from '../types';
-import type { RouteStoppage } from '../types/routeTracking';
+import type { CustomRoutePath, RouteStoppage } from '../types/routeTracking';
 import {
   DEFAULT_SCHOOL_COORDS,
   VanTelemetry,
@@ -11,6 +11,11 @@ import {
   fetchTelemetryFromSharedApi,
   subscribeToBusUpdates,
 } from '../utils/busTrackingService';
+import {
+  CUSTOM_ROUTE_UPDATED_EVENT,
+  fetchCustomRoutePath,
+  readCachedCustomRoute,
+} from '../utils/customRoutePathHelper';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
 
@@ -30,6 +35,7 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
   const [selectedBusId, setSelectedBusId] = useState<string>('');
   const [routeId, setRouteId] = useState<'route-1' | 'route-2'>('route-1');
   const [stops, setStops] = useState<RouteStoppage[]>([]);
+  const [customRoute, setCustomRoute] = useState<CustomRoutePath | null>(() => readCachedCustomRoute('route-1'));
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite'>('streets');
   const [loading, setLoading] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -87,7 +93,7 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
     };
   }, []);
 
-  // Load route stoppages for selected route
+  // Load route stoppages & saved custom real road path for selected route
   useEffect(() => {
     let active = true;
     fetchRouteStopsFromApi(routeId)
@@ -99,8 +105,22 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
       .catch(() => {
         if (active) setStops([]);
       });
+    setCustomRoute(readCachedCustomRoute(routeId));
+    fetchCustomRoutePath(routeId)
+      .then((found) => {
+        if (active) setCustomRoute(found);
+      })
+      .catch(() => {});
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.routeId === routeId) {
+        setCustomRoute(detail.path || null);
+      }
+    };
+    window.addEventListener(CUSTOM_ROUTE_UPDATED_EVENT, onUpdated);
     return () => {
       active = false;
+      window.removeEventListener(CUSTOM_ROUTE_UPDATED_EVENT, onUpdated);
     };
   }, [routeId]);
 
@@ -215,7 +235,10 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
           .addTo(stopLayerRef.current!)
           .bindPopup(`<b>${s.name}</b>${s.morningTime ? `<br/>${s.morningTime}` : ''}`);
       });
-      if (polylinePoints.length >= 2) {
+      if (customRoute && Array.isArray(customRoute.coordinates) && customRoute.coordinates.length >= 2) {
+        L.polyline(customRoute.coordinates, { color: '#000000', weight: 7, opacity: 0.25 }).addTo(stopLayerRef.current);
+        L.polyline(customRoute.coordinates, { color: '#059669', weight: 4.5, opacity: 0.95 }).addTo(stopLayerRef.current);
+      } else if (polylinePoints.length >= 2) {
         L.polyline(polylinePoints, { color: '#1d4ed8', weight: 4, opacity: 0.7 }).addTo(stopLayerRef.current);
       }
     }
@@ -236,7 +259,7 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
       }
       map.setView([activeBus.latitude, activeBus.longitude], Math.max(map.getZoom(), 13), { animate: true });
     }
-  }, [activeBus, stops, matchedStop, liveStatus.isOnline]);
+  }, [activeBus, stops, customRoute, matchedStop, liveStatus.isOnline]);
 
   return (
     <div className="space-y-4">

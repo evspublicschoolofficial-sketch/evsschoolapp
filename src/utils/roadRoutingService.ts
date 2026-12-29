@@ -10,11 +10,20 @@ export interface RoadRoutingResult {
   distanceKm: number;
   durationMinutes: number;
   isSnappedToRoad: boolean;
+  detourRejected?: boolean;
+  detourLegsCount?: number;
 }
+
+const DETOUR_RATIO_THRESHOLD = 1.8;
+const DETOUR_MIN_STRAIGHT_KM = 0.5;
+
+const isExcessiveDetour = (straightKm: number, roadKm: number): boolean => {
+  return straightKm >= DETOUR_MIN_STRAIGHT_KM && roadKm > straightKm * DETOUR_RATIO_THRESHOLD;
+};
 
 // In-memory cache to prevent redundant API calls (ONLY stores genuine road-snapped routes!)
 const ROUTE_CACHE = new Map<string, RoadRoutingResult>();
-const CACHE_STORAGE_PREFIX = 'evs_road_cache_v6_';
+const CACHE_STORAGE_PREFIX = 'evs_road_cache_v7_';
 
 // Purge ALL legacy road caches that stored straight-line fallbacks or 10km detours
 try {
@@ -124,7 +133,21 @@ const fetchSingleLegRoadDirect = async (
 
   const legPath = `${start.lng.toFixed(6)},${start.lat.toFixed(6)};${end.lng.toFixed(6)},${end.lat.toFixed(6)}`;
   const direct = await tryDirectOsrmPath(legPath);
-  if (direct) return direct;
+  if (direct) {
+    if (isExcessiveDetour(directDist, direct.distanceKm)) {
+      const estRoadDist = Math.round(directDist * 1.15 * 100) / 100;
+      const estDuration = Math.round((estRoadDist / 25) * 60 * 10) / 10;
+      return {
+        roadCoordinates: generateSmoothCorridor(start, end, 8),
+        distanceKm: estRoadDist,
+        durationMinutes: estDuration,
+        isSnappedToRoad: false,
+        detourRejected: true,
+        detourLegsCount: 1,
+      };
+    }
+    return direct;
+  }
 
   const fallbackRoadDist = Math.round(directDist * 1.15 * 100) / 100;
   const fallbackDuration = Math.round((fallbackRoadDist / 25) * 60 * 10) / 10;
@@ -218,28 +241,39 @@ export const fetchRoadSnappingRoute = async (
           distanceKm: Number(data.distanceKm || 0),
           durationMinutes: Number(data.durationMinutes || 0),
           isSnappedToRoad: Boolean(data.isSnappedToRoad),
+          detourRejected: Boolean(data.detourRejected),
+          detourLegsCount: Number(data.detourLegsCount || 0),
         };
-        persistIfSnapped(result);
-        if (result.isSnappedToRoad) {
+        if (result.isSnappedToRoad && !result.detourRejected) {
+          persistIfSnapped(result);
+        }
+        if (result.isSnappedToRoad || result.detourRejected) {
           return result;
         }
       }
     }
   } catch {}
 
-  // 4. Client fallback: single multi-waypoint request against OSRM mirrors
+  // Calculate total straight-line baseline for overall detour guard
+  let totalStraightKm = 0;
+  for (let i = 1; i < cleanWaypoints.length; i++) {
+    totalStraightKm += calculateHaversineKm(cleanWaypoints[i - 1], cleanWaypoints[i]);
+  }
+
+  // 4. Client fallback: single multi-waypoint request against OSRM mirrors (reject if excessive detour)
   const fullCoordsPath = cleanWaypoints.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
   const fullDirect = await tryDirectOsrmPath(fullCoordsPath);
-  if (fullDirect) {
+  if (fullDirect && !isExcessiveDetour(totalStraightKm, fullDirect.distanceKm)) {
     persistIfSnapped(fullDirect);
     return fullDirect;
   }
 
-  // 5. Last resort: sequential leg-by-leg direct queries (avoids burst 429 rate-limits)
+  // 5. Last resort: sequential leg-by-leg direct queries (with per-leg detour guard)
   const mergedCoords: [number, number][] = [];
   let totalDistanceKm = 0;
   let totalDurationMinutes = 0;
   let snappedLegs = 0;
+  let detourLegsCount = 0;
   const totalLegs = cleanWaypoints.length - 1;
 
   for (let i = 0; i < totalLegs; i++) {
@@ -247,16 +281,19 @@ export const fetchRoadSnappingRoute = async (
     totalDistanceKm += leg.distanceKm;
     totalDurationMinutes += leg.durationMinutes;
     if (leg.isSnappedToRoad) snappedLegs++;
+    if (leg.detourRejected) detourLegsCount++;
     if (i === 0) mergedCoords.push(...leg.roadCoordinates);
     else mergedCoords.push(...leg.roadCoordinates.slice(1));
   }
 
-  const allSnapped = snappedLegs === totalLegs && totalLegs > 0;
+  const allSnapped = snappedLegs === totalLegs && totalLegs > 0 && detourLegsCount === 0;
   const result: RoadRoutingResult = {
     roadCoordinates: mergedCoords,
     distanceKm: Math.round(totalDistanceKm * 100) / 100,
     durationMinutes: Math.round(totalDurationMinutes * 10) / 10,
-    isSnappedToRoad: snappedLegs > 0,
+    isSnappedToRoad: snappedLegs > 0 && detourLegsCount === 0,
+    detourRejected: detourLegsCount > 0,
+    detourLegsCount,
   };
 
   if (allSnapped) {

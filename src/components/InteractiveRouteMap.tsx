@@ -1,8 +1,17 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { RouteStoppage, RouteConfig, GpsPoint } from '../types/routeTracking';
+import { RouteStoppage, RouteConfig, GpsPoint, CustomRoutePath } from '../types/routeTracking';
 import { fetchRoadSnappingRoute } from '../utils/roadRoutingService';
+import {
+  CUSTOM_ROUTE_UPDATED_EVENT,
+  calculatePathDistanceKm,
+  deleteCustomRoutePath,
+  estimateRouteBytes,
+  fetchCustomRoutePath,
+  readCachedCustomRoute,
+  saveCustomRoutePath,
+} from '../utils/customRoutePathHelper';
 
 export type MapStyleMode = 'satellite' | 'streets' | 'dark';
 
@@ -94,6 +103,8 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
   const stoppageMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const routePolylineRef = useRef<L.Polyline | null>(null);
   const routeHaloPolylineRef = useRef<L.Polyline | null>(null);
+  const drawPreviewLineRef = useRef<L.Polyline | null>(null);
+  const drawMarkersLayerRef = useRef<L.LayerGroup | null>(null);
   const tempPinMarkerRef = useRef<L.Marker | null>(null);
   const activeTileLayerRef = useRef<L.TileLayer | null>(null);
 
@@ -135,14 +146,42 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
-  // Real road snapping metrics
+  // Real road snapping metrics + saved custom route / manual draw mode
   const [isRoadSnapped, setIsRoadSnapped] = useState<boolean>(true);
+  const [isDetourRejected, setIsDetourRejected] = useState<boolean>(false);
   const [roadDistanceKm, setRoadDistanceKm] = useState<number>(0);
   const [roadOneWayKm, setRoadOneWayKm] = useState<number>(0);
   const [roadDurationMin, setRoadDurationMin] = useState<number>(0);
   const [isRoutingLoading, setIsRoutingLoading] = useState<boolean>(false);
   const [routeRetryNonce, setRouteRetryNonce] = useState<number>(0);
   const isFallbackDashedRef = useRef<boolean>(false);
+
+  const [savedCustomRoute, setSavedCustomRoute] = useState<CustomRoutePath | null>(() =>
+    readCachedCustomRoute(routeConfig.routeId)
+  );
+  const [isDrawRouteMode, setIsDrawRouteMode] = useState<boolean>(false);
+  const [drawPoints, setDrawPoints] = useState<[number, number][]>([]);
+  const [drawSaving, setDrawSaving] = useState<boolean>(false);
+  const [drawMsg, setDrawMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setSavedCustomRoute(readCachedCustomRoute(routeConfig.routeId));
+    fetchCustomRoutePath(routeConfig.routeId).then((found) => {
+      if (active) setSavedCustomRoute(found);
+    });
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.routeId === routeConfig.routeId) {
+        setSavedCustomRoute(detail.path || null);
+      }
+    };
+    window.addEventListener(CUSTOM_ROUTE_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(CUSTOM_ROUTE_UPDATED_EVENT, onUpdated);
+    };
+  }, [routeConfig.routeId]);
   const latestGpsForEmptyRouteRef = useRef<{ lat: number; lng: number }>({
     lat: currentGps.lat,
     lng: currentGps.lng,
@@ -252,6 +291,23 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
     const handleMapClick = (e: L.LeafletMouseEvent) => {
       const { lat, lng } = e.latlng;
 
+      // Mode 0: Manual Village Route Drawing Mode
+      if (isDrawRouteMode) {
+        const pt: [number, number] = [Math.round(lat * 100000) / 100000, Math.round(lng * 100000) / 100000];
+        setDrawPoints((prev) => {
+          if (prev.length === 0) {
+            // Start cleanly from school origin if manager hasn't added a starting point
+            return [
+              [Math.round(routeConfig.schoolOrigin.lat * 100000) / 100000, Math.round(routeConfig.schoolOrigin.lng * 100000) / 100000],
+              pt,
+            ];
+          }
+          return [...prev, pt];
+        });
+        setDrawMsg(null);
+        return;
+      }
+
       // Mode 1: School Pin Repositioning Mode
       if (isSchoolPinMode && onUpdateSchoolCoords) {
         onUpdateSchoolCoords(lat, lng);
@@ -290,13 +346,47 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
 
     // Change cursor style based on active mode
     if (mapContainerRef.current) {
-      mapContainerRef.current.style.cursor = (isPinDropActive || isSchoolPinMode) ? 'crosshair' : 'grab';
+      mapContainerRef.current.style.cursor = (isPinDropActive || isSchoolPinMode || isDrawRouteMode) ? 'crosshair' : 'grab';
     }
 
     return () => {
       map.off('click', handleMapClick);
     };
-  }, [isPinDropActive, isSchoolPinMode, onMapClickDropPin, onUpdateSchoolCoords]);
+  }, [isPinDropActive, isSchoolPinMode, isDrawRouteMode, routeConfig.schoolOrigin.lat, routeConfig.schoolOrigin.lng, onMapClickDropPin, onUpdateSchoolCoords]);
+
+  // Render live preview for Manual Village Route Draw Mode
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !mapInitialized) return;
+    if (drawPreviewLineRef.current) {
+      drawPreviewLineRef.current.remove();
+      drawPreviewLineRef.current = null;
+    }
+    if (drawMarkersLayerRef.current) {
+      drawMarkersLayerRef.current.clearLayers();
+    } else {
+      drawMarkersLayerRef.current = L.layerGroup().addTo(map);
+    }
+
+    if (!isDrawRouteMode || drawPoints.length === 0) return;
+
+    drawPreviewLineRef.current = L.polyline(drawPoints, {
+      color: '#f97316',
+      weight: 5,
+      dashArray: '8, 6',
+      opacity: 0.95,
+    }).addTo(map);
+
+    drawPoints.forEach((pt, idx) => {
+      const markerIcon = L.divIcon({
+        className: '',
+        html: `<div style="width:20px;height:20px;border-radius:999px;background:${idx === 0 ? '#0c2340' : '#f97316'};color:#fff;border:2px solid #fff;font-size:10px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);">${idx === 0 ? 'S' : idx}</div>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+      });
+      L.marker(pt, { icon: markerIcon }).addTo(drawMarkersLayerRef.current!);
+    });
+  }, [isDrawRouteMode, drawPoints, mapInitialized]);
 
   // Clean up temp pin when pin drop becomes inactive
   useEffect(() => {
@@ -489,6 +579,46 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
             ...sortedStops.map((s) => ({ lat: s.lat, lng: s.lng })),
           ];
 
+      // Priority 1: Saved real custom route (GPS recorded or manually drawn on Satellite map!)
+      if (savedCustomRoute && Array.isArray(savedCustomRoute.coordinates) && savedCustomRoute.coordinates.length >= 2) {
+        if (routeHaloPolylineRef.current) {
+          routeHaloPolylineRef.current.remove();
+          routeHaloPolylineRef.current = null;
+        }
+        if (routePolylineRef.current) {
+          routePolylineRef.current.remove();
+          routePolylineRef.current = null;
+        }
+        const customKm = savedCustomRoute.distanceKm || calculatePathDistanceKm(savedCustomRoute.coordinates);
+        const estMin = Math.max(1, Math.round((customKm / 24) * 60));
+        isFallbackDashedRef.current = false;
+        setIsRoadSnapped(true);
+        setIsDetourRejected(false);
+        setRoadOneWayKm(customKm);
+        setRoadDistanceKm(Math.round(customKm * 2 * 10) / 10);
+        setRoadDurationMin(estMin * 2);
+        setIsRoutingLoading(false);
+
+        const halo = L.polyline(savedCustomRoute.coordinates, {
+          color: '#000000',
+          weight: mapStyle === 'satellite' ? 10 : 8,
+          opacity: mapStyle === 'satellite' ? 0.85 : 0.35,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(map);
+        routeHaloPolylineRef.current = halo;
+
+        const line = L.polyline(savedCustomRoute.coordinates, {
+          color: '#10b981',
+          weight: 5.5,
+          opacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(map);
+        routePolylineRef.current = line;
+        return;
+      }
+
       const roadResult = await fetchRoadSnappingRoute(forwardWaypoints, {
         bypassCache: isManualRetry,
       });
@@ -509,9 +639,11 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
         : [...roadResult.roadCoordinates, ...[...roadResult.roadCoordinates].reverse()];
 
       const snapped = Boolean(roadResult.isSnappedToRoad);
+      const detourBlocked = Boolean(roadResult.detourRejected);
       isFallbackDashedRef.current = !snapped;
 
       setIsRoadSnapped(snapped);
+      setIsDetourRejected(detourBlocked);
       setRoadOneWayKm(roadResult.distanceKm);
       setRoadDistanceKm(isEmptyRoute ? roadResult.distanceKm : Math.round(roadResult.distanceKm * 2 * 10) / 10);
       setRoadDurationMin(isEmptyRoute ? roadResult.durationMinutes : Math.round(roadResult.durationMinutes * 2));
@@ -559,6 +691,7 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
       isSubscribed = false;
     };
   }, [
+    savedCustomRoute,
     sortedStoppagesSignature,
     emptyRouteGpsCell,
     routeConfig.schoolOrigin.lat,
@@ -581,7 +714,9 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
     if (routePolylineRef.current) {
       const snapped = !isFallbackDashedRef.current;
       const isEmptyRoute = stoppages.length === 0;
-      const lineColor = !snapped
+      const lineColor = savedCustomRoute
+        ? '#10b981'
+        : !snapped
         ? '#f59e0b'
         : isEmptyRoute
         ? '#10b981'
@@ -594,7 +729,7 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
         color: lineColor,
       });
     }
-  }, [mapStyle, stoppages.length]);
+  }, [mapStyle, stoppages.length, savedCustomRoute]);
 
   // Update Ordered Stoppage Markers with Dynamic States (Passed, Approaching, At Stop, Upcoming)
   useEffect(() => {
@@ -893,7 +1028,10 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
           {/* PIN DROP BUTTON */}
           <button
             type="button"
-            onClick={onTogglePinDrop}
+            onClick={() => {
+              setIsDrawRouteMode(false);
+              onTogglePinDrop();
+            }}
             className={`px-3.5 py-2 rounded-2xl text-xs font-black flex items-center gap-1.5 shadow-xl transition-all cursor-pointer backdrop-blur-md border ${
               isPinDropActive
                 ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-300 ring-4 ring-rose-300/40'
@@ -903,6 +1041,29 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
           >
             <i className={`fa-solid ${isPinDropActive ? 'fa-xmark' : 'fa-map-pin'}`}></i>
             <span>{isPinDropActive ? 'पिन रद्द करें' : '📌 पिन गिराएं'}</span>
+          </button>
+
+          {/* MANUAL VILLAGE ROAD DRAW BUTTON */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDrawRouteMode) {
+                if (isPinDropActive) onTogglePinDrop();
+                setFollowVan(false);
+                setDrawPoints([]);
+                setDrawMsg(null);
+              }
+              setIsDrawRouteMode((v) => !v);
+            }}
+            className={`px-3 py-2 rounded-2xl text-xs font-black flex items-center gap-1.5 shadow-xl transition-all cursor-pointer backdrop-blur-md border ${
+              isDrawRouteMode
+                ? 'bg-orange-500 hover:bg-orange-600 text-white border-orange-200 ring-4 ring-orange-300/40'
+                : 'bg-slate-950/85 hover:bg-slate-900 text-orange-300 border-white/20'
+            }`}
+            title="सैटेलाइट मैप पर पतली गाँव की सड़क पर क्लिक करके खुद छोटा रास्ता सेट करें"
+          >
+            <i className={`fa-solid ${isDrawRouteMode ? 'fa-xmark' : 'fa-pen-nib'}`}></i>
+            <span>{isDrawRouteMode ? 'बंद करें' : 'रास्ता मोड़ें'}</span>
           </button>
 
           {/* FOLLOW VAN TOGGLE */}
@@ -932,6 +1093,73 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
           </button>
         </div>
       </div>
+
+      {/* MANUAL ROUTE DRAW BAR */}
+      {isDrawRouteMode && (
+        <div className="absolute top-20 sm:top-16 left-1/2 -translate-x-1/2 z-[950] w-[94%] max-w-xl bg-slate-950/95 text-white px-3.5 py-2.5 rounded-2xl shadow-2xl border-2 border-orange-400 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="font-bold flex items-center gap-2">
+            <i className="fa-solid fa-pen-nib text-orange-400"></i>
+            <span>
+              {drawPoints.length === 0
+                ? 'मैप पर गाँव की सड़क पर क्लिक करें (स्कूल से शुरू होगा)'
+                : `${drawPoints.length} बिंदु • ${calculatePathDistanceKm(drawPoints)} km`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {drawPoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDrawPoints((prev) => prev.slice(0, -1))}
+                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold cursor-pointer"
+              >
+                Undo
+              </button>
+            )}
+            {drawPoints.length >= 2 && (
+              <button
+                type="button"
+                disabled={drawSaving}
+                onClick={async () => {
+                  setDrawSaving(true);
+                  setDrawMsg(null);
+                  const kb = (estimateRouteBytes(drawPoints) / 1024).toFixed(1);
+                  const res = await saveCustomRoutePath({
+                    routeId: routeConfig.routeId,
+                    routeName: routeConfig.routeName,
+                    busId: routeConfig.assignedBusId,
+                    source: 'manual',
+                    coordinates: drawPoints,
+                  });
+                  setDrawSaving(false);
+                  if (res.success && res.route) {
+                    setSavedCustomRoute(res.route);
+                    setIsDrawRouteMode(false);
+                    setDrawPoints([]);
+                    setDrawMsg(`✓ असली रास्ता सेव (${res.route.distanceKm} km, ${kb} KB)`);
+                  } else {
+                    setDrawMsg(res.error || 'सेव नहीं हो पाया');
+                  }
+                }}
+                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer disabled:opacity-50"
+              >
+                {drawSaving ? 'सेव हो रहा...' : 'रास्ता सेव करें'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setIsDrawRouteMode(false);
+                setDrawPoints([]);
+                setDrawMsg(null);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-600 font-bold cursor-pointer"
+            >
+              रद्द
+            </button>
+          </div>
+          {drawMsg && <div className="w-full text-[11px] font-bold text-amber-300">{drawMsg}</div>}
+        </div>
+      )}
 
       {/* PIN DROP ACTIVE HINT BANNER */}
       {isPinDropActive && (
@@ -1063,11 +1291,60 @@ export const InteractiveRouteMap: React.FC<InteractiveRouteMapProps> = ({
             </div>
           )}
 
-          {/* ROAD-SNAPPED ROUTE STATUS / MANUAL RETRY */}
+          {/* ROAD-SNAPPED / CUSTOM SAVED ROUTE STATUS */}
           {isRoutingLoading ? (
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-500/20 text-cyan-200 border border-cyan-400/30 font-bold text-[10px]">
               <i className="fa-solid fa-spinner animate-spin"></i>
               <span>सड़क रूट बन रहा है...</span>
+            </div>
+          ) : savedCustomRoute ? (
+            <div className="flex items-center gap-1.5">
+              <div
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 font-bold text-[10px]"
+                title="आपका सेव किया हुआ असली रूट (Recorded / Manual)"
+              >
+                <i className="fa-solid fa-check-double text-emerald-300"></i>
+                <span>
+                  {savedCustomRoute.source === 'manual' ? 'हाथ से सेव रूट' : 'असली रिकॉर्ड रूट'} (
+                  {(savedCustomRoute.approxBytes / 1024).toFixed(1)} KB)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await deleteCustomRoutePath(routeConfig.routeId);
+                  if (res.success) {
+                    setSavedCustomRoute(null);
+                    setRouteRetryNonce((n) => n + 1);
+                  }
+                }}
+                className="px-2 py-1 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 border border-rose-400/30 font-bold text-[10px] cursor-pointer"
+                title="सेव किया गया असली रूट हटाएँ और ऑटो मैप पर लौटें"
+              >
+                हटाएँ
+              </button>
+            </div>
+          ) : isDetourRejected ? (
+            <div className="flex items-center gap-1.5">
+              <div
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/25 text-amber-200 border border-amber-400/40 font-bold text-[10px]"
+                title="OSRM बड़ा हाईवे चक्कर दे रहा था — उसे रोककर छोटा मार्ग दिखाया गया है"
+              >
+                <i className="fa-solid fa-shield-halved text-amber-300"></i>
+                <span>लंबा चक्कर रोका गया</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isPinDropActive) onTogglePinDrop();
+                  setFollowVan(false);
+                  setDrawPoints([]);
+                  setIsDrawRouteMode(true);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 font-black text-[10px] cursor-pointer"
+              >
+                रास्ता मोड़ें
+              </button>
             </div>
           ) : isRoadSnapped ? (
             <div

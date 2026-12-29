@@ -1605,6 +1605,7 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'ptm_sessions', label: 'PTM Sessions (पीटीएम शेड्यूल)', group: 'operations', gasAction: '', preferredField: 'sessions' },
   { key: 'ptm_records', label: 'PTM Attendance & Notes (पीटीएम रिकॉर्ड)', group: 'operations', gasAction: '', preferredField: 'records' },
   { key: 'prospectus_rules', label: 'School Prospectus & Rules (नियम व प्रॉस्पेक्टस)', group: 'operations', gasAction: '', preferredField: 'config' },
+  { key: 'custom_route_paths', label: 'Custom Van Route Paths (असली वैन रूट)', group: 'operations', gasAction: '', preferredField: 'routes' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -7021,6 +7022,178 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       return res.json({ success: true, rules: updated });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Could not save prospectus rules' });
+    }
+  });
+
+  // =========================================================================
+  // CUSTOM VAN ROUTE PATHS (1-Click Real GPS Recording + Manual Village Draw)
+  // Strictly 1 compact row per (school_id, routeId) in app_module_records
+  // Hard cap: <= 450 simplified coords (~<= 10 KB) — overwrites on re-save!
+  // =========================================================================
+  const CUSTOM_ROUTE_LOCAL_FILE = `/tmp/${SERVER_TMP_PREFIX}_custom_routes.json`;
+  let customRoutesLocalCache: Record<string, any> = {};
+  try {
+    if (fs.existsSync(CUSTOM_ROUTE_LOCAL_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CUSTOM_ROUTE_LOCAL_FILE, 'utf-8'));
+      if (parsed && typeof parsed === 'object') customRoutesLocalCache = parsed;
+    }
+  } catch {}
+  const saveCustomRoutesLocal = () => {
+    try {
+      fs.writeFileSync(CUSTOM_ROUTE_LOCAL_FILE, JSON.stringify(customRoutesLocalCache), 'utf-8');
+    } catch {}
+  };
+
+  const serverRound5 = (n: number) => Math.round(n * 100000) / 100000;
+  const serverSimplifyCoords = (raw: any[], maxPts = 450): [number, number][] => {
+    const clean: [number, number][] = [];
+    for (const p of raw || []) {
+      const lat = Array.isArray(p) ? Number(p[0]) : Number(p?.lat);
+      const lng = Array.isArray(p) ? Number(p[1]) : Number(p?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+      const pt: [number, number] = [serverRound5(lat), serverRound5(lng)];
+      if (
+        clean.length === 0 ||
+        getHaversineDistanceMeters(clean[clean.length - 1][0], clean[clean.length - 1][1], pt[0], pt[1]) >= 4
+      ) {
+        clean.push(pt);
+      }
+    }
+    if (clean.length <= maxPts) return clean;
+    const stride = (clean.length - 1) / (maxPts - 1);
+    const out: [number, number][] = [];
+    for (let i = 0; i < maxPts - 1; i++) out.push(clean[Math.round(i * stride)]);
+    out.push(clean[clean.length - 1]);
+    return out;
+  };
+
+  app.get('/api/van/custom-routes', async (req, res) => {
+    try {
+      const requestedId = cleanStr(req.query?.routeId, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const sbRes = await readPhase3ModuleRowsFromSupabase('custom_route_paths', 4500, 30);
+        if (sbRes.ok && Array.isArray(sbRes.records)) {
+          const fresh: Record<string, any> = {};
+          for (const rec of sbRes.records) {
+            const rk = cleanStr(rec?.record_key || rec?.raw_data?.routeId, 64);
+            if (rk && rec?.raw_data && Array.isArray(rec.raw_data.coordinates)) {
+              fresh[rk] = rec.raw_data;
+            }
+          }
+          customRoutesLocalCache = fresh;
+          saveCustomRoutesLocal();
+        }
+      }
+      if (requestedId) {
+        return res.json({ success: true, route: customRoutesLocalCache[requestedId] || null });
+      }
+      return res.json({ success: true, routes: Object.values(customRoutesLocalCache) });
+    } catch (err: any) {
+      const requestedId = cleanStr(req.query?.routeId, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (requestedId) {
+        return res.json({ success: true, route: customRoutesLocalCache[requestedId] || null });
+      }
+      return res.json({ success: true, routes: Object.values(customRoutesLocalCache) });
+    }
+  });
+
+  app.post('/api/van/custom-routes/:routeId', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      const desig = String(staff?.designation || '').toLowerCase();
+      const allowed =
+        Boolean(staff) &&
+        (staff!.portalType === 'manager' ||
+          staff!.portalType === 'driver' ||
+          isAdminDesignationServer(staff!.designation) ||
+          desig.includes('driver'));
+      if (!allowed) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर या ड्राइवर ही असली रूट सेव कर सकते हैं।',
+        });
+      }
+      const routeId = cleanStr(req.params.routeId, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!routeId) {
+        return res.status(400).json({ success: false, error: 'सही Route ID आवश्यक है।' });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const rawCoords = Array.isArray(b.coordinates) ? b.coordinates : [];
+      const coordinates = serverSimplifyCoords(rawCoords, 450);
+      if (coordinates.length < 2) {
+        return res.status(400).json({ success: false, error: 'कम से कम 2 सही GPS पॉइंट ज़रूरी हैं।' });
+      }
+      let totalM = 0;
+      for (let i = 1; i < coordinates.length; i++) {
+        totalM += getHaversineDistanceMeters(
+          coordinates[i - 1][0],
+          coordinates[i - 1][1],
+          coordinates[i][0],
+          coordinates[i][1]
+        );
+      }
+      const distanceKm = Math.round((totalM / 1000) * 100) / 100;
+      const source = b.source === 'manual' ? 'manual' : 'recorded';
+      const approxBytes = JSON.stringify(coordinates).length;
+      const payload = {
+        routeId,
+        routeName: cleanStr(b.routeName, 120),
+        busId: cleanStr(b.busId, 48),
+        source,
+        coordinates,
+        distanceKm,
+        pointCount: coordinates.length,
+        approxBytes,
+        recordedBy: cleanStr(staff?.name || staff?.designation || 'Staff', 80),
+        updatedAt: new Date().toISOString(),
+      };
+      customRoutesLocalCache[routeId] = payload;
+      saveCustomRoutesLocal();
+      await upsertPhase3ModuleRows('custom_route_paths', [{ record_key: routeId, raw_data: payload }], 6000).catch(
+        () => {}
+      );
+      return res.json({ success: true, route: payload });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not save custom route' });
+    }
+  });
+
+  app.delete('/api/van/custom-routes/:routeId', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही सेव किया हुआ रूट हटा सकते हैं।',
+        });
+      }
+      const routeId = cleanStr(req.params.routeId, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!routeId) {
+        return res.status(400).json({ success: false, error: 'Route ID missing' });
+      }
+      delete customRoutesLocalCache[routeId];
+      saveCustomRoutesLocal();
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured && sbCfg.serviceRoleKey) {
+        await fetch(
+          `${sbCfg.url.replace(/\/+$/, '')}/rest/v1/app_module_records?school_id=eq.${encodeURIComponent(
+            sbCfg.schoolId
+          )}&module_key=eq.custom_route_paths&record_key=eq.${encodeURIComponent(routeId)}`,
+          {
+            method: 'DELETE',
+            headers: {
+              apikey: sbCfg.serviceRoleKey,
+              Authorization: `Bearer ${sbCfg.serviceRoleKey}`,
+            },
+            signal: AbortSignal.timeout(5000),
+          }
+        ).catch(() => {});
+      }
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not delete custom route' });
     }
   });
 
@@ -18212,31 +18385,52 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       };
     }
 
+    // Detour guard: reject absurd highway detours when OSRM is >= 1.8x longer than direct distance
+    const isDetour = (straightKm: number, roadKm: number) => straightKm >= 0.5 && roadKm > straightKm * 1.8;
+    let totalStraightKm = 0;
+    for (let i = 1; i < cleanWaypoints.length; i++) {
+      totalStraightKm +=
+        getHaversineDistanceMeters(
+          cleanWaypoints[i - 1].lat,
+          cleanWaypoints[i - 1].lng,
+          cleanWaypoints[i].lat,
+          cleanWaypoints[i].lng
+        ) / 1000;
+    }
+
     // 1. Single multi-waypoint query for the entire route (follows true connected roads in 1 API call)
     const fullCoordsPath = cleanWaypoints.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
     for (const provider of OSRM_PROVIDERS) {
       const res = await queryOsrmProvider(fullCoordsPath, provider);
       if (res && res.roadCoordinates.length >= 2) {
-        const payload = {
-          ...res,
-          isSnappedToRoad: true,
-        };
-        roadRouteServerCache.set(cacheKey, { ...payload, cachedAt: Date.now() });
-        return payload;
+        if (!isDetour(totalStraightKm, res.distanceKm)) {
+          const payload = {
+            ...res,
+            isSnappedToRoad: true,
+            detourRejected: false,
+            detourLegsCount: 0,
+          };
+          roadRouteServerCache.set(cacheKey, { ...payload, cachedAt: Date.now() });
+          return payload;
+        }
+        // Excessive highway detour detected — fall through to per-leg check!
+        break;
       }
     }
 
-    // 2. Leg-by-leg sequential fallback (if multi-waypoint fails for a specific stop)
+    // 2. Leg-by-leg sequential fallback with per-leg detour guard
     const mergedCoords: [number, number][] = [];
     let totalDist = 0;
     let totalDur = 0;
     let snappedLegs = 0;
+    let detourLegsCount = 0;
     let totalLegs = 0;
 
     for (let i = 0; i < cleanWaypoints.length - 1; i++) {
       const start = cleanWaypoints[i];
       const end = cleanWaypoints[i + 1];
       const distMeters = getHaversineDistanceMeters(start.lat, start.lng, end.lat, end.lng);
+      const straightDistKm = distMeters / 1000;
       totalLegs++;
 
       if (distMeters < 40) {
@@ -18244,7 +18438,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         const seg: [number, number][] = [[start.lat, start.lng], [end.lat, end.lng]];
         if (i === 0) mergedCoords.push(...seg);
         else mergedCoords.push(...seg.slice(1));
-        totalDist += distMeters / 1000;
+        totalDist += straightDistKm;
         totalDur += 0.1;
         continue;
       }
@@ -18256,33 +18450,38 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         if (legRes) break;
       }
 
-      if (legRes) {
+      if (legRes && !isDetour(straightDistKm, legRes.distanceKm)) {
         snappedLegs++;
         totalDist += legRes.distanceKm;
         totalDur += legRes.durationMinutes;
         if (i === 0) mergedCoords.push(...legRes.roadCoordinates);
         else mergedCoords.push(...legRes.roadCoordinates.slice(1));
       } else {
-        const straightDistKm = distMeters / 1000;
-        totalDist += straightDistKm;
-        totalDur += (straightDistKm / 25) * 60;
+        if (legRes && isDetour(straightDistKm, legRes.distanceKm)) {
+          detourLegsCount++;
+        }
+        const estRoadKm = straightDistKm * 1.15;
+        totalDist += estRoadKm;
+        totalDur += (estRoadKm / 25) * 60;
         const seg: [number, number][] = [[start.lat, start.lng], [end.lat, end.lng]];
         if (i === 0) mergedCoords.push(...seg);
         else mergedCoords.push(...seg.slice(1));
       }
     }
 
-    const fullySnapped = snappedLegs === totalLegs && totalLegs > 0;
-    const anySnapped = snappedLegs > 0;
+    const fullySnapped = snappedLegs === totalLegs && totalLegs > 0 && detourLegsCount === 0;
+    const anySnapped = snappedLegs > 0 && detourLegsCount === 0;
     const result = {
       roadCoordinates: mergedCoords,
       distanceKm: Math.round(totalDist * 100) / 100,
       durationMinutes: Math.round(totalDur * 10) / 10,
       isSnappedToRoad: anySnapped,
-      provider: fullySnapped ? 'leg-osrm' : anySnapped ? 'partial-osrm' : 'fallback',
+      detourRejected: detourLegsCount > 0,
+      detourLegsCount,
+      provider: detourLegsCount > 0 ? 'detour-guarded' : fullySnapped ? 'leg-osrm' : anySnapped ? 'partial-osrm' : 'fallback',
     };
 
-    // Only cache if EVERY leg snapped cleanly to real roads
+    // Only cache if EVERY leg snapped cleanly to real roads with no detour rejection
     if (fullySnapped) {
       roadRouteServerCache.set(cacheKey, { ...result, cachedAt: Date.now() });
     }

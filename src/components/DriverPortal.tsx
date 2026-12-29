@@ -22,6 +22,15 @@ import { ensureStaffSessionToken, setStoredStaffToken } from '../utils/feeRecove
 import { StaffSecurityModal } from './StaffSecurityModal';
 import { isCleanTemplateMode } from '../config/schoolConfig';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
+import {
+  appendGpsPointToDraft,
+  calculatePathDistanceKm,
+  estimateRouteBytes,
+  loadRecordingDraft,
+  saveCustomRoutePath,
+  saveRecordingDraft,
+  simplifyRouteCoordinates,
+} from '../utils/customRoutePathHelper';
 
 interface DriverPortalProps {
   users?: SchoolUser[];
@@ -197,6 +206,34 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
   useEffect(() => {
     isTrackingRef.current = isTracking;
   }, [isTracking]);
+
+  // 1-Click Actual Route Recording (strictly local draft while driving -> 1 compact <=10KB DB overwrite on Save!)
+  const [recordRouteId, setRecordRouteId] = useState<'route-1' | 'route-2'>('route-1');
+  const [isRecordingRoute, setIsRecordingRoute] = useState<boolean>(() => {
+    const draft = loadRecordingDraft('route-1');
+    return Boolean(draft?.isRecording);
+  });
+  const [recordedPoints, setRecordedPoints] = useState<[number, number][]>(() => {
+    const draft = loadRecordingDraft('route-1');
+    return draft?.points || [];
+  });
+  const [routeSaveBusy, setRouteSaveBusy] = useState<boolean>(false);
+  const [routeRecordMsg, setRouteRecordMsg] = useState<{ type: 'ok' | 'err' | 'info'; text: string } | null>(null);
+  const isRecordingRouteRef = useRef<boolean>(isRecordingRoute);
+  const recordRouteIdRef = useRef<'route-1' | 'route-2'>(recordRouteId);
+  const recordedPointsRef = useRef<[number, number][]>(recordedPoints);
+  useEffect(() => {
+    isRecordingRouteRef.current = isRecordingRoute;
+  }, [isRecordingRoute]);
+  useEffect(() => {
+    recordRouteIdRef.current = recordRouteId;
+    const draft = loadRecordingDraft(recordRouteId);
+    setRecordedPoints(draft?.points || []);
+    setIsRecordingRoute(Boolean(draft?.isRecording));
+  }, [recordRouteId]);
+  useEffect(() => {
+    recordedPointsRef.current = recordedPoints;
+  }, [recordedPoints]);
 
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
@@ -576,6 +613,25 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
 
     // 1. Cross-Device API & Persistent WebSocket (Transmits to server so manager & parents receive it instantly)
     syncLocationToSharedApi(packet);
+
+    // 1b. If actual route recording is ON, append locally (ZERO DB writes while driving!)
+    if (isRecordingRouteRef.current) {
+      const appended = appendGpsPointToDraft(recordedPointsRef.current, lat, lng, acc);
+      if (appended.added) {
+        recordedPointsRef.current = appended.points;
+        setRecordedPoints(appended.points);
+        saveRecordingDraft(
+          {
+            routeId: recordRouteIdRef.current,
+            busId: bId,
+            isRecording: true,
+            startedAt: new Date().toISOString(),
+            points: appended.points,
+          },
+          recordRouteIdRef.current
+        );
+      }
+    }
 
     // 2. Service Worker sync: Store last location in SW for background sync
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
@@ -1672,6 +1728,177 @@ export const DriverPortal: React.FC<DriverPortalProps> = ({
                   <span className="text-sm font-black font-mono text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-lg">
                     {countdown}s
                   </span>
+                </div>
+              )}
+            </div>
+
+            {/* 1-CLICK ACTUAL ROUTE RECORDING CARD (Local draft while driving -> 1 compact <=10KB save) */}
+            <div className={`p-4 rounded-2xl border-2 transition-all space-y-3 ${
+              isRecordingRoute
+                ? 'bg-rose-50/90 border-rose-300 text-rose-950'
+                : 'bg-sky-50/80 border-sky-200 text-slate-900'
+            }`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-sm shrink-0 ${
+                    isRecordingRoute ? 'bg-rose-600 text-white animate-pulse' : 'bg-[#0c2340] text-amber-300'
+                  }`}>
+                    <i className={`fa-solid ${isRecordingRoute ? 'fa-record-vinyl' : 'fa-route'}`}></i>
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-sm flex items-center gap-2 flex-wrap">
+                      <span>असली गाँव रूट रिकॉर्ड करें (1-क्लिक)</span>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                        {recordedPoints.length} पॉइंट • {calculatePathDistanceKm(recordedPoints)} km
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      गाड़ी चलते समय डेटा सिर्फ़ फोन में जुड़ता है। अंत में <strong>“रूट सेव करें”</strong> दबाते ही छोटा असली रास्ता (≈5 KB) मैप पर सेट हो जाएगा।
+                    </p>
+                  </div>
+                </div>
+                <select
+                  value={recordRouteId}
+                  disabled={isRecordingRoute || routeSaveBusy}
+                  onChange={(e) => setRecordRouteId(e.target.value === 'route-2' ? 'route-2' : 'route-1')}
+                  className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-slate-800 shrink-0"
+                >
+                  <option value="route-1">रूट #1</option>
+                  <option value="route-2">रूट #2</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!isRecordingRoute ? (
+                  <button
+                    type="button"
+                    disabled={routeSaveBusy}
+                    onClick={() => {
+                      setRouteRecordMsg(null);
+                      const existing = recordedPointsRef.current;
+                      setIsRecordingRoute(true);
+                      saveRecordingDraft(
+                        {
+                          routeId: recordRouteId,
+                          busId: selectedBusId || '',
+                          isRecording: true,
+                          startedAt: new Date().toISOString(),
+                          points: existing,
+                        },
+                        recordRouteId
+                      );
+                      if (!isTrackingRef.current) {
+                        setRouteRecordMsg({
+                          type: 'info',
+                          text: 'रिकॉर्डिंग चालू! कृपया ऊपर “लाइव ट्रैकिंग शुरू करें” बटन भी दबा दें ताकि GPS मिलता रहे।',
+                        });
+                      } else {
+                        setRouteRecordMsg({
+                          type: 'info',
+                          text: 'रिकॉर्डिंग चालू — अब सामान्य तरीके से रूट पर चलें, हर 20 मीटर पर पॉइंट जुड़ेगा।',
+                        });
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-circle-dot text-rose-400"></i>
+                    <span>{recordedPoints.length > 0 ? 'रिकॉर्डिंग जारी रखें' : 'असली रूट रिकॉर्ड शुरू करें'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRecordingRoute(false);
+                      saveRecordingDraft(
+                        {
+                          routeId: recordRouteId,
+                          busId: selectedBusId || '',
+                          isRecording: false,
+                          startedAt: new Date().toISOString(),
+                          points: recordedPointsRef.current,
+                        },
+                        recordRouteId
+                      );
+                      setRouteRecordMsg({
+                        type: 'info',
+                        text: 'रिकॉर्डिंग रोकी गई। अब “रूट सेव करें” दबाकर मैप पर पक्का कर दें।',
+                      });
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-stop"></i>
+                    <span>रिकॉर्डिंग रोकें</span>
+                  </button>
+                )}
+
+                {recordedPoints.length >= 2 && (
+                  <button
+                    type="button"
+                    disabled={routeSaveBusy}
+                    onClick={async () => {
+                      setRouteSaveBusy(true);
+                      setRouteRecordMsg(null);
+                      const simplified = simplifyRouteCoordinates(recordedPointsRef.current, {
+                        toleranceMeters: 14,
+                        maxPoints: 450,
+                      });
+                      const kb = (estimateRouteBytes(simplified) / 1024).toFixed(1);
+                      const res = await saveCustomRoutePath({
+                        routeId: recordRouteId,
+                        busId: selectedBusId || '',
+                        source: 'recorded',
+                        coordinates: simplified,
+                      });
+                      setRouteSaveBusy(false);
+                      if (res.success && res.route) {
+                        setIsRecordingRoute(false);
+                        setRecordedPoints([]);
+                        recordedPointsRef.current = [];
+                        saveRecordingDraft(null, recordRouteId);
+                        setRouteRecordMsg({
+                          type: 'ok',
+                          text: `✓ ${recordRouteId === 'route-1' ? 'रूट #1' : 'रूट #2'} सेव हो गया! (${res.route.distanceKm} km • ${res.route.pointCount} पॉइंट • ${kb} KB)`,
+                        });
+                      } else {
+                        setRouteRecordMsg({
+                          type: 'err',
+                          text: res.error || 'रूट सेव नहीं हो पाया।',
+                        });
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <i className={`fa-solid ${routeSaveBusy ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}`}></i>
+                    <span>रूट सेव करें (पुराना बदल देगा)</span>
+                  </button>
+                )}
+
+                {recordedPoints.length > 0 && !routeSaveBusy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRecordingRoute(false);
+                      setRecordedPoints([]);
+                      recordedPointsRef.current = [];
+                      saveRecordingDraft(null, recordRouteId);
+                      setRouteRecordMsg(null);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold cursor-pointer"
+                  >
+                    साफ़ करें
+                  </button>
+                )}
+              </div>
+
+              {routeRecordMsg && (
+                <div className={`text-xs font-bold px-3 py-2 rounded-xl border ${
+                  routeRecordMsg.type === 'ok'
+                    ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                    : routeRecordMsg.type === 'err'
+                    ? 'bg-rose-100 text-rose-900 border-rose-300'
+                    : 'bg-white text-slate-700 border-slate-200'
+                }`}>
+                  {routeRecordMsg.text}
                 </div>
               )}
             </div>
