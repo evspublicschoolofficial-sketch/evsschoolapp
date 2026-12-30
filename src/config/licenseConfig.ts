@@ -7,9 +7,13 @@ export type ModuleFeatureKey =
   | 'vanTracking'
   | 'examsReports'
   | 'staffPayroll'
-  | 'proAcademics';
+  | 'proAcademics'
+  | 'certificates'
+  | 'staffHandover'
+  | 'reviewsPosters'
+  | 'sheetSync';
 
-export type LicensePlanType = 'Pro' | 'Basic' | 'Trial';
+export type LicensePlanType = 'Super' | 'Pro' | 'Basic' | 'Simple' | 'Trial';
 
 export interface LicenseModulesMap {
   fees: boolean;
@@ -17,21 +21,57 @@ export interface LicenseModulesMap {
   examsReports: boolean;
   staffPayroll: boolean;
   proAcademics: boolean;
+  certificates?: boolean;
+  staffHandover?: boolean;
+  reviewsPosters?: boolean;
+  sheetSync?: boolean;
+}
+
+export interface SchoolBillingSnapshot {
+  planCode: 'trial' | 'simple' | 'pro' | 'super';
+  baseStudentLimit: number;
+  extraStudentSeats: number;
+  customLimitOverride: number | null;
+  effectiveStudentLimit: number;
+  effectiveStaffLimit: number;
+  effectiveVanLimit: number;
+  activeStudents: number;
+  totalStudentRows: number;
+  inactiveExcludedCount: number;
+  studentUsagePct: number;
+  usageStatus: 'normal' | 'near_limit' | 'over_limit';
+  canAddStudent: boolean;
+  seatsRemaining: number;
+  isFoundingOffer: boolean;
+  basePriceInr: number;
+  strikeThroughPriceInr: number;
+  addonPriceInr: number;
+  discountInr: number;
+  effectivePriceInr: number;
+  perStudentRateInr: number;
+  offerLabel: string;
+  billingCycle: 'one_time_mar_2027' | 'monthly' | 'yearly';
+  graceDays: number;
+  postExpiryMode: 'read_only' | 'locked';
+  notes: string;
 }
 
 export interface SchoolLicenseState {
   schoolId: string;
   schoolName: string;
   plan: LicensePlanType;
+  planCode?: 'trial' | 'simple' | 'pro' | 'super';
   status: string;
   expiryDate: string;
   daysRemaining: number | null;
   isLocked: boolean;
   isReadOnly?: boolean;
+  isDemoSandbox?: boolean;
   lockReason: 'none' | 'inactive' | 'expired' | 'suspended';
   lockMessage: string;
   referralCode?: string;
   modules: LicenseModulesMap;
+  billing?: SchoolBillingSnapshot;
   supportName: string;
   supportPhone: string;
   supportWhatsapp: string;
@@ -42,12 +82,14 @@ export interface SchoolLicenseState {
 export const DEFAULT_UNLOCKED_LICENSE: SchoolLicenseState = {
   schoolId: 'SCH001',
   schoolName: '',
-  plan: 'Pro',
+  plan: 'Super',
+  planCode: 'super',
   status: 'Active',
   expiryDate: '',
   daysRemaining: null,
   isLocked: false,
   isReadOnly: false,
+  isDemoSandbox: false,
   lockReason: 'none',
   lockMessage: '',
   referralCode: '',
@@ -57,6 +99,10 @@ export const DEFAULT_UNLOCKED_LICENSE: SchoolLicenseState = {
     examsReports: true,
     staffPayroll: true,
     proAcademics: true,
+    certificates: true,
+    staffHandover: true,
+    reviewsPosters: true,
+    sheetSync: true,
   },
   supportName: 'App Admin Support',
   supportPhone: '',
@@ -171,6 +217,74 @@ export const MODULE_PACKAGE_INFO: Record<ModuleFeatureKey, ModulePackageMeta> = 
       'Parent reviews & 1-click admission marketing posters',
     ],
   },
+  certificates: {
+    key: 'certificates',
+    titleHi: 'सर्टिफिकेट जनरेटर (TC / Bonafide / चरित्र / NOC)',
+    titleEn: 'Certificate Generator (TC / Bonafide / Character / NOC)',
+    subtitleHi: 'यूनिक नंबर, QR सत्यापन, बकाया चेक व A4 प्रिंट',
+    subtitleEn: 'Unique serial no., QR verification, dues alert & A4 print',
+    iconClass: 'fa-solid fa-stamp',
+    includedItemsHi: [
+      'TC, Bonafide, चरित्र व फ़ीस बेबाक़ी (No-Dues) A4 टेम्पलेट',
+      'छात्र डेटा व जन्मतिथि (अंकों व शब्दों में) ऑटो-फ़िल',
+      'बकाया फ़ीस चेतावनी + QR वेरिफिकेशन व इश्यू रजिस्टर',
+    ],
+    includedItemsEn: [
+      'TC, Bonafide, Character & Fee Clearance A4 templates',
+      'Auto-filled student profile & DOB in figures and words',
+      'Pending dues alert, QR verification & issue register',
+    ],
+  },
+  staffHandover: {
+    key: 'staffHandover',
+    titleHi: 'स्टाफ एग्ज़िट व हैंडओवर लॉक',
+    titleEn: 'Staff Exit & Handover Lock',
+    subtitleHi: 'तुरंत लॉगिन बंद (Deactivate) व A4 Transfer Log',
+    subtitleEn: 'Instant access revocation & signed A4 Transfer Log',
+    iconClass: 'fa-solid fa-user-lock',
+    includedItemsHi: [
+      'पासवर्ड, MPIN और खुला सेशन तुरंत बंद (पुराना रिकॉर्ड सुरक्षित)',
+      'ऑटो पेंडिंग कार्य, कॉपी चेकिंग व फ़ीस रसीद सारांश',
+      'QR व हस्ताक्षर सहित A4 Transfer Log रजिस्टर',
+    ],
+    includedItemsEn: [
+      'Instant password, MPIN & live session revocation',
+      'Auto pending tasks, copies & fee receipt summary',
+      'Printable A4 Transfer Log with QR verification',
+    ],
+  },
+  reviewsPosters: {
+    key: 'reviewsPosters',
+    titleHi: 'पैरेंट रिव्यू व एडमिशन मार्केटिंग पोस्टर',
+    titleEn: 'Parent Reviews & Admission Posters',
+    subtitleHi: '1-क्लिक सोशल पोस्टर व स्कूल ब्रांडिंग प्रचार',
+    subtitleEn: '1-click social media posters & admission growth tools',
+    iconClass: 'fa-solid fa-bullhorn',
+    includedItemsHi: [
+      'अभिभावक रिव्यू संग्रह व स्वीकृति प्रबंधन',
+      '1-क्लिक एडमिशन मार्केटिंग पोस्टर व कैप्शन',
+    ],
+    includedItemsEn: [
+      'Parent testimonial collection & moderation',
+      '1-click admission posters & social captions',
+    ],
+  },
+  sheetSync: {
+    key: 'sheetSync',
+    titleHi: 'Google Sheet व एक्सटर्नल सिंक',
+    titleEn: 'Google Sheet & Drive Sync',
+    subtitleHi: 'क्लाउड बैकअप व लाइव शीट कनेक्टिविटी',
+    subtitleEn: 'Live sheet connectivity & extended storage sync',
+    iconClass: 'fa-solid fa-table',
+    includedItemsHi: [
+      'Google Sheet लाइव सिंक व बैकअप डायग्नोस्टिक्स',
+      'Super प्लान में बड़े डेटा व मल्टी-वैन सपोर्ट',
+    ],
+    includedItemsEn: [
+      'Live Google Sheet sync diagnostics',
+      'Extended storage & multi-van support on Super plan',
+    ],
+  },
 };
 
 export function getRequiredModuleForManagerTab(tab: ManagerTabId): ModuleFeatureKey | null {
@@ -189,8 +303,9 @@ export function getRequiredModuleForManagerTab(tab: ManagerTabId): ModuleFeature
     case 'student_progress':
     case 'academics':
     case 'teacherAssignments':
-    case 'parentReviews':
       return 'proAcademics';
+    case 'parentReviews':
+      return 'reviewsPosters';
     default:
       return null;
   }

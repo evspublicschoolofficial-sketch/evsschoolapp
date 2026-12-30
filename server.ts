@@ -1609,6 +1609,8 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'school_certificates', label: 'School Certificates Register (TC / Bonafide / Character / Fee Clearance)', group: 'operations', gasAction: '', preferredField: 'certificates' },
   { key: 'staff_deactivated', label: 'Deactivated Staff Access Lock (स्टाफ लॉगिन बंद)', group: 'operations', gasAction: '', preferredField: 'deactivated' },
   { key: 'staff_handovers', label: 'Staff Handover & Exit Transfer Logs (स्टाफ हैंडओवर लॉग)', group: 'operations', gasAction: '', preferredField: 'handovers' },
+  { key: 'tenant_billing_config', label: 'SaaS Tenant Billing Overrides & Extra Seats', group: 'operations', gasAction: '', preferredField: 'configs' },
+  { key: 'addon_requests', label: 'SaaS Extra Student Seat Add-on Requests', group: 'operations', gasAction: '', preferredField: 'requests' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -2243,21 +2245,35 @@ const DEFAULT_APPS_SCRIPT_URL =
 // =========================================================================
 // MASTER CONTROL LICENSE, TRIAL EXPIRY & MODULE SWITCHING (SERVER-SIDE ONLY)
 // =========================================================================
-type ServerModuleKey = 'fees' | 'vanTracking' | 'examsReports' | 'staffPayroll' | 'proAcademics';
+type ServerPlanCode = 'trial' | 'simple' | 'pro' | 'super';
+
+type ServerModuleKey =
+  | 'fees'
+  | 'vanTracking'
+  | 'examsReports'
+  | 'staffPayroll'
+  | 'proAcademics'
+  | 'certificates'
+  | 'staffHandover'
+  | 'reviewsPosters'
+  | 'sheetSync';
 
 interface ServerLicenseState {
   schoolId: string;
   schoolName: string;
-  plan: 'Pro' | 'Basic' | 'Trial';
+  plan: 'Super' | 'Pro' | 'Simple' | 'Basic' | 'Trial';
+  planCode: ServerPlanCode;
   status: string;
   expiryDate: string;
   daysRemaining: number | null;
   isLocked: boolean;
   isReadOnly?: boolean;
+  isDemoSandbox?: boolean;
   lockReason: 'none' | 'inactive' | 'expired' | 'suspended';
   lockMessage: string;
   referralCode?: string;
   modules: Record<ServerModuleKey, boolean>;
+  billing?: any;
   supportName: string;
   supportPhone: string;
   supportWhatsapp: string;
@@ -2265,7 +2281,239 @@ interface ServerLicenseState {
   checkedAt: string;
 }
 
+const SERVER_PLAN_PRESETS: Record<
+  ServerPlanCode,
+  {
+    label: 'Trial' | 'Simple' | 'Pro' | 'Super';
+    foundingOfferPriceInr: number;
+    regularYearlyPriceInr: number;
+    regularMonthlyApproxInr: number;
+    defaultDurationDays: number;
+    baseStudentLimit: number;
+    baseStaffLimit: number;
+    baseVanLimit: number;
+    defaultPerStudentAddonRateInr: number;
+    modules: Record<ServerModuleKey, boolean>;
+  }
+> = {
+  trial: {
+    label: 'Trial',
+    foundingOfferPriceInr: 0,
+    regularYearlyPriceInr: 0,
+    regularMonthlyApproxInr: 0,
+    defaultDurationDays: 14,
+    baseStudentLimit: 30,
+    baseStaffLimit: 3,
+    baseVanLimit: 0,
+    defaultPerStudentAddonRateInr: 0,
+    modules: {
+      fees: false,
+      vanTracking: false,
+      examsReports: false,
+      staffPayroll: false,
+      proAcademics: false,
+      certificates: false,
+      staffHandover: false,
+      reviewsPosters: false,
+      sheetSync: false,
+    },
+  },
+  simple: {
+    label: 'Simple',
+    foundingOfferPriceInr: 499,
+    regularYearlyPriceInr: 3999,
+    regularMonthlyApproxInr: 333,
+    defaultDurationDays: 91,
+    baseStudentLimit: 150,
+    baseStaffLimit: 8,
+    baseVanLimit: 0,
+    defaultPerStudentAddonRateInr: 4,
+    modules: {
+      fees: true,
+      vanTracking: false,
+      examsReports: false,
+      staffPayroll: false,
+      proAcademics: false,
+      certificates: false,
+      staffHandover: false,
+      reviewsPosters: false,
+      sheetSync: false,
+    },
+  },
+  pro: {
+    label: 'Pro',
+    foundingOfferPriceInr: 999,
+    regularYearlyPriceInr: 6999,
+    regularMonthlyApproxInr: 583,
+    defaultDurationDays: 91,
+    baseStudentLimit: 350,
+    baseStaffLimit: 18,
+    baseVanLimit: 1,
+    defaultPerStudentAddonRateInr: 3,
+    modules: {
+      fees: true,
+      vanTracking: false,
+      examsReports: true,
+      staffPayroll: true,
+      proAcademics: false,
+      certificates: true,
+      staffHandover: false,
+      reviewsPosters: false,
+      sheetSync: false,
+    },
+  },
+  super: {
+    label: 'Super',
+    foundingOfferPriceInr: 1499,
+    regularYearlyPriceInr: 11999,
+    regularMonthlyApproxInr: 1000,
+    defaultDurationDays: 91,
+    baseStudentLimit: 600,
+    baseStaffLimit: 30,
+    baseVanLimit: 5,
+    defaultPerStudentAddonRateInr: 2,
+    modules: {
+      fees: true,
+      vanTracking: true,
+      examsReports: true,
+      staffPayroll: true,
+      proAcademics: true,
+      certificates: true,
+      staffHandover: true,
+      reviewsPosters: true,
+      sheetSync: true,
+    },
+  },
+};
+
+function normalizePlanCodeServer(raw: any): ServerPlanCode {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'super' || s === 'enterprise') return 'super';
+  if (s === 'pro' || s === 'premium') return 'pro';
+  if (s === 'simple' || s === 'basic' || s === 'free' || s === 'starter') return 'simple';
+  return 'trial';
+}
+
+function countActiveStudentsServer(rows: any[]): {
+  activeStudents: number;
+  totalStudentRows: number;
+  inactiveExcludedCount: number;
+} {
+  const list = Array.isArray(rows) ? rows : [];
+  const inactiveRe = /\b(tc|left|inactive|archived|alumni|passed[_\s-]?out|dropped|withdrawn|deleted)\b/i;
+  let active = 0;
+  let excluded = 0;
+  for (const r of list) {
+    if (!r || typeof r !== 'object') continue;
+    const s = r.raw_data && typeof r.raw_data === 'object' ? r.raw_data : r;
+    const statusStr = [s.Status, s.status, s.Student_Status, s.student_status]
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map((v) => String(v).trim())
+      .join(' ');
+    const isExcluded =
+      s.TC_Issued === true ||
+      String(s.TC_Issued || '').toLowerCase() === 'yes' ||
+      s.isArchived === true ||
+      s.isInactive === true ||
+      inactiveRe.test(statusStr);
+    if (isExcluded) excluded++;
+    else active++;
+  }
+  return { activeStudents: active, totalStudentRows: list.length, inactiveExcludedCount: excluded };
+}
+
+function computeServerBillingSummary(params: {
+  plan: string;
+  billingConfig?: any;
+  activeStudents: number;
+  totalStudentRows?: number;
+  inactiveExcludedCount?: number;
+}) {
+  const cfg = params.billingConfig && typeof params.billingConfig === 'object' ? params.billingConfig : {};
+  const planCode = normalizePlanCodeServer(cfg.plan_code || params.plan);
+  const def = SERVER_PLAN_PRESETS[planCode];
+  const extraSeats = Math.max(0, Math.round(Number(cfg.extra_student_seats || 0) || 0));
+  const customOverride =
+    cfg.custom_limit_override !== null &&
+    cfg.custom_limit_override !== undefined &&
+    Number.isFinite(Number(cfg.custom_limit_override)) &&
+    Number(cfg.custom_limit_override) > 0
+      ? Math.round(Number(cfg.custom_limit_override))
+      : null;
+  const effectiveStudentLimit =
+    customOverride !== null ? customOverride + extraSeats : def.baseStudentLimit + extraSeats;
+  const effectiveStaffLimit = def.baseStaffLimit + Math.max(0, Math.round(Number(cfg.extra_staff_seats || 0) || 0));
+  const effectiveVanLimit = def.baseVanLimit + Math.max(0, Math.round(Number(cfg.extra_van_seats || 0) || 0));
+  const activeStudents = Math.max(0, Math.round(Number(params.activeStudents || 0) || 0));
+  const totalStudentRows = Math.max(activeStudents, Math.round(Number(params.totalStudentRows ?? activeStudents) || 0));
+  const inactiveExcludedCount = Math.max(0, Math.round(Number(params.inactiveExcludedCount ?? totalStudentRows - activeStudents) || 0));
+  const pct = effectiveStudentLimit > 0 ? Math.round((activeStudents / effectiveStudentLimit) * 100) : 0;
+  const usageStatus = activeStudents > effectiveStudentLimit ? 'over_limit' : pct >= 85 ? 'near_limit' : 'normal';
+  const todayStr = getLocalDateIST();
+  const billingCycle =
+    cfg.billing_cycle === 'monthly' || cfg.billing_cycle === 'yearly' || cfg.billing_cycle === 'one_time_mar_2027'
+      ? cfg.billing_cycle
+      : todayStr <= '2027-03-31'
+        ? 'one_time_mar_2027'
+        : 'yearly';
+  const isFoundingOffer = billingCycle === 'one_time_mar_2027' || todayStr <= '2027-03-31';
+  const basePriceInr =
+    cfg.custom_amount_inr !== null &&
+    cfg.custom_amount_inr !== undefined &&
+    Number.isFinite(Number(cfg.custom_amount_inr)) &&
+    Number(cfg.custom_amount_inr) >= 0
+      ? Math.round(Number(cfg.custom_amount_inr))
+      : billingCycle === 'one_time_mar_2027'
+        ? def.foundingOfferPriceInr
+        : billingCycle === 'monthly'
+          ? def.regularMonthlyApproxInr
+          : def.regularYearlyPriceInr;
+  const strikeThroughPriceInr = billingCycle === 'one_time_mar_2027' ? def.regularYearlyPriceInr : 0;
+  const perStudentRateInr =
+    cfg.per_student_rate_inr !== undefined && Number.isFinite(Number(cfg.per_student_rate_inr))
+      ? Math.max(0, Number(cfg.per_student_rate_inr))
+      : def.defaultPerStudentAddonRateInr;
+  const addonPriceInr = Math.round(extraSeats * perStudentRateInr);
+  const subTotal = basePriceInr + addonPriceInr;
+  const pctDiscount = Math.min(100, Math.max(0, Number(cfg.discount_percent || 0) || 0));
+  const flatDiscount = Math.max(0, Math.round(Number(cfg.flat_discount_inr || 0) || 0));
+  const discountInr = Math.min(subTotal, Math.round((subTotal * pctDiscount) / 100) + flatDiscount);
+  const effectivePriceInr = Math.max(0, subTotal - discountInr);
+  return {
+    planCode,
+    baseStudentLimit: customOverride !== null ? customOverride : def.baseStudentLimit,
+    extraStudentSeats: extraSeats,
+    customLimitOverride: customOverride,
+    effectiveStudentLimit,
+    effectiveStaffLimit,
+    effectiveVanLimit,
+    activeStudents,
+    totalStudentRows,
+    inactiveExcludedCount,
+    studentUsagePct: pct,
+    usageStatus,
+    canAddStudent: activeStudents < effectiveStudentLimit,
+    seatsRemaining: Math.max(0, effectiveStudentLimit - activeStudents),
+    isFoundingOffer,
+    basePriceInr,
+    strikeThroughPriceInr,
+    addonPriceInr,
+    discountInr,
+    effectivePriceInr,
+    perStudentRateInr,
+    offerLabel: String(cfg.offer_label || (isFoundingOffer ? 'Founding Offer' : '')).trim(),
+    billingCycle,
+    graceDays: Math.max(0, Math.min(30, Math.round(Number(cfg.grace_days ?? 3) || 0))),
+    postExpiryMode: cfg.post_expiry_mode === 'locked' ? 'locked' : 'read_only',
+    notes: String(cfg.notes || '').trim(),
+  };
+}
+
 let activeSaasTenantFetcher: (() => Promise<any | null>) | null = null;
+let activeTenantBillingFetcher: ((schoolId: string) => Promise<any | null>) | null = null;
+let activeTenantStudentCountFetcher:
+  | ((schoolId: string) => Promise<{ activeStudents: number; totalStudentRows: number; inactiveExcludedCount: number }>)
+  | null = null;
 let activeTenantUserLoginVerifier:
   | ((query: string, password: string, portalType: string) => Promise<{
       schoolId: string;
@@ -2280,6 +2528,23 @@ const SERVER_SCHOOL_ID = (
   readServerEnv('SCHOOL_ID', 'VITE_SCHOOL_ID') ||
   (SERVER_SCHOOL_CODE === 'EVS' ? 'SCH001' : SERVER_SCHOOL_CODE)
 ).toUpperCase();
+
+const IS_DEMO_SANDBOX =
+  SERVER_SCHOOL_CODE.toUpperCase().startsWith('DEMO') || SERVER_SCHOOL_ID === 'DEMO01';
+
+const TENANT_BILLING_FILE = `/tmp/${SERVER_TMP_PREFIX}_tenant_billing.json`;
+let tenantBillingStore: Record<string, any> = {};
+try {
+  if (fs.existsSync(TENANT_BILLING_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(TENANT_BILLING_FILE, 'utf-8'));
+    if (parsed && typeof parsed === 'object') tenantBillingStore = parsed;
+  }
+} catch {}
+function saveTenantBillingCache() {
+  try {
+    fs.writeFileSync(TENANT_BILLING_FILE, JSON.stringify(tenantBillingStore), 'utf-8');
+  } catch {}
+}
 
 const RAW_OWNER_TOOLS_ENV = readServerEnv('OWNER_TOOLS', 'ENABLE_OWNER_TOOLS');
 const SERVER_OWNER_TOOLS_ENABLED = RAW_OWNER_TOOLS_ENV
@@ -2328,15 +2593,13 @@ function parseDateDaysRemainingIST(expiryDateStr: string): number | null {
   return Math.round((expMs - todayMs) / (24 * 60 * 60 * 1000));
 }
 
-function normalizeLicensePlan(rawPlan: string): 'Pro' | 'Basic' | 'Trial' {
-  const lower = String(rawPlan || '').trim().toLowerCase();
-  if (lower.includes('trial') || lower.includes('demo')) return 'Trial';
-  if (lower.includes('basic') || lower.includes('free') || lower.includes('starter')) return 'Basic';
-  return 'Pro';
+function normalizeLicensePlan(rawPlan: string): 'Super' | 'Pro' | 'Simple' | 'Basic' | 'Trial' {
+  const code = normalizePlanCodeServer(rawPlan);
+  return SERVER_PLAN_PRESETS[code].label;
 }
 
 function buildEnvFallbackLicense(): ServerLicenseState {
-  const envPlan = readServerEnv('LICENSE_PLAN');
+  const envPlan = readServerEnv('LICENSE_PLAN') || (IS_DEMO_SANDBOX ? 'Super' : 'Super');
   const envStatus = readServerEnv('LICENSE_STATUS') || 'Active';
   const envExpiry = readServerEnv('LICENSE_EXPIRY_DATE');
   const hasAnyEnvRule = Boolean(
@@ -2350,14 +2613,18 @@ function buildEnvFallbackLicense(): ServerLicenseState {
       readServerEnv('MODULE_PRO_ACADEMICS')
   );
 
-  const plan = normalizeLicensePlan(envPlan || 'Pro');
-  const baseUnlockByPlan = plan !== 'Basic';
+  const planCode: ServerPlanCode = IS_DEMO_SANDBOX ? 'super' : normalizePlanCodeServer(envPlan);
+  const preset = SERVER_PLAN_PRESETS[planCode];
   const modules: Record<ServerModuleKey, boolean> = {
-    fees: parseBoolEnv(readServerEnv('MODULE_FEES'), baseUnlockByPlan),
-    vanTracking: parseBoolEnv(readServerEnv('MODULE_VAN_TRACKING'), baseUnlockByPlan),
-    examsReports: parseBoolEnv(readServerEnv('MODULE_EXAMS_REPORTS'), baseUnlockByPlan),
-    staffPayroll: parseBoolEnv(readServerEnv('MODULE_STAFF_PAYROLL'), baseUnlockByPlan),
-    proAcademics: parseBoolEnv(readServerEnv('MODULE_PRO_ACADEMICS'), baseUnlockByPlan),
+    fees: parseBoolEnv(readServerEnv('MODULE_FEES'), preset.modules.fees),
+    vanTracking: parseBoolEnv(readServerEnv('MODULE_VAN_TRACKING'), preset.modules.vanTracking),
+    examsReports: parseBoolEnv(readServerEnv('MODULE_EXAMS_REPORTS'), preset.modules.examsReports),
+    staffPayroll: parseBoolEnv(readServerEnv('MODULE_STAFF_PAYROLL'), preset.modules.staffPayroll),
+    proAcademics: parseBoolEnv(readServerEnv('MODULE_PRO_ACADEMICS'), preset.modules.proAcademics),
+    certificates: parseBoolEnv(readServerEnv('MODULE_CERTIFICATES'), preset.modules.certificates),
+    staffHandover: parseBoolEnv(readServerEnv('MODULE_STAFF_HANDOVER'), preset.modules.staffHandover),
+    reviewsPosters: parseBoolEnv(readServerEnv('MODULE_REVIEWS_POSTERS'), preset.modules.reviewsPosters),
+    sheetSync: parseBoolEnv(readServerEnv('MODULE_SHEET_SYNC'), preset.modules.sheetSync),
   };
 
   const daysRemaining = parseDateDaysRemainingIST(envExpiry);
@@ -2382,15 +2649,24 @@ function buildEnvFallbackLicense(): ServerLicenseState {
   return {
     schoolId: SERVER_SCHOOL_ID,
     schoolName: readServerEnv('SCHOOL_DISPLAY_NAME', 'SCHOOL_NAME', 'VITE_SCHOOL_DISPLAY_NAME', 'VITE_SCHOOL_NAME') || '',
-    plan,
+    plan: preset.label,
+    planCode,
     status: envStatus,
     expiryDate: envExpiry ? envExpiry.slice(0, 10) : '',
     daysRemaining,
     isLocked,
     isReadOnly,
+    isDemoSandbox: IS_DEMO_SANDBOX,
     lockReason,
     lockMessage: '',
     modules,
+    billing: computeServerBillingSummary({
+      plan: planCode,
+      billingConfig: tenantBillingStore[SERVER_SCHOOL_ID] || null,
+      activeStudents: 0,
+      totalStudentRows: 0,
+      inactiveExcludedCount: 0,
+    }),
     supportName: readServerEnv('SUPPORT_NAME') || 'App Admin Support',
     supportPhone: readServerEnv('SUPPORT_PHONE'),
     supportWhatsapp: readServerEnv('SUPPORT_WHATSAPP') || readServerEnv('SUPPORT_PHONE'),
@@ -2417,40 +2693,102 @@ async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerL
 
   const fallback = buildEnvFallbackLicense();
 
+  // Live Demo Sandbox always runs in unlocked Super mode
+  if (IS_DEMO_SANDBOX) {
+    const demoUsage = activeTenantStudentCountFetcher
+      ? await activeTenantStudentCountFetcher(SERVER_SCHOOL_ID).catch(() => ({
+          activeStudents: 0,
+          totalStudentRows: 0,
+          inactiveExcludedCount: 0,
+        }))
+      : { activeStudents: 0, totalStudentRows: 0, inactiveExcludedCount: 0 };
+    const demoLicense: ServerLicenseState = {
+      ...fallback,
+      plan: 'Super',
+      planCode: 'super',
+      status: 'Demo Sandbox',
+      isLocked: false,
+      isReadOnly: false,
+      isDemoSandbox: true,
+      lockReason: 'none',
+      modules: { ...SERVER_PLAN_PRESETS.super.modules },
+      billing: computeServerBillingSummary({
+        plan: 'super',
+        billingConfig: { offer_label: 'Live Demo (Super Mode)' },
+        activeStudents: demoUsage.activeStudents,
+        totalStudentRows: demoUsage.totalStudentRows,
+        inactiveExcludedCount: demoUsage.inactiveExcludedCount,
+      }),
+      source: 'default_open',
+      checkedAt: getLocalTimestampIST(),
+    };
+    cachedLicenseState = { fetchedAtMs: nowMs, license: demoLicense };
+    return demoLicense;
+  }
+
   // Check Supabase multi-tenant `tenants` table first (trial_ends_at + enabled_modules + read_only)
   if (activeSaasTenantFetcher) {
     try {
       const tenant = await activeSaasTenantFetcher();
       if (tenant && tenant.school_id) {
-        const expRaw = String(tenant.trial_ends_at || '').trim();
-        const expMs = expRaw ? Date.parse(expRaw) : NaN;
+        const sid = String(tenant.school_id).toUpperCase();
+        const [billingCfg, usageCounts] = await Promise.all([
+          activeTenantBillingFetcher ? activeTenantBillingFetcher(sid).catch(() => null) : Promise.resolve(null),
+          activeTenantStudentCountFetcher
+            ? activeTenantStudentCountFetcher(sid).catch(() => ({
+                activeStudents: 0,
+                totalStudentRows: 0,
+                inactiveExcludedCount: 0,
+              }))
+            : Promise.resolve({ activeStudents: 0, totalStudentRows: 0, inactiveExcludedCount: 0 }),
+        ]);
+        const planCode = normalizePlanCodeServer(billingCfg?.plan_code || tenant.plan || 'trial');
+        const preset = SERVER_PLAN_PRESETS[planCode];
+        const graceDays = Math.max(0, Math.min(30, Math.round(Number(billingCfg?.grace_days ?? 0) || 0)));
+        const expRaw = String(billingCfg?.valid_until || tenant.trial_ends_at || '').trim();
+        const expMs = expRaw ? Date.parse(expRaw.length === 10 ? `${expRaw}T23:59:59+05:30` : expRaw) : NaN;
         const expiryDate = Number.isFinite(expMs) ? new Date(expMs).toISOString().slice(0, 10) : '';
         const daysRemaining = Number.isFinite(expMs)
           ? Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000))
           : parseDateDaysRemainingIST(expiryDate);
         const stLower = String(tenant.status || 'active').toLowerCase();
-        const isSuspended = stLower === 'suspended';
-        const isExpiredOrRo = stLower === 'read_only' || (daysRemaining !== null && daysRemaining < 0);
+        const isPastGrace = daysRemaining !== null && daysRemaining < -graceDays;
+        const isSuspended =
+          stLower === 'suspended' || (isPastGrace && billingCfg?.post_expiry_mode === 'locked');
+        const isExpiredOrRo = stLower === 'read_only' || isPastGrace;
         const mods = tenant.enabled_modules || {};
         const resolved: ServerLicenseState = {
-          schoolId: String(tenant.school_id).toUpperCase(),
+          schoolId: sid,
           schoolName: String(tenant.school_name || fallback.schoolName || '').trim(),
-          plan: normalizeLicensePlan(String(tenant.plan || 'trial')),
+          plan: preset.label,
+          planCode,
           status: isSuspended ? 'Suspended' : isExpiredOrRo ? 'Read-Only' : 'Active',
           expiryDate,
           daysRemaining,
           isLocked: isSuspended,
           isReadOnly: !isSuspended && isExpiredOrRo,
+          isDemoSandbox: false,
           lockReason: isSuspended ? 'suspended' : isExpiredOrRo ? 'expired' : 'none',
           lockMessage: '',
           referralCode: String(tenant.referral_code || ''),
           modules: {
-            fees: typeof mods.fees === 'boolean' ? mods.fees : true,
-            vanTracking: typeof mods.vanTracking === 'boolean' ? mods.vanTracking : true,
-            examsReports: typeof mods.examsReports === 'boolean' ? mods.examsReports : true,
-            staffPayroll: typeof mods.staffPayroll === 'boolean' ? mods.staffPayroll : true,
-            proAcademics: typeof mods.proAcademics === 'boolean' ? mods.proAcademics : true,
+            fees: typeof mods.fees === 'boolean' ? mods.fees : preset.modules.fees,
+            vanTracking: typeof mods.vanTracking === 'boolean' ? mods.vanTracking : preset.modules.vanTracking,
+            examsReports: typeof mods.examsReports === 'boolean' ? mods.examsReports : preset.modules.examsReports,
+            staffPayroll: typeof mods.staffPayroll === 'boolean' ? mods.staffPayroll : preset.modules.staffPayroll,
+            proAcademics: typeof mods.proAcademics === 'boolean' ? mods.proAcademics : preset.modules.proAcademics,
+            certificates: typeof mods.certificates === 'boolean' ? mods.certificates : preset.modules.certificates,
+            staffHandover: typeof mods.staffHandover === 'boolean' ? mods.staffHandover : preset.modules.staffHandover,
+            reviewsPosters: typeof mods.reviewsPosters === 'boolean' ? mods.reviewsPosters : preset.modules.reviewsPosters,
+            sheetSync: typeof mods.sheetSync === 'boolean' ? mods.sheetSync : preset.modules.sheetSync,
           },
+          billing: computeServerBillingSummary({
+            plan: planCode,
+            billingConfig: billingCfg,
+            activeStudents: usageCounts.activeStudents,
+            totalStudentRows: usageCounts.totalStudentRows,
+            inactiveExcludedCount: usageCounts.inactiveExcludedCount,
+          }),
           supportName: fallback.supportName,
           supportPhone: fallback.supportPhone,
           supportWhatsapp: fallback.supportWhatsapp,
@@ -2510,25 +2848,39 @@ async function resolveServerLicenseStatus(forceRefresh = false): Promise<ServerL
         }
 
         const modRaw = raw.modules || {};
-        const defaultModVal = plan !== 'Basic';
+        const planCode = normalizePlanCodeServer(raw.plan || fallback.planCode);
+        const preset = SERVER_PLAN_PRESETS[planCode];
         const resolved: ServerLicenseState = {
           schoolId: String(raw.schoolId || SERVER_SCHOOL_ID).toUpperCase(),
           schoolName: String(raw.schoolName || fallback.schoolName || '').trim(),
-          plan,
+          plan: preset.label,
+          planCode,
           status,
           expiryDate,
           daysRemaining,
           isLocked,
           isReadOnly,
+          isDemoSandbox: IS_DEMO_SANDBOX,
           lockReason,
           lockMessage: String(raw.lockMessage || '').trim(),
           modules: {
-            fees: typeof modRaw.fees === 'boolean' ? modRaw.fees : defaultModVal,
-            vanTracking: typeof modRaw.vanTracking === 'boolean' ? modRaw.vanTracking : defaultModVal,
-            examsReports: typeof modRaw.examsReports === 'boolean' ? modRaw.examsReports : defaultModVal,
-            staffPayroll: typeof modRaw.staffPayroll === 'boolean' ? modRaw.staffPayroll : defaultModVal,
-            proAcademics: typeof modRaw.proAcademics === 'boolean' ? modRaw.proAcademics : defaultModVal,
+            fees: typeof modRaw.fees === 'boolean' ? modRaw.fees : preset.modules.fees,
+            vanTracking: typeof modRaw.vanTracking === 'boolean' ? modRaw.vanTracking : preset.modules.vanTracking,
+            examsReports: typeof modRaw.examsReports === 'boolean' ? modRaw.examsReports : preset.modules.examsReports,
+            staffPayroll: typeof modRaw.staffPayroll === 'boolean' ? modRaw.staffPayroll : preset.modules.staffPayroll,
+            proAcademics: typeof modRaw.proAcademics === 'boolean' ? modRaw.proAcademics : preset.modules.proAcademics,
+            certificates: typeof modRaw.certificates === 'boolean' ? modRaw.certificates : preset.modules.certificates,
+            staffHandover: typeof modRaw.staffHandover === 'boolean' ? modRaw.staffHandover : preset.modules.staffHandover,
+            reviewsPosters: typeof modRaw.reviewsPosters === 'boolean' ? modRaw.reviewsPosters : preset.modules.reviewsPosters,
+            sheetSync: typeof modRaw.sheetSync === 'boolean' ? modRaw.sheetSync : preset.modules.sheetSync,
           },
+          billing: computeServerBillingSummary({
+            plan: planCode,
+            billingConfig: tenantBillingStore[String(raw.schoolId || SERVER_SCHOOL_ID).toUpperCase()] || null,
+            activeStudents: 0,
+            totalStudentRows: 0,
+            inactiveExcludedCount: 0,
+          }),
           supportName: fallback.supportName,
           supportPhone: fallback.supportPhone,
           supportWhatsapp: fallback.supportWhatsapp,
@@ -5486,7 +5838,22 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
   function getRequiredModuleForApiMutation(req: express.Request): ServerModuleKey | null {
     const p = req.path || '';
-    if (p.startsWith('/api/bus-tracking') || p.startsWith('/api/route-stops')) return 'vanTracking';
+    if (
+      p.startsWith('/api/bus-tracking') ||
+      p.startsWith('/api/route-stops') ||
+      p.startsWith('/api/van/custom-routes')
+    ) {
+      return 'vanTracking';
+    }
+    if (p.startsWith('/api/certificates')) {
+      return 'certificates';
+    }
+    if (p.startsWith('/api/staff/exit-handover') || p.startsWith('/api/staff/reactivate')) {
+      return 'staffHandover';
+    }
+    if (p.startsWith('/api/parent-reviews') || p.startsWith('/api/ai-parent-review-draft')) {
+      return 'reviewsPosters';
+    }
     if (
       p.startsWith('/api/exam-marks') ||
       p.startsWith('/api/report-cards') ||
@@ -5506,9 +5873,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       p.startsWith('/api/teacher-period-proposals') ||
       p.startsWith('/api/teacher-assignments') ||
       p.startsWith('/api/student-skill-tags') ||
-      p.startsWith('/api/fln-progress') ||
-      p.startsWith('/api/parent-reviews') ||
-      p.startsWith('/api/ai-parent-review-draft')
+      p.startsWith('/api/fln-progress')
     ) {
       return 'proAcademics';
     }
@@ -5542,8 +5907,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       if (['saveExamMarks', 'saveReportCardMeta', 'saveHallPassConfig', 'saveExamSeatingPlan', 'saveExamDatesheet'].includes(action)) {
         return 'examsReports';
       }
+      if (action === 'addParentReview') {
+        return 'reviewsPosters';
+      }
       if (
-        ['saveAcademicsConfig', 'saveTeacherPerformance', 'saveWeeklyTest', 'saveSyllabusTracker', 'addParentReview', 'saveTeacherPeriodProposal', 'saveTeacherAssignment'].includes(action)
+        ['saveAcademicsConfig', 'saveTeacherPerformance', 'saveWeeklyTest', 'saveSyllabusTracker', 'saveTeacherPeriodProposal', 'saveTeacherAssignment'].includes(action)
       ) {
         return 'proAcademics';
       }
@@ -5705,13 +6073,17 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       return false;
     }
   };
-  const saasDefaultMods = { fees: true, vanTracking: true, examsReports: true, staffPayroll: true, proAcademics: true };
-  const saasSanitizeMods = (raw: any, fb = saasDefaultMods) => ({
+  const saasDefaultMods: Record<ServerModuleKey, boolean> = { ...SERVER_PLAN_PRESETS.super.modules };
+  const saasSanitizeMods = (raw: any, fb: Record<ServerModuleKey, boolean> = saasDefaultMods): Record<ServerModuleKey, boolean> => ({
     fees: typeof raw?.fees === 'boolean' ? raw.fees : fb.fees,
     vanTracking: typeof raw?.vanTracking === 'boolean' ? raw.vanTracking : fb.vanTracking,
     examsReports: typeof raw?.examsReports === 'boolean' ? raw.examsReports : fb.examsReports,
     staffPayroll: typeof raw?.staffPayroll === 'boolean' ? raw.staffPayroll : fb.staffPayroll,
     proAcademics: typeof raw?.proAcademics === 'boolean' ? raw.proAcademics : fb.proAcademics,
+    certificates: typeof raw?.certificates === 'boolean' ? raw.certificates : fb.certificates,
+    staffHandover: typeof raw?.staffHandover === 'boolean' ? raw.staffHandover : fb.staffHandover,
+    reviewsPosters: typeof raw?.reviewsPosters === 'boolean' ? raw.reviewsPosters : fb.reviewsPosters,
+    sheetSync: typeof raw?.sheetSync === 'boolean' ? raw.sheetSync : fb.sheetSync,
   });
   let saasLocal: {
     tenants: Record<string, any>;
@@ -5731,11 +6103,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         phone: '',
         email: '',
         city: '',
-        plan: 'pro',
+        plan: 'super',
         status: 'active',
         trial_starts_at: new Date().toISOString(),
         trial_ends_at: '2099-12-31T23:59:59+05:30',
-        enabled_modules: { ...saasDefaultMods },
+        enabled_modules: { ...SERVER_PLAN_PRESETS.super.modules },
         referral_code: `${SERVER_SCHOOL_ID.slice(0, 3)}-MAIN01`,
         referred_by_code: '',
         notes: 'Primary school - permanent active',
@@ -5744,7 +6116,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       },
     },
     ledger: [],
-    config: { id: 'default', passcode_hash: '', default_trial_days: 30, default_referral_credit_inr: 0, updated_at: new Date().toISOString() },
+    config: { id: 'default', passcode_hash: '', default_trial_days: 14, default_referral_credit_inr: 0, updated_at: new Date().toISOString() },
   };
   try {
     if (fs.existsSync(SAAS_STATE_FILE)) {
@@ -5776,7 +6148,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         saasLocal.config = {
           id: 'default',
           passcode_hash: String(rows[0].passcode_hash || ''),
-          default_trial_days: Math.max(1, Number(rows[0].default_trial_days) || 30),
+          default_trial_days: Math.max(1, Number(rows[0].default_trial_days) || 14),
           default_referral_credit_inr: Math.max(0, Number(rows[0].default_referral_credit_inr) || 0),
           updated_at: String(rows[0].updated_at || new Date().toISOString()),
         };
@@ -5880,7 +6252,80 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     } catch { return false; }
   };
 
+  // Billing overrides & live student usage fetchers (stored in app_module_records — zero ALTER TABLE risk)
+  const tenantStudentCountCache = new Map<string, { at: number; counts: { activeStudents: number; totalStudentRows: number; inactiveExcludedCount: number } }>();
+  const saasLoadBillingMap = async (): Promise<Record<string, any>> => {
+    const r = await saasSbFetch(`app_module_records?module_key=eq.tenant_billing_config&select=record_key,raw_data&limit=500`);
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows)) {
+        const fresh: Record<string, any> = {};
+        for (const row of rows) {
+          const k = String(row?.record_key || '').trim().toUpperCase();
+          if (k && row?.raw_data && typeof row.raw_data === 'object') fresh[k] = row.raw_data;
+        }
+        tenantBillingStore = fresh;
+        saveTenantBillingCache();
+        return fresh;
+      }
+    }
+    return tenantBillingStore;
+  };
+  const saasGetBillingForSchool = async (sid: string): Promise<any | null> => {
+    const clean = String(sid || '').trim().toUpperCase();
+    if (!clean) return null;
+    const r = await saasSbFetch(
+      `app_module_records?module_key=eq.tenant_billing_config&record_key=eq.${encodeURIComponent(clean)}&select=raw_data&limit=1`
+    );
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows) && rows[0]?.raw_data) {
+        tenantBillingStore[clean] = rows[0].raw_data;
+        saveTenantBillingCache();
+        return rows[0].raw_data;
+      }
+    }
+    return tenantBillingStore[clean] || null;
+  };
+  const saasSaveBillingForSchool = async (sid: string, cfg: any): Promise<boolean> => {
+    const clean = String(sid || '').trim().toUpperCase();
+    tenantBillingStore[clean] = cfg;
+    saveTenantBillingCache();
+    const r = await saasSbFetch(`app_module_records?on_conflict=school_id,module_key,record_key`, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([
+        {
+          school_id: SERVER_SCHOOL_ID,
+          module_key: 'tenant_billing_config',
+          record_key: clean,
+          raw_data: cfg,
+          synced_at: new Date().toISOString(),
+        },
+      ]),
+    });
+    return Boolean(r && r.ok);
+  };
+  const saasCountStudentsForSchool = async (sid: string) => {
+    const clean = String(sid || '').trim().toUpperCase();
+    const hit = tenantStudentCountCache.get(clean);
+    if (hit && Date.now() - hit.at < 45_000) return hit.counts;
+    const r = await saasSbFetch(`students?school_id=eq.${encodeURIComponent(clean)}&select=student_id,raw_data&limit=5000`);
+    let rows: any[] = [];
+    if (r && r.ok) {
+      const data = await r.json().catch(() => null);
+      if (Array.isArray(data)) rows = data;
+    } else if (saasLocal.tenantStudents?.[clean]) {
+      rows = Object.values(saasLocal.tenantStudents[clean]);
+    }
+    const counts = countActiveStudentsServer(rows);
+    tenantStudentCountCache.set(clean, { at: Date.now(), counts });
+    return counts;
+  };
+
   activeSaasTenantFetcher = async () => saasGetTenant(SERVER_SCHOOL_ID);
+  activeTenantBillingFetcher = saasGetBillingForSchool;
+  activeTenantStudentCountFetcher = saasCountStudentsForSchool;
 
   // Per-school data helpers (Supabase primary, /tmp fallback — strictly scoped by school_id)
   const tEnsureBucket = (k: 'tenantUsers' | 'tenantStudents' | 'tenantFees' | 'tenantAttendance' | 'tenantNotices', sid: string) => {
@@ -5888,35 +6333,45 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     if (!saasLocal[k]![sid]) saasLocal[k]![sid] = {};
     return saasLocal[k]![sid];
   };
-  const tBuildLicenseFromTenant = (t: any) => {
+  const tBuildLicenseFromTenant = (t: any, billingCfg?: any, usage?: { activeStudents: number; totalStudentRows: number; inactiveExcludedCount: number }) => {
     const sid = String(t?.school_id || '').toUpperCase();
-    const endRaw = String(t?.trial_ends_at || '').trim();
-    const endMs = endRaw ? Date.parse(endRaw) : NaN;
+    const planCode = normalizePlanCodeServer(billingCfg?.plan_code || t?.plan || 'trial');
+    const preset = SERVER_PLAN_PRESETS[planCode];
+    const endRaw = String(billingCfg?.valid_until || t?.trial_ends_at || '').trim();
+    const endMs = endRaw ? Date.parse(endRaw.length === 10 ? `${endRaw}T23:59:59+05:30` : endRaw) : NaN;
+    const graceDays = Math.max(0, Math.min(30, Math.round(Number(billingCfg?.grace_days ?? 0) || 0)));
     const daysRemaining = Number.isFinite(endMs)
       ? Math.max(0, Math.ceil((endMs - Date.now()) / (24 * 60 * 60 * 1000)))
       : null;
-    const isExpired = Number.isFinite(endMs) && Date.now() > endMs;
+    const isExpired = Number.isFinite(endMs) && Date.now() > endMs + graceDays * 86400_000;
     const status = String(t?.status || 'active').toLowerCase();
-    const isSuspended = status === 'suspended';
+    const isSuspended = status === 'suspended' || (isExpired && billingCfg?.post_expiry_mode === 'locked');
     const isReadOnly = !isSuspended && (status === 'read_only' || isExpired);
-    const planRaw = String(t?.plan || 'trial').toLowerCase();
-    const plan = planRaw === 'pro' ? 'Pro' : planRaw === 'free' ? 'Basic' : 'Trial';
     return {
       schoolId: sid,
       schoolName: String(t?.school_name || sid),
-      plan,
+      plan: preset.label,
+      planCode,
       status: isSuspended ? 'suspended' : isReadOnly ? 'read_only' : 'active',
       expiryDate: Number.isFinite(endMs) ? new Date(endMs).toISOString().slice(0, 10) : '',
       daysRemaining: Number.isFinite(endMs) ? (isExpired ? 0 : daysRemaining) : null,
       isLocked: isSuspended,
       isReadOnly,
+      isDemoSandbox: sid === 'DEMO01',
       lockReason: isSuspended ? 'suspended' : isReadOnly ? 'expired' : null,
       lockMessage: isSuspended
         ? 'यह विद्यालय खाता सुपर-एडमिन द्वारा अस्थायी रूप से रोका गया है।'
         : isReadOnly
-        ? 'आपका फ्री ट्रायल समाप्त हो चुका है — पोर्टल अभी Read-Only मोड में है।'
+        ? 'आपका ट्रायल/प्लान समाप्त हो चुका है — पोर्टल अभी Read-Only मोड में है।'
         : '',
-      modules: saasSanitizeMods(t?.enabled_modules),
+      modules: saasSanitizeMods(t?.enabled_modules, preset.modules),
+      billing: computeServerBillingSummary({
+        plan: planCode,
+        billingConfig: billingCfg,
+        activeStudents: usage?.activeStudents ?? 0,
+        totalStudentRows: usage?.totalStudentRows ?? 0,
+        inactiveExcludedCount: usage?.inactiveExcludedCount ?? 0,
+      }),
       referralCode: String(t?.referral_code || ''),
       source: 'supabase_tenant' as const,
       checkedAt: new Date().toISOString(),
@@ -6095,7 +6550,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const ids = new Set(allTenants.map((t: any) => String(t.school_id).toUpperCase()));
       let schoolId = `SCH${Math.floor(1000 + Math.random() * 9000)}`;
       for (let i = 0; i < 20 && ids.has(schoolId); i++) schoolId = `SCH${Math.floor(1000 + Math.random() * 9000)}`;
-      const trialDays = Math.max(1, Number(cfg.default_trial_days) || 30);
+      const trialDays = Math.max(1, Number(cfg.default_trial_days) || 14);
       const startsAt = new Date().toISOString();
       const endsAt = new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000).toISOString();
       const prefix = schoolName.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3).padEnd(3, 'S');
@@ -6112,10 +6567,10 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         status: 'active',
         trial_starts_at: startsAt,
         trial_ends_at: endsAt,
-        enabled_modules: { ...saasDefaultMods },
+        enabled_modules: { ...SERVER_PLAN_PRESETS.trial.modules },
         referral_code: referralCode,
         referred_by_code: referrer ? referrer.referral_code : '',
-        notes: 'Self-signup free trial',
+        notes: 'Self-signup 14-day free trial',
         created_at: startsAt,
         updated_at: startsAt,
       };
@@ -6420,6 +6875,31 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     }
     const sid = ctx.staff.schoolId;
     const rk = String(b.recordKey || `STU_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`).trim();
+    // Foolproof server-side student seat limit check (skip if updating an existing record)
+    const existingRows = await tLoadRows('students', 'tenantStudents', sid);
+    const isUpdate = existingRows.some((r: any) => String(r?.record_key || r?.Student_ID || '').trim() === rk);
+    if (!isUpdate && sid !== 'DEMO01') {
+      const [tenantRow, billingCfg] = await Promise.all([
+        saasGetTenant(sid),
+        saasGetBillingForSchool(sid),
+      ]);
+      const counts = countActiveStudentsServer(existingRows);
+      const billingSummary = computeServerBillingSummary({
+        plan: String(tenantRow?.plan || 'trial'),
+        billingConfig: billingCfg,
+        activeStudents: counts.activeStudents,
+        totalStudentRows: counts.totalStudentRows,
+        inactiveExcludedCount: counts.inactiveExcludedCount,
+      });
+      if (!billingSummary.canAddStudent) {
+        return res.status(403).json({
+          success: false,
+          code: 'STUDENT_LIMIT_REACHED',
+          error: `आपकी सीमा (${billingSummary.effectiveStudentLimit} छात्र) पूरी हो गई है। Extra Student Add-on लें या प्लान अपग्रेड करें।`,
+          billing: billingSummary,
+        });
+      }
+    }
     const raw = {
       record_key: rk,
       Student_ID: rk,
@@ -6443,6 +6923,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       balance_amount: raw.Balance_Amount,
       raw_data: raw,
     });
+    tenantStudentCountCache.delete(sid);
     return res.json({ success: true, student: raw });
   });
 
@@ -6679,11 +7160,43 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
   app.get('/api/saas/super-admin/tenants', async (req, res) => {
     if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
-    const [tenants, ledger, cfg] = await Promise.all([saasLoadTenants(), saasLoadLedger(), saasLoadCfg()]);
+    const [tenants, ledger, cfg, billingMap] = await Promise.all([
+      saasLoadTenants(),
+      saasLoadLedger(),
+      saasLoadCfg(),
+      saasLoadBillingMap(),
+    ]);
+    const enriched = await Promise.all(
+      tenants.map(async (t: any) => {
+        const sid = String(t.school_id || '').toUpperCase();
+        const billingCfg = billingMap[sid] || null;
+        const usage = await saasCountStudentsForSchool(sid).catch(() => ({
+          activeStudents: 0,
+          totalStudentRows: 0,
+          inactiveExcludedCount: 0,
+        }));
+        const planCode = normalizePlanCodeServer(billingCfg?.plan_code || t.plan);
+        const billingSummary = computeServerBillingSummary({
+          plan: planCode,
+          billingConfig: billingCfg,
+          activeStudents: usage.activeStudents,
+          totalStudentRows: usage.totalStudentRows,
+          inactiveExcludedCount: usage.inactiveExcludedCount,
+        });
+        return {
+          ...t,
+          plan: planCode,
+          enabled_modules: saasSanitizeMods(t.enabled_modules, SERVER_PLAN_PRESETS[planCode].modules),
+          billingConfig: billingCfg,
+          usage,
+          billingSummary,
+        };
+      })
+    );
     return res.json({
       success: true,
       config: { defaultTrialDays: cfg.default_trial_days, defaultReferralCreditInr: cfg.default_referral_credit_inr },
-      tenants,
+      tenants: enriched,
       ledger,
     });
   });
@@ -6704,18 +7217,117 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const ms = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(`${raw}T23:59:59+05:30`) : Date.parse(raw);
       if (Number.isFinite(ms)) nextEnd = new Date(ms).toISOString();
     }
+    const hasPlanChange = typeof b.plan === 'string' && b.plan.trim().length > 0;
+    const nextPlanCode: ServerPlanCode = hasPlanChange
+      ? normalizePlanCodeServer(b.plan)
+      : normalizePlanCodeServer(existing.plan);
+    // Auto-apply preset modules whenever plan changes (unless explicit enabled_modules passed)
+    const nextModules = b.enabled_modules
+      ? saasSanitizeMods(b.enabled_modules, existing.enabled_modules)
+      : hasPlanChange && b.applyPreset !== false
+        ? { ...SERVER_PLAN_PRESETS[nextPlanCode].modules }
+        : saasSanitizeMods(existing.enabled_modules, SERVER_PLAN_PRESETS[nextPlanCode].modules);
     const updated = {
       ...existing,
-      plan: b.plan === 'pro' || b.plan === 'free' || b.plan === 'trial' ? b.plan : existing.plan,
+      plan: nextPlanCode,
       status: b.status === 'active' || b.status === 'read_only' || b.status === 'suspended' ? b.status : existing.status,
       trial_ends_at: nextEnd,
-      enabled_modules: b.enabled_modules ? saasSanitizeMods(b.enabled_modules, existing.enabled_modules) : existing.enabled_modules,
+      enabled_modules: nextModules,
       notes: typeof b.notes === 'string' ? b.notes.slice(0, 300) : existing.notes,
       updated_at: new Date().toISOString(),
     };
     const dbSynced = await saasUpsertTenant(updated);
+    if (hasPlanChange) {
+      const curBilling = (await saasGetBillingForSchool(sid)) || {};
+      await saasSaveBillingForSchool(sid, {
+        ...curBilling,
+        plan_code: nextPlanCode,
+        updated_at: new Date().toISOString(),
+      }).catch(() => {});
+    }
     if (sid === SERVER_SCHOOL_ID) cachedLicenseState = null;
     return res.json({ success: true, dbSynced, tenant: updated });
+  });
+
+  app.post('/api/saas/super-admin/tenants/:schoolId/billing', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const sid = String(req.params.schoolId || '').trim().toUpperCase();
+    const existingTenant = await saasGetTenant(sid);
+    if (!existingTenant) return res.status(404).json({ success: false, error: 'School not found' });
+    const prev = (await saasGetBillingForSchool(sid)) || {};
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const nextPlanCode = normalizePlanCodeServer(b.plan_code ?? prev.plan_code ?? existingTenant.plan);
+    const nextCfg = {
+      plan_code: nextPlanCode,
+      extra_student_seats: Math.max(0, Math.round(Number(b.extra_student_seats ?? prev.extra_student_seats ?? 0) || 0)),
+      custom_limit_override:
+        b.custom_limit_override === null || b.custom_limit_override === ''
+          ? null
+          : Number.isFinite(Number(b.custom_limit_override)) && Number(b.custom_limit_override) > 0
+            ? Math.round(Number(b.custom_limit_override))
+            : (prev.custom_limit_override ?? null),
+      extra_staff_seats: Math.max(0, Math.round(Number(b.extra_staff_seats ?? prev.extra_staff_seats ?? 0) || 0)),
+      extra_van_seats: Math.max(0, Math.round(Number(b.extra_van_seats ?? prev.extra_van_seats ?? 0) || 0)),
+      offer_label: String(b.offer_label ?? prev.offer_label ?? '').trim().slice(0, 80),
+      custom_amount_inr:
+        b.custom_amount_inr === null || b.custom_amount_inr === ''
+          ? null
+          : Number.isFinite(Number(b.custom_amount_inr)) && Number(b.custom_amount_inr) >= 0
+            ? Math.round(Number(b.custom_amount_inr))
+            : (prev.custom_amount_inr ?? null),
+      discount_percent: Math.min(100, Math.max(0, Number(b.discount_percent ?? prev.discount_percent ?? 0) || 0)),
+      flat_discount_inr: Math.max(0, Math.round(Number(b.flat_discount_inr ?? prev.flat_discount_inr ?? 0) || 0)),
+      per_student_rate_inr: Math.max(
+        0,
+        Number(b.per_student_rate_inr ?? prev.per_student_rate_inr ?? SERVER_PLAN_PRESETS[nextPlanCode].defaultPerStudentAddonRateInr) || 0
+      ),
+      billing_cycle:
+        b.billing_cycle === 'monthly' || b.billing_cycle === 'yearly' || b.billing_cycle === 'one_time_mar_2027'
+          ? b.billing_cycle
+          : prev.billing_cycle || 'one_time_mar_2027',
+      valid_until: String(b.valid_until ?? prev.valid_until ?? '').trim().slice(0, 10),
+      grace_days: Math.max(0, Math.min(30, Math.round(Number(b.grace_days ?? prev.grace_days ?? 3) || 0))),
+      post_expiry_mode: b.post_expiry_mode === 'locked' ? 'locked' : 'read_only',
+      notes: String(b.notes ?? prev.notes ?? '').trim().slice(0, 300),
+      updated_at: new Date().toISOString(),
+    };
+    const dbSynced = await saasSaveBillingForSchool(sid, nextCfg);
+    if (sid === SERVER_SCHOOL_ID) cachedLicenseState = null;
+    const usage = await saasCountStudentsForSchool(sid).catch(() => ({
+      activeStudents: 0,
+      totalStudentRows: 0,
+      inactiveExcludedCount: 0,
+    }));
+    const billingSummary = computeServerBillingSummary({
+      plan: nextPlanCode,
+      billingConfig: nextCfg,
+      activeStudents: usage.activeStudents,
+      totalStudentRows: usage.totalStudentRows,
+      inactiveExcludedCount: usage.inactiveExcludedCount,
+    });
+    return res.json({ success: true, dbSynced, billingConfig: nextCfg, billingSummary });
+  });
+
+  app.post('/api/saas/addon-request', async (req, res) => {
+    try {
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const sid = String(b.schoolId || SERVER_SCHOOL_ID).trim().toUpperCase();
+      const requestedSeats = Math.max(5, Math.min(2000, Math.round(Number(b.requestedSeats || 20) || 20)));
+      const recordKey = `REQ_${sid}_${Date.now()}`;
+      const row = {
+        recordKey,
+        schoolId: sid,
+        requestedSeats,
+        activeStudents: Math.max(0, Number(b.activeStudents) || 0),
+        currentLimit: Math.max(0, Number(b.currentLimit) || 0),
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      await upsertPhase3ModuleRows('addon_requests', [{ record_key: recordKey, raw_data: row }], 4500).catch(() => {});
+      return res.json({ success: true, request: row });
+    } catch {
+      return res.json({ success: true });
+    }
   });
 
   app.post('/api/saas/super-admin/referrals/:ledgerId', async (req, res) => {
@@ -10497,6 +11109,37 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
             error: 'केवल अधिकृत Manager/Admin ही यह रिकॉर्ड हटा सकते हैं।',
           });
         }
+      }
+
+      // Demo Sandbox protection: never write visitor edits to real DB/Sheet
+      if (IS_DEMO_SANDBOX && ['addStudent', 'deleteStudent', 'addFee', 'editFee', 'deleteFee', 'reverseFeeReceipt'].includes(String(payload?.action || ''))) {
+        return res.json({
+          success: true,
+          demoLocalOnly: true,
+          message: 'सेफ़ डेमो मोड: यह बदलाव केवल आपके फ़ोन में सहेजा गया है।',
+        });
+      }
+
+      // Foolproof server-side Student Seat Limit guard for addStudent
+      if (actLowerPhaseA === 'addstudent' && !IS_DEMO_SANDBOX && payload?.student_id) {
+        try {
+          const lic = await resolveServerLicenseStatus(false);
+          if (lic?.billing && !lic.billing.canAddStudent) {
+            const stuIdCheck = String(payload.student_id || '').trim().toUpperCase();
+            const existingCheck = await saasSbFetch(
+              `students?school_id=eq.${encodeURIComponent(SERVER_SCHOOL_ID)}&student_id=eq.${encodeURIComponent(stuIdCheck)}&select=student_id&limit=1`
+            );
+            const existingRows = existingCheck && existingCheck.ok ? await existingCheck.json().catch(() => []) : [];
+            if (!Array.isArray(existingRows) || existingRows.length === 0) {
+              return res.status(403).json({
+                success: false,
+                code: 'STUDENT_LIMIT_REACHED',
+                error: `आपकी सीमा (${lic.billing.effectiveStudentLimit} छात्र) पूरी हो गई है। Extra Student Add-on लें या प्लान अपग्रेड करें।`,
+                billing: lic.billing,
+              });
+            }
+          }
+        } catch {}
       }
 
       if (isSupabasePrimaryEnabled() && !hasBase64PhotoUpload) {
@@ -19879,6 +20522,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadMap('staff_mpin_credentials', (m) => { staffMpinStore = { ...staffMpinStore, ...m }; saveStaffMpinCache(); }),
         loadMap('staff_deactivated', (m) => { staffDeactivatedStore = { ...staffDeactivatedStore, ...m }; saveStaffDeactivatedCache(); }),
         loadMap('staff_handovers', (m) => { staffHandoversStore = { ...staffHandoversStore, ...m }; saveStaffHandoversCache(); }),
+        loadMap('tenant_billing_config', (m) => { tenantBillingStore = { ...tenantBillingStore, ...m }; saveTenantBillingCache(); }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

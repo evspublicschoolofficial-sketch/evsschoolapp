@@ -226,6 +226,9 @@ import { useSchoolLicense } from './hooks/useSchoolLicense';
 import { LicenseLockScreen } from './components/LicenseLockScreen';
 import { ModuleUpgradeModal } from './components/ModuleUpgradeModal';
 import { TrialStatusBanner } from './components/TrialStatusBanner';
+import { DemoSandboxBar } from './components/DemoSandboxBar';
+import { StudentUsageBanner } from './components/StudentUsageBanner';
+import { calculateSchoolBilling, countActiveStudentsForBilling } from './config/planCatalog';
 import { SaasOwnerHub, type SaasHubTab } from './components/SaasOwnerHub';
 import { SchoolSignupLanding, isReferralSignupUrl } from './components/SchoolSignupLanding';
 import { TenantSchoolWorkspace } from './components/TenantSchoolWorkspace';
@@ -1533,6 +1536,11 @@ export const getSingleInitialSession = (): InitialSessionData => {
 export default function App() {
   const schoolCfg = useSchoolConfig();
   const { license, loadingLicense, refreshLicense } = useSchoolLicense();
+  const isDemoSandbox = Boolean(
+    license?.isDemoSandbox ||
+      schoolCfg.schoolCode.toUpperCase().startsWith('DEMO') ||
+      String(license?.schoolId || '').toUpperCase() === 'DEMO01'
+  );
   const [upgradeModalModule, setUpgradeModalModule] = useState<ModuleFeatureKey | null>(null);
   const [saasHubOpen, setSaasHubOpen] = useState(false);
   const [saasHubTab, setSaasHubTab] = useState<SaasHubTab>('referral');
@@ -1610,6 +1618,29 @@ export default function App() {
 
   // LocalStorage cached initial states (0.1s instant render)
   const [students, setStudents] = useState<Student[]>(() => getCachedData<Student[]>(CACHE_KEY_STUDENTS, []));
+  const liveStudentBilling = useMemo(() => {
+    const counts = countActiveStudentsForBilling(students);
+    const baseCfg = license?.billing
+      ? {
+          plan_code: license.billing.planCode,
+          extra_student_seats: license.billing.extraStudentSeats,
+          custom_limit_override: license.billing.customLimitOverride,
+          per_student_rate_inr: license.billing.perStudentRateInr,
+          offer_label: license.billing.offerLabel,
+          billing_cycle: license.billing.billingCycle,
+          grace_days: license.billing.graceDays,
+          post_expiry_mode: license.billing.postExpiryMode,
+          notes: license.billing.notes,
+        }
+      : null;
+    return calculateSchoolBilling({
+      plan: isDemoSandbox ? 'super' : license?.planCode || license?.plan || 'super',
+      billingConfig: baseCfg,
+      activeStudents: counts.activeStudents,
+      totalStudentRows: counts.totalStudentRows,
+      inactiveExcludedCount: counts.inactiveExcludedCount,
+    });
+  }, [students, license, isDemoSandbox]);
   const [homeworkList, setHomeworkList] = useState<Homework[]>(() => getCachedData<Homework[]>(CACHE_KEY_HOMEWORK, []));
   const [loadingStudents, setLoadingStudents] = useState<boolean>(() => {
     try {
@@ -5255,6 +5286,25 @@ export default function App() {
       return prev;
     });
 
+    // Foolproof student seat limit check (for genuinely new students on real schools)
+    const isExistingStudentEdit = students.some(
+      (s) => String(s.Student_ID).toLowerCase().trim() === String(newStudent.Student_ID).toLowerCase().trim()
+    );
+    if (!isDemoSandbox && !isExistingStudentEdit && !liveStudentBilling.canAddStudent) {
+      const limitMsg = `आपकी सीमा (${liveStudentBilling.effectiveStudentLimit} छात्र) पूरी हो गई है। Extra Student Add-on लें या प्लान अपग्रेड करें।`;
+      setStudentNotificationSuccess(limitMsg);
+      setTimeout(() => setStudentNotificationSuccess(null), 6500);
+      return { success: false, error: limitMsg };
+    }
+
+    if (isDemoSandbox) {
+      setStudentNotificationSuccess(
+        `🛡️ सेफ़ डेमो मोड: छात्र ${newStudent.Student_Name} केवल इसी फ़ोन में जुड़ा है (डेटाबेस सुरक्षित, 0 KB उपयोग)!`
+      );
+      setTimeout(() => setStudentNotificationSuccess(null), 5000);
+      return { success: true };
+    }
+
     setStudentNotificationSuccess(`छात्र ${newStudent.Student_Name} (${newStudent.Admission_Number || newStudent.Student_ID}) पोर्टल में सुरक्षित हो गया है! Google Sheet में सिंक किया जा रहा है...`);
 
     // 4. Sync to Google Sheet via syncStudentToSheet
@@ -5324,6 +5374,14 @@ export default function App() {
       saveToPhoneMemory(CACHE_KEY_STUDENTS, updated);
       return updated;
     });
+
+    if (isDemoSandbox) {
+      setStudentNotificationSuccess(
+        `🛡️ सेफ़ डेमो मोड: ${stamped.length} छात्र केवल इसी फ़ोन में जुड़े हैं (डेटाबेस सुरक्षित, 0 KB उपयोग)!`
+      );
+      setTimeout(() => setStudentNotificationSuccess(null), 5000);
+      return;
+    }
 
     setStudentNotificationSuccess(`⏳ ${stamped.length} छात्र ऐप में जुड़े — Google Sheet में सिंक हो रहे हैं...`);
     let okCount = 0;
@@ -9959,6 +10017,14 @@ export default function App() {
             </div>
           </div>
         )}
+
+      {/* SAFE DEMO SANDBOX BAR (strictly for DEMO / DEMO01 — 0 KB DB writes + Reset Demo) */}
+      {isDemoSandbox && (
+        <DemoSandboxBar
+          currentLang={currentLang}
+          onStartRealTrial={() => openSaasHub('signup')}
+        />
+      )}
 
       {/* PWA NEW UPDATE BANNER (Visible automatically whenever GitHub/Server build changes) */}
       <PWAUpdateBanner lang={currentLang} />
@@ -17929,6 +17995,18 @@ export default function App() {
             {/* VIEW 1: STUDENTS RECORDS */}
             {managerTab === 'students' && (
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+                {/* Live Student Seat Usage Counter (excludes TC / Inactive / Left students) */}
+                {!isDemoSandbox && (
+                  <StudentUsageBanner
+                    billing={liveStudentBilling}
+                    schoolId={license.schoolId}
+                    schoolName={license.schoolName || schoolCfg.schoolName}
+                    supportPhone={license.supportWhatsapp || license.supportPhone}
+                    compact
+                    currentLang={currentLang}
+                    onUpgradeClick={() => openSaasHub('referral')}
+                  />
+                )}
                 {/* Search & Filter Bar */}
                 <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
                   <div className="flex items-center gap-2 w-full sm:w-auto flex-1 max-w-md">
@@ -18000,17 +18078,39 @@ export default function App() {
                     <button
                       id="btn-add-student-manager"
                       type="button"
-                      onClick={() => setAddStudentModalOpen(true)}
-                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 transition-colors"
+                      onClick={() => {
+                        if (!isDemoSandbox && !liveStudentBilling.canAddStudent) {
+                          setStudentNotificationSuccess(
+                            `आपकी सीमा (${liveStudentBilling.effectiveStudentLimit} छात्र) पूरी हो गई है। Extra Student Add-on लें या प्लान अपग्रेड करें।`
+                          );
+                          setTimeout(() => setStudentNotificationSuccess(null), 6000);
+                          return;
+                        }
+                        setAddStudentModalOpen(true);
+                      }}
+                      className={`px-3.5 py-2 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 transition-colors ${
+                        !isDemoSandbox && !liveStudentBilling.canAddStudent
+                          ? 'bg-rose-600 hover:bg-rose-700'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
+                      }`}
                       title={currentLang === 'en' ? 'Add New Student' : 'नया छात्र जोड़ें'}
                     >
-                      <i className="fa-solid fa-user-plus"></i>
+                      <i className={`fa-solid ${!isDemoSandbox && !liveStudentBilling.canAddStudent ? 'fa-lock' : 'fa-user-plus'}`}></i>
                       <span>{currentLang === 'en' ? 'Add Student' : 'नया छात्र जोड़ें'}</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => setBulkCsvImportModalOpen(true)}
+                      onClick={() => {
+                        if (!isDemoSandbox && !liveStudentBilling.canAddStudent) {
+                          setStudentNotificationSuccess(
+                            `आपकी सीमा (${liveStudentBilling.effectiveStudentLimit} छात्र) पूरी हो गई है। Extra Student Add-on लें या प्लान अपग्रेड करें।`
+                          );
+                          setTimeout(() => setStudentNotificationSuccess(null), 6000);
+                          return;
+                        }
+                        setBulkCsvImportModalOpen(true);
+                      }}
                       className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
                       title={
                         currentLang === 'en'
@@ -18039,6 +18139,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (!isModuleEnabled(license, 'certificates')) {
+                          setUpgradeModalModule('certificates');
+                          return;
+                        }
                         setCertificateInitialStudent(null);
                         setCertificateModalOpen(true);
                       }}
@@ -18049,7 +18153,7 @@ export default function App() {
                           : 'TC, Bonafide, चरित्र व फ़ीस बेबाक़ी A4 सर्टिफिकेट बनाएँ'
                       }
                     >
-                      <i className="fa-solid fa-stamp text-amber-400"></i>
+                      <i className={`fa-solid ${isModuleEnabled(license, 'certificates') ? 'fa-stamp text-amber-400' : 'fa-lock text-amber-300'}`}></i>
                       <span>{currentLang === 'en' ? 'Certificates / TC' : 'सर्टिफिकेट / TC'}</span>
                     </button>
                   </div>
@@ -19336,6 +19440,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (!isModuleEnabled(license, 'staffHandover')) {
+                        setUpgradeModalModule('staffHandover');
+                        return;
+                      }
                       setStaffHandoverTarget(null);
                       setStaffHandoverInitialTab('register');
                       setStaffHandoverModalOpen(true);
@@ -19347,7 +19455,7 @@ export default function App() {
                         : 'स्टाफ एग्ज़िट व हैंडओवर Transfer Log इतिहास'
                     }
                   >
-                    <i className="fa-solid fa-clipboard-list text-amber-400"></i>
+                    <i className={`fa-solid ${isModuleEnabled(license, 'staffHandover') ? 'fa-clipboard-list text-amber-400' : 'fa-lock text-amber-300'}`}></i>
                     <span>{currentLang === 'en' ? 'Transfer Logs' : 'हैंडओवर लॉग'}</span>
                     {staffHandoversList.length > 0 && (
                       <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0c2340] text-[10px] font-black">
@@ -19481,6 +19589,10 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (!isModuleEnabled(license, 'staffHandover')) {
+                                      setUpgradeModalModule('staffHandover');
+                                      return;
+                                    }
                                     setStaffHandoverTarget(user);
                                     setStaffHandoverInitialTab('wizard');
                                     setStaffHandoverModalOpen(true);
@@ -21048,6 +21160,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!isModuleEnabled(license, 'certificates')) {
+                      setUpgradeModalModule('certificates');
+                      return;
+                    }
                     setCertificateInitialStudent(selectedStudentDetail);
                     setCertificateModalOpen(true);
                   }}
@@ -21058,7 +21174,7 @@ export default function App() {
                       : 'इस छात्र का TC, Bonafide, चरित्र या फ़ीस बेबाक़ी सर्टिफिकेट बनाएँ'
                   }
                 >
-                  <i className="fa-solid fa-stamp text-[11px] text-amber-400"></i>
+                  <i className={`fa-solid ${isModuleEnabled(license, 'certificates') ? 'fa-stamp text-amber-400' : 'fa-lock text-amber-300'} text-[11px]`}></i>
                   <span>{currentLang === 'en' ? 'Certificate / TC' : 'सर्टिफिकेट / TC'}</span>
                 </button>
                 <button
