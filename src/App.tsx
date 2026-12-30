@@ -238,6 +238,23 @@ const ParentPtmView = React.lazy(() =>
 const SchoolProspectusModal = React.lazy(() =>
   import('./components/SchoolProspectusModal').then((m) => ({ default: m.SchoolProspectusModal }))
 );
+const SchoolFaqModal = React.lazy(() =>
+  import('./components/SchoolFaqModal').then((m) => ({ default: m.SchoolFaqModal }))
+);
+const CertificateGeneratorModal = React.lazy(() =>
+  import('./components/CertificateGeneratorModal').then((m) => ({ default: m.CertificateGeneratorModal }))
+);
+const StaffHandoverModal = React.lazy(() =>
+  import('./components/StaffHandoverModal').then((m) => ({ default: m.StaffHandoverModal }))
+);
+import {
+  fetchStaffHandoversApi,
+  isStaffUserDeactivated,
+} from './utils/staffHandoverHelper';
+import type {
+  StaffDeactivationEntry,
+  StaffHandoverRecord,
+} from './types/staffHandover';
 import {
   getRequiredModuleForManagerTab,
   getRequiredModuleForParentSection,
@@ -1520,6 +1537,7 @@ export default function App() {
   const [saasHubOpen, setSaasHubOpen] = useState(false);
   const [saasHubTab, setSaasHubTab] = useState<SaasHubTab>('referral');
   const [prospectusModalOpen, setProspectusModalOpen] = useState(false);
+  const [faqModalOpen, setFaqModalOpen] = useState(false);
   const [referralLandingState, setReferralLandingState] = useState(() => isReferralSignupUrl());
   const [tenantSession, setTenantSession] = useState<{ schoolId: string; schoolName: string } | null>(null);
   const openSaasHub = (tab: SaasHubTab) => {
@@ -2270,6 +2288,11 @@ export default function App() {
   const [staffFormError, setStaffFormError] = useState<string | null>(null);
   const [showStaffFormPassword, setShowStaffFormPassword] = useState<boolean>(false);
   const [confirmDeleteStaffUser, setConfirmDeleteStaffUser] = useState<SchoolUser | null>(null);
+  const [staffDeactivatedList, setStaffDeactivatedList] = useState<StaffDeactivationEntry[]>([]);
+  const [staffHandoversList, setStaffHandoversList] = useState<StaffHandoverRecord[]>([]);
+  const [staffHandoverModalOpen, setStaffHandoverModalOpen] = useState<boolean>(false);
+  const [staffHandoverTarget, setStaffHandoverTarget] = useState<SchoolUser | null>(null);
+  const [staffHandoverInitialTab, setStaffHandoverInitialTab] = useState<'wizard' | 'register'>('wizard');
 
   const [driverMagicBusId, setDriverMagicBusId] = useState<string | undefined>(() => {
     try {
@@ -2560,6 +2583,8 @@ export default function App() {
   const [addStudentModalOpen, setAddStudentModalOpen] = useState<boolean>(false);
   const [bulkCsvImportModalOpen, setBulkCsvImportModalOpen] = useState<boolean>(false);
   const [batchIdCardPrintOpen, setBatchIdCardPrintOpen] = useState<boolean>(false);
+  const [certificateModalOpen, setCertificateModalOpen] = useState<boolean>(false);
+  const [certificateInitialStudent, setCertificateInitialStudent] = useState<Student | null>(null);
   const [studentToEdit, setStudentToEdit] = useState<Student | null>(null);
   const [studentNotificationSuccess, setStudentNotificationSuccess] = useState<string | null>(null);
   const [confirmClearDueStudentId, setConfirmClearDueStudentId] = useState<string | null>(null);
@@ -4252,6 +4277,10 @@ export default function App() {
         fetchStudentBehavior(false, true),
         fetchStudents(true),
         fetchUsers(),
+        fetchStaffHandoversApi(schoolCfg.schoolCode).then((res) => {
+          setStaffDeactivatedList(res.deactivated);
+          setStaffHandoversList(res.handovers);
+        }),
         fetchSchoolNotices(),
         fetchStaffAttendance(true),
         syncTeacherQrAttendanceAccess(true, false),
@@ -18006,6 +18035,23 @@ export default function App() {
                       <i className="fa-solid fa-id-card"></i>
                       <span>{currentLang === 'en' ? 'Print ID Cards' : 'ID कार्ड प्रिंट'}</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCertificateInitialStudent(null);
+                        setCertificateModalOpen(true);
+                      }}
+                      className="px-3 py-2 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 border border-[#0c2340] font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 transition-colors"
+                      title={
+                        currentLang === 'en'
+                          ? 'Generate TC, Bonafide, Character & Fee Clearance A4 certificates'
+                          : 'TC, Bonafide, चरित्र व फ़ीस बेबाक़ी A4 सर्टिफिकेट बनाएँ'
+                      }
+                    >
+                      <i className="fa-solid fa-stamp text-amber-400"></i>
+                      <span>{currentLang === 'en' ? 'Certificates / TC' : 'सर्टिफिकेट / TC'}</span>
+                    </button>
                   </div>
                 </div>
 
@@ -19286,6 +19332,29 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffHandoverTarget(null);
+                      setStaffHandoverInitialTab('register');
+                      setStaffHandoverModalOpen(true);
+                    }}
+                    className="px-3 py-2 rounded-lg bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                    title={
+                      currentLang === 'en'
+                        ? 'Staff Exit & Handover Transfer Log Register'
+                        : 'स्टाफ एग्ज़िट व हैंडओवर Transfer Log इतिहास'
+                    }
+                  >
+                    <i className="fa-solid fa-clipboard-list text-amber-400"></i>
+                    <span>{currentLang === 'en' ? 'Transfer Logs' : 'हैंडओवर लॉग'}</span>
+                    {staffHandoversList.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0c2340] text-[10px] font-black">
+                        {staffHandoversList.length}
+                      </span>
+                    )}
+                  </button>
                 </div>
 
                 {/* Compact Staff Cards Grid */}
@@ -19324,11 +19393,20 @@ export default function App() {
                         handleSaveTeacherProfile(user, { assigned_subjects: next.join(', ') });
                       };
 
+                      const isSelfManagerCard = Boolean(
+                        managerUser &&
+                          ((user.User_ID && managerUser.User_ID && String(user.User_ID).toLowerCase() === String(managerUser.User_ID).toLowerCase()) ||
+                            (user.Username && managerUser.Username && String(user.Username).toLowerCase() === String(managerUser.Username).toLowerCase()))
+                      );
+                      const isDeactivatedCard = Boolean(isStaffUserDeactivated(user, staffDeactivatedList));
+
                       return (
                         <div
                           key={cardKey}
                           className={`p-4 rounded-2xl border transition-all ${
-                            isManagerRole
+                            isDeactivatedCard
+                              ? 'bg-rose-50/40 border-rose-300 opacity-85'
+                              : isManagerRole
                               ? 'bg-gradient-to-br from-amber-50/70 via-white to-amber-50/40 border-amber-300 shadow-xs'
                               : 'bg-white border-slate-200 hover:shadow-xs'
                           }`}
@@ -19381,6 +19459,11 @@ export default function App() {
                                   <span className="text-[10px] text-slate-400 font-mono">
                                     {user.User_ID || 'N/A'}
                                   </span>
+                                  {isDeactivatedCard && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase">
+                                      {currentLang === 'en' ? 'EXITED / OFF' : 'बंद / EXITED'}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -19394,6 +19477,32 @@ export default function App() {
                               >
                                 <i className="fa-solid fa-pen-to-square"></i>
                               </button>
+                              {!isSelfManagerCard && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setStaffHandoverTarget(user);
+                                    setStaffHandoverInitialTab('wizard');
+                                    setStaffHandoverModalOpen(true);
+                                  }}
+                                  title={
+                                    isDeactivatedCard
+                                      ? currentLang === 'en'
+                                        ? 'Reactivate or view handover'
+                                        : 'खाता फिर चालू करें / हैंडओवर देखें'
+                                      : currentLang === 'en'
+                                        ? 'Exit & Handover (Deactivate + Transfer Log)'
+                                        : 'एग्ज़िट व हैंडओवर (लॉगिन बंद + Transfer Log)'
+                                  }
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs cursor-pointer transition-colors ${
+                                    isDeactivatedCard
+                                      ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800'
+                                      : 'bg-amber-50 hover:bg-amber-200 text-amber-900'
+                                  }`}
+                                >
+                                  <i className={`fa-solid ${isDeactivatedCard ? 'fa-rotate-left' : 'fa-user-lock'}`}></i>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteStaffUser(user)}
@@ -20938,6 +21047,22 @@ export default function App() {
                 )}
                 <button
                   type="button"
+                  onClick={() => {
+                    setCertificateInitialStudent(selectedStudentDetail);
+                    setCertificateModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 text-xs font-bold rounded-lg border border-[#0c2340] cursor-pointer flex items-center gap-1.5 transition-colors shadow-2xs"
+                  title={
+                    currentLang === 'en'
+                      ? 'Generate TC, Bonafide, Character or Fee Clearance certificate'
+                      : 'इस छात्र का TC, Bonafide, चरित्र या फ़ीस बेबाक़ी सर्टिफिकेट बनाएँ'
+                  }
+                >
+                  <i className="fa-solid fa-stamp text-[11px] text-amber-400"></i>
+                  <span>{currentLang === 'en' ? 'Certificate / TC' : 'सर्टिफिकेट / TC'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setStudentToDelete(selectedStudentDetail)}
                   className="px-3 py-1.5 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 text-xs font-bold rounded-lg border border-rose-200 cursor-pointer flex items-center gap-1.5 transition-colors shadow-2xs"
                   title="इस छात्र को स्कूल पोर्टल व डेटाबेस से हटाएं"
@@ -20995,6 +21120,56 @@ export default function App() {
             selectedClassFilter={studentClassFilter}
             getClassName={getClassName}
           />
+        )}
+
+        {certificateModalOpen && (
+          <Suspense fallback={null}>
+            <CertificateGeneratorModal
+              isOpen={certificateModalOpen}
+              onClose={() => {
+                setCertificateModalOpen(false);
+                setCertificateInitialStudent(null);
+              }}
+              currentLang={currentLang}
+              students={students}
+              initialStudent={certificateInitialStudent}
+              getClassName={getClassName}
+              getStudentBalance={getStudentBalance}
+              getStudentPhoto={(st) => (st ? getStudentPhoto(st) : '')}
+            />
+          </Suspense>
+        )}
+
+        {staffHandoverModalOpen && (
+          <Suspense fallback={null}>
+            <StaffHandoverModal
+              isOpen={staffHandoverModalOpen}
+              onClose={() => {
+                setStaffHandoverModalOpen(false);
+                setStaffHandoverTarget(null);
+              }}
+              currentLang={currentLang}
+              usersList={usersList}
+              initialStaff={staffHandoverTarget}
+              initialTab={staffHandoverInitialTab}
+              currentManagerUserId={managerUser?.User_ID}
+              currentManagerUsername={managerUser?.Username}
+              deactivatedList={staffDeactivatedList}
+              handoversList={staffHandoversList}
+              onStateUpdated={(next) => {
+                setStaffDeactivatedList(next.deactivated);
+                setStaffHandoversList(next.handovers);
+              }}
+              parseAssignedClasses={parseAssignedClasses}
+              parseAssignedSubjects={parseAssignedSubjects}
+              getClassName={getClassName}
+              homeworkList={homeworkList}
+              hwTrackerList={hwTrackerList}
+              feeRecords={feeRecords}
+              teacherAssignments={academicsConfig?.teacherAssignments || []}
+              feeFollowups={feeRecoverySnapshot?.followups || []}
+            />
+          </Suspense>
         )}
 
         {/* Google Sheets & Apps Script Sync Diagnostics Modal (Owner Mode only) */}
@@ -21946,6 +22121,20 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setFaqModalOpen(true)}
+              className="text-amber-200 hover:text-amber-100 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              title={
+                currentLang === 'en'
+                  ? 'Help & FAQs — How to use every active feature'
+                  : 'मदद व FAQ — हर सक्रिय फीचर कैसे इस्तेमाल करें'
+              }
+            >
+              <i className="fa-solid fa-circle-question text-xs"></i>
+              <span>{currentLang === 'en' ? 'Help / FAQ' : 'मदद / FAQ'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => openSaasHub('signup')}
               className="text-emerald-300 hover:text-emerald-200 font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               title={
@@ -21989,6 +22178,27 @@ export default function App() {
             onClose={() => setProspectusModalOpen(false)}
             currentLang={currentLang}
             isManager={Boolean(managerUser)}
+          />
+        </Suspense>
+      )}
+
+      {faqModalOpen && (
+        <Suspense fallback={null}>
+          <SchoolFaqModal
+            isOpen={faqModalOpen}
+            onClose={() => setFaqModalOpen(false)}
+            currentLang={currentLang}
+            initialCategory={
+              managerUser
+                ? 'manager'
+                : teacherUser
+                  ? 'teacher'
+                  : driverUser || guardUser
+                    ? 'driver_guard'
+                    : selectedStudent
+                      ? 'parent'
+                      : 'general'
+            }
           />
         </Suspense>
       )}

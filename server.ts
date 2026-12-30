@@ -1606,6 +1606,9 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'ptm_records', label: 'PTM Attendance & Notes (पीटीएम रिकॉर्ड)', group: 'operations', gasAction: '', preferredField: 'records' },
   { key: 'prospectus_rules', label: 'School Prospectus & Rules (नियम व प्रॉस्पेक्टस)', group: 'operations', gasAction: '', preferredField: 'config' },
   { key: 'custom_route_paths', label: 'Custom Van Route Paths (असली वैन रूट)', group: 'operations', gasAction: '', preferredField: 'routes' },
+  { key: 'school_certificates', label: 'School Certificates Register (TC / Bonafide / Character / Fee Clearance)', group: 'operations', gasAction: '', preferredField: 'certificates' },
+  { key: 'staff_deactivated', label: 'Deactivated Staff Access Lock (स्टाफ लॉगिन बंद)', group: 'operations', gasAction: '', preferredField: 'deactivated' },
+  { key: 'staff_handovers', label: 'Staff Handover & Exit Transfer Logs (स्टाफ हैंडओवर लॉग)', group: 'operations', gasAction: '', preferredField: 'handovers' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -3199,6 +3202,43 @@ function isWeakMpin(mpin: string): boolean {
 // STAFF & MANAGER OPTIONAL 4-DIGIT MPIN STORE (SCRYPT-HASHED)
 // =========================================================================
 const STAFF_MPIN_FILE = `/tmp/${SERVER_TMP_PREFIX}_staff_mpin_credentials.json`;
+const STAFF_DEACTIVATED_FILE = `/tmp/${SERVER_TMP_PREFIX}_staff_deactivated.json`;
+const STAFF_HANDOVERS_FILE = `/tmp/${SERVER_TMP_PREFIX}_staff_handovers.json`;
+let staffDeactivatedStore: Record<string, any> = {};
+let staffHandoversStore: Record<string, any> = {};
+try {
+  if (fs.existsSync(STAFF_DEACTIVATED_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(STAFF_DEACTIVATED_FILE, 'utf-8'));
+    if (parsed && typeof parsed === 'object') staffDeactivatedStore = parsed;
+  }
+} catch {}
+try {
+  if (fs.existsSync(STAFF_HANDOVERS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(STAFF_HANDOVERS_FILE, 'utf-8'));
+    if (parsed && typeof parsed === 'object') staffHandoversStore = parsed;
+  }
+} catch {}
+function saveStaffDeactivatedCache() {
+  try {
+    fs.writeFileSync(STAFF_DEACTIVATED_FILE, JSON.stringify(staffDeactivatedStore), 'utf-8');
+  } catch {}
+}
+function saveStaffHandoversCache() {
+  try {
+    fs.writeFileSync(STAFF_HANDOVERS_FILE, JSON.stringify(staffHandoversStore), 'utf-8');
+  } catch {}
+}
+function isStaffDeactivatedServer(userId?: string, username?: string): boolean {
+  const uid = String(userId || '').trim().toLowerCase();
+  const uname = String(username || '').trim().toLowerCase();
+  if (!uid && !uname) return false;
+  return Object.values(staffDeactivatedStore).some((entry: any) => {
+    if (!entry || entry.active === true) return false;
+    const eId = String(entry.userId || '').trim().toLowerCase();
+    const eName = String(entry.username || '').trim().toLowerCase();
+    return (uid && eId && eId === uid) || (uname && eName && eName === uname);
+  });
+}
 interface StaffMpinRecord {
   key: string; // `${schoolCodeLower}:${userKeyLower}`
   schoolCode: string;
@@ -3645,6 +3685,9 @@ function verifyStaffSessionToken(req: express.Request): {
     }
     const decoded = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
     if (!decoded || !decoded.exp || Date.now() > Number(decoded.exp)) {
+      return null;
+    }
+    if (isStaffDeactivatedServer(decoded.userId, decoded.username)) {
       return null;
     }
     const portalType: 'manager' | 'teacher' | 'driver' | 'guard' =
@@ -7194,6 +7237,444 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Could not delete custom route' });
+    }
+  });
+
+  // =========================================================================
+  // SCHOOL CERTIFICATES REGISTER (TC / Bonafide / Character / Fee Clearance)
+  // Ultra-lightweight: NO PDFs or photos stored in DB — only ~350 byte metadata row
+  // stored per issued certificate in app_module_records (module_key='school_certificates')
+  // =========================================================================
+  const CERTIFICATES_LOCAL_FILE = `/tmp/${SERVER_TMP_PREFIX}_certificates.json`;
+  let certificatesLocalCache: Record<string, any> = {};
+  try {
+    if (fs.existsSync(CERTIFICATES_LOCAL_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CERTIFICATES_LOCAL_FILE, 'utf-8'));
+      if (parsed && typeof parsed === 'object') certificatesLocalCache = parsed;
+    }
+  } catch {}
+  const saveCertificatesLocal = () => {
+    try {
+      fs.writeFileSync(CERTIFICATES_LOCAL_FILE, JSON.stringify(certificatesLocalCache), 'utf-8');
+    } catch {}
+  };
+
+  const CERT_TYPE_CODES: Record<string, string> = {
+    TC: 'TC',
+    BONAFIDE: 'BON',
+    CHARACTER: 'CHR',
+    FEE_CLEARANCE: 'FEE',
+  };
+
+  const sortCertificatesDesc = (list: any[]) =>
+    list.slice().sort((a, b) => String(b?.issuedAt || '').localeCompare(String(a?.issuedAt || '')));
+
+  app.get('/api/certificates', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही सर्टिफिकेट रजिस्टर देख सकते हैं।',
+        });
+      }
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const sbRes = await readPhase3ModuleRowsFromSupabase('school_certificates', 4500, 500);
+        if (sbRes.ok && Array.isArray(sbRes.records)) {
+          const fresh: Record<string, any> = {};
+          for (const rec of sbRes.records) {
+            const raw = rec?.raw_data;
+            const rk = cleanStr(rec?.record_key || raw?.recordKey, 100);
+            if (rk && raw && raw.certificateNo) {
+              fresh[rk] = { ...raw, recordKey: rk };
+            }
+          }
+          certificatesLocalCache = fresh;
+          saveCertificatesLocal();
+        }
+      }
+      return res.json({
+        success: true,
+        certificates: sortCertificatesDesc(Object.values(certificatesLocalCache)),
+      });
+    } catch (err: any) {
+      return res.json({
+        success: true,
+        certificates: sortCertificatesDesc(Object.values(certificatesLocalCache)),
+      });
+    }
+  });
+
+  app.post('/api/certificates', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही सर्टिफिकेट जारी कर सकते हैं।',
+        });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const type = cleanStr(b.type, 20).toUpperCase();
+      if (!CERT_TYPE_CODES[type]) {
+        return res.status(400).json({ success: false, error: 'सही सर्टिफिकेट प्रकार चुनें।' });
+      }
+      const studentName = cleanStr(b.studentName, 120);
+      if (!studentName) {
+        return res.status(400).json({ success: false, error: 'छात्र का नाम आवश्यक है।' });
+      }
+      const session = cleanStr(b.session, 20).replace(/[^0-9A-Za-z-]/g, '') || '2026-27';
+      const pendingFeeAtIssue = Math.max(0, Number(b.pendingFeeAtIssue || 0) || 0);
+      const feeOverrideReason = cleanStr(b.feeOverrideReason, 220);
+
+      // Refresh from Supabase first so sequential cert numbering never collides across cold starts
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const sbRes = await readPhase3ModuleRowsFromSupabase('school_certificates', 4000, 500);
+        if (sbRes.ok && Array.isArray(sbRes.records)) {
+          for (const rec of sbRes.records) {
+            const raw = rec?.raw_data;
+            const rk = cleanStr(rec?.record_key || raw?.recordKey, 100);
+            if (rk && raw && raw.certificateNo) {
+              certificatesLocalCache[rk] = { ...raw, recordKey: rk };
+            }
+          }
+        }
+      }
+
+      const maxSeq = Object.values(certificatesLocalCache)
+        .filter((r: any) => r?.type === type && r?.session === session)
+        .reduce((acc: number, r: any) => Math.max(acc, Number(r?.sequenceNo || 0)), 0);
+      const sequenceNo = maxSeq + 1;
+      const schoolCode = cleanStr(SERVER_SCHOOL_CODE || 'EVS', 12).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'EVS';
+      const certificateNo = `${schoolCode}/${CERT_TYPE_CODES[type]}/${session}/${String(sequenceNo).padStart(3, '0')}`;
+      const recordKey = certificateNo.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      // Strictly metadata only — never save base64 photos or PDF blobs in Supabase
+      const record = {
+        recordKey,
+        certificateNo,
+        sequenceNo,
+        type,
+        session,
+        lang: b.lang === 'en' ? 'en' : 'hi',
+        issuedAt: new Date().toISOString(),
+        issueDate: cleanStr(b.issueDate, 20) || new Date().toISOString().slice(0, 10),
+        issuedBy: cleanStr(staff.name || staff.designation || 'Manager', 80),
+        studentId: cleanStr(b.studentId, 60),
+        admissionNo: cleanStr(b.admissionNo, 40),
+        rollNo: cleanStr(b.rollNo, 24),
+        studentName,
+        fatherName: cleanStr(b.fatherName, 120),
+        motherName: cleanStr(b.motherName, 120),
+        className: cleanStr(b.className, 50),
+        dob: cleanStr(b.dob, 30),
+        dobWords: cleanStr(b.dobWords, 120),
+        address: cleanStr(b.address, 200),
+        mobile: cleanStr(b.mobile, 24),
+        srnOrPen: cleanStr(b.srnOrPen, 40),
+        admissionDate: cleanStr(b.admissionDate, 24),
+        conduct: cleanStr(b.conduct, 60),
+        purpose: cleanStr(b.purpose, 160),
+        reasonForLeaving: cleanStr(b.reasonForLeaving, 160),
+        leavingDate: cleanStr(b.leavingDate, 24),
+        promotedTo: cleanStr(b.promotedTo, 60),
+        workingDays: cleanStr(b.workingDays, 12),
+        daysPresent: cleanStr(b.daysPresent, 12),
+        remarks: cleanStr(b.remarks, 240),
+        pendingFeeAtIssue,
+        feeOverrideReason,
+        includePhoto: Boolean(b.includePhoto),
+        status: 'issued',
+      };
+
+      certificatesLocalCache[recordKey] = record;
+      saveCertificatesLocal();
+      await upsertPhase3ModuleRows('school_certificates', [{ record_key: recordKey, raw_data: record }], 6000).catch(
+        () => {}
+      );
+
+      return res.json({ success: true, certificate: record });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not issue certificate' });
+    }
+  });
+
+  app.post('/api/certificates/:recordKey/void', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही सर्टिफिकेट रद्द कर सकते हैं।',
+        });
+      }
+      const recordKey = cleanStr(req.params.recordKey, 100).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!recordKey) {
+        return res.status(400).json({ success: false, error: 'Record key missing' });
+      }
+      const sbCfg = getSupabaseConfig();
+      if (!certificatesLocalCache[recordKey] && sbCfg.configured) {
+        const sbRes = await readPhase3ModuleRowsFromSupabase('school_certificates', 4000, 500);
+        if (sbRes.ok && Array.isArray(sbRes.records)) {
+          for (const rec of sbRes.records) {
+            const raw = rec?.raw_data;
+            const rk = cleanStr(rec?.record_key || raw?.recordKey, 100);
+            if (rk && raw && raw.certificateNo) {
+              certificatesLocalCache[rk] = { ...raw, recordKey: rk };
+            }
+          }
+        }
+      }
+      const existing = certificatesLocalCache[recordKey];
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Certificate record not found' });
+      }
+      const reason = cleanStr(req.body?.reason, 200) || 'Cancelled by Manager';
+      const updated = {
+        ...existing,
+        status: 'void',
+        voidReason: reason,
+        voidedAt: new Date().toISOString(),
+        voidedBy: cleanStr(staff.name || 'Manager', 80),
+      };
+      certificatesLocalCache[recordKey] = updated;
+      saveCertificatesLocal();
+      await upsertPhase3ModuleRows('school_certificates', [{ record_key: recordKey, raw_data: updated }], 6000).catch(
+        () => {}
+      );
+      return res.json({ success: true, certificate: updated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Could not void certificate' });
+    }
+  });
+
+  // =========================================================================
+  // STAFF HANDOVER, EXIT & INSTANT ACCESS DEACTIVATION
+  // Strictly compact metadata (~450 bytes/handover, NO PDFs stored in DB)
+  // =========================================================================
+  const sortHandoversDesc = (list: any[]) =>
+    list.slice().sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || '')));
+
+  app.get('/api/staff/handovers', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही स्टाफ हैंडओवर रिकॉर्ड देख सकते हैं।',
+        });
+      }
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const [deactRes, handRes] = await Promise.all([
+          readPhase3ModuleRowsFromSupabase('staff_deactivated', 4000, 500),
+          readPhase3ModuleRowsFromSupabase('staff_handovers', 4000, 500),
+        ]);
+        if (deactRes.ok && Array.isArray(deactRes.records)) {
+          const fresh: Record<string, any> = {};
+          for (const rec of deactRes.records) {
+            const rk = cleanStr(rec?.record_key || rec?.raw_data?.key, 100);
+            if (rk && rec?.raw_data) fresh[rk] = { ...rec.raw_data, key: rk };
+          }
+          staffDeactivatedStore = fresh;
+          saveStaffDeactivatedCache();
+        }
+        if (handRes.ok && Array.isArray(handRes.records)) {
+          const fresh: Record<string, any> = {};
+          for (const rec of handRes.records) {
+            const rk = cleanStr(rec?.record_key || rec?.raw_data?.recordKey, 100);
+            if (rk && rec?.raw_data) fresh[rk] = { ...rec.raw_data, recordKey: rk };
+          }
+          staffHandoversStore = fresh;
+          saveStaffHandoversCache();
+        }
+      }
+      return res.json({
+        success: true,
+        deactivated: Object.values(staffDeactivatedStore),
+        handovers: sortHandoversDesc(Object.values(staffHandoversStore)),
+      });
+    } catch {
+      return res.json({
+        success: true,
+        deactivated: Object.values(staffDeactivatedStore),
+        handovers: sortHandoversDesc(Object.values(staffHandoversStore)),
+      });
+    }
+  });
+
+  app.post('/api/staff/exit-handover', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही स्टाफ एग्ज़िट व हैंडओवर प्रक्रिया पूरी कर सकते हैं।',
+        });
+      }
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const staffUserId = cleanStr(b.staffUserId, 80);
+      const staffUsername = cleanStr(b.staffUsername, 80);
+      const staffName = cleanStr(b.staffName, 120);
+      if (!staffName || (!staffUserId && !staffUsername)) {
+        return res.status(400).json({ success: false, error: 'स्टाफ का पूरा विवरण आवश्यक है।' });
+      }
+      // Guard: prevent Manager from accidentally locking themselves out
+      if (
+        (staffUserId && staffUserId.toLowerCase() === String(staff.userId || '').toLowerCase()) ||
+        (staffUsername && staffUsername.toLowerCase() === String(staff.username || '').toLowerCase())
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'सुरक्षा कारणों से आप अपने खुद के सक्रिय मैनेजर खाते को निष्क्रिय (Deactivate) नहीं कर सकते।',
+        });
+      }
+
+      const sbCfg = getSupabaseConfig();
+      if (sbCfg.configured) {
+        const handRes = await readPhase3ModuleRowsFromSupabase('staff_handovers', 3500, 500);
+        if (handRes.ok && Array.isArray(handRes.records)) {
+          for (const rec of handRes.records) {
+            const rk = cleanStr(rec?.record_key || rec?.raw_data?.recordKey, 100);
+            if (rk && rec?.raw_data) staffHandoversStore[rk] = { ...rec.raw_data, recordKey: rk };
+          }
+        }
+      }
+
+      const session = cleanStr(b.session, 20).replace(/[^0-9A-Za-z-]/g, '') || '2026-27';
+      const maxSeq = Object.values(staffHandoversStore)
+        .filter((h: any) => h?.session === session)
+        .reduce((acc: number, h: any) => Math.max(acc, Number(h?.sequenceNo || 0)), 0);
+      const sequenceNo = maxSeq + 1;
+      const schoolCode = cleanStr(SERVER_SCHOOL_CODE || 'EVS', 12).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'EVS';
+      const handoverNo = `${schoolCode}/HND/${session}/${String(sequenceNo).padStart(3, '0')}`;
+      const recordKey = handoverNo.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      const psRaw = b.pendingSummary && typeof b.pendingSummary === 'object' ? b.pendingSummary : {};
+      const ckRaw = b.checklist && typeof b.checklist === 'object' ? b.checklist : {};
+
+      const handover = {
+        recordKey,
+        handoverNo,
+        sequenceNo,
+        session,
+        createdAt: new Date().toISOString(),
+        exitDate: cleanStr(b.exitDate, 20) || new Date().toISOString().slice(0, 10),
+        staffUserId,
+        staffUsername,
+        staffName,
+        staffDesignation: cleanStr(b.staffDesignation, 60),
+        staffMobile: cleanStr(b.staffMobile, 24),
+        handoverToUserId: cleanStr(b.handoverToUserId, 80),
+        handoverToUsername: cleanStr(b.handoverToUsername, 80),
+        handoverToName: cleanStr(b.handoverToName, 120) || 'School Office / Manager',
+        handoverToDesignation: cleanStr(b.handoverToDesignation, 60),
+        reason: cleanStr(b.reason, 180) || 'Resignation / Exit',
+        notes: cleanStr(b.notes, 320),
+        checklist: {
+          loginDeactivated: true,
+          copiesHandedOver: Boolean(ckRaw.copiesHandedOver),
+          feesVerified: Boolean(ckRaw.feesVerified),
+          dataReturned: Boolean(ckRaw.dataReturned),
+          idCardKeysReturned: Boolean(ckRaw.idCardKeysReturned),
+        },
+        pendingSummary: {
+          pendingTasksCount: Math.max(0, Number(psRaw.pendingTasksCount || 0) || 0),
+          pendingTaskTitles: Array.isArray(psRaw.pendingTaskTitles)
+            ? psRaw.pendingTaskTitles.slice(0, 6).map((t: any) => cleanStr(t, 80))
+            : [],
+          incompleteCopiesCount: Math.max(0, Number(psRaw.incompleteCopiesCount || 0) || 0),
+          assignedClasses: Array.isArray(psRaw.assignedClasses)
+            ? psRaw.assignedClasses.slice(0, 15).map((c: any) => cleanStr(c, 30))
+            : [],
+          assignedSubjects: Array.isArray(psRaw.assignedSubjects)
+            ? psRaw.assignedSubjects.slice(0, 15).map((s: any) => cleanStr(s, 40))
+            : [],
+          feeReceiptsCount: Math.max(0, Number(psRaw.feeReceiptsCount || 0) || 0),
+          feeCollectedTotal: Math.max(0, Number(psRaw.feeCollectedTotal || 0) || 0),
+          pendingFollowupsCount: Math.max(0, Number(psRaw.pendingFollowupsCount || 0) || 0),
+        },
+        processedBy: cleanStr(staff.name || staff.designation || 'Manager', 80),
+        status: 'completed',
+      };
+
+      const deactKey = String(staffUserId || staffUsername)
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '_');
+      const deactEntry = {
+        key: deactKey,
+        userId: staffUserId,
+        username: staffUsername,
+        name: staffName,
+        designation: cleanStr(b.staffDesignation, 60),
+        active: false,
+        deactivatedAt: new Date().toISOString(),
+        deactivatedBy: cleanStr(staff.name || 'Manager', 80),
+        handoverKey: recordKey,
+        reason: handover.reason,
+      };
+
+      staffHandoversStore[recordKey] = handover;
+      staffDeactivatedStore[deactKey] = deactEntry;
+      saveStaffHandoversCache();
+      saveStaffDeactivatedCache();
+
+      await Promise.all([
+        upsertPhase3ModuleRows('staff_handovers', [{ record_key: recordKey, raw_data: handover }], 6000).catch(() => {}),
+        upsertPhase3ModuleRows('staff_deactivated', [{ record_key: deactKey, raw_data: deactEntry }], 6000).catch(() => {}),
+      ]);
+
+      return res.json({
+        success: true,
+        handover,
+        deactivated: Object.values(staffDeactivatedStore),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Handover failed' });
+    }
+  });
+
+  app.post('/api/staff/reactivate', async (req, res) => {
+    try {
+      const staff = verifyStaffSessionToken(req);
+      if (!staff || (staff.portalType !== 'manager' && !isAdminDesignationServer(staff.designation))) {
+        return res.status(403).json({
+          success: false,
+          error: 'केवल स्कूल मैनेजर ही स्टाफ खाता पुनः चालू कर सकते हैं।',
+        });
+      }
+      const userId = cleanStr(req.body?.userId, 80);
+      const username = cleanStr(req.body?.username, 80);
+      const uidLow = userId.toLowerCase();
+      const unameLow = username.toLowerCase();
+
+      const updatedRows: Array<{ record_key: string; raw_data: any }> = [];
+      for (const [k, entry] of Object.entries(staffDeactivatedStore)) {
+        const eId = String(entry?.userId || '').trim().toLowerCase();
+        const eName = String(entry?.username || '').trim().toLowerCase();
+        if ((uidLow && eId === uidLow) || (unameLow && eName === unameLow)) {
+          const next = {
+            ...entry,
+            active: true,
+            reactivatedAt: new Date().toISOString(),
+            reactivatedBy: cleanStr(staff.name || 'Manager', 80),
+          };
+          staffDeactivatedStore[k] = next;
+          updatedRows.push({ record_key: k, raw_data: next });
+        }
+      }
+      saveStaffDeactivatedCache();
+      if (updatedRows.length > 0) {
+        await upsertPhase3ModuleRows('staff_deactivated', updatedRows, 6000).catch(() => {});
+      }
+      return res.json({
+        success: true,
+        deactivated: Object.values(staffDeactivatedStore),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Reactivation failed' });
     }
   });
 
@@ -16693,6 +17174,13 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
           recordAuthFailure(staffLockKey);
           return res.status(404).json({ success: false, error: 'यूजर नहीं मिला। कृपया सही यूजरनेम या मोबाइल डालें।' });
         }
+        if (isStaffDeactivatedServer(String(matchedUser.User_ID || ''), String(matchedUser.Username || ''))) {
+          return res.status(403).json({
+            success: false,
+            code: 'ACCOUNT_DEACTIVATED',
+            error: 'यह स्टाफ लॉगिन खाता स्कूल द्वारा बंद (Deactivate) कर दिया गया है। सहायता हेतु स्कूल मैनेजर से संपर्क करें।',
+          });
+        }
         const mpinRec = findStaffMpinRecord({
           userId: String(matchedUser.User_ID || ''),
           username: String(matchedUser.Username || ''),
@@ -16884,6 +17372,13 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
 
       const userId = String(matchedUser.User_ID || matchedUser.Username || '').trim();
       const username = String(matchedUser.Username || '').trim();
+      if (isStaffDeactivatedServer(userId, username)) {
+        return res.status(403).json({
+          success: false,
+          code: 'ACCOUNT_DEACTIVATED',
+          error: 'यह स्टाफ लॉगिन खाता स्कूल द्वारा बंद (Deactivate) कर दिया गया है। सहायता हेतु स्कूल मैनेजर से संपर्क करें।',
+        });
+      }
       const name = String(matchedUser.Name || 'Staff').trim();
       const assignedClass = String(matchedUser.Assigned_Class || '').trim();
       const effectiveRole =
@@ -19382,6 +19877,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadArray('parent_profile_corrections', (arr) => { profileCorrectionsStore = arr; }),
         loadMap('parent_auth_credentials', (m) => { parentAuthCredentialsStore = { ...parentAuthCredentialsStore, ...m }; saveParentAuthCache(); }),
         loadMap('staff_mpin_credentials', (m) => { staffMpinStore = { ...staffMpinStore, ...m }; saveStaffMpinCache(); }),
+        loadMap('staff_deactivated', (m) => { staffDeactivatedStore = { ...staffDeactivatedStore, ...m }; saveStaffDeactivatedCache(); }),
+        loadMap('staff_handovers', (m) => { staffHandoversStore = { ...staffHandoversStore, ...m }; saveStaffHandoversCache(); }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

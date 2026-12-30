@@ -451,6 +451,14 @@ export const SchoolProspectusModal: React.FC<SchoolProspectusModalProps> = ({
                         'Gatekeepers must verify valid Gate Pass OTP/QR before releasing any student during school hours.',
                       ],
                     },
+                    {
+                      title: 'Staff Handover & Exit Rule (All Teachers & Office Staff)',
+                      items: [
+                        'If any teacher or clerk leaves the school, 2 mandatory steps must be completed at exit:',
+                        '1. Their school login, password, MPIN, and portal access are IMMEDIATELY deactivated (while keeping all past attendance, payroll & fee audit history intact).',
+                        '2. A proper Transfer Log must be prepared and signed after handing over all pending copies, registers, fee records, and school data.',
+                      ],
+                    },
                   ]
                 : [
                     {
@@ -466,7 +474,7 @@ export const SchoolProspectusModal: React.FC<SchoolProspectusModalProps> = ({
                       title: 'प्रबंधक / प्रधानाचार्य (Manager)',
                       items: [
                         'छात्र, फीस और स्टाफ डेटा का समय-समय पर ZIP/CSV बैकअप डाउनलोड करके सुरक्षित रखें।',
-                        'स्कूल छोड़ने वाले किसी भी स्टाफ का लॉगिन खाता तुरंत बंद/हटा दें।',
+                        'स्कूल छोड़ने वाले किसी भी स्टाफ का लॉगिन खाता तुरंत निष्क्रिय (Deactivate) कर दें — Delete करने के बजाय Deactivate करें ताकि पुराना हिसाब सुरक्षित रहे।',
                         'Parent MPIN रीसेट केवल पंजीकृत अभिभावक की पहचान पुष्टि के बाद ही करें।',
                       ],
                     },
@@ -475,6 +483,14 @@ export const SchoolProspectusModal: React.FC<SchoolProspectusModalProps> = ({
                       items: [
                         'ड्राइवर गाड़ी चलाते समय फ़ोन हाथ में न लें — यात्रा शुरू करने से पहले GPS ट्रैकिंग चालू करें।',
                         'गार्ड/गेटकीपर बिना वैध Gate Pass OTP / QR सत्यापन के किसी भी छात्र को गेट से बाहर न जाने दें।',
+                      ],
+                    },
+                    {
+                      title: 'स्टाफ हैंडओवर व स्कूल छोड़ने का नियम (Staff Handover & Exit Rule)',
+                      items: [
+                        'अगर कोई भी टीचर या क्लर्क स्कूल छोड़ता है, तो एग्ज़िट के वक्त ये 2 काम अनिवार्य हैं:',
+                        '1. उनका स्कूल लॉगिन, पासवर्ड, MPIN और पोर्टल एक्सेस तुरंत बंद (Deactivate) किया जाएगा (पुराना सारा रिकॉर्ड सुरक्षित रखते हुए)।',
+                        '2. पेंडिंग कॉपियों, फ़ीस रिकॉर्ड और स्कूल डेटा का सही Transfer Log बनाकर नए ज़िम्मेदार स्टाफ या ऑफिस को हैंडओवर करना होगा।',
                       ],
                     },
                   ]
