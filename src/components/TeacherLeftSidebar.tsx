@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import {
   getRequiredModuleForTeacherTab,
@@ -317,6 +317,7 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
 }) => {
   const schoolCfg = useSchoolConfig();
   const [searchTerm, setSearchTerm] = useState('');
+  const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -327,8 +328,17 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    const scrollTimer = window.setTimeout(() => {
+      const activeEl = navRef.current?.querySelector('[data-active-menu="true"]') as HTMLElement | null;
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 90);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.clearTimeout(scrollTimer);
+    };
+  }, [isOpen, onClose, activeTab]);
 
   const getBadgeLabel = (id: TeacherMenuItemMeta['id']): string => {
     const isEn = currentLang === 'en';
@@ -619,15 +629,17 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
         </div>
 
         {/* Scrollable Vertical Menu List */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
           <div>
             <button
               type="button"
               id="teacher-menu-item-home"
+              data-active-menu={activeTab === 'home' ? 'true' : undefined}
+              aria-current={activeTab === 'home' ? 'page' : undefined}
               onClick={() => handleChoose('home')}
               className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                 activeTab === 'home'
-                  ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-sm'
+                  ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-sm ring-2 ring-amber-300/80'
                   : 'bg-amber-50/70 hover:bg-amber-100/70 border-amber-200 text-slate-900'
               }`}
             >
@@ -687,10 +699,12 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
                       key={item.id}
                       type="button"
                       id={`teacher-menu-item-${item.id}`}
+                      data-active-menu={isActive ? 'true' : undefined}
+                      aria-current={isActive ? 'page' : undefined}
                       onClick={() => handleChoose(item.id)}
                       className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                         isActive
-                          ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs'
+                          ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/80'
                           : 'bg-white hover:bg-slate-50 border-transparent hover:border-slate-200 text-slate-900'
                       }`}
                     >
@@ -741,10 +755,12 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
                     key={entry.key}
                     type="button"
                     id={`teacher-menu-group-${entry.key}`}
+                    data-active-menu={isActive ? 'true' : undefined}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleChoose(entry.targetTab)}
                     className={`w-full min-h-[50px] px-3 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                       isActive
-                        ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs'
+                        ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/80'
                         : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200 text-slate-900'
                     }`}
                   >

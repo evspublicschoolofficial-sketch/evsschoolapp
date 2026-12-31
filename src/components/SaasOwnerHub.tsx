@@ -25,6 +25,45 @@ interface SaasOwnerHubProps {
   onRefreshLicense: (force?: boolean) => Promise<SchoolLicenseState>;
 }
 
+interface TenantCrmProfile {
+  schoolId: string;
+  ownerName: string;
+  ownerRole: string;
+  phone: string;
+  altPhone: string;
+  email: string;
+  city: string;
+  address: string;
+  leadStatus: 'new' | 'called' | 'interested' | 'paid' | 'inactive';
+  followUpNote: string;
+  followUpDate: string;
+  lastLoginAt: string;
+  lastLoginBy: string;
+  lastLoginRole: string;
+  lastLoginPortal: string;
+  loginCount: number;
+  updatedAt: string;
+}
+
+interface DemoLeadRow {
+  id: string;
+  schoolName: string;
+  contactName: string;
+  role: string;
+  phone: string;
+  altPhone: string;
+  email: string;
+  city: string;
+  note: string;
+  sourceSchoolId: string;
+  source: string;
+  status: 'new' | 'called' | 'interested' | 'converted' | 'closed';
+  followUpNote: string;
+  followUpDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface TenantRow {
   school_id: string;
   school_name: string;
@@ -40,9 +79,44 @@ interface TenantRow {
   referred_by_code: string;
   notes: string;
   billingConfig?: Partial<TenantBillingConfig> | null;
+  crmProfile?: TenantCrmProfile;
   usage?: { activeStudents: number; totalStudentRows: number; inactiveExcludedCount: number };
   billingSummary?: SchoolBillingSnapshot;
 }
+
+const CRM_STATUS_META: Record<string, { label: string; cls: string }> = {
+  new: { label: 'New (नया)', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  called: { label: 'Called (बात हुई)', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  interested: { label: 'Interested (इच्छुक)', cls: 'bg-violet-50 text-violet-800 border-violet-200' },
+  paid: { label: 'Paid (ग्राहक)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  converted: { label: 'Converted (शुरू)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  inactive: { label: 'Inactive', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+  closed: { label: 'Closed', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+};
+
+const formatIstShort = (iso?: string): string => {
+  if (!iso) return 'अभी तक नहीं';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso.slice(0, 16);
+  try {
+    return new Date(ms).toLocaleString('hi-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+};
+
+const buildWaLink = (phoneRaw: string, text: string): string => {
+  const digits = String(phoneRaw || '').replace(/\D/g, '').slice(-10);
+  if (digits.length < 10) return '';
+  return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
+};
 
 interface LedgerRow {
   id: string;
@@ -83,9 +157,12 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
   // Signup state
   const [sName, setSName] = useState('');
   const [sOwner, setSOwner] = useState('');
+  const [sRole, setSRole] = useState('Principal');
   const [sPhone, setSPhone] = useState('');
+  const [sAltPhone, setSAltPhone] = useState('');
   const [sEmail, setSEmail] = useState('');
   const [sCity, setSCity] = useState('');
+  const [sAddress, setSAddress] = useState('');
   const [sRef, setSRef] = useState('');
   const [signupBusy, setSignupBusy] = useState(false);
   const [signupResult, setSignupResult] = useState<any>(null);
@@ -105,6 +182,8 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
   const [saBusy, setSaBusy] = useState(false);
   const [tenants, setTenants] = useState<TenantRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
+  const [demoLeads, setDemoLeads] = useState<DemoLeadRow[]>([]);
+  const [saSubView, setSaSubView] = useState<'schools' | 'leads'>('schools');
   const [defaultTrialDays, setDefaultTrialDays] = useState(14);
   const [defaultCreditInr, setDefaultCreditInr] = useState(0);
   const [customDateMap, setCustomDateMap] = useState<Record<string, string>>({});
@@ -112,6 +191,11 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
   const [billingOpenMap, setBillingOpenMap] = useState<Record<string, boolean>>({});
   const [billingDraftMap, setBillingDraftMap] = useState<Record<string, TenantBillingConfig>>({});
   const [billingBusyId, setBillingBusyId] = useState<string | null>(null);
+  const [crmOpenMap, setCrmOpenMap] = useState<Record<string, boolean>>({});
+  const [crmDraftMap, setCrmDraftMap] = useState<Record<string, Partial<TenantCrmProfile>>>({});
+  const [crmBusyId, setCrmBusyId] = useState<string | null>(null);
+  const [leadDraftMap, setLeadDraftMap] = useState<Record<string, { status?: string; followUpNote?: string; followUpDate?: string }>>({});
+  const [leadBusyId, setLeadBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -169,6 +253,7 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
       if (data?.success) {
         setTenants(Array.isArray(data.tenants) ? data.tenants : []);
         setLedger(Array.isArray(data.ledger) ? data.ledger : []);
+        setDemoLeads(Array.isArray(data.demoLeads) ? data.demoLeads : []);
         if (data.config) {
           setDefaultTrialDays(Number(data.config.defaultTrialDays) || 14);
           setDefaultCreditInr(Number(data.config.defaultReferralCreditInr) || 0);
@@ -202,9 +287,12 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
         body: JSON.stringify({
           schoolName: sName,
           ownerName: sOwner,
+          ownerRole: sRole,
           phone: sPhone,
+          altPhone: sAltPhone,
           email: sEmail,
           city: sCity,
+          address: sAddress,
           referralCode: sRef,
         }),
       });
@@ -215,8 +303,10 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
         setSName('');
         setSOwner('');
         setSPhone('');
+        setSAltPhone('');
         setSEmail('');
         setSCity('');
+        setSAddress('');
         setSRef('');
       } else {
         showToast('err', data?.error || 'साइनअप विफल');
@@ -314,6 +404,86 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
   const setBillingDraft = (t: TenantRow, patch: Partial<TenantBillingConfig>) => {
     const cur = getBillingDraft(t);
     setBillingDraftMap((m) => ({ ...m, [t.school_id]: { ...cur, ...patch } }));
+  };
+
+  const getCrmDraft = (t: TenantRow): TenantCrmProfile => {
+    const base: TenantCrmProfile = t.crmProfile || {
+      schoolId: t.school_id,
+      ownerName: t.owner_name || '',
+      ownerRole: 'Principal / Manager',
+      phone: t.phone || '',
+      altPhone: '',
+      email: t.email || '',
+      city: t.city || '',
+      address: '',
+      leadStatus: 'new',
+      followUpNote: '',
+      followUpDate: '',
+      lastLoginAt: '',
+      lastLoginBy: '',
+      lastLoginRole: '',
+      lastLoginPortal: '',
+      loginCount: 0,
+      updatedAt: '',
+    };
+    const draft = crmDraftMap[t.school_id];
+    return draft ? { ...base, ...draft } : base;
+  };
+
+  const patchCrmDraft = (t: TenantRow, patch: Partial<TenantCrmProfile>) => {
+    const cur = getCrmDraft(t);
+    setCrmDraftMap((m) => ({ ...m, [t.school_id]: { ...cur, ...patch } }));
+  };
+
+  const saveTenantCrm = async (schoolId: string, patch: Partial<TenantCrmProfile>) => {
+    if (!saToken) return;
+    setCrmBusyId(schoolId);
+    try {
+      const res = await fetch(`/api/saas/super-admin/tenants/${encodeURIComponent(schoolId)}/crm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${saToken}` },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        showToast('ok', 'संपर्क व फॉलो-अप जानकारी सेव हो गई!');
+        setCrmDraftMap((m) => {
+          const next = { ...m };
+          delete next[schoolId];
+          return next;
+        });
+        await loadSaDashboard(saToken);
+      } else {
+        showToast('err', data?.error || 'संपर्क सेव नहीं हो पाया');
+      }
+    } catch {
+      showToast('err', 'नेटवर्क त्रुटि');
+    } finally {
+      setCrmBusyId(null);
+    }
+  };
+
+  const saveDemoLead = async (leadId: string, patch: { status?: string; followUpNote?: string; followUpDate?: string }) => {
+    if (!saToken) return;
+    setLeadBusyId(leadId);
+    try {
+      const res = await fetch(`/api/saas/super-admin/demo-leads/${encodeURIComponent(leadId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${saToken}` },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        showToast('ok', 'डेमो लीड अपडेट हो गई!');
+        await loadSaDashboard(saToken);
+      } else {
+        showToast('err', data?.error || 'अपडेट विफल');
+      }
+    } catch {
+      showToast('err', 'नेटवर्क त्रुटि');
+    } finally {
+      setLeadBusyId(null);
+    }
   };
 
   const updateLedgerEntry = async (ledgerId: string, patch: Record<string, any>) => {
@@ -553,20 +723,37 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
                     <input required value={sOwner} onChange={(e) => setSOwner(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">मोबाइल नंबर (10 अंक) *</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">आपका पद</label>
+                    <select value={sRole} onChange={(e) => setSRole(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+                      <option value="Principal">Principal (प्रिंसिपल)</option>
+                      <option value="Director">Director (डायरेक्टर)</option>
+                      <option value="Manager">Manager (मैनेजर)</option>
+                      <option value="Owner">Owner (मालिक)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">मुख्य मोबाइल नंबर (10 अंक) *</label>
                     <input required maxLength={10} value={sPhone} onChange={(e) => setSPhone(e.target.value.replace(/\D/g, ''))} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">अल्टरनेटिव मोबाइल (वैकल्पिक)</label>
+                    <input maxLength={10} value={sAltPhone} onChange={(e) => setSAltPhone(e.target.value.replace(/\D/g, ''))} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" placeholder="दूसरा संपर्क नंबर" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">शहर / ज़िला</label>
                     <input value={sCity} onChange={(e) => setSCity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">ईमेल (वैकल्पिक)</label>
-                    <input type="email" value={sEmail} onChange={(e) => setSEmail(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                    <label className="block text-xs font-bold text-slate-700 mb-1">जीमेल / ईमेल (वैकल्पिक)</label>
+                    <input type="email" value={sEmail} onChange={(e) => setSEmail(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" placeholder="school@gmail.com" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">रेफरल कोड (वैकल्पिक)</label>
                     <input value={sRef} onChange={(e) => setSRef(e.target.value.toUpperCase())} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono" placeholder="जैसे: SCH-MAIN01" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">स्कूल का पूरा पता / ब्लॉक (वैकल्पिक)</label>
+                    <input value={sAddress} onChange={(e) => setSAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" placeholder="ग्राम / मोहल्ला / सड़क / पिनकोड" />
                   </div>
                   <div className="sm:col-span-2 pt-1">
                     <button
@@ -668,15 +855,220 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
                     </div>
                   </div>
 
-                  {/* Schools Control List */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-extrabold text-slate-900">सभी स्कूल ({tenants.length})</h3>
-                      <button type="button" onClick={() => loadSaDashboard(saToken)} className="text-xs font-bold text-blue-700 cursor-pointer">
-                        🔄 रिफ्रेश
+                  {/* Super Admin View Switcher: Schools vs Demo Leads */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setSaSubView('schools')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer border transition-colors ${
+                          saSubView === 'schools'
+                            ? 'bg-[#0c2340] text-amber-300 border-[#0c2340]'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <i className="fa-solid fa-school mr-1.5"></i>
+                        सभी स्कूल ({tenants.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSaSubView('leads')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer border transition-colors flex items-center gap-1.5 ${
+                          saSubView === 'leads'
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50'
+                        }`}
+                      >
+                        <i className="fa-solid fa-phone-volume"></i>
+                        <span>Demo Leads ({demoLeads.length})</span>
+                        {demoLeads.filter((l) => l.status === 'new').length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#0c2340] text-[10px] font-black">
+                            {demoLeads.filter((l) => l.status === 'new').length} नया
+                          </span>
+                        )}
                       </button>
                     </div>
+                    <button type="button" onClick={() => loadSaDashboard(saToken)} className="text-xs font-bold text-blue-700 cursor-pointer">
+                      <i className={`fa-solid fa-rotate-right mr-1 ${saBusy ? 'fa-spin' : ''}`}></i>
+                      रिफ्रेश
+                    </button>
+                  </div>
 
+                  {/* Demo Leads & Callback Requests Sub-View */}
+                  {saSubView === 'leads' && (
+                    <div className="space-y-3">
+                      {demoLeads.length === 0 ? (
+                        <div className="p-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-600">
+                          <div className="font-extrabold text-slate-800 mb-1">अभी कोई डेमो कॉलबैक लीड नहीं आई है</div>
+                          <div>जैसे ही कोई प्रिंसिपल डेमो ऐप में “कॉलबैक / मदद” फॉर्म भरेगा, उसकी पूरी जानकारी यहाँ दिखेगी।</div>
+                        </div>
+                      ) : (
+                        demoLeads.map((lead) => {
+                          const lDraft = leadDraftMap[lead.id] || {};
+                          const curStatus = lDraft.status ?? lead.status ?? 'new';
+                          const curNote = lDraft.followUpNote ?? lead.followUpNote ?? '';
+                          const curDate = lDraft.followUpDate ?? lead.followUpDate ?? '';
+                          const statusMeta = CRM_STATUS_META[curStatus] || CRM_STATUS_META.new;
+                          const waHref = buildWaLink(
+                            lead.phone,
+                            `नमस्ते ${lead.contactName} जी (${lead.schoolName}), आपने School ERP का डेमो देखा था। क्या हम 5 मिनट में आपका फ्री ट्रायल सेटअप करवा दें?`
+                          );
+                          const altWaHref = lead.altPhone
+                            ? buildWaLink(
+                                lead.altPhone,
+                                `नमस्ते ${lead.contactName} जी (${lead.schoolName}), School ERP डेमो सहायता हेतु संपर्क।`
+                              )
+                            : '';
+
+                          return (
+                            <div key={lead.id} className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2.5 shadow-xs">
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                <div>
+                                  <div className="font-extrabold text-slate-900 flex items-center gap-2 flex-wrap text-sm">
+                                    <span>{lead.schoolName}</span>
+                                    <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${statusMeta.cls}`}>
+                                      {statusMeta.label}
+                                    </span>
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                      {lead.source === 'demo_app' ? 'Demo App' : 'Portal'}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-slate-700 font-semibold mt-1">
+                                    <i className="fa-solid fa-user-tie text-indigo-600 mr-1"></i>
+                                    {lead.contactName} ({lead.role || 'Principal / Manager'})
+                                    {lead.city ? ` · ${lead.city}` : ''}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 mt-0.5">
+                                    आया: {formatIstShort(lead.createdAt)}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {lead.phone && (
+                                    <a
+                                      href={`tel:+91${lead.phone}`}
+                                      className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1"
+                                    >
+                                      <i className="fa-solid fa-phone text-[10px]"></i>
+                                      <span>{lead.phone}</span>
+                                    </a>
+                                  )}
+                                  {waHref && (
+                                    <a
+                                      href={waHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
+                                    >
+                                      <i className="fa-brands fa-whatsapp"></i>
+                                      <span>WhatsApp</span>
+                                    </a>
+                                  )}
+                                  {lead.email && lead.email.includes('@') && (
+                                    <a
+                                      href={`mailto:${lead.email}?subject=${encodeURIComponent(`School ERP Demo - ${lead.schoolName}`)}`}
+                                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
+                                    >
+                                      <i className="fa-solid fa-envelope text-[10px]"></i>
+                                      <span>Email</span>
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-700 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                <div>
+                                  <strong>अल्टरनेटिव नंबर:</strong>{' '}
+                                  {lead.altPhone ? (
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <a href={`tel:+91${lead.altPhone}`} className="text-blue-700 font-bold underline">
+                                        {lead.altPhone}
+                                      </a>
+                                      {altWaHref && (
+                                        <a href={altWaHref} target="_blank" rel="noopener noreferrer" className="text-emerald-700 font-bold">
+                                          (WA)
+                                        </a>
+                                      )}
+                                    </span>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </div>
+                                <div>
+                                  <strong>जीमेल / ईमेल:</strong> {lead.email || '—'}
+                                </div>
+                                {lead.note && (
+                                  <div className="sm:col-span-2 text-slate-800">
+                                    <strong>मैसेज:</strong> {lead.note}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <select
+                                  value={curStatus}
+                                  onChange={(e) =>
+                                    setLeadDraftMap((m) => ({
+                                      ...m,
+                                      [lead.id]: { ...m[lead.id], status: e.target.value },
+                                    }))
+                                  }
+                                  className="px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                                >
+                                  <option value="new">New (नया)</option>
+                                  <option value="called">Called (बात हुई)</option>
+                                  <option value="interested">Interested (इच्छुक)</option>
+                                  <option value="converted">Converted (शुरू)</option>
+                                  <option value="closed">Closed</option>
+                                </select>
+                                <input
+                                  type="date"
+                                  value={curDate}
+                                  onChange={(e) =>
+                                    setLeadDraftMap((m) => ({
+                                      ...m,
+                                      [lead.id]: { ...m[lead.id], followUpDate: e.target.value },
+                                    }))
+                                  }
+                                  className="px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                  title="अगली कॉल तारीख"
+                                />
+                                <input
+                                  value={curNote}
+                                  onChange={(e) =>
+                                    setLeadDraftMap((m) => ({
+                                      ...m,
+                                      [lead.id]: { ...m[lead.id], followUpNote: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="फॉलो-अप नोट लिखें (जैसे: सोमवार सुबह कॉल)"
+                                  className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={leadBusyId === lead.id}
+                                  onClick={() =>
+                                    saveDemoLead(lead.id, {
+                                      status: curStatus,
+                                      followUpNote: curNote,
+                                      followUpDate: curDate,
+                                    })
+                                  }
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                >
+                                  {leadBusyId === lead.id ? 'सेव...' : 'सेव करें'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+
+                  {/* Schools Control List */}
+                  {saSubView === 'schools' && (
+                  <div className="space-y-3">
                     {tenants.map((t) => {
                       const expStr = String(t.billingConfig?.valid_until || t.trial_ends_at || '').slice(0, 10);
                       const daysLeft = expStr ? Math.ceil((Date.parse(t.trial_ends_at) - Date.now()) / 86400000) : null;
@@ -694,6 +1086,14 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
                           inactiveExcludedCount: usage.inactiveExcludedCount,
                         });
                       const isBillingOpen = Boolean(billingOpenMap[t.school_id]);
+                      const isCrmOpen = Boolean(crmOpenMap[t.school_id]);
+                      const crm = t.crmProfile || getCrmDraft(t);
+                      const crmDraft = getCrmDraft(t);
+                      const crmMeta = CRM_STATUS_META[crm.leadStatus || 'new'] || CRM_STATUS_META.new;
+                      const waHref = buildWaLink(
+                        crm.phone,
+                        `नमस्ते ${crm.ownerName || 'सर/मैम'} जी (${t.school_name}), School ERP के बारे में सहायता हेतु संपर्क कर रहे हैं।`
+                      );
                       const draft = getBillingDraft(t);
                       const previewBilling = calculateSchoolBilling({
                         plan: draft.plan_code,
@@ -722,10 +1122,20 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
                                     {summary.offerLabel}
                                   </span>
                                 )}
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${crmMeta.cls}`}>
+                                  {crmMeta.label}
+                                </span>
                                 <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-100 text-amber-800">कोड: {t.referral_code}</span>
                               </div>
                               <div className="text-xs text-slate-500 mt-0.5">
-                                {t.owner_name} {t.phone ? `· ${t.phone}` : ''} {t.city ? `· ${t.city}` : ''} · अंतिम तिथि: <strong>{expStr}</strong> ({daysLeft !== null ? `${daysLeft} दिन` : '-'})
+                                अंतिम तिथि: <strong>{expStr}</strong> ({daysLeft !== null ? `${daysLeft} दिन` : '-'})
+                                {crm.lastLoginAt ? (
+                                  <span className="ml-2 text-indigo-700 font-semibold">
+                                    · आखिरी लॉगिन: {formatIstShort(crm.lastLoginAt)} ({crm.lastLoginBy || 'Staff'} · {crm.loginCount || 1} बार)
+                                  </span>
+                                ) : (
+                                  <span className="ml-2 text-slate-400">· अभी तक लॉगिन लॉग नहीं</span>
+                                )}
                               </div>
                             </div>
                             <div className="flex items-center gap-2 flex-wrap">
@@ -749,6 +1159,180 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
                                 <option value="suspended">Suspended</option>
                               </select>
                             </div>
+                          </div>
+
+                          {/* Principal / Manager Contact Box */}
+                          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="text-xs text-slate-800 space-y-0.5 min-w-0">
+                                <div className="font-extrabold flex items-center gap-1.5 flex-wrap">
+                                  <i className="fa-solid fa-user-tie text-indigo-700"></i>
+                                  <span>{crm.ownerName || 'नाम दर्ज नहीं'}</span>
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                                    {crm.ownerRole || 'Principal / Manager'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-x-3 gap-y-0.5 flex-wrap text-[11px] text-slate-600">
+                                  <span><strong>मोबाइल:</strong> {crm.phone || '—'}</span>
+                                  <span><strong>अल्टरनेटिव:</strong> {crm.altPhone || '—'}</span>
+                                  <span className="break-all"><strong>जीमेल:</strong> {crm.email || '—'}</span>
+                                  <span><strong>शहर:</strong> {crm.city || '—'}</span>
+                                  {crm.address && <span><strong>पता:</strong> {crm.address}</span>}
+                                </div>
+                                {(crm.followUpNote || crm.followUpDate) && (
+                                  <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 mt-1 inline-block">
+                                    <strong>फॉलो-अप{crm.followUpDate ? ` (${crm.followUpDate})` : ''}:</strong> {crm.followUpNote || 'कॉल रिमाइंडर सेट'}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                                {crm.phone && (
+                                  <a
+                                    href={`tel:+91${crm.phone}`}
+                                    className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <i className="fa-solid fa-phone text-[10px]"></i>
+                                    <span>कॉल</span>
+                                  </a>
+                                )}
+                                {waHref && (
+                                  <a
+                                    href={waHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <i className="fa-brands fa-whatsapp"></i>
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+                                {crm.email && crm.email.includes('@') && (
+                                  <a
+                                    href={`mailto:${crm.email}?subject=${encodeURIComponent(`School ERP - ${t.school_name}`)}`}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <i className="fa-solid fa-envelope text-[10px]"></i>
+                                    <span>Gmail</span>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setCrmOpenMap((m) => ({ ...m, [t.school_id]: !m[t.school_id] }))}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                                >
+                                  <i className="fa-solid fa-pen-to-square text-[10px]"></i>
+                                  <span>{isCrmOpen ? 'बंद करें' : 'संपर्क / नोट'}</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {isCrmOpen && (
+                              <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">प्रिंसिपल / मैनेजर नाम</label>
+                                  <input
+                                    value={crmDraft.ownerName}
+                                    onChange={(e) => patchCrmDraft(t, { ownerName: e.target.value })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">पद (Role)</label>
+                                  <input
+                                    value={crmDraft.ownerRole}
+                                    onChange={(e) => patchCrmDraft(t, { ownerRole: e.target.value })}
+                                    placeholder="Principal / Director"
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">CRM स्थिति</label>
+                                  <select
+                                    value={crmDraft.leadStatus}
+                                    onChange={(e) => patchCrmDraft(t, { leadStatus: e.target.value as TenantCrmProfile['leadStatus'] })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-bold"
+                                  >
+                                    <option value="new">New (नया)</option>
+                                    <option value="called">Called (बात हुई)</option>
+                                    <option value="interested">Interested (इच्छुक)</option>
+                                    <option value="paid">Paid (ग्राहक)</option>
+                                    <option value="inactive">Inactive</option>
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">मुख्य मोबाइल</label>
+                                  <input
+                                    maxLength={10}
+                                    value={crmDraft.phone}
+                                    onChange={(e) => patchCrmDraft(t, { phone: e.target.value.replace(/\D/g, '') })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">अल्टरनेटिव मोबाइल</label>
+                                  <input
+                                    maxLength={10}
+                                    value={crmDraft.altPhone}
+                                    onChange={(e) => patchCrmDraft(t, { altPhone: e.target.value.replace(/\D/g, '') })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">जीमेल / ईमेल</label>
+                                  <input
+                                    type="email"
+                                    value={crmDraft.email}
+                                    onChange={(e) => patchCrmDraft(t, { email: e.target.value })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">शहर / ज़िला</label>
+                                  <input
+                                    value={crmDraft.city}
+                                    onChange={(e) => patchCrmDraft(t, { city: e.target.value })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div className="sm:col-span-2">
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">पूरा पता</label>
+                                  <input
+                                    value={crmDraft.address}
+                                    onChange={(e) => patchCrmDraft(t, { address: e.target.value })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">अगली कॉल तारीख</label>
+                                  <input
+                                    type="date"
+                                    value={crmDraft.followUpDate}
+                                    onChange={(e) => patchCrmDraft(t, { followUpDate: e.target.value })}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                  />
+                                </div>
+                                <div className="sm:col-span-2 flex items-end gap-2">
+                                  <div className="flex-1">
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">फॉलो-अप नोट</label>
+                                    <input
+                                      value={crmDraft.followUpNote}
+                                      onChange={(e) => patchCrmDraft(t, { followUpNote: e.target.value })}
+                                      placeholder="बातचीत का सार लिखें..."
+                                      className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={crmBusyId === t.school_id}
+                                    onClick={() => saveTenantCrm(t.school_id, crmDraft)}
+                                    className="px-3.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                                  >
+                                    {crmBusyId === t.school_id ? 'सेव...' : 'संपर्क सेव'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
 
                           {/* Live Student Usage Counter */}
@@ -997,6 +1581,7 @@ export const SaasOwnerHub: React.FC<SaasOwnerHubProps> = ({
                       );
                     })}
                   </div>
+                  )}
 
                   {/* Referral Ledger Approval */}
                   <div className="space-y-2 pt-2 border-t border-slate-200">

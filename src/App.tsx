@@ -60,6 +60,7 @@ import {
   ParentReviewRecord,
 } from './utils/parentReviewHelper';
 import { FloatingSocialBar } from './components/FloatingSocialBar';
+import { FloatingToast, type FloatingToastKind } from './components/FloatingToast';
 import { fetchFeeMasterDirectGViz, FREE_STUDENTS_UPDATED_EVENT, FEE_MASTER_UPDATED_EVENT, syncFeeWaiversWithServer } from './utils/feeMaster';
 import { initGeolocationPrewarmer, syncSchoolLocationFromServer } from './utils/schoolLocationService';
 import { computeStudentFeeMetrics, computeSchoolFeeTotals, getStudentHeadPaymentStatus, normalizeStudentId, reconcileFeeRecords, calculateStudentSummary, isStudentFeeExempt, isReversedFeeRecord } from './utils/feeCalculation';
@@ -2817,6 +2818,11 @@ export default function App() {
   // (Overlay dismissal -> Step-by-step Tab History -> Double-Back to Exit)
   // =========================================================================
   const [showBackExitToast, setShowBackExitToast] = useState<boolean>(false);
+  const [customToast, setCustomToast] = useState<{
+    message: string;
+    kind?: FloatingToastKind;
+    durationMs?: number;
+  } | null>(null);
   type NavRouteSnapshot = {
     activeTab: TabType;
     parentActiveSection: ParentSectionId;
@@ -3073,6 +3079,51 @@ export default function App() {
 
     prevNavSnapshotRef.current = current;
   }, [activeTab, parentActiveSection, teacherPortalTab, managerTab]);
+
+  // Listen for imperative global toast popup events from any module
+  useEffect(() => {
+    const handleToastEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ message?: string; kind?: FloatingToastKind; durationMs?: number }>)?.detail;
+      if (!detail || !detail.message) return;
+      setCustomToast({
+        message: String(detail.message),
+        kind: detail.kind,
+        durationMs: detail.durationMs,
+      });
+    };
+    window.addEventListener('evs:toast', handleToastEvent);
+    return () => window.removeEventListener('evs:toast', handleToastEvent);
+  }, []);
+
+  // Step-by-step back navigation helper for portal header "← वापस" buttons
+  const goBackOneStep = useCallback((portal: 'manager' | 'teacher' | 'parent') => {
+    const cur = latestNavRef.current;
+    while (navStackRef.current.length > 0) {
+      const prev = navStackRef.current.pop()!;
+      if (prev.activeTab !== portal) {
+        // Stay inside the active portal when tapping the portal header Back arrow
+        continue;
+      }
+      const changed =
+        (portal === 'manager' && prev.managerTab !== cur.managerTab) ||
+        (portal === 'teacher' && prev.teacherPortalTab !== cur.teacherPortalTab) ||
+        (portal === 'parent' && prev.parentActiveSection !== cur.parentActiveSection);
+      if (changed) {
+        isRestoringBackRef.current = true;
+        if (portal === 'manager') setManagerTab(prev.managerTab);
+        else if (portal === 'teacher') setTeacherPortalTab(prev.teacherPortalTab);
+        else setParentActiveSection(prev.parentActiveSection);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+    }
+    // Stack empty for this portal -> fall back cleanly to portal Home
+    isRestoringBackRef.current = true;
+    if (portal === 'manager') setManagerTab('home');
+    else if (portal === 'teacher') setTeacherPortalTab('home');
+    else setParentActiveSection('overview');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   // Browser / Android Hardware Back Button Guard
   useEffect(() => {
@@ -10053,30 +10104,29 @@ export default function App() {
         <div className="w-full bg-gradient-to-r from-amber-500 via-amber-300 to-amber-500 h-0.5 animate-pulse"></div>
       )}
 
-      {/* Sync Status Toast Banner */}
-      {syncToastMessage && (
-        <div className="fixed top-16 right-4 z-50 bg-slate-900/95 text-white px-4 py-2.5 rounded-xl shadow-2xl border border-amber-400/40 text-xs font-bold flex items-center gap-2 backdrop-blur-xs animate-bounce">
-          <i className="fa-solid fa-circle-check text-emerald-400 text-sm"></i>
-          <span>{syncToastMessage}</span>
-          <button
-            onClick={() => setSyncToastMessage(null)}
-            className="ml-2 text-white/70 hover:text-white text-xs cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* Global Success Notification for Added Student */}
-      {studentNotificationSuccess && (
-        <div className="bg-emerald-600 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-2">
-            <i className="fa-solid fa-circle-check"></i>
-            <span>{studentNotificationSuccess}</span>
-          </div>
-          <button onClick={() => setStudentNotificationSuccess(null)} className="text-white/80 hover:text-white text-xs">✕</button>
-        </div>
-      )}
+      {/* Unified Animated Auto-Closing Floating Toast Popup */}
+      {(() => {
+        const activeMessage = customToast?.message || studentNotificationSuccess || syncToastMessage;
+        const activeSource = customToast?.message
+          ? 'custom'
+          : studentNotificationSuccess
+          ? 'student'
+          : syncToastMessage
+          ? 'sync'
+          : null;
+        return (
+          <FloatingToast
+            message={activeMessage}
+            kind={activeSource === 'custom' ? customToast?.kind : undefined}
+            durationMs={activeSource === 'custom' ? customToast?.durationMs : undefined}
+            onClose={() => {
+              if (activeSource === 'custom') setCustomToast(null);
+              else if (activeSource === 'student') setStudentNotificationSuccess(null);
+              else if (activeSource === 'sync') setSyncToastMessage(null);
+            }}
+          />
+        );
+      })()}
 
       {/* Global Alert if API Error */}
       {apiError && (
@@ -11180,12 +11230,12 @@ export default function App() {
                           {parentActiveSection !== 'overview' && (
                             <button
                               type="button"
-                              onClick={() => handleSelectParentSection('overview')}
+                              onClick={() => goBackOneStep('parent')}
                               className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                              title={currentLang === 'en' ? 'Back to Home Page (4 Cards)' : 'होम पेज (4 कार्ड्स) पर वापस जाएं'}
+                              title={currentLang === 'en' ? 'Go Back' : 'पिछले पेज पर वापस जाएं'}
                             >
                               <i className="fa-solid fa-arrow-left text-[11px]" aria-hidden="true"></i>
-                              <span>{currentLang === 'en' ? 'Home' : 'होम पेज'}</span>
+                              <span>{currentLang === 'en' ? 'Back' : 'वापस'}</span>
                             </button>
                           )}
 
@@ -15061,10 +15111,10 @@ export default function App() {
                         {teacherPortalTab !== 'home' ? (
                           <button
                             type="button"
-                            onClick={() => handleSelectTeacherTab('home')}
+                            onClick={() => goBackOneStep('teacher')}
                             className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                            title={currentLang === 'en' ? 'Back to Home' : 'होम पर वापस जाएं'}
-                            aria-label={currentLang === 'en' ? 'Back to Home' : 'होम पर वापस जाएं'}
+                            title={currentLang === 'en' ? 'Go Back' : 'पिछले पेज पर वापस जाएं'}
+                            aria-label={currentLang === 'en' ? 'Go Back' : 'पिछले पेज पर वापस जाएं'}
                           >
                             <i className="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i>
                           </button>
@@ -17718,12 +17768,12 @@ export default function App() {
                 {managerTab !== 'home' && (
                   <button
                     type="button"
-                    onClick={() => handleSelectManagerTab('home')}
+                    onClick={() => goBackOneStep('manager')}
                     className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                    title={currentLang === 'en' ? 'Back to Manager Home (5 Cards)' : 'प्रबंधक होम पेज (5 कार्ड) पर वापस जाएं'}
+                    title={currentLang === 'en' ? 'Go Back' : 'पिछले पेज पर वापस जाएं'}
                   >
                     <i className="fa-solid fa-arrow-left text-[11px]" aria-hidden="true"></i>
-                    <span>{currentLang === 'en' ? 'Home' : 'होम पेज'}</span>
+                    <span>{currentLang === 'en' ? 'Back' : 'वापस'}</span>
                   </button>
                 )}
 

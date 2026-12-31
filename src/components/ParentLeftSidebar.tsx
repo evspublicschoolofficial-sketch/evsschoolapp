@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
 import {
@@ -242,6 +242,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
 }) => {
   const schoolCfg = useSchoolConfig();
   const [searchTerm, setSearchTerm] = useState('');
+  const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -252,8 +253,17 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    const scrollTimer = window.setTimeout(() => {
+      const activeEl = navRef.current?.querySelector('[data-active-menu="true"]') as HTMLElement | null;
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 90);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.clearTimeout(scrollTimer);
+    };
+  }, [isOpen, onClose, activeSection]);
 
   const getBadgeLabel = (id: ParentMenuItemMeta['id']): string => {
     switch (id) {
@@ -365,14 +375,16 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
         </div>
 
         {/* Scrollable Vertical Menu List */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
           <button
             type="button"
             id="parent-menu-item-overview"
+            data-active-menu={activeSection === 'overview' ? 'true' : undefined}
+            aria-current={activeSection === 'overview' ? 'page' : undefined}
             onClick={() => handleChoose('overview')}
             className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
               activeSection === 'overview'
-                ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-sm'
+                ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-sm ring-2 ring-amber-300/80'
                 : 'bg-amber-50/70 hover:bg-amber-100/70 border-amber-200 text-slate-900'
             }`}
           >
@@ -429,10 +441,12 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                     key={item.id}
                     type="button"
                     id={`parent-menu-item-${item.id}`}
+                    data-active-menu={isActive ? 'true' : undefined}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleChoose(item.id)}
                     className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                       isActive
-                        ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs'
+                        ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/80'
                         : isLockedMod
                         ? 'bg-slate-50/70 hover:bg-amber-50/50 border-transparent hover:border-amber-200 text-slate-600'
                         : 'bg-white hover:bg-slate-50 border-transparent hover:border-slate-200 text-slate-900'

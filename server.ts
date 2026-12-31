@@ -2546,6 +2546,34 @@ function saveTenantBillingCache() {
   } catch {}
 }
 
+const TENANT_CRM_FILE = `/tmp/${SERVER_TMP_PREFIX}_tenant_crm.json`;
+let tenantCrmStore: Record<string, any> = {};
+try {
+  if (fs.existsSync(TENANT_CRM_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(TENANT_CRM_FILE, 'utf-8'));
+    if (parsed && typeof parsed === 'object') tenantCrmStore = parsed;
+  }
+} catch {}
+function saveTenantCrmCache() {
+  try {
+    fs.writeFileSync(TENANT_CRM_FILE, JSON.stringify(tenantCrmStore), 'utf-8');
+  } catch {}
+}
+
+const DEMO_LEADS_FILE = `/tmp/${SERVER_TMP_PREFIX}_demo_leads.json`;
+let demoLeadsStore: Record<string, any> = {};
+try {
+  if (fs.existsSync(DEMO_LEADS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(DEMO_LEADS_FILE, 'utf-8'));
+    if (parsed && typeof parsed === 'object') demoLeadsStore = parsed;
+  }
+} catch {}
+function saveDemoLeadsCache() {
+  try {
+    fs.writeFileSync(DEMO_LEADS_FILE, JSON.stringify(demoLeadsStore), 'utf-8');
+  } catch {}
+}
+
 const RAW_OWNER_TOOLS_ENV = readServerEnv('OWNER_TOOLS', 'ENABLE_OWNER_TOOLS');
 const SERVER_OWNER_TOOLS_ENABLED = RAW_OWNER_TOOLS_ENV
   ? ['true', '1', 'yes', 'on', 'y'].includes(RAW_OWNER_TOOLS_ENV.toLowerCase())
@@ -6306,6 +6334,171 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     });
     return Boolean(r && r.ok);
   };
+
+  // CRM Contact Profiles, Login Activity & Demo Lead Helpers (stored in app_module_records — zero ALTER TABLE risk)
+  const demoLeadRateHits = new Map<string, number[]>();
+  const saasLoadCrmMap = async (): Promise<Record<string, any>> => {
+    const r = await saasSbFetch(`app_module_records?module_key=eq.tenant_crm_profile&select=record_key,raw_data&limit=500`);
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows)) {
+        const fresh: Record<string, any> = { ...tenantCrmStore };
+        for (const row of rows) {
+          const k = String(row?.record_key || '').trim().toUpperCase();
+          if (k && row?.raw_data && typeof row.raw_data === 'object') {
+            const cur = fresh[k];
+            const curMs = Date.parse(String(cur?.updatedAt || cur?.lastLoginAt || '')) || 0;
+            const rowMs = Date.parse(String(row.raw_data?.updatedAt || row.raw_data?.lastLoginAt || '')) || 0;
+            if (!cur || rowMs >= curMs) fresh[k] = row.raw_data;
+          }
+        }
+        tenantCrmStore = fresh;
+        saveTenantCrmCache();
+        return fresh;
+      }
+    }
+    return tenantCrmStore;
+  };
+  const saasGetCrmForSchool = async (sid: string): Promise<any | null> => {
+    const clean = String(sid || '').trim().toUpperCase();
+    if (!clean) return null;
+    const r = await saasSbFetch(
+      `app_module_records?module_key=eq.tenant_crm_profile&record_key=eq.${encodeURIComponent(clean)}&select=raw_data&limit=1`
+    );
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows) && rows[0]?.raw_data && typeof rows[0].raw_data === 'object') {
+        tenantCrmStore[clean] = rows[0].raw_data;
+        saveTenantCrmCache();
+        return rows[0].raw_data;
+      }
+    }
+    return tenantCrmStore[clean] || null;
+  };
+  const saasSaveCrmForSchool = async (sid: string, profile: any): Promise<boolean> => {
+    const clean = String(sid || '').trim().toUpperCase();
+    if (!clean) return false;
+    tenantCrmStore[clean] = profile;
+    saveTenantCrmCache();
+    const r = await saasSbFetch(`app_module_records?on_conflict=school_id,module_key,record_key`, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([
+        {
+          school_id: SERVER_SCHOOL_ID,
+          module_key: 'tenant_crm_profile',
+          record_key: clean,
+          raw_data: profile,
+          synced_at: new Date().toISOString(),
+        },
+      ]),
+    });
+    return Boolean(r && r.ok);
+  };
+  const saasRecordSchoolLogin = async (
+    sid: string,
+    info: { userName?: string; designation?: string; portalType?: string; phone?: string; email?: string }
+  ): Promise<void> => {
+    try {
+      const clean = String(sid || '').trim().toUpperCase();
+      if (!clean) return;
+      const now = new Date().toISOString();
+      const prev = (await saasGetCrmForSchool(clean)) || {};
+      const next = {
+        ...prev,
+        phone: prev.phone || String(info.phone || '').replace(/\D/g, '').slice(-10),
+        email: prev.email || String(info.email || '').trim().slice(0, 120),
+        lastLoginAt: now,
+        lastLoginBy: String(info.userName || prev.lastLoginBy || 'Manager').trim().slice(0, 80),
+        lastLoginRole: String(info.designation || prev.lastLoginRole || info.portalType || 'Manager').trim().slice(0, 40),
+        lastLoginPortal: String(info.portalType || 'manager').trim().slice(0, 20),
+        loginCount: Math.max(0, Number(prev.loginCount) || 0) + 1,
+        updatedAt: now,
+      };
+      await saasSaveCrmForSchool(clean, next);
+    } catch {}
+  };
+  const saasLoadManagerFallbackMap = async (): Promise<Record<string, { name?: string; role?: string; phone?: string; email?: string }>> => {
+    const out: Record<string, { name?: string; role?: string; phone?: string; email?: string }> = {};
+    try {
+      const r = await saasSbFetch(
+        `app_users?select=school_id,full_name,designation,mobile,raw_data&limit=1000`
+      );
+      if (r && r.ok) {
+        const rows = await r.json().catch(() => null);
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            const sid = String(row?.school_id || '').trim().toUpperCase();
+            if (!sid) continue;
+            const desig = String(row?.designation || row?.raw_data?.Designation || '').toLowerCase();
+            const isMgr =
+              desig.includes('owner') ||
+              desig.includes('principal') ||
+              desig.includes('director') ||
+              desig.includes('manager') ||
+              desig.includes('admin');
+            if (!isMgr) continue;
+            if (!out[sid]) {
+              out[sid] = {
+                name: String(row?.full_name || row?.raw_data?.Name || '').trim().slice(0, 80),
+                role: String(row?.designation || row?.raw_data?.Designation || 'Manager').trim().slice(0, 40),
+                phone: String(row?.mobile || row?.raw_data?.Mobile_number || '').replace(/\D/g, '').slice(-10),
+                email: String(row?.raw_data?.Email || row?.raw_data?.email || '').trim().slice(0, 120),
+              };
+            } else {
+              if (!out[sid].email && (row?.raw_data?.Email || row?.raw_data?.email)) {
+                out[sid].email = String(row.raw_data.Email || row.raw_data.email).trim().slice(0, 120);
+              }
+              if (!out[sid].phone && (row?.mobile || row?.raw_data?.Mobile_number)) {
+                out[sid].phone = String(row?.mobile || row?.raw_data?.Mobile_number).replace(/\D/g, '').slice(-10);
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+    return out;
+  };
+  const saasLoadDemoLeads = async (): Promise<any[]> => {
+    const r = await saasSbFetch(`app_module_records?module_key=eq.demo_leads&select=record_key,raw_data,synced_at&limit=500`);
+    if (r && r.ok) {
+      const rows = await r.json().catch(() => null);
+      if (Array.isArray(rows)) {
+        const fresh: Record<string, any> = { ...demoLeadsStore };
+        for (const row of rows) {
+          const k = String(row?.record_key || '').trim();
+          if (k && row?.raw_data && typeof row.raw_data === 'object') {
+            fresh[k] = row.raw_data;
+          }
+        }
+        demoLeadsStore = fresh;
+        saveDemoLeadsCache();
+      }
+    }
+    return Object.values(demoLeadsStore).sort(
+      (a: any, b: any) => (Date.parse(String(b?.createdAt || '')) || 0) - (Date.parse(String(a?.createdAt || '')) || 0)
+    );
+  };
+  const saasSaveDemoLead = async (lead: any): Promise<boolean> => {
+    const key = String(lead?.id || '').trim();
+    if (!key) return false;
+    demoLeadsStore[key] = lead;
+    saveDemoLeadsCache();
+    const r = await saasSbFetch(`app_module_records?on_conflict=school_id,module_key,record_key`, {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([
+        {
+          school_id: SERVER_SCHOOL_ID,
+          module_key: 'demo_leads',
+          record_key: key,
+          raw_data: lead,
+          synced_at: new Date().toISOString(),
+        },
+      ]),
+    });
+    return Boolean(r && r.ok);
+  };
   const saasCountStudentsForSchool = async (sid: string) => {
     const clean = String(sid || '').trim().toUpperCase();
     const hit = tenantStudentCountCache.get(clean);
@@ -6523,8 +6716,11 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       const schoolName = String(b.schoolName || '').trim().slice(0, 120);
       const ownerName = String(b.ownerName || '').trim().slice(0, 80);
       const phone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+      const altPhone = String(b.altPhone || '').replace(/\D/g, '').slice(-10);
+      const ownerRole = String(b.ownerRole || 'Principal / Manager').trim().slice(0, 40);
       const email = String(b.email || '').trim().slice(0, 120);
       const city = String(b.city || '').trim().slice(0, 80);
+      const address = String(b.address || '').trim().slice(0, 200);
       const password = String(b.password || '').trim();
       const refInput = String(b.referralCode || '').trim().toUpperCase().slice(0, 24);
       if (!schoolName || !ownerName || phone.length < 10) {
@@ -6575,6 +6771,25 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
         updated_at: startsAt,
       };
       const dbSynced = await saasUpsertTenant(tenant);
+      await saasSaveCrmForSchool(schoolId, {
+        schoolId,
+        ownerName,
+        ownerRole,
+        phone,
+        altPhone,
+        email,
+        city,
+        address,
+        leadStatus: 'new',
+        followUpNote: '',
+        followUpDate: '',
+        lastLoginAt: startsAt,
+        lastLoginBy: ownerName,
+        lastLoginRole: ownerRole,
+        lastLoginPortal: 'manager',
+        loginCount: 1,
+        updatedAt: startsAt,
+      }).catch(() => {});
 
       // Create initial Manager account inside app_users strictly scoped to this new school_id
       let staffToken = '';
@@ -7160,16 +7375,42 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
 
   app.get('/api/saas/super-admin/tenants', async (req, res) => {
     if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
-    const [tenants, ledger, cfg, billingMap] = await Promise.all([
+    const [tenants, ledger, cfg, billingMap, crmMap, mgrFallbackMap, demoLeads] = await Promise.all([
       saasLoadTenants(),
       saasLoadLedger(),
       saasLoadCfg(),
       saasLoadBillingMap(),
+      saasLoadCrmMap(),
+      saasLoadManagerFallbackMap(),
+      saasLoadDemoLeads(),
     ]);
     const enriched = await Promise.all(
       tenants.map(async (t: any) => {
         const sid = String(t.school_id || '').toUpperCase();
         const billingCfg = billingMap[sid] || null;
+        const storedCrm = crmMap[sid] || {};
+        const mgrFb = mgrFallbackMap[sid] || {};
+        const crmProfile = {
+          schoolId: sid,
+          ownerName: String(storedCrm.ownerName || t.owner_name || mgrFb.name || '').trim(),
+          ownerRole: String(storedCrm.ownerRole || mgrFb.role || 'Principal / Manager').trim(),
+          phone: String(storedCrm.phone || t.phone || mgrFb.phone || '').replace(/\D/g, '').slice(-10),
+          altPhone: String(storedCrm.altPhone || '').replace(/\D/g, '').slice(-10),
+          email: String(storedCrm.email || t.email || mgrFb.email || '').trim(),
+          city: String(storedCrm.city || t.city || '').trim(),
+          address: String(storedCrm.address || '').trim(),
+          leadStatus: ['new', 'called', 'interested', 'paid', 'inactive'].includes(String(storedCrm.leadStatus || ''))
+            ? String(storedCrm.leadStatus)
+            : 'new',
+          followUpNote: String(storedCrm.followUpNote || '').trim(),
+          followUpDate: String(storedCrm.followUpDate || '').trim().slice(0, 10),
+          lastLoginAt: String(storedCrm.lastLoginAt || '').trim(),
+          lastLoginBy: String(storedCrm.lastLoginBy || '').trim(),
+          lastLoginRole: String(storedCrm.lastLoginRole || '').trim(),
+          lastLoginPortal: String(storedCrm.lastLoginPortal || '').trim(),
+          loginCount: Math.max(0, Number(storedCrm.loginCount) || 0),
+          updatedAt: String(storedCrm.updatedAt || '').trim(),
+        };
         const usage = await saasCountStudentsForSchool(sid).catch(() => ({
           activeStudents: 0,
           totalStudentRows: 0,
@@ -7188,6 +7429,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
           plan: planCode,
           enabled_modules: saasSanitizeMods(t.enabled_modules, SERVER_PLAN_PRESETS[planCode].modules),
           billingConfig: billingCfg,
+          crmProfile,
           usage,
           billingSummary,
         };
@@ -7198,7 +7440,121 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       config: { defaultTrialDays: cfg.default_trial_days, defaultReferralCreditInr: cfg.default_referral_credit_inr },
       tenants: enriched,
       ledger,
+      demoLeads,
     });
+  });
+
+  app.post('/api/saas/super-admin/tenants/:schoolId/crm', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const sid = String(req.params.schoolId || '').trim().toUpperCase();
+    const existingTenant = await saasGetTenant(sid);
+    if (!existingTenant) return res.status(404).json({ success: false, error: 'School not found' });
+    const prev = (await saasGetCrmForSchool(sid)) || {};
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const validStatuses = new Set(['new', 'called', 'interested', 'paid', 'inactive']);
+    const nextProfile = {
+      ...prev,
+      schoolId: sid,
+      ownerName: String(b.ownerName ?? prev.ownerName ?? existingTenant.owner_name ?? '').trim().slice(0, 80),
+      ownerRole: String(b.ownerRole ?? prev.ownerRole ?? 'Principal / Manager').trim().slice(0, 40),
+      phone: String(b.phone ?? prev.phone ?? existingTenant.phone ?? '').replace(/\D/g, '').slice(-10),
+      altPhone: String(b.altPhone ?? prev.altPhone ?? '').replace(/\D/g, '').slice(-10),
+      email: String(b.email ?? prev.email ?? existingTenant.email ?? '').trim().slice(0, 120),
+      city: String(b.city ?? prev.city ?? existingTenant.city ?? '').trim().slice(0, 80),
+      address: String(b.address ?? prev.address ?? '').trim().slice(0, 200),
+      leadStatus: validStatuses.has(String(b.leadStatus || ''))
+        ? String(b.leadStatus)
+        : validStatuses.has(String(prev.leadStatus || ''))
+          ? String(prev.leadStatus)
+          : 'new',
+      followUpNote: String(b.followUpNote ?? prev.followUpNote ?? '').trim().slice(0, 400),
+      followUpDate: String(b.followUpDate ?? prev.followUpDate ?? '').trim().slice(0, 10),
+      updatedAt: new Date().toISOString(),
+    };
+    const dbSynced = await saasSaveCrmForSchool(sid, nextProfile);
+    // Keep tenants table primary contact columns aligned when edited by Super Admin
+    await saasUpsertTenant({
+      ...existingTenant,
+      owner_name: nextProfile.ownerName || existingTenant.owner_name,
+      phone: nextProfile.phone || existingTenant.phone,
+      email: nextProfile.email,
+      city: nextProfile.city || existingTenant.city,
+      updated_at: nextProfile.updatedAt,
+    }).catch(() => {});
+    return res.json({ success: true, dbSynced, crmProfile: nextProfile });
+  });
+
+  // Public rate-limited Demo Callback / Lead Capture endpoint
+  app.post('/api/saas/demo-lead', async (req, res) => {
+    try {
+      const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
+      const nowMs = Date.now();
+      const hits = (demoLeadRateHits.get(ip) || []).filter((t) => nowMs - t < 10 * 60 * 1000);
+      if (hits.length >= 8) {
+        return res.status(429).json({ success: false, error: 'कृपया कुछ देर बाद पुनः प्रयास करें।' });
+      }
+      hits.push(nowMs);
+      demoLeadRateHits.set(ip, hits);
+
+      const b = req.body && typeof req.body === 'object' ? req.body : {};
+      const schoolName = String(b.schoolName || '').trim().slice(0, 120);
+      const contactName = String(b.contactName || '').trim().slice(0, 80);
+      const role = String(b.role || 'Principal / Manager').trim().slice(0, 40);
+      const phone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+      const altPhone = String(b.altPhone || '').replace(/\D/g, '').slice(-10);
+      const email = String(b.email || '').trim().slice(0, 120);
+      const city = String(b.city || '').trim().slice(0, 80);
+      const note = String(b.note || '').trim().slice(0, 300);
+
+      if (!schoolName || !contactName || phone.length < 10) {
+        return res.status(400).json({
+          success: false,
+          error: 'कृपया स्कूल का नाम, अपना नाम और 10 अंकों का मोबाइल नंबर दर्ज करें।',
+        });
+      }
+      const leadId = `LEAD_${nowMs}_${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const lead = {
+        id: leadId,
+        schoolName,
+        contactName,
+        role,
+        phone,
+        altPhone,
+        email,
+        city,
+        note,
+        sourceSchoolId: SERVER_SCHOOL_ID,
+        source: IS_DEMO_SANDBOX ? 'demo_app' : 'portal_callback',
+        status: 'new',
+        followUpNote: '',
+        followUpDate: '',
+        createdAt: new Date(nowMs).toISOString(),
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      const dbSynced = await saasSaveDemoLead(lead);
+      return res.json({ success: true, dbSynced, leadId });
+    } catch {
+      return res.status(500).json({ success: false, error: 'अनुरोध सेव नहीं हो पाया।' });
+    }
+  });
+
+  app.post('/api/saas/super-admin/demo-leads/:leadId', async (req, res) => {
+    if (!saasVerifyToken(req)) return res.status(401).json({ success: false, error: 'Unauthorized' });
+    const lid = String(req.params.leadId || '').trim();
+    const leads = await saasLoadDemoLeads();
+    const existing = leads.find((l: any) => l.id === lid);
+    if (!existing) return res.status(404).json({ success: false, error: 'Lead not found' });
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const validStatuses = new Set(['new', 'called', 'interested', 'converted', 'closed']);
+    const updated = {
+      ...existing,
+      status: validStatuses.has(String(b.status || '')) ? String(b.status) : existing.status,
+      followUpNote: String(b.followUpNote ?? existing.followUpNote ?? '').trim().slice(0, 400),
+      followUpDate: String(b.followUpDate ?? existing.followUpDate ?? '').trim().slice(0, 10),
+      updatedAt: new Date().toISOString(),
+    };
+    const dbSynced = await saasSaveDemoLead(updated);
+    return res.json({ success: true, dbSynced, lead: updated });
   });
 
   app.post('/api/saas/super-admin/tenants/:schoolId', async (req, res) => {
@@ -13692,7 +14048,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   // =========================================================================
   // ACADEMICS, SESSIONS, SECTIONS, TIMETABLE & PROMOTION PERSISTENCE
   // =========================================================================
-  const ACADEMICS_CONFIG_FILE = '/tmp/evs_academics_config.json';
+  const ACADEMICS_CONFIG_FILE = `/tmp/${SERVER_TMP_PREFIX}_academics_config.json`;
   let academicsConfigStore: any = null;
   try {
     if (fs.existsSync(ACADEMICS_CONFIG_FILE)) {
@@ -13870,6 +14226,10 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   }
 
   async function fetchGvizTableRowsServer(tabNames: string[]): Promise<any[][]> {
+    // Prevent Demo Sandbox or clean template schools from pulling E.V.S. Public School's sheet tabs
+    if (IS_DEMO_SANDBOX || IS_CLEAN_TEMPLATE_SERVER || !SERVER_SPREADSHEET_ID) {
+      return [];
+    }
     const safeJson = (val: any, fb: any) => {
       try {
         if (val && String(val).trim()) return JSON.parse(String(val));
@@ -13968,11 +14328,19 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
   let lastLocalAcademicsMutationMs = 0;
 
   async function syncAcademicsConfigFromGoogleSheet(force = false, overrideUrl?: string): Promise<boolean> {
+    const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
+    // Strict tenant isolation: never pull E.V.S. Public School's real timetable/teachers into DEMO01 or other schools
+    if (
+      IS_DEMO_SANDBOX ||
+      IS_CLEAN_TEMPLATE_SERVER ||
+      (SERVER_SCHOOL_ID !== 'SCH001' && (!baseUrl || baseUrl === FALLBACK_EVS_APPS_SCRIPT_URL))
+    ) {
+      return false;
+    }
     const now = Date.now();
     if (!force && now - lastAcademicsSheetSync < 6000) return false;
     lastAcademicsSheetSync = now;
     try {
-      const baseUrl = sanitizeAppsScriptUrl(overrideUrl);
       const url = attachSecretToGasUrl(`${baseUrl}?action=getAcademicsConfig&_t=${now}`);
       let sc: any = null;
       try {
@@ -17106,6 +17474,15 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         }
       }
       const targetUrl = resolveTargetAppsScriptUrl(req);
+      // Never leak E.V.S. Public School's real Sheet data (e.g. timetable/teachers) into DEMO01 or unconfigured template schools
+      if (
+        action === 'getAcademicsConfig' &&
+        (IS_DEMO_SANDBOX ||
+          IS_CLEAN_TEMPLATE_SERVER ||
+          (SERVER_SCHOOL_ID !== 'SCH001' && (!targetUrl || targetUrl === FALLBACK_EVS_APPS_SCRIPT_URL)))
+      ) {
+        return res.json({ success: true, source: 'supabase', data: { status: 'success', config: null } });
+      }
       const url = attachSecretToGasUrl(`${targetUrl}?action=${encodeURIComponent(action)}&_t=${Date.now()}`);
       const gasRes = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10000) });
       const text = await gasRes.text();
@@ -17782,6 +18159,13 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
             exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
           });
           setAuthSessionCookie(res, 'evs_staff_session', tToken, 7 * 24 * 60 * 60);
+          void saasRecordSchoolLogin(tenantCheck.schoolId, {
+            userName: String(tu.Name || 'Manager'),
+            designation: String(tu.Designation || 'Manager'),
+            portalType: portalType === 'manager' ? 'manager' : 'teacher',
+            phone: String(tu.Mobile_number || tu.Username || ''),
+            email: String(tu.Email || ''),
+          });
           return res.json({
             success: true,
             staffToken: tToken,
@@ -18039,6 +18423,15 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
       });
       setAuthSessionCookie(res, 'evs_staff_session', staffToken, 7 * 24 * 60 * 60);
+      if (portalType === 'manager' || portalType === 'teacher') {
+        void saasRecordSchoolLogin(SERVER_SCHOOL_ID, {
+          userName: name,
+          designation,
+          portalType,
+          phone: String(matchedUser.Mobile_number || matchedUser.Mobile || username || ''),
+          email: String(matchedUser.Email || matchedUser.email || ''),
+        });
+      }
 
       const safeUser = stripSensitiveUserFields(matchedUser);
       return res.json({
@@ -20523,6 +20916,8 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadMap('staff_deactivated', (m) => { staffDeactivatedStore = { ...staffDeactivatedStore, ...m }; saveStaffDeactivatedCache(); }),
         loadMap('staff_handovers', (m) => { staffHandoversStore = { ...staffHandoversStore, ...m }; saveStaffHandoversCache(); }),
         loadMap('tenant_billing_config', (m) => { tenantBillingStore = { ...tenantBillingStore, ...m }; saveTenantBillingCache(); }),
+        loadMap('tenant_crm_profile', (m) => { tenantCrmStore = { ...tenantCrmStore, ...m }; saveTenantCrmCache(); }),
+        loadMap('demo_leads', (m) => { demoLeadsStore = { ...demoLeadsStore, ...m }; saveDemoLeadsCache(); }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

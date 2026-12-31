@@ -22,6 +22,7 @@ import { realtimeSync } from './realtimeSync';
 import { getAppsScriptUrl } from './busTrackingService';
 import { directGetFromSheet, directPostToSheet, dualSyncWriteToSheet } from './sheetDirectSync';
 import { getStaffAuthHeaders } from './feeRecoveryHelper';
+import { getSchoolConfig } from '../config/schoolConfig';
 
 export const ACADEMICS_CONFIG_STORAGE_KEY = 'evs_academics_config_v1';
 export const ACADEMICS_UPDATED_EVENT = 'evs-academics-updated';
@@ -670,7 +671,12 @@ export const fetchAcademicsConfigFromServer = async (
     return saveLocalAcademicsConfig(serverCfg);
   }
 
-  if ((!serverCfg || (forceRefresh && !serverSheetSynced)) && activeUrl) {
+  const schoolCfgForSheet = getSchoolConfig();
+  const blockDirectSheetFallback =
+    schoolCfgForSheet.schoolCode.toUpperCase().startsWith('DEMO') ||
+    (schoolCfgForSheet.cleanTemplate && !schoolCfgForSheet.defaultScriptUrl);
+
+  if (!blockDirectSheetFallback && (!serverCfg || (forceRefresh && !serverSheetSynced)) && activeUrl) {
     try {
       const directRes = await directGetFromSheet('getAcademicsConfig', activeUrl);
       if (directRes.ok && directRes.json?.config) {
@@ -733,7 +739,12 @@ export const syncAcademicsConfigFromSheetWithStatus = async (): Promise<{
     return { sheetSynced: false, config: serverCfg };
   }
 
-  if (activeUrl) {
+  const schoolCfgSync = getSchoolConfig();
+  const blockDirectSheetFallback =
+    schoolCfgSync.schoolCode.toUpperCase().startsWith('DEMO') ||
+    (schoolCfgSync.cleanTemplate && !schoolCfgSync.defaultScriptUrl);
+
+  if (!blockDirectSheetFallback && activeUrl) {
     try {
       const directRes = await directGetFromSheet('getAcademicsConfig', activeUrl);
       if (directRes.ok && directRes.json?.config) {
