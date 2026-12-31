@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { isOwnerToolsEnabled } from '../config/schoolConfig';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -329,7 +329,30 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
   const { isEn, bi } = useLanguage();
   const [searchTerm, setSearchTerm] = useState('');
   const navRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const lastNonHomeTabRef = useRef<ManagerTabId | null>(null);
+  const [lastNonHomeTab, setLastNonHomeTab] = useState<ManagerTabId | null>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('erp_last_menu_manager');
+      return saved && saved !== 'home' ? (saved as ManagerTabId) : null;
+    } catch {
+      return null;
+    }
+  });
+  lastNonHomeTabRef.current = lastNonHomeTab;
 
+  useEffect(() => {
+    if (activeTab && activeTab !== 'home') {
+      lastNonHomeTabRef.current = activeTab;
+      setLastNonHomeTab(activeTab);
+      try {
+        window.sessionStorage.setItem('erp_last_menu_manager', activeTab);
+      } catch {}
+    }
+  }, [activeTab]);
+
+  // Escape key handler (stable listener, never cancels scroll)
   useEffect(() => {
     if (!isOpen) {
       setSearchTerm('');
@@ -337,23 +360,40 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    const scrollTimer = window.setTimeout(() => {
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  // Deterministic direct nav.scrollTop positioning — never cancelled by parent re-renders
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const scrollToTarget = () => {
       const navEl = navRef.current;
       if (!navEl) return;
-      const activeEl = navEl.querySelector('[data-active-menu="true"]') as HTMLElement | null;
-      if (activeEl) {
-        activeEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
-    }, 90);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.clearTimeout(scrollTimer);
+      const targetKey = activeTab !== 'home' ? activeTab : lastNonHomeTabRef.current || 'home';
+      const activeEl =
+        (navEl.querySelector(`[id="manager-menu-item-${targetKey}"]`) as HTMLElement | null) ||
+        (navEl.querySelector('[data-active-menu="true"]') as HTMLElement | null) ||
+        (navEl.querySelector('[data-last-menu="true"]') as HTMLElement | null);
+      if (!activeEl) return;
+      const navRect = navEl.getBoundingClientRect();
+      const elRect = activeEl.getBoundingClientRect();
+      if (navRect.height <= 0) return;
+      const nextTop =
+        navEl.scrollTop + (elRect.top - navRect.top) - navEl.clientHeight / 2 + elRect.height / 2;
+      navEl.scrollTop = Math.max(0, nextTop);
     };
-  }, [isOpen, onClose, activeTab]);
+    scrollToTarget();
+    const raf = window.requestAnimationFrame(scrollToTarget);
+    const t1 = window.setTimeout(scrollToTarget, 220);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+    };
+  }, [isOpen, activeTab]);
 
   const getBadgeLabel = (id: ManagerMenuItemMeta['id']): string => {
     switch (id) {
@@ -501,7 +541,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
             </div>
 
             {/* Scrollable Vertical Menu List */}
-            <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+            <nav ref={navRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4">
               {/* Primary Home Entry */}
               <div>
                 <button
@@ -567,6 +607,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                       <div className="space-y-1">
                         {items.map((item) => {
                           const isActive = activeTab === item.id;
+                          const isLastVisited = activeTab === 'home' && lastNonHomeTab === item.id;
                           const badgeLabel = getBadgeLabel(item.id);
                           const reqMod = getRequiredModuleForManagerTab(item.id);
                           const isLockedMod = !isModuleEnabled(license, reqMod);
@@ -576,11 +617,14 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                               type="button"
                               id={`manager-menu-item-${item.id}`}
                               data-active-menu={isActive ? 'true' : undefined}
+                              data-last-menu={isLastVisited ? 'true' : undefined}
                               aria-current={isActive ? 'page' : undefined}
                               onClick={() => handleChooseTab(item.id)}
                               className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                                 isActive
                                   ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-600/20 ring-2 ring-amber-300/80'
+                                  : isLastVisited
+                                  ? 'bg-amber-50/90 border-amber-300 text-slate-900 ring-2 ring-amber-300/70'
                                   : isLockedMod
                                   ? 'bg-slate-50/70 hover:bg-amber-50/50 border-transparent hover:border-amber-200 text-slate-600'
                                   : 'bg-white hover:bg-slate-50 border-transparent hover:border-slate-200/90 text-slate-900'

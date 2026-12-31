@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
 import {
@@ -243,6 +243,25 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
   const schoolCfg = useSchoolConfig();
   const [searchTerm, setSearchTerm] = useState('');
   const navRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [lastNonHomeSection, setLastNonHomeSection] = useState<ParentSectionId | null>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('erp_last_menu_parent');
+      return saved && saved !== 'overview' ? (saved as ParentSectionId) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (activeSection && activeSection !== 'overview') {
+      setLastNonHomeSection(activeSection);
+      try {
+        window.sessionStorage.setItem('erp_last_menu_parent', activeSection);
+      } catch {}
+    }
+  }, [activeSection]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -250,20 +269,38 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
-    const scrollTimer = window.setTimeout(() => {
-      const activeEl = navRef.current?.querySelector('[data-active-menu="true"]') as HTMLElement | null;
-      if (activeEl) {
-        activeEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
-    }, 90);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.clearTimeout(scrollTimer);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const scrollToTarget = () => {
+      const navEl = navRef.current;
+      if (!navEl) return;
+      const targetEl =
+        activeSection !== 'overview'
+          ? (navEl.querySelector('[data-active-menu="true"]') as HTMLElement | null)
+          : (navEl.querySelector('[data-last-menu="true"]') as HTMLElement | null) ||
+            (navEl.querySelector('[data-active-menu="true"]') as HTMLElement | null);
+      if (!targetEl) return;
+      const navRect = navEl.getBoundingClientRect();
+      const elRect = targetEl.getBoundingClientRect();
+      if (navRect.height <= 0) return;
+      const nextTop =
+        navEl.scrollTop + (elRect.top - navRect.top) - navEl.clientHeight / 2 + elRect.height / 2;
+      navEl.scrollTop = Math.max(0, nextTop);
     };
-  }, [isOpen, onClose, activeSection]);
+    scrollToTarget();
+    const raf = window.requestAnimationFrame(scrollToTarget);
+    const t1 = window.setTimeout(scrollToTarget, 220);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+    };
+  }, [isOpen, activeSection, lastNonHomeSection]);
 
   const getBadgeLabel = (id: ParentMenuItemMeta['id']): string => {
     switch (id) {
@@ -375,7 +412,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
         </div>
 
         {/* Scrollable Vertical Menu List */}
-        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+        <nav ref={navRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2">
           <button
             type="button"
             id="parent-menu-item-overview"
@@ -433,6 +470,7 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
             ) : (
               filteredItems.map((item) => {
                 const isActive = activeSection === item.id;
+                const isLastVisited = activeSection === 'overview' && lastNonHomeSection === item.id;
                 const badge = getBadgeLabel(item.id);
                 const reqMod = getRequiredModuleForParentSection(item.id);
                 const isLockedMod = !isModuleEnabled(license, reqMod);
@@ -442,11 +480,14 @@ export const ParentLeftSidebar: React.FC<ParentLeftSidebarProps> = ({
                     type="button"
                     id={`parent-menu-item-${item.id}`}
                     data-active-menu={isActive ? 'true' : undefined}
+                    data-last-menu={isLastVisited ? 'true' : undefined}
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleChoose(item.id)}
                     className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                       isActive
                         ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/80'
+                        : isLastVisited
+                        ? 'bg-amber-50/90 border-amber-300 text-slate-900 ring-2 ring-amber-300/70'
                         : isLockedMod
                         ? 'bg-slate-50/70 hover:bg-amber-50/50 border-transparent hover:border-amber-200 text-slate-600'
                         : 'bg-white hover:bg-slate-50 border-transparent hover:border-slate-200 text-slate-900'

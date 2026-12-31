@@ -2830,6 +2830,9 @@ export default function App() {
     managerTab: ManagerTabId;
   };
   const navStackRef = useRef<NavRouteSnapshot[]>([]);
+  const managerHistoryRef = useRef<ManagerTabId[]>([]);
+  const teacherHistoryRef = useRef<TeacherTabId[]>([]);
+  const parentHistoryRef = useRef<ParentSectionId[]>([]);
   const prevNavSnapshotRef = useRef<NavRouteSnapshot>({
     activeTab,
     parentActiveSection,
@@ -3050,6 +3053,29 @@ export default function App() {
       (current.activeTab === 'manager' && prev.managerTab !== current.managerTab);
 
     if (activePortalChanged || subSectionChanged) {
+      // Dedicated per-portal sub-tab history (never polluted by cross-portal transitions)
+      if (!activePortalChanged && subSectionChanged) {
+        if (current.activeTab === 'manager' && prev.managerTab !== current.managerTab) {
+          const stack = managerHistoryRef.current;
+          if (stack[stack.length - 1] !== prev.managerTab) {
+            stack.push(prev.managerTab);
+            if (stack.length > 40) stack.shift();
+          }
+        } else if (current.activeTab === 'teacher' && prev.teacherPortalTab !== current.teacherPortalTab) {
+          const stack = teacherHistoryRef.current;
+          if (stack[stack.length - 1] !== prev.teacherPortalTab) {
+            stack.push(prev.teacherPortalTab);
+            if (stack.length > 40) stack.shift();
+          }
+        } else if (current.activeTab === 'parent' && prev.parentActiveSection !== current.parentActiveSection) {
+          const stack = parentHistoryRef.current;
+          if (stack[stack.length - 1] !== prev.parentActiveSection) {
+            stack.push(prev.parentActiveSection);
+            if (stack.length > 40) stack.shift();
+          }
+        }
+      }
+
       const top = navStackRef.current[navStackRef.current.length - 1];
       const sameAsTop =
         top &&
@@ -3098,31 +3124,72 @@ export default function App() {
   // Step-by-step back navigation helper for portal header "← वापस" buttons
   const goBackOneStep = useCallback((portal: 'manager' | 'teacher' | 'parent') => {
     const cur = latestNavRef.current;
-    while (navStackRef.current.length > 0) {
-      const prev = navStackRef.current.pop()!;
-      if (prev.activeTab !== portal) {
-        // Stay inside the active portal when tapping the portal header Back arrow
-        continue;
+
+    if (portal === 'manager') {
+      const stack = managerHistoryRef.current;
+      while (stack.length > 0) {
+        const target = stack.pop()!;
+        if (target !== cur.managerTab) {
+          isRestoringBackRef.current = true;
+          const topNav = navStackRef.current[navStackRef.current.length - 1];
+          if (topNav && topNav.activeTab === 'manager' && topNav.managerTab === target) {
+            navStackRef.current.pop();
+          }
+          setManagerTab(target);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
       }
-      const changed =
-        (portal === 'manager' && prev.managerTab !== cur.managerTab) ||
-        (portal === 'teacher' && prev.teacherPortalTab !== cur.teacherPortalTab) ||
-        (portal === 'parent' && prev.parentActiveSection !== cur.parentActiveSection);
-      if (changed) {
+      if (cur.managerTab !== 'home') {
         isRestoringBackRef.current = true;
-        if (portal === 'manager') setManagerTab(prev.managerTab);
-        else if (portal === 'teacher') setTeacherPortalTab(prev.teacherPortalTab);
-        else setParentActiveSection(prev.parentActiveSection);
+        setManagerTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    if (portal === 'teacher') {
+      const stack = teacherHistoryRef.current;
+      while (stack.length > 0) {
+        const target = stack.pop()!;
+        if (target !== cur.teacherPortalTab) {
+          isRestoringBackRef.current = true;
+          const topNav = navStackRef.current[navStackRef.current.length - 1];
+          if (topNav && topNav.activeTab === 'teacher' && topNav.teacherPortalTab === target) {
+            navStackRef.current.pop();
+          }
+          setTeacherPortalTab(target);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+      }
+      if (cur.teacherPortalTab !== 'home') {
+        isRestoringBackRef.current = true;
+        setTeacherPortalTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    const stack = parentHistoryRef.current;
+    while (stack.length > 0) {
+      const target = stack.pop()!;
+      if (target !== cur.parentActiveSection) {
+        isRestoringBackRef.current = true;
+        const topNav = navStackRef.current[navStackRef.current.length - 1];
+        if (topNav && topNav.activeTab === 'parent' && topNav.parentActiveSection === target) {
+          navStackRef.current.pop();
+        }
+        setParentActiveSection(target);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
     }
-    // Stack empty for this portal -> fall back cleanly to portal Home
-    isRestoringBackRef.current = true;
-    if (portal === 'manager') setManagerTab('home');
-    else if (portal === 'teacher') setTeacherPortalTab('home');
-    else setParentActiveSection('overview');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (cur.parentActiveSection !== 'overview') {
+      isRestoringBackRef.current = true;
+      setParentActiveSection('overview');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, []);
 
   // Browser / Android Hardware Back Button Guard
@@ -3160,7 +3227,64 @@ export default function App() {
       const cur = latestNavRef.current;
       const auth = authSnapshotRef.current;
 
-      // Priority 2: Pop previous route from in-app navigation stack
+      // Priority 2A: Step back inside active portal's own history stack first
+      if (cur.activeTab === 'manager' && auth.managerLoggedIn) {
+        const stack = managerHistoryRef.current;
+        while (stack.length > 0) {
+          const target = stack.pop()!;
+          if (target !== cur.managerTab) {
+            isRestoringBackRef.current = true;
+            const topNav = navStackRef.current[navStackRef.current.length - 1];
+            if (topNav && topNav.activeTab === 'manager' && topNav.managerTab === target) {
+              navStackRef.current.pop();
+            }
+            setManagerTab(target);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            try {
+              window.history.pushState({ __evsGuard: true }, '');
+            } catch {}
+            return;
+          }
+        }
+      } else if (cur.activeTab === 'teacher' && auth.teacherLoggedIn) {
+        const stack = teacherHistoryRef.current;
+        while (stack.length > 0) {
+          const target = stack.pop()!;
+          if (target !== cur.teacherPortalTab) {
+            isRestoringBackRef.current = true;
+            const topNav = navStackRef.current[navStackRef.current.length - 1];
+            if (topNav && topNav.activeTab === 'teacher' && topNav.teacherPortalTab === target) {
+              navStackRef.current.pop();
+            }
+            setTeacherPortalTab(target);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            try {
+              window.history.pushState({ __evsGuard: true }, '');
+            } catch {}
+            return;
+          }
+        }
+      } else if (cur.activeTab === 'parent' && auth.parentLoggedIn) {
+        const stack = parentHistoryRef.current;
+        while (stack.length > 0) {
+          const target = stack.pop()!;
+          if (target !== cur.parentActiveSection) {
+            isRestoringBackRef.current = true;
+            const topNav = navStackRef.current[navStackRef.current.length - 1];
+            if (topNav && topNav.activeTab === 'parent' && topNav.parentActiveSection === target) {
+              navStackRef.current.pop();
+            }
+            setParentActiveSection(target);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            try {
+              window.history.pushState({ __evsGuard: true }, '');
+            } catch {}
+            return;
+          }
+        }
+      }
+
+      // Priority 2B: Pop previous cross-portal route from shared navigation stack
       while (navStackRef.current.length > 0) {
         const prev = navStackRef.current.pop()!;
         const sameTab = prev.activeTab === cur.activeTab;

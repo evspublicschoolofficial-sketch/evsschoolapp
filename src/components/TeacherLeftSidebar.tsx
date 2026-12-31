@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import {
   getRequiredModuleForTeacherTab,
@@ -318,6 +318,28 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
   const schoolCfg = useSchoolConfig();
   const [searchTerm, setSearchTerm] = useState('');
   const navRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const lastNonHomeTabRef = useRef<TeacherTabId | null>(null);
+  const [lastNonHomeTab, setLastNonHomeTab] = useState<TeacherTabId | null>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('erp_last_menu_teacher');
+      return saved && saved !== 'home' ? (saved as TeacherTabId) : null;
+    } catch {
+      return null;
+    }
+  });
+  lastNonHomeTabRef.current = lastNonHomeTab;
+
+  useEffect(() => {
+    if (activeTab && activeTab !== 'home') {
+      lastNonHomeTabRef.current = activeTab;
+      setLastNonHomeTab(activeTab);
+      try {
+        window.sessionStorage.setItem('erp_last_menu_teacher', activeTab);
+      } catch {}
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -325,20 +347,38 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
-    const scrollTimer = window.setTimeout(() => {
-      const activeEl = navRef.current?.querySelector('[data-active-menu="true"]') as HTMLElement | null;
-      if (activeEl) {
-        activeEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
-    }, 90);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.clearTimeout(scrollTimer);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const scrollToTarget = () => {
+      const navEl = navRef.current;
+      if (!navEl) return;
+      const targetEl =
+        activeTab !== 'home'
+          ? (navEl.querySelector('[data-active-menu="true"]') as HTMLElement | null)
+          : (navEl.querySelector('[data-last-menu="true"]') as HTMLElement | null) ||
+            (navEl.querySelector('[data-active-menu="true"]') as HTMLElement | null);
+      if (!targetEl) return;
+      const navRect = navEl.getBoundingClientRect();
+      const elRect = targetEl.getBoundingClientRect();
+      if (navRect.height <= 0) return;
+      const nextTop =
+        navEl.scrollTop + (elRect.top - navRect.top) - navEl.clientHeight / 2 + elRect.height / 2;
+      navEl.scrollTop = Math.max(0, nextTop);
     };
-  }, [isOpen, onClose, activeTab]);
+    scrollToTarget();
+    const raf = window.requestAnimationFrame(scrollToTarget);
+    const t1 = window.setTimeout(scrollToTarget, 220);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+    };
+  }, [isOpen, activeTab, lastNonHomeTab]);
 
   const getBadgeLabel = (id: TeacherMenuItemMeta['id']): string => {
     const isEn = currentLang === 'en';
@@ -629,7 +669,7 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
         </div>
 
         {/* Scrollable Vertical Menu List */}
-        <nav ref={navRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        <nav ref={navRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4">
           <div>
             <button
               type="button"
@@ -747,20 +787,30 @@ export const TeacherLeftSidebar: React.FC<TeacherLeftSidebarProps> = ({
             <div className="space-y-1.5 pt-2 border-t border-slate-100">
               {groupedNavEntries.map((entry) => {
                 const activeGroup = getTeacherGroupForTab(activeTab);
+                const lastGroup = lastNonHomeTab ? getTeacherGroupForTab(lastNonHomeTab) : null;
                 const isActive = entry.groupKey
                   ? activeGroup === entry.groupKey
                   : activeTab === entry.targetTab;
+                const isLastVisited =
+                  activeTab === 'home' &&
+                  Boolean(lastNonHomeTab) &&
+                  (entry.groupKey
+                    ? lastGroup === entry.groupKey
+                    : lastNonHomeTab === entry.targetTab);
                 return (
                   <button
                     key={entry.key}
                     type="button"
                     id={`teacher-menu-group-${entry.key}`}
                     data-active-menu={isActive ? 'true' : undefined}
+                    data-last-menu={isLastVisited ? 'true' : undefined}
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleChoose(entry.targetTab)}
                     className={`w-full min-h-[50px] px-3 py-2.5 rounded-xl border text-left transition-colors flex items-center justify-between gap-2.5 cursor-pointer ${
                       isActive
                         ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/80'
+                        : isLastVisited
+                        ? 'bg-amber-50/90 border-amber-300 text-slate-900 ring-2 ring-amber-300/70'
                         : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200 text-slate-900'
                     }`}
                   >
