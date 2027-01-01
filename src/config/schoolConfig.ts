@@ -296,18 +296,45 @@ export function applyDocumentBranding(cfg: SchoolProfileConfig = cachedConfig): 
     const shortLabel = cfg.pwaShortName || cfg.schoolShortName;
     setMeta('meta[name="apple-mobile-web-app-title"]', shortLabel);
 
+    const hasCustomLogo = Boolean(cfg.schoolLogoUrl && cfg.schoolLogoUrl !== '/icon.svg');
+    const logoVersion = encodeURIComponent(String(cfg.updatedAt || '1').replace(/[^A-Za-z0-9]/g, '').slice(0, 16) || '1');
+    const isEvsSchool = /^e\.?\s*v\.?\s*s\.?\s+public\s+school$/i.test(cfg.schoolDisplayName.trim());
+
     const manifestLink = document.querySelector('link[rel="manifest"]');
     if (manifestLink) {
       const isCustomBranding =
-        !/^e\.?\s*v\.?\s*s\.?\s+public\s+school$/i.test(cfg.schoolDisplayName.trim()) ||
-        (shortLabel && shortLabel.trim() !== 'EVS School');
+        !isEvsSchool ||
+        hasCustomLogo ||
+        Boolean(shortLabel && shortLabel.trim() !== 'EVS School');
       const nextHref = isCustomBranding
-        ? `/api/manifest.webmanifest?name=${encodeURIComponent(portalTitle)}&short_name=${encodeURIComponent(shortLabel)}`
-        : '/manifest.webmanifest';
+        ? `/api/manifest.webmanifest?name=${encodeURIComponent(portalTitle)}&short_name=${encodeURIComponent(shortLabel)}&v=${logoVersion}`
+        : `/manifest.webmanifest?v=${logoVersion}`;
       if (manifestLink.getAttribute('href') !== nextHref) {
         manifestLink.setAttribute('href', nextHref);
       }
     }
+
+    // Update browser tab favicon & iOS Home Screen icon dynamically
+    const iconHref = hasCustomLogo
+      ? `/api/school-logo?v=${logoVersion}`
+      : isEvsSchool
+      ? '/favicon.png'
+      : `/api/school-logo?v=${logoVersion}`;
+
+    const faviconLinks = document.querySelectorAll('link[rel="icon"]');
+    faviconLinks.forEach((lnk) => {
+      if (lnk.getAttribute('href') !== iconHref) {
+        lnk.setAttribute('href', iconHref);
+      }
+    });
+
+    const appleHref = hasCustomLogo || !isEvsSchool ? `/api/school-logo?v=${logoVersion}` : '/apple-touch-icon.png';
+    const appleLinks = document.querySelectorAll('link[rel="apple-touch-icon"]');
+    appleLinks.forEach((lnk) => {
+      if (lnk.getAttribute('href') !== appleHref) {
+        lnk.setAttribute('href', appleHref);
+      }
+    });
   } catch {}
 }
 

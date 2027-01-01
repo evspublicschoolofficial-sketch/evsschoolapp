@@ -5858,6 +5858,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     '/api/app-version',
     '/api/version',
     '/api/school-config',
+    '/api/school-logo',
     '/api/license-status',
     '/api/manifest.json',
     '/api/manifest.webmanifest',
@@ -20123,14 +20124,107 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
     }
   });
 
-  // Dynamic Web App Manifest routes reflecting configured school branding (plus query overrides for serverless/Vercel)
-  app.get(['/manifest.json', '/manifest.webmanifest', '/api/manifest.json', '/api/manifest.webmanifest'], (req, res) => {
-    const prof = getServerSchoolProfile();
+  // Public per-school logo endpoint for PWA Home Screen icons, favicons & Apple touch icons
+  app.get('/api/school-logo', async (_req, res) => {
+    try {
+      const dbCfg = await hydrateSchoolProfileFromSupabase(false);
+      const prof = dbCfg ? { ...getServerSchoolProfile(), ...dbCfg } : getServerSchoolProfile();
+      const rawLogo = String(prof.schoolLogoUrl || '').trim();
+
+      if (rawLogo.startsWith('data:image/')) {
+        const match = rawLogo.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/);
+        if (match) {
+          const mime = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+          const buf = Buffer.from(match[2], 'base64');
+          res.setHeader('Content-Type', mime);
+          res.setHeader('Cache-Control', 'public, max-age=300');
+          return res.status(200).send(buf);
+        }
+      }
+
+      if (rawLogo && /^https?:\/\//i.test(rawLogo)) {
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.redirect(302, rawLogo);
+      }
+
+      // Dynamic monogram fallback using THIS school's own short name/code (never leaks "EVS" to other schools)
+      const safeInitials = String(prof.schoolCode || prof.schoolShortName || 'SCH')
+        .replace(/[^A-Za-z0-9]/g, '')
+        .toUpperCase()
+        .slice(0, 5) || 'SCH';
+      const safeTitle = String(prof.schoolDisplayName || 'School Portal')
+        .replace(/[<>&"']/g, '')
+        .toUpperCase()
+        .slice(0, 26);
+      const fontSize = safeInitials.length <= 3 ? 96 : safeInitials.length === 4 ? 76 : 62;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0c2340"/>
+      <stop offset="100%" stop-color="#13325b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="228" r="142" fill="none" stroke="#fbbf24" stroke-width="10"/>
+  <text x="256" y="256" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-weight="800" font-size="${fontSize}" fill="#fbbf24" text-anchor="middle">${safeInitials}</text>
+  <text x="256" y="424" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-weight="700" font-size="22" fill="#e2e8f0" text-anchor="middle" letter-spacing="1.5">${safeTitle}</text>
+</svg>`;
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.status(200).send(svg);
+    } catch {
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      return res.status(200).send(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0c2340"/><text x="256" y="280" font-family="system-ui,sans-serif" font-weight="800" font-size="92" fill="#fbbf24" text-anchor="middle">ERP</text></svg>`);
+    }
+  });
+
+  // Dynamic Web App Manifest routes reflecting configured school branding & logo (plus query overrides for serverless/Vercel)
+  app.get(['/manifest.json', '/manifest.webmanifest', '/api/manifest.json', '/api/manifest.webmanifest'], async (req, res) => {
+    const dbCfg = await hydrateSchoolProfileFromSupabase(false);
+    const prof = dbCfg ? { ...getServerSchoolProfile(), ...dbCfg } : getServerSchoolProfile();
     const rawName = String(req.query.name || '').replace(/[\r\n<>]/g, '').trim().slice(0, 80);
     const rawShort = String(req.query.short_name || '').replace(/[\r\n<>]/g, '').trim().slice(0, 24);
     const manifestName = rawName || `${prof.schoolDisplayName} Portal`;
     const manifestShort = rawShort || prof.pwaShortName;
     const descSchool = rawName ? rawName.replace(/\s+Portal$/i, '').trim() : prof.schoolDisplayName;
+    const logoVal = String(prof.schoolLogoUrl || '').trim();
+    const hasCustomLogo = Boolean(logoVal && logoVal !== '/icon.svg');
+    const logoVersion = encodeURIComponent(String(prof.updatedAt || Date.now()).replace(/[^A-Za-z0-9]/g, '').slice(0, 16) || '1');
+    const isEvsDefault = !hasCustomLogo && String(prof.schoolCode || '').toUpperCase() === 'EVS';
+
+    let icons: Array<{ src: string; sizes: string; type: string; purpose: string }>;
+    if (hasCustomLogo) {
+      const dataMatch = logoVal.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,/);
+      const detectedMime = dataMatch
+        ? dataMatch[1] === 'image/jpg'
+          ? 'image/jpeg'
+          : dataMatch[1]
+        : logoVal.toLowerCase().endsWith('.jpg') || logoVal.toLowerCase().endsWith('.jpeg')
+        ? 'image/jpeg'
+        : logoVal.toLowerCase().endsWith('.webp')
+        ? 'image/webp'
+        : 'image/png';
+      const iconHref = `/api/school-logo?v=${logoVersion}`;
+      icons = [
+        { src: iconHref, sizes: '192x192', type: detectedMime, purpose: 'any' },
+        { src: iconHref, sizes: '512x512', type: detectedMime, purpose: 'any' },
+        { src: iconHref, sizes: '512x512', type: detectedMime, purpose: 'maskable' },
+      ];
+    } else if (isEvsDefault) {
+      icons = [
+        { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ];
+    } else {
+      const iconHref = `/api/school-logo?v=${logoVersion}`;
+      icons = [
+        { src: iconHref, sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        { src: iconHref, sizes: '512x512', type: 'image/svg+xml', purpose: 'maskable' },
+      ];
+    }
+
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     res.json({
@@ -20145,12 +20239,7 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
       background_color: '#0c2340',
       theme_color: '#0c2340',
       categories: ['education', 'productivity', 'utilities'],
-      icons: [
-        { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
-        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-        { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-      ],
+      icons,
     });
   });
 
