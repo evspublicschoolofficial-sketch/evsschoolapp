@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   clearLocalSchoolConfigOverride,
   getSchoolConfig,
@@ -33,6 +33,9 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [copiedEnv, setCopiedEnv] = useState(false);
   const [copiedMasterScript, setCopiedMasterScript] = useState(false);
+  const [logoPreviewError, setLogoPreviewError] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -40,6 +43,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
       setActiveTab('profile');
       setStatusMsg(null);
       setCopiedEnv(false);
+      setLogoPreviewError(false);
     }
   }, [isOpen]);
 
@@ -83,7 +87,78 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
   if (!isOpen) return null;
 
   const handleField = <K extends keyof SchoolProfileConfig>(key: K, value: SchoolProfileConfig[K]) => {
+    if (key === 'schoolLogoUrl') setLogoPreviewError(false);
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setStatusMsg({
+        type: 'error',
+        text: isEn ? 'Please select an image file (PNG, JPG or WebP).' : 'कृपया केवल इमेज फ़ाइल (PNG, JPG या WebP) चुनें।',
+      });
+      return;
+    }
+    setUploadingLogo(true);
+    setStatusMsg(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = 256;
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(32, Math.round((img.width || maxSide) * scale));
+          const h = Math.max(32, Math.round((img.height || maxSide) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas unavailable');
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          const dataUrl =
+            outputType === 'image/png'
+              ? canvas.toDataURL('image/png')
+              : canvas.toDataURL('image/jpeg', 0.86);
+          setLogoPreviewError(false);
+          setForm((prev) => ({ ...prev, schoolLogoUrl: dataUrl }));
+          setStatusMsg({
+            type: 'success',
+            text: isEn
+              ? 'Logo ready. Click "Save Profile" below to apply it to the header.'
+              : 'लोगो तैयार है। हेडर पर लगाने के लिए नीचे "प्रोफ़ाइल सेव करें" दबाएं।',
+          });
+        } catch {
+          setStatusMsg({
+            type: 'error',
+            text: isEn ? 'Could not process this image. Try another file.' : 'इस फ़ोटो को प्रोसेस नहीं कर सके। दूसरी फ़ाइल चुनें।',
+          });
+        } finally {
+          setUploadingLogo(false);
+        }
+      };
+      img.onerror = () => {
+        setUploadingLogo(false);
+        setStatusMsg({
+          type: 'error',
+          text: isEn ? 'Invalid image file.' : 'अमान्य इमेज फ़ाइल है।',
+        });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => {
+      setUploadingLogo(false);
+      setStatusMsg({
+        type: 'error',
+        text: isEn ? 'Failed to read image file.' : 'फ़ाइल पढ़ने में समस्या आई।',
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleDetectCurrentGps = () => {
@@ -150,6 +225,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
         schoolCode: ownerTools ? cleanCode : activeConfig.schoolCode,
         schoolDisplayName: form.schoolDisplayName.trim() || form.schoolName.trim(),
         schoolShortName: form.schoolShortName.trim() || cleanCode,
+        schoolLogoUrl: form.schoolLogoUrl?.trim() || '/icon.svg',
         defaultPayeeName: form.defaultPayeeName.trim() || form.schoolDisplayName.trim() || form.schoolName.trim(),
         pwaShortName: form.pwaShortName.trim() || `${cleanCode} School`,
         campusLat: lat,
@@ -254,7 +330,7 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#0c2340] via-[#13315c] to-[#1e3a8a] px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0 border-b-4 border-amber-400">
+        <div className="bg-[#0c2340] px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0 border-b border-amber-400/35">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-amber-400 text-[#0c2340] flex items-center justify-center font-black text-lg shrink-0">
               <i className="fa-solid fa-school-flag" aria-hidden="true"></i>
@@ -337,6 +413,75 @@ export const SchoolProfileSettingsModal: React.FC<SchoolProfileSettingsModalProp
 
           {(!ownerTools || activeTab === 'profile') ? (
             <form id="school-profile-form" onSubmit={handleSave} className="space-y-4">
+              {/* School Logo Upload / URL Card */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                <div className="w-16 h-16 rounded-2xl bg-[#0c2340] border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                  {form.schoolLogoUrl &&
+                  form.schoolLogoUrl !== '/icon.svg' &&
+                  !logoPreviewError ? (
+                    <img
+                      src={form.schoolLogoUrl}
+                      alt={form.schoolDisplayName || 'School Logo'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoPreviewError(true)}
+                      className="w-full h-full object-cover bg-white"
+                    />
+                  ) : (
+                    <i className="fa-solid fa-shield-halved text-2xl text-amber-300" aria-hidden="true"></i>
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div>
+                    <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                      {isEn ? 'School Logo (replaces header shield)' : 'स्कूल लोगो (ऊपर शील्ड आइकन की जगह दिखेगा)'}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      {isEn
+                        ? 'Upload PNG/JPG from phone or computer, or paste an image link.'
+                        : 'फ़ोन या कंप्यूटर से PNG/JPG अपलोड करें, या इमेज लिंक पेस्ट करें।'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={logoFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleLogoFileChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingLogo}
+                      onClick={() => logoFileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-[#0c2340] hover:bg-[#13325b] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      <i className={`fa-solid ${uploadingLogo ? 'fa-spinner fa-spin' : 'fa-upload'} text-[11px]`} aria-hidden="true"></i>
+                      <span>{uploadingLogo ? (isEn ? 'Preparing...' : 'तैयार हो रहा...') : isEn ? 'Upload Logo' : 'लोगो अपलोड करें'}</span>
+                    </button>
+                    {form.schoolLogoUrl && form.schoolLogoUrl !== '/icon.svg' && (
+                      <button
+                        type="button"
+                        onClick={() => handleField('schoolLogoUrl', '/icon.svg')}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer transition-colors"
+                      >
+                        {isEn ? 'Reset to Shield' : 'हटाएँ'}
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={form.schoolLogoUrl?.startsWith('data:') ? '' : form.schoolLogoUrl === '/icon.svg' ? '' : form.schoolLogoUrl || ''}
+                    onChange={(e) => handleField('schoolLogoUrl', e.target.value.trim() || '/icon.svg')}
+                    placeholder={
+                      form.schoolLogoUrl?.startsWith('data:')
+                        ? (isEn ? 'Custom logo uploaded (click Save Profile below)' : 'कस्टम लोगो अपलोड है (नीचे सेव करें दबाएं)')
+                        : (isEn ? 'Or paste logo image URL (https://...)' : 'या लोगो इमेज लिंक पेस्ट करें (https://...)')
+                    }
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-[11px] font-medium outline-none focus:border-[#0c2340]"
+                  />
+                </div>
+              </div>
+
               {/* Identity Group */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>

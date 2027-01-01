@@ -2,7 +2,21 @@
 @import "leaflet/dist/leaflet.css";
 
 @theme {
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+html, body {
+  font-feature-settings: "kern" 1, "liga" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes float-icon-1 {
@@ -219,6 +233,21 @@
   animation-fill-mode: forwards;
 }
 
+@keyframes erp-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.erp-skeleton {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: erp-shimmer 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fee-card-settle,
   .animate-fee-text-settle,
@@ -227,7 +256,8 @@
   .animate-slide-in-left,
   .animate-fadeIn,
   .animate-toast-slide-down,
-  .animate-toast-progress {
+  .animate-toast-progress,
+  .erp-skeleton {
     animation: none !important;
   }
 }

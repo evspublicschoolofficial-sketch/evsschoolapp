@@ -489,16 +489,16 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
         >
           <aside className="w-[300px] sm:w-[328px] max-w-[88vw] h-full bg-white border-r border-slate-200/90 shadow-[20px_0_50px_-15px_rgba(15,23,42,0.2)] flex flex-col animate-slide-in-left">
             {/* Drawer Header */}
-            <div className="bg-gradient-to-r from-[#1e3a8a] via-[#312e81] to-[#4338ca] px-4 py-3.5 text-white flex items-center justify-between gap-3 border-b-4 border-[#fbbf24] shrink-0">
+            <div className="bg-[#0c2340] px-4 py-3.5 text-white flex items-center justify-between gap-3 border-b border-amber-400/35 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#fbbf24] to-[#f97316] text-[#0f172a] flex items-center justify-center font-black text-sm shadow-sm shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-amber-400 text-[#0c2340] flex items-center justify-center font-black text-sm shrink-0">
                   <i className="fa-solid fa-layer-group" aria-hidden="true"></i>
                 </span>
                 <div className="min-w-0">
-                  <h2 className="font-extrabold text-sm text-white truncate">
+                  <h2 className="font-bold text-sm text-white truncate">
                     {bi('Admin Menu', 'प्रबंधन मेन्यू')}
                   </h2>
-                  <p className="text-[11px] text-[#fde68a] font-medium truncate">
+                  <p className="text-[11px] text-amber-200/90 font-medium truncate">
                     {managerName || bi('Admin', 'प्रबंधक')} · {schoolCfg.schoolDisplayName}
                   </p>
                 </div>
@@ -507,7 +507,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label={bi('Close menu', 'मेन्यू बंद करें')}
-                className="w-10 h-10 rounded-xl bg-[#4f46e5] hover:bg-[#6366f1] text-white border border-[#818cf8] flex items-center justify-center font-bold cursor-pointer transition-colors shrink-0"
+                className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center font-bold cursor-pointer transition-colors shrink-0"
               >
                 <i className="fa-solid fa-xmark text-base" aria-hidden="true"></i>
               </button>
@@ -525,7 +525,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder={bi('Search module (e.g. Fees, Attendance)...', 'सुविधा खोजें (जैसे: फीस, हॉल पास)...')}
-                  className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 focus:outline-none transition-all"
+                  className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#0c2340] focus:ring-2 focus:ring-[#0c2340]/10 focus:outline-none transition-all"
                 />
                 {searchTerm && (
                   <button
@@ -552,16 +552,16 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   onClick={() => handleChooseTab('home')}
                   className={`w-full min-h-[48px] px-3 py-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                     activeTab === 'home'
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-600/20 ring-2 ring-amber-300/80'
-                      : 'bg-indigo-50/60 hover:bg-indigo-50 border-indigo-200/80 text-slate-900'
+                      ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/75'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-900'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
                       className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm shrink-0 ${
                         activeTab === 'home'
-                          ? 'bg-white/20 text-white'
-                          : 'bg-indigo-100 text-indigo-700'
+                          ? 'bg-amber-400 text-[#0c2340]'
+                          : 'bg-slate-200/80 text-[#0c2340]'
                       }`}
                     >
                       <i className="fa-solid fa-house" aria-hidden="true"></i>
@@ -572,7 +572,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                       </div>
                       <div
                         className={`text-[11px] truncate ${
-                          activeTab === 'home' ? 'text-indigo-100' : 'text-slate-600'
+                          activeTab === 'home' ? 'text-slate-200' : 'text-slate-600'
                         }`}
                       >
                         {bi('5 quick overview cards & stats', '5 मुख्य सारांश कार्ड व डैशबोर्ड')}
@@ -581,7 +581,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                   </div>
                   <span
                     className={`text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
-                      activeTab === 'home' ? 'text-indigo-100' : 'text-indigo-700'
+                      activeTab === 'home' ? 'text-amber-300' : 'text-[#0c2340]'
                     }`}
                   >
                     {bi('5 Cards', '5 कार्ड')}
@@ -622,7 +622,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                               onClick={() => handleChooseTab(item.id)}
                               className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                                 isActive
-                                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-600/20 ring-2 ring-amber-300/80'
+                                  ? 'bg-[#0c2340] border-[#0c2340] text-white shadow-xs ring-2 ring-amber-300/75'
                                   : isLastVisited
                                   ? 'bg-amber-50/90 border-amber-300 text-slate-900 ring-2 ring-amber-300/70'
                                   : isLockedMod
@@ -634,7 +634,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                                 <span
                                   className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0 ${
                                     isActive
-                                      ? 'bg-white/20 text-white'
+                                      ? 'bg-white/15 text-amber-300'
                                       : isLockedMod
                                       ? 'bg-slate-100 text-slate-500'
                                       : `${item.accentBg} ${item.accentText}`
@@ -648,7 +648,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                                   </div>
                                   <div
                                     className={`text-[11px] truncate ${
-                                      isActive ? 'text-indigo-100' : 'text-slate-500'
+                                      isActive ? 'text-slate-200' : 'text-slate-500'
                                     }`}
                                   >
                                     {isEn ? item.subtitleEn : item.subtitle}
@@ -664,7 +664,7 @@ export const ManagerLeftSidebar: React.FC<ManagerLeftSidebarProps> = ({
                                 badgeLabel && (
                                   <span
                                     className={`text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
-                                      isActive ? 'text-indigo-100' : 'text-slate-500'
+                                      isActive ? 'text-amber-300' : 'text-slate-500'
                                     }`}
                                   >
                                     {badgeLabel}

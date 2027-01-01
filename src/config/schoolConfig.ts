@@ -349,7 +349,13 @@ export async function syncSchoolConfigFromServer(): Promise<SchoolProfileConfig>
         if (typeof window !== 'undefined') {
           (window as any).__SCHOOL_CONFIG__ = serverCfg;
         }
-        cachedConfig = mergeConfig(buildEnvDefaults(), serverCfg, readLocalOverride());
+        const localOv = readLocalOverride();
+        const serverTs = serverCfg.updatedAt ? Date.parse(String(serverCfg.updatedAt)) || 0 : 0;
+        const localTs = localOv?.updatedAt ? Date.parse(String(localOv.updatedAt)) || 0 : 0;
+        cachedConfig =
+          serverTs > 0 && serverTs >= localTs
+            ? mergeConfig(buildEnvDefaults(), serverCfg)
+            : mergeConfig(buildEnvDefaults(), serverCfg, localOv);
         applyDocumentBranding(cachedConfig);
         try {
           window.dispatchEvent(new CustomEvent(SCHOOL_CONFIG_UPDATED_EVENT, { detail: cachedConfig }));

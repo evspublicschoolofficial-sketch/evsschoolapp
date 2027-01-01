@@ -1611,6 +1611,7 @@ const PHASE3_MODULES: Phase3ModuleMeta[] = [
   { key: 'staff_handovers', label: 'Staff Handover & Exit Transfer Logs (स्टाफ हैंडओवर लॉग)', group: 'operations', gasAction: '', preferredField: 'handovers' },
   { key: 'tenant_billing_config', label: 'SaaS Tenant Billing Overrides & Extra Seats', group: 'operations', gasAction: '', preferredField: 'configs' },
   { key: 'addon_requests', label: 'SaaS Extra Student Seat Add-on Requests', group: 'operations', gasAction: '', preferredField: 'requests' },
+  { key: 'school_profile', label: 'School Profile & Logo (स्कूल प्रोफ़ाइल व लोगो)', group: 'operations', gasAction: '', preferredField: 'config' },
 ];
 
 const PHASE3_MODULE_SET = new Set<string>(PHASE3_MODULES.map((m) => m.key));
@@ -1890,6 +1891,7 @@ const PHASE3_SINGLETON_MODULES = new Set<string>([
   'exam_seating_plan',
   'fln_progress',
   'prospectus_rules',
+  'school_profile',
 ]);
 
 async function readPhase3ModuleRowsFromSupabase(
@@ -9107,8 +9109,75 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     return updated;
   };
 
+  const sanitizeSchoolLogoUrlServer = (raw: any, fallback: string): string => {
+    const val = String(raw || '').trim();
+    if (!val) return fallback;
+    if (val === '/icon.svg') return '/icon.svg';
+    if (/^\/[a-zA-Z0-9._\-/]+$/.test(val) && !val.startsWith('//')) return val;
+    if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(val) && val.length <= 380000) {
+      return val;
+    }
+    try {
+      const parsed = new URL(val);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+    } catch {}
+    return fallback;
+  };
+
+  let schoolProfileDbCache: Record<string, any> | null = null;
+  let schoolProfileDbFetchedAt = 0;
+
+  const hydrateSchoolProfileFromSupabase = async (forceRefresh = false) => {
+    const now = Date.now();
+    if (!forceRefresh && schoolProfileDbFetchedAt > 0 && now - schoolProfileDbFetchedAt < 20000) {
+      return schoolProfileDbCache;
+    }
+    const cfg = getSupabaseConfig();
+    if (!cfg.configured) return schoolProfileDbCache;
+    try {
+      const endpoint = `${cfg.url}/rest/v1/app_module_records?select=raw_data&school_id=eq.${encodeURIComponent(cfg.schoolId)}&module_key=eq.school_profile&record_key=eq.default&limit=1`;
+      const res = await fetch(endpoint, {
+        method: 'GET',
+        headers: buildSupabaseHeaders(cfg.serviceRoleKey),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) {
+        const rows = await res.json().catch(() => null);
+        schoolProfileDbFetchedAt = now;
+        const raw = Array.isArray(rows) && rows[0]?.raw_data && typeof rows[0].raw_data === 'object' ? rows[0].raw_data : null;
+        if (raw) {
+          const merged = { ...getServerSchoolProfile(), ...raw, ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED };
+          schoolProfileDbCache = merged;
+          try {
+            fs.writeFileSync(SCHOOL_PROFILE_FILE, JSON.stringify(merged, null, 2), 'utf-8');
+          } catch {}
+        }
+      }
+    } catch {}
+    return schoolProfileDbCache;
+  };
+
+  const persistSchoolProfileToSupabase = async (profile: Record<string, any>): Promise<boolean> => {
+    const cfg = getSupabaseConfig();
+    if (!cfg.configured) return false;
+    try {
+      const res = await upsertPhase3ModuleRows('school_profile', [
+        { record_key: 'default', raw_data: profile },
+      ], 6000);
+      if (res.ok) {
+        schoolProfileDbCache = profile;
+        schoolProfileDbFetchedAt = Date.now();
+      }
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
+
   const saveServerSchoolProfile = (body: any) => {
-    const current = getServerSchoolProfile();
+    const current = schoolProfileDbCache ? { ...getServerSchoolProfile(), ...schoolProfileDbCache } : getServerSchoolProfile();
     const latNum = Number(body?.campusLat);
     const lngNum = Number(body?.campusLng);
     const radiusNum = Number(body?.campusRadiusMeters);
@@ -9127,7 +9196,7 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
       schoolAddress: String(body?.schoolAddress || current.schoolAddress).trim(),
       schoolLocality: String(body?.schoolLocality || current.schoolLocality).trim(),
       schoolPhone: typeof body?.schoolPhone === 'string' ? body.schoolPhone.trim() : current.schoolPhone,
-      schoolLogoUrl: String(body?.schoolLogoUrl || current.schoolLogoUrl).trim(),
+      schoolLogoUrl: sanitizeSchoolLogoUrlServer(body?.schoolLogoUrl, current.schoolLogoUrl || '/icon.svg'),
       campusLat: Number.isFinite(latNum) && latNum !== 0 ? latNum : current.campusLat,
       campusLng: Number.isFinite(lngNum) && lngNum !== 0 ? lngNum : current.campusLng,
       campusRadiusMeters: Number.isFinite(radiusNum) && radiusNum > 0 ? radiusNum : current.campusRadiusMeters,
@@ -9898,15 +9967,22 @@ export async function createExpressApp(options: { enableWebSockets?: boolean; se
     res.json({ success: true, records: list });
   });
 
-  // Endpoints for School Campus GPS Location & Central School Profile
-  app.get('/api/school-config', (_req, res) => {
-    res.json({ success: true, config: getServerSchoolProfile() });
+  // Endpoints for School Campus GPS Location & Central School Profile (Supabase permanent per school_id)
+  app.get('/api/school-config', async (_req, res) => {
+    try {
+      const dbCfg = await hydrateSchoolProfileFromSupabase(false);
+      res.json({ success: true, config: dbCfg ? { ...getServerSchoolProfile(), ...dbCfg } : getServerSchoolProfile() });
+    } catch {
+      res.json({ success: true, config: getServerSchoolProfile() });
+    }
   });
 
-  app.post('/api/school-config', (req, res) => {
+  app.post('/api/school-config', async (req, res) => {
     try {
       const updated = saveServerSchoolProfile(req.body || {});
-      res.json({ success: true, config: updated });
+      schoolProfileDbCache = updated;
+      const savedPermanent = await persistSchoolProfileToSupabase(updated);
+      res.json({ success: true, config: updated, persistedPermanent: savedPermanent });
     } catch (e: any) {
       res.status(500).json({ success: false, error: e?.message || 'Failed to save school config' });
     }
@@ -20918,6 +20994,14 @@ Write an authentic 2 to 3 sentence parent review reflecting ONLY the exact stren
         loadMap('tenant_billing_config', (m) => { tenantBillingStore = { ...tenantBillingStore, ...m }; saveTenantBillingCache(); }),
         loadMap('tenant_crm_profile', (m) => { tenantCrmStore = { ...tenantCrmStore, ...m }; saveTenantCrmCache(); }),
         loadMap('demo_leads', (m) => { demoLeadsStore = { ...demoLeadsStore, ...m }; saveDemoLeadsCache(); }),
+        loadSingleton('school_profile', (o) => {
+          const merged = { ...getServerSchoolProfile(), ...o, ownerToolsEnabled: SERVER_OWNER_TOOLS_ENABLED };
+          schoolProfileDbCache = merged;
+          schoolProfileDbFetchedAt = Date.now();
+          try {
+            fs.writeFileSync(SCHOOL_PROFILE_FILE, JSON.stringify(merged, null, 2), 'utf-8');
+          } catch {}
+        }),
         loadSingleton('fee_recovery_bundle', (o) => {
           if (o?.config && typeof o.config === 'object' && !Array.isArray(o.config)) {
             feeRecoveryConfigStore = { ...feeRecoveryConfigStore, ...o.config };

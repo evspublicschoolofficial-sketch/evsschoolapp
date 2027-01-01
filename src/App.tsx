@@ -6,6 +6,9 @@ import { ManagerLeftSidebar, MANAGER_MENU_ITEMS, type ManagerTabId } from './com
 import { TeacherLeftSidebar, TEACHER_MENU_ITEMS, type TeacherTabId } from './components/TeacherLeftSidebar';
 import { TeacherSectionTabs } from './components/TeacherSectionTabs';
 import { TeacherMobileBottomNav } from './components/TeacherMobileBottomNav';
+import { ManagerMobileBottomNav } from './components/ManagerMobileBottomNav';
+import { ManagerQuickSearchModal } from './components/ManagerQuickSearchModal';
+import { ModuleSkeleton } from './components/PortalSkeleton';
 import { TeacherLivePeriodStrip } from './components/TeacherLivePeriodStrip';
 import { ManagerBellEngine } from './components/ManagerBellEngine';
 import { ParentLeftSidebar, PARENT_MENU_ITEMS, type ParentSectionId } from './components/ParentLeftSidebar';
@@ -1725,6 +1728,10 @@ export default function App() {
   // PWA & Mobile App Installation States (beforeinstallprompt + appinstalled + standalone)
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
   const [parentAppQrModalOpen, setParentAppQrModalOpen] = useState<boolean>(false);
+  const [headerLogoFailed, setHeaderLogoFailed] = useState<boolean>(false);
+  useEffect(() => {
+    setHeaderLogoFailed(false);
+  }, [schoolCfg.schoolLogoUrl]);
   const {
     canPromptInstall,
     isStandalone: isStandaloneApp,
@@ -2789,6 +2796,19 @@ export default function App() {
     } catch {}
   }, [managerTab]);
   const [isManagerMenuOpen, setIsManagerMenuOpen] = useState<boolean>(false);
+  const [isQuickSearchOpen, setIsQuickSearchOpen] = useState<boolean>(false);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (activeTab === 'manager' && managerUser) {
+          e.preventDefault();
+          setIsQuickSearchOpen((prev) => !prev);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, managerUser]);
   const [studentSearchTerm, setStudentSearchTerm] = useState<string>('');
   const [studentClassFilter, setStudentClassFilter] = useState<string>('all');
   const [studentFeeFilter, setStudentFeeFilter] = useState<'all' | 'unpaid' | 'overdue_1' | 'overdue_2plus' | 'paid'>('all');
@@ -3010,7 +3030,11 @@ export default function App() {
     if (dispatchCloseActiveOverlay()) {
       return true;
     }
-    // 5. Navigation drawers / row menus
+    // 5. Navigation drawers / quick search / row menus
+    if (isQuickSearchOpen) {
+      setIsQuickSearchOpen(false);
+      return true;
+    }
     if (isManagerMenuOpen) {
       setIsManagerMenuOpen(false);
       return true;
@@ -9721,38 +9745,58 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#eef2ff] via-[#f0f9ff] to-[#f8fafc] text-slate-800 font-sans">
-      {/* Main Header — Solid Royal Navy-Indigo with Golden Accent & Full Browser Compatibility */}
-      <header className="bg-[#0c2340] bg-[linear-gradient(90deg,#0c2340_0%,#1e3a8a_55%,#312e81_100%)] text-[#ffffff] shadow-lg border-b-4 border-[#fbbf24] sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            {/* Logo, School Title & 1-Click Language Switcher */}
-            <div className="flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
-              <div
-                className="flex items-center gap-3 cursor-pointer select-none"
-                onClick={() => setActiveTab('home')}
+    <div className="min-h-screen flex flex-col bg-[#f4f6f9] text-slate-800 font-sans">
+      {/* Main Header — Clean Royal Navy Frosted Bar with Subtle Amber Hairline */}
+      <header className="bg-[#0c2340]/95 backdrop-blur-md text-white shadow-[0_2px_12px_rgba(12,35,64,0.12)] border-b border-amber-400/35 sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+            {/* Logo, School Title & Compact Language Switcher */}
+            <div className="flex items-center justify-between gap-3 flex-nowrap">
+              <button
+                type="button"
+                className="flex items-center gap-2.5 cursor-pointer select-none min-w-0 text-left bg-transparent border-0 p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-xl"
+                onClick={() => {
+                  if (activeTab === 'manager' && managerUser) {
+                    setManagerTab('home');
+                  } else if (activeTab === 'teacher' && teacherUser) {
+                    setTeacherPortalTab('home');
+                  } else if (activeTab === 'parent' && parentLoggedIn) {
+                    setParentActiveSection('overview');
+                  } else {
+                    setActiveTab('home');
+                  }
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                title={currentLang === 'en' ? 'Go to Home' : 'होम पेज पर जाएं'}
               >
-                {/* Crest Badge */}
-                <div className="w-11 h-11 rounded-2xl bg-[#f59e0b] bg-[linear-gradient(135deg,#fbbf24_0%,#f97316_100%)] flex items-center justify-center shadow-md text-[#0f172a] border-2 border-[#fde68a] shrink-0">
-                  <i className="fa-solid fa-shield-halved text-xl"></i>
+                {/* School Logo Mark (with clean shield fallback) */}
+                <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center overflow-hidden shrink-0">
+                  {schoolCfg.schoolLogoUrl &&
+                  schoolCfg.schoolLogoUrl !== '/icon.svg' &&
+                  !headerLogoFailed ? (
+                    <img
+                      src={schoolCfg.schoolLogoUrl}
+                      alt={schoolCfg.schoolDisplayName}
+                      referrerPolicy="no-referrer"
+                      onError={() => setHeaderLogoFailed(true)}
+                      className="w-full h-full object-cover bg-white"
+                    />
+                  ) : (
+                    <i className="fa-solid fa-shield-halved text-lg text-amber-300" aria-hidden="true"></i>
+                  )}
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-[#ffffff] flex items-center gap-1.5">
-                      {schoolCfg.schoolDisplayName}
-                    </h1>
-                    <span className="text-[11px] font-bold text-[#0f172a] bg-[#fde047] px-2 py-0.5 rounded-full shadow-xs">
-                      {t.englishMediumBadge}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#e0e7ff] font-medium mt-0.5">
+                <div className="min-w-0">
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-white truncate leading-tight">
+                    {schoolCfg.schoolDisplayName}
+                  </h1>
+                  <p className="text-[11px] text-slate-300 font-medium truncate mt-0.5 hidden sm:block">
                     {t.schoolTagline}
                   </p>
                 </div>
-              </div>
+              </button>
 
-              {/* Top-Bar App Update Button + 1-Click Full App Reload + Language Switcher */}
-              <div className="flex items-center gap-1.5 sm:gap-2 ml-auto sm:ml-4 shrink-0 flex-wrap justify-end">
+              {/* Compact Reload + Update + Clean EN | हिं Toggle */}
+              <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -9761,56 +9805,52 @@ export default function App() {
                     reloadFullAppWithFreshSync();
                   }}
                   disabled={isFullAppReloading}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-[#ffffff] border border-[#38bdf8] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs active:scale-95 shrink-0 disabled:opacity-60"
+                  className="h-9 px-2.5 sm:px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 shrink-0 disabled:opacity-60 whitespace-nowrap"
                   title={
                     currentLang === 'en'
                       ? 'Reload Full App & Fetch Fresh School Data'
                       : 'पूरी ऐप व ताज़ा डेटा को एक क्लिक में रीलोड करें'
                   }
+                  aria-label={currentLang === 'en' ? 'Reload App' : 'ऐप रीलोड करें'}
                 >
-                  <i className={`fa-solid fa-arrows-rotate text-xs text-[#fde047] ${isFullAppReloading ? 'fa-spin' : ''}`} />
+                  <i className={`fa-solid fa-arrows-rotate text-xs text-amber-300 ${isFullAppReloading ? 'fa-spin' : ''}`} aria-hidden="true" />
                   <span className="hidden sm:inline">
                     {isFullAppReloading
                       ? currentLang === 'en'
                         ? 'Reloading...'
-                        : 'रीलोड हो रहा...'
+                        : 'रीलोड...'
                       : currentLang === 'en'
-                      ? 'Reload App'
-                      : 'पूरी ऐप रीलोड'}
-                  </span>
-                  <span className="sm:hidden">
-                    {isFullAppReloading ? '...' : currentLang === 'en' ? 'Reload' : 'रीलोड'}
+                      ? 'Reload'
+                      : 'रीलोड'}
                   </span>
                 </button>
                 <PWAHeaderUpdateButton lang={currentLang} />
 
-                {/* 1-Click Language Switcher */}
-                <div className="flex items-center gap-1 bg-[#1e1b4b] p-1 rounded-xl border border-[#6366f1] shrink-0">
+                {/* Clean Segmented Language Switcher (no flag emojis) */}
+                <div className="flex items-center gap-0.5 bg-white/10 p-0.5 rounded-xl border border-white/15 shrink-0 h-9">
                   <button
                     type="button"
                     onClick={() => handleToggleLanguage('en')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-2.5 h-full rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       currentLang === 'en'
-                        ? 'bg-[#fbbf24] text-[#0f172a] shadow-xs'
-                        : 'text-[#e0e7ff] hover:text-[#ffffff] hover:bg-[#312e81]'
+                        ? 'bg-amber-400 text-[#0c2340] shadow-xs'
+                        : 'text-slate-200 hover:text-white hover:bg-white/10'
                     }`}
-                    title="English Medium Mode (Default)"
+                    title="English Mode"
                   >
-                    <span className="text-sm">🇬🇧</span>
-                    <span>English</span>
+                    EN
                   </button>
                   <button
                     type="button"
                     onClick={() => handleToggleLanguage('hi')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-2.5 h-full rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                       currentLang === 'hi'
-                        ? 'bg-[#fbbf24] text-[#0f172a] shadow-xs'
-                        : 'text-[#e0e7ff] hover:text-[#ffffff] hover:bg-[#312e81]'
+                        ? 'bg-amber-400 text-[#0c2340] shadow-xs'
+                        : 'text-slate-200 hover:text-white hover:bg-white/10'
                     }`}
                     title="हिन्दी मोड"
                   >
-                    <span className="text-sm">🇮🇳</span>
-                    <span>हिन्दी</span>
+                    हिं
                   </button>
                 </div>
               </div>
@@ -11338,13 +11378,13 @@ export default function App() {
                       />
 
                       {/* Single Left-Wall Menu Trigger + Active Context Bar */}
-                      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-[#ffffff] rounded-2xl shadow-md border-2 border-[#bfdbfe] pr-3 py-1.5 pl-0">
+                      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl shadow-xs border border-slate-200/90 pr-3 py-1.5 pl-0">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <button
                             type="button"
                             id="parent-left-wall-trigger"
                             onClick={() => setIsParentMenuOpen(true)}
-                            className="-ml-4 sm:-ml-6 lg:-ml-8 pl-4 sm:pl-5 pr-3.5 py-2.5 bg-[#0c2340] hover:bg-[#10316b] text-amber-300 font-black text-xs sm:text-sm rounded-r-xl rounded-l-none flex items-center gap-2 shadow-md border border-l-0 border-amber-400/50 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                            className="-ml-4 sm:-ml-6 lg:-ml-8 pl-4 sm:pl-5 pr-3.5 py-2.5 bg-[#0c2340] hover:bg-[#13325b] text-amber-300 font-bold text-xs sm:text-sm rounded-r-xl rounded-l-none flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
                             title={currentLang === 'en' ? 'Open Parent Menu' : 'अभिभावक मेन्यू खोलें'}
                           >
                             <i className="fa-solid fa-ellipsis-vertical text-sm" aria-hidden="true"></i>
@@ -15216,8 +15256,8 @@ export default function App() {
                     }}
                   />
 
-                  {/* SINGLE UNIFIED SLIM HEADER (replaces double header bar) */}
-                  <div className="bg-[#0c2340] bg-[linear-gradient(90deg,#0c2340_0%,#10316b_55%,#0c2340_100%)] text-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-md flex flex-col gap-2">
+                  {/* SINGLE UNIFIED SLIM HEADER */}
+                  <div className="bg-[#0c2340] text-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 shadow-xs border border-slate-200/10 flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
                       {/* Left: Menu + Back (if subpage) + Avatar/Title */}
                       <div className="flex items-center gap-2 min-w-0">
@@ -17828,7 +17868,7 @@ export default function App() {
           ).length;
 
           return (
-          <div className="space-y-5 animate-fadeIn">
+          <div className="space-y-5 pb-24 md:pb-6 animate-fadeIn">
             {/* Flush Left-Wall Slide-Out Navigation Drawer */}
             <ManagerLeftSidebar
               isOpen={isManagerMenuOpen}
@@ -17876,16 +17916,16 @@ export default function App() {
             <ManagerBellEngine config={academicsConfig} currentLang={currentLang} />
 
             {/* Single Left-Wall Menu Trigger + Active Context Bar */}
-            <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-[#ffffff] rounded-2xl shadow-md border-2 border-[#c7d2fe] pr-3 py-1.5 pl-0">
+            <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl shadow-xs border border-slate-200/90 pr-3 py-1.5 pl-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   id="manager-left-wall-trigger"
                   onClick={() => setIsManagerMenuOpen(true)}
-                  className="-ml-4 sm:-ml-6 lg:-ml-8 pl-4 sm:pl-5 pr-3.5 py-2.5 bg-[#4f46e5] bg-[linear-gradient(90deg,#4f46e5_0%,#7c3aed_100%)] hover:bg-[#4338ca] text-[#ffffff] font-extrabold text-xs sm:text-sm rounded-r-xl rounded-l-none flex items-center gap-2 shadow-md cursor-pointer transition-all whitespace-nowrap shrink-0"
+                  className="-ml-4 sm:-ml-6 lg:-ml-8 pl-4 sm:pl-5 pr-3.5 py-2.5 bg-[#0c2340] hover:bg-[#13325b] text-amber-300 font-bold text-xs sm:text-sm rounded-r-xl rounded-l-none flex items-center gap-2 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   title={currentLang === 'en' ? 'Open Admin Menu' : 'प्रबंधन मेन्यू खोलें'}
                 >
-                  <i className="fa-solid fa-ellipsis-vertical text-sm text-[#fde047]" aria-hidden="true"></i>
+                  <i className="fa-solid fa-ellipsis-vertical text-sm" aria-hidden="true"></i>
                   <span>{currentLang === 'en' ? 'Menu' : 'मेनू'}</span>
                 </button>
 
@@ -17905,7 +17945,7 @@ export default function App() {
                   {managerTab === 'home' ? (
                     <div className="min-w-0">
                       <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
-                        <i className="fa-solid fa-house text-indigo-600" aria-hidden="true"></i>
+                        <i className="fa-solid fa-house text-[#0c2340]" aria-hidden="true"></i>
                         <span>{currentLang === 'en' ? 'Manager Overview' : 'प्रबंधक होम पेज'}</span>
                       </h2>
                     </div>
@@ -17934,6 +17974,22 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickSearchOpen(true)}
+                  className="px-2.5 sm:px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title={
+                    currentLang === 'en'
+                      ? 'Quick search student, staff or module (Ctrl+K)'
+                      : 'छात्र, स्टाफ या सुविधा तुरंत खोजें (Ctrl+K)'
+                  }
+                >
+                  <i className="fa-solid fa-magnifying-glass text-[11px] text-slate-500" aria-hidden="true"></i>
+                  <span className="hidden sm:inline">{currentLang === 'en' ? 'Search' : 'खोजें'}</span>
+                  <kbd className="hidden lg:inline-block px-1.5 py-0.5 text-[10px] font-bold text-slate-500 bg-white border border-slate-200 rounded">
+                    ⌘K
+                  </kbd>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -17995,11 +18051,9 @@ export default function App() {
                 <Suspense
                   fallback={
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                      <div className="h-36 rounded-2xl bg-white border border-slate-200 animate-pulse" />
-                      <div className="h-36 rounded-2xl bg-white border border-slate-200 animate-pulse" />
-                      <div className="h-36 rounded-2xl bg-white border border-slate-200 animate-pulse" />
-                      <div className="h-36 rounded-2xl bg-white border border-slate-200 animate-pulse" />
-                      <div className="h-36 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+                      {[0, 1, 2, 3, 4].map((idx) => (
+                        <div key={idx} className="h-36 rounded-2xl border border-slate-200/80 erp-skeleton" />
+                      ))}
                     </div>
                   }
                 >
@@ -19403,10 +19457,9 @@ export default function App() {
             {managerTab === 'fees' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Fee Collection & Accounts Dashboard...' : 'शुल्क संग्रह व लेखा डैशबोर्ड लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Fee Collection & Accounts Dashboard...' : 'शुल्क संग्रह व लेखा डैशबोर्ड लोड हो रहा है...'}
+                  />
                 }
               >
                 <ManagerFeeDashboard
@@ -19533,10 +19586,10 @@ export default function App() {
                 {usersDirectorySubTab === 'parentMpin' ? (
                   <Suspense
                     fallback={
-                      <div className="py-10 text-center text-xs font-semibold text-slate-500">
-                        <i className="fa-solid fa-spinner fa-spin mr-1.5"></i>
-                        {currentLang === 'en' ? 'Loading Parent MPIN manager...' : 'पैरेंट MPIN पैनल खुल रहा है...'}
-                      </div>
+                      <ModuleSkeleton
+                        rows={4}
+                        label={currentLang === 'en' ? 'Loading Parent MPIN manager...' : 'पैरेंट MPIN पैनल खुल रहा है...'}
+                      />
                     }
                   >
                     <ManagerParentMpinPanel
@@ -20320,10 +20373,9 @@ export default function App() {
             {managerTab === 'staffAttendance' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Staff Attendance Register...' : 'स्टाफ उपस्थिति रजिस्टर लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Staff Attendance Register...' : 'स्टाफ उपस्थिति रजिस्टर लोड हो रहा है...'}
+                  />
                 }
               >
                 <StaffAttendanceView
@@ -20344,10 +20396,9 @@ export default function App() {
             {managerTab === 'vanTracking' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Van Live GPS Tracker...' : 'वैन लाइव GPS ट्रैकर लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Van Live GPS Tracker...' : 'वैन लाइव GPS ट्रैकर लोड हो रहा है...'}
+                  />
                 }
               >
                 <ManagerVanTracker
@@ -20461,10 +20512,9 @@ export default function App() {
                 {/* Directly Embedded Attendance & Absent Management Hub */}
                 <Suspense
                   fallback={
-                    <div className="bg-white rounded-3xl p-10 text-center text-slate-500 font-bold border border-slate-200">
-                      <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-xl"></i>
-                      <span>{currentLang === 'en' ? 'Loading Attendance & Absent Hub...' : 'उपस्थिति व अनुपस्थित हब लोड हो रहा है...'}</span>
-                    </div>
+                    <ModuleSkeleton
+                      label={currentLang === 'en' ? 'Loading Attendance & Absent Hub...' : 'उपस्थिति व अनुपस्थित हब लोड हो रहा है...'}
+                    />
                   }
                 >
                   <AttendanceCalendarModal
@@ -20498,10 +20548,9 @@ export default function App() {
               <div className="animate-fadeIn">
                 <Suspense
                   fallback={
-                    <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                      <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                      <span>{currentLang === 'en' ? 'Loading Gate Pass Control...' : 'गेट पास प्रबंधन लोड हो रहा है...'}</span>
-                    </div>
+                    <ModuleSkeleton
+                      label={currentLang === 'en' ? 'Loading Gate Pass Control...' : 'गेट पास प्रबंधन लोड हो रहा है...'}
+                    />
                   }
                 >
                   <StaffGatePassManager
@@ -20528,10 +20577,9 @@ export default function App() {
             {managerTab === 'autoTransport' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Auto & Route Fees Manager...' : 'ऑटो व रूट फीस प्रबंधन लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Auto & Route Fees Manager...' : 'ऑटो व रूट फीस प्रबंधन लोड हो रहा है...'}
+                  />
                 }
               >
                 <VillageRouteAutoManager
@@ -20545,10 +20593,9 @@ export default function App() {
             {managerTab === 'teacherPerformance' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Teacher Performance & Leaderboard...' : 'शिक्षक प्रदर्शन ट्रैकिंग व लीडरबोर्ड लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Teacher Performance & Leaderboard...' : 'शिक्षक प्रदर्शन ट्रैकिंग व लीडरबोर्ड लोड हो रहा है...'}
+                  />
                 }
               >
                 <TeacherPerformanceDashboard
@@ -20572,10 +20619,9 @@ export default function App() {
             {managerTab === 'reportCards' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Digital Report Cards System...' : 'डिजिटल मार्कशीट व रिपोर्ट कार्ड सिस्टम लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Digital Report Cards System...' : 'डिजिटल मार्कशीट व रिपोर्ट कार्ड सिस्टम लोड हो रहा है...'}
+                  />
                 }
               >
                 <ReportCardManagerView
@@ -20608,10 +20654,9 @@ export default function App() {
             {managerTab === 'student_progress' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-emerald-600 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Student Progress & 90-Day FLN Tracker...' : 'विद्यार्थी प्रगति व 90-दिन FLN ट्रैकर लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Student Progress & 90-Day FLN Tracker...' : 'विद्यार्थी प्रगति व 90-दिन FLN ट्रैकर लोड हो रहा है...'}
+                  />
                 }
               >
                 <StudentProgressFLNView
@@ -20634,10 +20679,9 @@ export default function App() {
             {managerTab === 'hallPass' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Exam Hall Pass Generator...' : 'परीक्षा हॉल पास जनरेटर लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Exam Hall Pass Generator...' : 'परीक्षा हॉल पास जनरेटर लोड हो रहा है...'}
+                  />
                 }
               >
                 <HallPassManagerView
@@ -20658,10 +20702,9 @@ export default function App() {
             {managerTab === 'parentReviews' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Parent Reviews & Marketing Studio...' : 'पैरेंट रिव्यू व मार्केटिंग स्टूडियो लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Parent Reviews & Marketing Studio...' : 'पैरेंट रिव्यू व मार्केटिंग स्टूडियो लोड हो रहा है...'}
+                  />
                 }
               >
                 <ManagerParentReviewsView
@@ -20679,10 +20722,9 @@ export default function App() {
             {managerTab === 'ptm' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-indigo-600 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading PTM Management...' : 'PTM प्रबंधन लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading PTM Management...' : 'PTM प्रबंधन लोड हो रहा है...'}
+                  />
                 }
               >
                 <PtmManagerTeacherView
@@ -20698,10 +20740,9 @@ export default function App() {
             {managerTab === 'academics' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Academics & Timetable Module...' : 'शिक्षा व टाइमटेबल मॉड्यूल लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Academics & Timetable Module...' : 'शिक्षा व टाइमटेबल मॉड्यूल लोड हो रहा है...'}
+                  />
                 }
               >
                 <AcademicsManagerView
@@ -20727,10 +20768,9 @@ export default function App() {
             {managerTab === 'teacherAssignments' && (
               <Suspense
                 fallback={
-                  <div className="bg-white rounded-3xl p-12 text-center text-slate-500 font-bold border border-slate-200">
-                    <i className="fa-solid fa-circle-notch fa-spin text-amber-500 mr-2 text-2xl"></i>
-                    <span>{currentLang === 'en' ? 'Loading Teacher Assignments Module...' : 'टीचर असाइनमेंट मॉड्यूल लोड हो रहा है...'}</span>
-                  </div>
+                  <ModuleSkeleton
+                    label={currentLang === 'en' ? 'Loading Teacher Assignments Module...' : 'टीचर असाइनमेंट मॉड्यूल लोड हो रहा है...'}
+                  />
                 }
               >
                 <ManagerTeacherAssignmentsView
@@ -20750,6 +20790,36 @@ export default function App() {
                 />
               </Suspense>
             )}
+
+            {/* Mobile Bottom Navigation Bar for Manager Portal */}
+            <ManagerMobileBottomNav
+              activeTab={managerTab}
+              onSelectTab={handleSelectManagerTab}
+              onOpenMenu={() => setIsManagerMenuOpen(true)}
+              currentLang={currentLang}
+              license={license}
+              pendingCount={
+                pendingTeacherProposalsCount +
+                managerAssignmentsSubmittedCount +
+                gatePassesList.filter((gp) => gp.status === 'Pending').length
+              }
+            />
+
+            <ManagerQuickSearchModal
+              isOpen={isQuickSearchOpen}
+              onClose={() => setIsQuickSearchOpen(false)}
+              currentLang={currentLang}
+              students={students}
+              users={usersList}
+              getClassName={getClassName}
+              license={license}
+              onSelectTab={handleSelectManagerTab}
+              onSelectStudent={(st) => {
+                setStudentSearchTerm(st.Student_ID || st.Student_Name || '');
+                handleSelectManagerTab('students');
+              }}
+              onOpenStaffDirectory={() => handleSelectManagerTab('users')}
+            />
           </div>
           );
         })()}
