@@ -733,6 +733,18 @@ export const computeSchoolFeeTotals = (
   };
 };
 
+export interface CurrentMonthFeeTriggerStudentItem {
+  student: Student;
+  monthlyRate: number;
+  currentMonthSettled: number;
+  currentMonthDue: number;
+  totalPaid: number;
+  totalDue: number;
+  tuitionDue: number;
+  status: 'paid' | 'partial' | 'pending' | 'waived';
+  waivedReason?: string;
+}
+
 export interface CurrentMonthFeeTriggerSummary {
   currentMonthName: string;
   currentMonthShort: string;
@@ -742,12 +754,18 @@ export interface CurrentMonthFeeTriggerSummary {
   waivedStudentsCount: number;
   totalTriggeredAmount: number;
   paidThisMonthCount: number;
+  partialThisMonthCount: number;
   pendingThisMonthCount: number;
   collectedThisMonthFromTrigger: number;
   pendingThisMonthFromTrigger: number;
   pendingStudentsCount: number;
   neverPaidCount: number;
   neverPaidTotalDue: number;
+  triggeredStudents: CurrentMonthFeeTriggerStudentItem[];
+  waivedStudents: CurrentMonthFeeTriggerStudentItem[];
+  paidThisMonthStudents: CurrentMonthFeeTriggerStudentItem[];
+  partialThisMonthStudents: CurrentMonthFeeTriggerStudentItem[];
+  pendingThisMonthStudents: CurrentMonthFeeTriggerStudentItem[];
 }
 
 /**
@@ -775,6 +793,12 @@ export const computeCurrentMonthFeeTriggerSummary = (
   let neverPaidCount = 0;
   let neverPaidTotalDue = 0;
 
+  const triggeredStudents: CurrentMonthFeeTriggerStudentItem[] = [];
+  const waivedStudents: CurrentMonthFeeTriggerStudentItem[] = [];
+  const paidThisMonthStudents: CurrentMonthFeeTriggerStudentItem[] = [];
+  const partialThisMonthStudents: CurrentMonthFeeTriggerStudentItem[] = [];
+  const pendingThisMonthStudents: CurrentMonthFeeTriggerStudentItem[] = [];
+
   const seen = new Set<string>();
   students.forEach((student) => {
     if (!student) return;
@@ -798,6 +822,18 @@ export const computeCurrentMonthFeeTriggerSummary = (
     if (summary.elapsedMonths > 0) {
       if (isExempt || summary.netMonthlyTuition <= 0) {
         waivedStudentsCount += 1;
+        const freeInfo = isFreeStudent(student);
+        waivedStudents.push({
+          student,
+          monthlyRate: 0,
+          currentMonthSettled: 0,
+          currentMonthDue: 0,
+          totalPaid: summary.totalPaid || 0,
+          totalDue: summary.currentDues || 0,
+          tuitionDue: summary.tuitionDue || 0,
+          status: 'waived',
+          waivedReason: freeInfo.reason || 'Tuition Fee Waived',
+        });
       } else {
         const rate = summary.netMonthlyTuition;
         triggeredStudentsCount += 1;
@@ -808,14 +844,51 @@ export const computeCurrentMonthFeeTriggerSummary = (
         collectedThisMonthFromTrigger += currentMonthSettled;
         pendingThisMonthFromTrigger += currentMonthDue;
 
+        const status: 'paid' | 'partial' | 'pending' =
+          currentMonthDue <= 0 ? 'paid' : currentMonthSettled > 0 ? 'partial' : 'pending';
+
+        const entry: CurrentMonthFeeTriggerStudentItem = {
+          student,
+          monthlyRate: rate,
+          currentMonthSettled,
+          currentMonthDue,
+          totalPaid: summary.totalPaid || 0,
+          totalDue: summary.currentDues || 0,
+          tuitionDue: summary.tuitionDue || 0,
+          status,
+        };
+
+        triggeredStudents.push(entry);
+
         if (currentMonthDue <= 0) {
           paidThisMonthCount += 1;
+          paidThisMonthStudents.push(entry);
         } else {
           pendingThisMonthCount += 1;
+          pendingThisMonthStudents.push(entry);
+          if (currentMonthSettled > 0) {
+            partialThisMonthStudents.push(entry);
+          }
         }
       }
     }
   });
+
+  const byClassAndName = (a: CurrentMonthFeeTriggerStudentItem, b: CurrentMonthFeeTriggerStudentItem) => {
+    const classCmp = String(a.student.Class || '').localeCompare(String(b.student.Class || ''), undefined, {
+      numeric: true,
+    });
+    if (classCmp !== 0) return classCmp;
+    return String(a.student.Student_Name || '').localeCompare(String(b.student.Student_Name || ''));
+  };
+
+  triggeredStudents.sort(byClassAndName);
+  waivedStudents.sort(byClassAndName);
+  paidThisMonthStudents.sort((a, b) => b.currentMonthSettled - a.currentMonthSettled || byClassAndName(a, b));
+  partialThisMonthStudents.sort((a, b) => b.currentMonthSettled - a.currentMonthSettled || byClassAndName(a, b));
+  pendingThisMonthStudents.sort(
+    (a, b) => b.currentMonthDue - a.currentMonthDue || b.totalDue - a.totalDue || byClassAndName(a, b)
+  );
 
   return {
     currentMonthName,
@@ -826,12 +899,18 @@ export const computeCurrentMonthFeeTriggerSummary = (
     waivedStudentsCount,
     totalTriggeredAmount,
     paidThisMonthCount,
+    partialThisMonthCount: partialThisMonthStudents.length,
     pendingThisMonthCount,
     collectedThisMonthFromTrigger,
     pendingThisMonthFromTrigger,
     pendingStudentsCount,
     neverPaidCount,
     neverPaidTotalDue,
+    triggeredStudents,
+    waivedStudents,
+    paidThisMonthStudents,
+    partialThisMonthStudents,
+    pendingThisMonthStudents,
   };
 };
 

@@ -13,9 +13,15 @@ import {
 } from '../utils/busTrackingService';
 import {
   CUSTOM_ROUTE_UPDATED_EVENT,
+  calculatePathDistanceKm,
   fetchCustomRoutePath,
   readCachedCustomRoute,
 } from '../utils/customRoutePathHelper';
+import { fetchRoadSnappingRoute } from '../utils/roadRoutingService';
+import {
+  getActiveSchoolLocation,
+  syncSchoolLocationFromServer,
+} from '../utils/schoolLocationService';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
 
@@ -37,14 +43,36 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
   const [stops, setStops] = useState<RouteStoppage[]>([]);
   const [customRoute, setCustomRoute] = useState<CustomRoutePath | null>(() => readCachedCustomRoute('route-1'));
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite'>('streets');
+  const [schoolCoords, setSchoolCoords] = useState<{ lat: number; lng: number }>(() => {
+    const loc = getActiveSchoolLocation();
+    return {
+      lat: Number.isFinite(loc.lat) ? loc.lat : DEFAULT_SCHOOL_COORDS.lat,
+      lng: Number.isFinite(loc.lng) ? loc.lng : DEFAULT_SCHOOL_COORDS.lng,
+    };
+  });
+  const [routeInfo, setRouteInfo] = useState<{
+    loading: boolean;
+    source: 'custom' | 'road' | 'straight' | 'none';
+    distanceKm: number;
+  }>({ loading: false, source: 'none', distanceKm: 0 });
+  const [mapReady, setMapReady] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
+  const schoolMarkerRef = useRef<L.Marker | null>(null);
   const vanMarkerRef = useRef<L.Marker | null>(null);
   const stopLayerRef = useRef<L.LayerGroup | null>(null);
+  const routeHaloRef = useRef<L.Polyline | null>(null);
+  const routeLineRef = useRef<L.Polyline | null>(null);
+  const isFallbackDashedRef = useRef<boolean>(false);
+  const isCustomLineRef = useRef<boolean>(false);
+  const isEmptyRouteLineRef = useRef<boolean>(false);
+  const latestGpsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const fittedRouteKeyRef = useRef<string>('');
+  const userManuallyPickedRouteRef = useRef<boolean>(false);
 
   const studentVillage = String(student['Village/rRoute'] || student.Village || '').trim();
 
@@ -124,6 +152,48 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
     };
   }, [routeId]);
 
+  // Keep school campus pin synced with the manager's saved location
+  useEffect(() => {
+    let active = true;
+    syncSchoolLocationFromServer()
+      .then((loc) => {
+        if (active && Number.isFinite(loc.lat) && Number.isFinite(loc.lng)) {
+          setSchoolCoords({ lat: loc.lat, lng: loc.lng });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Auto-switch to the route that contains the child's village/stop (only once, before manual tap)
+  useEffect(() => {
+    if (!studentVillage || userManuallyPickedRouteRef.current) return;
+    let active = true;
+    const norm = studentVillage.toLowerCase();
+    const matchesVillage = (list: RouteStoppage[]) =>
+      list.some(
+        (s) =>
+          (s.villageName && norm.includes(s.villageName.toLowerCase())) ||
+          (s.name && s.name.toLowerCase().includes(norm)) ||
+          (s.villageName && s.villageName.toLowerCase().includes(norm))
+      );
+
+    Promise.all([
+      fetchRouteStopsFromApi('route-1').catch(() => [] as RouteStoppage[]),
+      fetchRouteStopsFromApi('route-2').catch(() => [] as RouteStoppage[]),
+    ]).then(([r1, r2]) => {
+      if (!active || userManuallyPickedRouteRef.current) return;
+      if (!matchesVillage(r1) && matchesVillage(r2)) {
+        setRouteId('route-2');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [studentVillage]);
+
   const busList = useMemo(() => Object.values(telemetryMap), [telemetryMap]);
   const activeBus: VanTelemetry | null = useMemo(() => {
     if (selectedBusId && telemetryMap[selectedBusId]) return telemetryMap[selectedBusId];
@@ -161,13 +231,40 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
     return { distKm, etaMin };
   }, [activeBus, matchedStop]);
 
+  // Keep latest valid bus GPS for 0-stop fallback routing
+  useEffect(() => {
+    if (activeBus && Number.isFinite(activeBus.latitude) && Number.isFinite(activeBus.longitude)) {
+      latestGpsRef.current = { lat: activeBus.latitude, lng: activeBus.longitude };
+    }
+  }, [activeBus]);
+
+  // Helper to fit full route + school + van nicely in viewport
+  const fitFullRouteView = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const bounds = L.latLngBounds([[schoolCoords.lat, schoolCoords.lng]]);
+    if (routeLineRef.current) {
+      const lineBounds = routeLineRef.current.getBounds();
+      if (lineBounds.isValid()) bounds.extend(lineBounds);
+    }
+    stops.forEach((s) => {
+      if (Number.isFinite(s.lat) && Number.isFinite(s.lng)) {
+        bounds.extend([s.lat, s.lng]);
+      }
+    });
+    if (activeBus && Number.isFinite(activeBus.latitude) && Number.isFinite(activeBus.longitude)) {
+      bounds.extend([activeBus.latitude, activeBus.longitude]);
+    }
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15, animate: true });
+    }
+  };
+
   // Initialize Leaflet read-only map once
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
-    const initialLat = activeBus?.latitude || DEFAULT_SCHOOL_COORDS.lat;
-    const initialLng = activeBus?.longitude || DEFAULT_SCHOOL_COORDS.lng;
     const map = L.map(mapContainerRef.current, {
-      center: [initialLat, initialLng],
+      center: [schoolCoords.lat, schoolCoords.lng],
       zoom: 13,
       zoomControl: true,
     });
@@ -178,88 +275,288 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
     tileRef.current = layer;
     stopLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
-
-    // School Campus marker
-    const schoolIcon = L.divIcon({
-      className: '',
-      html: '<div style="width:30px;height:30px;border-radius:10px;background:#0c2340;color:#fbbf24;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;box-shadow:0 3px 8px rgba(0,0,0,0.35);">S</div>',
-      iconSize: [30, 30],
-      iconAnchor: [15, 15],
-    });
-    L.marker([DEFAULT_SCHOOL_COORDS.lat, DEFAULT_SCHOOL_COORDS.lng], { icon: schoolIcon })
-      .addTo(map)
-      .bindPopup(schoolCfg.schoolDisplayName || 'School');
+    setMapReady(true);
 
     return () => {
       map.remove();
       mapRef.current = null;
+      tileRef.current = null;
+      schoolMarkerRef.current = null;
       vanMarkerRef.current = null;
       stopLayerRef.current = null;
+      routeHaloRef.current = null;
+      routeLineRef.current = null;
+      setMapReady(false);
     };
   }, []);
 
-  // Switch tile style
+  // Keep School Campus marker synced with latest saved schoolCoords
   useEffect(() => {
-    if (!mapRef.current) return;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const schoolIcon = L.divIcon({
+      className: '',
+      html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;">
+        <div style="width:32px;height:32px;border-radius:10px;background:#0c2340;color:#fbbf24;border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;box-shadow:0 3px 10px rgba(0,0,0,0.38);">S</div>
+        <div style="background:#0c2340;color:#fde68a;padding:1px 6px;border-radius:5px;font-size:9px;font-weight:800;white-space:nowrap;margin-top:2px;box-shadow:0 2px 5px rgba(0,0,0,0.25);">स्कूल</div>
+      </div>`,
+      iconSize: [60, 48],
+      iconAnchor: [30, 16],
+    });
+    if (schoolMarkerRef.current) {
+      schoolMarkerRef.current.setLatLng([schoolCoords.lat, schoolCoords.lng]).setIcon(schoolIcon);
+    } else {
+      schoolMarkerRef.current = L.marker([schoolCoords.lat, schoolCoords.lng], {
+        icon: schoolIcon,
+        zIndexOffset: 900,
+      })
+        .addTo(map)
+        .bindPopup(schoolCfg.schoolDisplayName || 'School');
+    }
+  }, [schoolCoords, mapReady, schoolCfg.schoolDisplayName]);
+
+  // Switch tile style without resetting route geometry
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     if (tileRef.current) {
-      mapRef.current.removeLayer(tileRef.current);
+      map.removeLayer(tileRef.current);
     }
     const url =
       mapStyle === 'satellite'
         ? 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
         : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
     tileRef.current = L.tileLayer(url, {
-      maxZoom: mapStyle === 'satellite' ? 20 : 19,
-    }).addTo(mapRef.current);
-  }, [mapStyle]);
+      maxZoom: mapStyle === 'satellite' ? 21 : 19,
+    }).addTo(map);
+  }, [mapStyle, mapReady]);
 
-  // Update van marker & stop markers
+  // Stable signature so GPS ticks & map style switches don't re-query OSRM unnecessarily
+  const sortedStopsSignature = useMemo(
+    () =>
+      [...stops]
+        .sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+        .map((s) => `${s.id}:${s.sequence}:${Number(s.lat).toFixed(5)},${Number(s.lng).toFixed(5)}`)
+        .join('|'),
+    [stops]
+  );
+
+  // Quantize GPS cell only when route has 0 saved stoppages
+  const emptyRouteGpsCell =
+    stops.length === 0 && activeBus && Number.isFinite(activeBus.latitude) && Number.isFinite(activeBus.longitude)
+      ? `${Math.round(activeBus.latitude / 0.0015)},${Math.round(activeBus.longitude / 0.0015)}`
+      : stops.length === 0
+      ? 'no-gps'
+      : 'fixed-stops';
+
+  // Draw the EXACT same road-snapped / custom route line with halo as Manager Portal
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapReady) return;
 
-    if (stopLayerRef.current) {
-      stopLayerRef.current.clearLayers();
-      const polylinePoints: [number, number][] = [];
-      stops.forEach((s, idx) => {
-        if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) return;
-        polylinePoints.push([s.lat, s.lng]);
-        const isChildStop = matchedStop?.id === s.id;
-        const stopIcon = L.divIcon({
-          className: '',
-          html: `<div style="width:${isChildStop ? 28 : 22}px;height:${isChildStop ? 28 : 22}px;border-radius:999px;background:${isChildStop ? '#f59e0b' : '#2563eb'};color:${isChildStop ? '#0c2340' : '#fff'};border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,0.3);">${idx + 1}</div>`,
-          iconSize: [isChildStop ? 28 : 22, isChildStop ? 28 : 22],
-          iconAnchor: [isChildStop ? 14 : 11, isChildStop ? 14 : 11],
-        });
-        L.marker([s.lat, s.lng], { icon: stopIcon })
-          .addTo(stopLayerRef.current!)
-          .bindPopup(`<b>${s.name}</b>${s.morningTime ? `<br/>${s.morningTime}` : ''}`);
-      });
-      if (customRoute && Array.isArray(customRoute.coordinates) && customRoute.coordinates.length >= 2) {
-        L.polyline(customRoute.coordinates, { color: '#000000', weight: 7, opacity: 0.25 }).addTo(stopLayerRef.current);
-        L.polyline(customRoute.coordinates, { color: '#059669', weight: 4.5, opacity: 0.95 }).addTo(stopLayerRef.current);
-      } else if (polylinePoints.length >= 2) {
-        L.polyline(polylinePoints, { color: '#1d4ed8', weight: 4, opacity: 0.7 }).addTo(stopLayerRef.current);
+    let alive = true;
+
+    const clearRouteLines = () => {
+      if (routeHaloRef.current) {
+        routeHaloRef.current.remove();
+        routeHaloRef.current = null;
       }
-    }
+      if (routeLineRef.current) {
+        routeLineRef.current.remove();
+        routeLineRef.current = null;
+      }
+    };
 
+    const drawStyledLine = (
+      coords: [number, number][],
+      opts: { isCustom: boolean; isSnapped: boolean; isEmpty: boolean }
+    ) => {
+      clearRouteLines();
+      if (coords.length < 2) return;
+
+      isCustomLineRef.current = opts.isCustom;
+      isFallbackDashedRef.current = !opts.isCustom && !opts.isSnapped;
+      isEmptyRouteLineRef.current = opts.isEmpty;
+
+      const haloColor = opts.isCustom
+        ? '#000000'
+        : mapStyle === 'satellite'
+        ? '#000000'
+        : '#0c2340';
+      const haloWeight = mapStyle === 'satellite' ? 10 : 8;
+      const haloOpacity = mapStyle === 'satellite' ? 0.85 : 0.35;
+
+      routeHaloRef.current = L.polyline(coords, {
+        color: haloColor,
+        weight: haloWeight,
+        opacity: haloOpacity,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(map);
+
+      const lineColor = opts.isCustom
+        ? '#10b981'
+        : !opts.isSnapped
+        ? '#f59e0b'
+        : opts.isEmpty
+        ? '#10b981'
+        : mapStyle === 'satellite'
+        ? '#00e5ff'
+        : '#2563eb';
+
+      routeLineRef.current = L.polyline(coords, {
+        color: lineColor,
+        weight: opts.isCustom ? 5.5 : 5,
+        opacity: 1,
+        dashArray: opts.isCustom || opts.isSnapped ? undefined : '8, 8',
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(map);
+
+      // Fit full route once per routeId + line mode so arriving stops/custom routes frame cleanly
+      const fitKey = `${routeId}:${opts.isCustom ? 'custom' : opts.isEmpty ? 'empty' : 'stops'}`;
+      if (fittedRouteKeyRef.current !== fitKey) {
+        fittedRouteKeyRef.current = fitKey;
+        window.setTimeout(() => {
+          if (alive) fitFullRouteView();
+        }, 120);
+      }
+    };
+
+    const buildRouteLine = async () => {
+      // Priority 1: Saved custom route recorded by Driver / drawn by Manager
+      if (customRoute && Array.isArray(customRoute.coordinates) && customRoute.coordinates.length >= 2) {
+        const km = customRoute.distanceKm || calculatePathDistanceKm(customRoute.coordinates);
+        drawStyledLine(customRoute.coordinates, { isCustom: true, isSnapped: true, isEmpty: false });
+        setRouteInfo({ loading: false, source: 'custom', distanceKm: Math.round(km * 10) / 10 });
+        return;
+      }
+
+      const sortedStops = [...stops]
+        .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng))
+        .sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
+      const isEmptyRoute = sortedStops.length === 0;
+      const gpsFallback = latestGpsRef.current;
+
+      const forwardWaypoints: Array<{ lat: number; lng: number }> = isEmptyRoute
+        ? gpsFallback
+          ? [{ lat: schoolCoords.lat, lng: schoolCoords.lng }, gpsFallback]
+          : []
+        : [
+            { lat: schoolCoords.lat, lng: schoolCoords.lng },
+            ...sortedStops.map((s) => ({ lat: s.lat, lng: s.lng })),
+          ];
+
+      if (forwardWaypoints.length < 2) {
+        clearRouteLines();
+        setRouteInfo({ loading: false, source: 'none', distanceKm: 0 });
+        return;
+      }
+
+      setRouteInfo((prev) => ({ ...prev, loading: true }));
+      const roadResult = await fetchRoadSnappingRoute(forwardWaypoints);
+      if (!alive) return;
+
+      const displayCoords: [number, number][] = isEmptyRoute
+        ? roadResult.roadCoordinates
+        : [...roadResult.roadCoordinates, ...[...roadResult.roadCoordinates].reverse()];
+      const snapped = Boolean(roadResult.isSnappedToRoad);
+      drawStyledLine(displayCoords, { isCustom: false, isSnapped: snapped, isEmpty: isEmptyRoute });
+      setRouteInfo({
+        loading: false,
+        source: snapped ? 'road' : 'straight',
+        distanceKm: Math.round((roadResult.distanceKm || 0) * 10) / 10,
+      });
+    };
+
+    buildRouteLine();
+    return () => {
+      alive = false;
+    };
+  }, [customRoute, sortedStopsSignature, emptyRouteGpsCell, schoolCoords.lat, schoolCoords.lng, routeId, mapReady]);
+
+  // Smoothly update polyline color/halo when switching Street ↔ Satellite
+  useEffect(() => {
+    if (routeHaloRef.current) {
+      routeHaloRef.current.setStyle({
+        color: isCustomLineRef.current || mapStyle === 'satellite' ? '#000000' : '#0c2340',
+        weight: mapStyle === 'satellite' ? 10 : 8,
+        opacity: mapStyle === 'satellite' ? 0.85 : 0.35,
+      });
+    }
+    if (routeLineRef.current) {
+      const color = isCustomLineRef.current
+        ? '#10b981'
+        : isFallbackDashedRef.current
+        ? '#f59e0b'
+        : isEmptyRouteLineRef.current
+        ? '#10b981'
+        : mapStyle === 'satellite'
+        ? '#00e5ff'
+        : '#2563eb';
+      routeLineRef.current.setStyle({ color });
+    }
+  }, [mapStyle]);
+
+  // Update stop markers with crisp name tags (matching Manager Portal)
+  useEffect(() => {
+    if (!mapReady || !stopLayerRef.current) return;
+    stopLayerRef.current.clearLayers();
+    stops.forEach((s, idx) => {
+      if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) return;
+      const isChildStop = matchedStop?.id === s.id;
+      const bg = isChildStop ? '#f59e0b' : '#0284c7';
+      const fg = isChildStop ? '#0c2340' : '#ffffff';
+      const stopIcon = L.divIcon({
+        className: '',
+        html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;">
+          <div style="width:${isChildStop ? 32 : 28}px;height:${isChildStop ? 32 : 28}px;border-radius:999px;background:${bg};color:${fg};border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:11px;box-shadow:0 3px 10px rgba(0,0,0,0.3);">#${idx + 1}</div>
+          <div style="background:${isChildStop ? '#92400e' : 'rgba(12,35,64,0.92)'};color:#fff;padding:1.5px 6px;border-radius:5px;font-size:10px;font-weight:800;white-space:nowrap;margin-top:2px;box-shadow:0 2px 5px rgba(0,0,0,0.25);max-width:130px;overflow:hidden;text-overflow:ellipsis;">${s.name}</div>
+        </div>`,
+        iconSize: [110, 54],
+        iconAnchor: [55, isChildStop ? 16 : 14],
+      });
+      L.marker([s.lat, s.lng], { icon: stopIcon })
+        .addTo(stopLayerRef.current!)
+        .bindPopup(
+          `<b>#${idx + 1} ${s.name}</b>${s.morningTime ? `<br/>${isEn ? 'Time' : 'समय'}: ${s.morningTime}` : ''}${
+            isChildStop ? `<br/><span style="color:#b45309;font-weight:700;">★ ${isEn ? 'Your child stop' : 'आपके बच्चे का स्टॉप'}</span>` : ''
+          }`
+        );
+    });
+  }, [stops, matchedStop, mapReady, isEn]);
+
+  // Update live van marker smoothly (without stealing user's map pan on every poll!)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     if (activeBus && Number.isFinite(activeBus.latitude) && Number.isFinite(activeBus.longitude)) {
+      const isAtSchool =
+        Math.abs(activeBus.latitude - schoolCoords.lat) < 0.00025 &&
+        Math.abs(activeBus.longitude - schoolCoords.lng) < 0.00025;
+      const vanLatLng: [number, number] = isAtSchool
+        ? [activeBus.latitude + 0.00035, activeBus.longitude + 0.00035]
+        : [activeBus.latitude, activeBus.longitude];
       const vanIcon = L.divIcon({
         className: '',
-        html: `<div style="width:36px;height:36px;border-radius:12px;background:${liveStatus.isOnline ? '#059669' : '#64748b'};color:#fff;border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,0.4);">🚐</div>`,
-        iconSize: [36, 36],
-        iconAnchor: [18, 18],
+        html: `<div style="position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
+          ${liveStatus.isOnline ? '<div style="position:absolute;width:54px;height:54px;border-radius:9999px;background:rgba(16,185,129,0.28);animation:ping 1.8s infinite;"></div>' : ''}
+          <div style="position:relative;width:38px;height:38px;border-radius:12px;background:${liveStatus.isOnline ? '#059669' : '#64748b'};color:#facc15;border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 4px 14px rgba(0,0,0,0.42);">
+            <i class="fa-solid fa-van-shuttle"></i>
+          </div>
+        </div>`,
+        iconSize: [40, 40],
+        iconAnchor: [20, 20],
       });
       if (vanMarkerRef.current) {
-        vanMarkerRef.current.setLatLng([activeBus.latitude, activeBus.longitude]).setIcon(vanIcon);
+        vanMarkerRef.current.setLatLng(vanLatLng).setIcon(vanIcon);
       } else {
-        vanMarkerRef.current = L.marker([activeBus.latitude, activeBus.longitude], { icon: vanIcon })
+        vanMarkerRef.current = L.marker(vanLatLng, { icon: vanIcon, zIndexOffset: 1000 })
           .addTo(map)
           .bindPopup(`<b>${activeBus.busId}</b>`);
       }
-      map.setView([activeBus.latitude, activeBus.longitude], Math.max(map.getZoom(), 13), { animate: true });
     }
-  }, [activeBus, stops, customRoute, matchedStop, liveStatus.isOnline]);
+  }, [activeBus, liveStatus.isOnline, schoolCoords.lat, schoolCoords.lng, mapReady]);
 
   return (
     <div className="space-y-4">
@@ -344,7 +641,11 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
               <button
                 key={r}
                 type="button"
-                onClick={() => setRouteId(r)}
+                onClick={() => {
+                  userManuallyPickedRouteRef.current = true;
+                  fittedRouteKeyRef.current = '';
+                  setRouteId(r);
+                }}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
                   routeId === r ? 'bg-[#0c2340] text-amber-300' : 'bg-white border border-slate-200 text-slate-700'
                 }`}
@@ -353,13 +654,23 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setMapStyle((s) => (s === 'streets' ? 'satellite' : 'streets'))}
-            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
-          >
-            {mapStyle === 'streets' ? (isEn ? 'Satellite' : 'सैटेलाइट') : isEn ? 'Map' : 'मैप'}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={fitFullRouteView}
+              className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+              title={isEn ? 'Fit full route' : 'पूरा रूट देखें'}
+            >
+              <i className="fa-solid fa-expand text-[10px]" aria-hidden="true"></i>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapStyle((s) => (s === 'streets' ? 'satellite' : 'streets'))}
+              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+            >
+              {mapStyle === 'streets' ? (isEn ? 'Satellite' : 'सैटेलाइट') : isEn ? 'Map' : 'मैप'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -385,6 +696,46 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
       {/* Read-Only Leaflet Map */}
       <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-xs bg-slate-100">
         <div ref={mapContainerRef} className="w-full h-[320px] sm:h-[380px] z-0" />
+        {(routeInfo.loading || routeInfo.source !== 'none') && (
+          <div className="px-3 py-2 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-2 font-bold text-slate-700">
+              <span
+                className={`inline-block w-4 h-1 rounded-full ${
+                  routeInfo.source === 'custom'
+                    ? 'bg-emerald-500'
+                    : routeInfo.source === 'road'
+                    ? mapStyle === 'satellite'
+                      ? 'bg-cyan-400'
+                      : 'bg-blue-600'
+                    : routeInfo.source === 'straight'
+                    ? 'bg-amber-500'
+                    : 'bg-slate-300'
+                }`}
+              />
+              <span>
+                {routeInfo.loading
+                  ? isEn ? 'Loading real road route...' : 'सड़क रूट लाइन लोड हो रही है...'
+                  : routeInfo.source === 'custom'
+                  ? isEn ? 'Saved Road Route' : 'सेव किया गया असली रूट'
+                  : routeInfo.source === 'road'
+                  ? isEn ? 'Real Road Route Line' : 'असली सड़क रूट लाइन'
+                  : isEn ? 'Estimated Direct Line' : 'अनुमानित सीधी लाइन'}
+              </span>
+              {routeInfo.distanceKm > 0 && !routeInfo.loading && (
+                <span className="text-slate-500 font-semibold tabular-nums">
+                  · {routeInfo.distanceKm} km
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={fitFullRouteView}
+              className="text-blue-700 hover:text-blue-900 font-extrabold cursor-pointer"
+            >
+              {isEn ? 'Fit Full Route' : 'पूरा रूट देखें'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Stoppage Timeline */}

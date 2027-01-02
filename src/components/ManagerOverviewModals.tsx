@@ -9,6 +9,7 @@ import {
   computeSchoolFeeTotals,
   computeWaivedStudentsSummary,
   computeCurrentMonthFeeTriggerSummary,
+  CurrentMonthFeeTriggerStudentItem,
 } from '../utils/feeCalculation';
 import { FREE_STUDENTS_UPDATED_EVENT, FEE_MASTER_UPDATED_EVENT, tagStudentWaiver } from '../utils/feeMaster';
 import {
@@ -154,7 +155,9 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const [activeModal, setActiveModal] = useState<ManagerModalType>(null);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [classFilter, setClassFilter] = useState<string>('all');
-  const [feeTab, setFeeTab] = useState<'collected' | 'pending' | 'neverPaid' | 'waived'>('collected');
+  const [feeTab, setFeeTab] = useState<
+    'collected' | 'pending' | 'neverPaid' | 'waived' | 'monthTriggered' | 'monthCollected' | 'monthPending'
+  >('collected');
   const [attendanceDateTab, setAttendanceDateTab] = useState<'today' | 'recent'>('today');
   const [syncingStudentId, setSyncingStudentId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState<boolean>(false);
@@ -258,22 +261,77 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
     });
   }, [students, classMap]);
 
-  // Student quick lookup map
-  const studentMap = useMemo(() => {
+  // Student quick lookup map (exact lowercase + unique compact alphanumeric fallback)
+  const { studentMap, compactStudentMap } = useMemo(() => {
     const map = new Map<string, Student>();
+    const compact = new Map<string, Student | null>();
     students.forEach((s) => {
       if (s.Student_ID) {
-        map.set(String(s.Student_ID).toLowerCase().trim(), s);
+        const clean = String(s.Student_ID).toLowerCase().trim();
+        map.set(clean, s);
+        const stripped = clean.replace(/[^a-z0-9]/g, '');
+        if (stripped) {
+          compact.set(stripped, compact.has(stripped) && compact.get(stripped) !== s ? null : s);
+        }
       }
     });
-    return map;
+    return { studentMap: map, compactStudentMap: compact };
   }, [students]);
 
   // Helper to find student by ID
   const findStudent = (id?: string | null): Student | undefined => {
     if (!id) return undefined;
     const clean = String(id).toLowerCase().trim();
-    return studentMap.get(clean);
+    const exact = studentMap.get(clean);
+    if (exact) return exact;
+    const stripped = clean.replace(/[^a-z0-9]/g, '');
+    const fuzzy = stripped ? compactStudentMap.get(stripped) : undefined;
+    return fuzzy || undefined;
+  };
+
+  // Format ISO UTC timestamps (e.g. 2026-10-25T18:30:00.000Z) & sheet dates into readable Indian format
+  const formatReceiptDate = (raw?: string | null): string => {
+    const str = String(raw || '').trim();
+    if (!str) return 'N/A';
+    const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthsHi = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'];
+    const pickMonth = (mIdx: number) => (isEn ? monthsEn[mIdx] : monthsHi[mIdx]);
+
+    if (/^\d{4}-\d{2}-\d{2}T/.test(str)) {
+      const parsed = new Date(str);
+      if (!isNaN(parsed.getTime())) {
+        try {
+          const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kolkata',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).formatToParts(parsed);
+          const d = Number(parts.find((p) => p.type === 'day')?.value || 0);
+          const m = Number(parts.find((p) => p.type === 'month')?.value || 0);
+          const y = parts.find((p) => p.type === 'year')?.value || '';
+          if (d >= 1 && m >= 1 && m <= 12 && y) {
+            return `${d} ${pickMonth(m - 1)} ${y}`;
+          }
+        } catch {
+          return `${parsed.getDate()} ${pickMonth(parsed.getMonth())} ${parsed.getFullYear()}`;
+        }
+      }
+    }
+
+    const ymd = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (ymd) {
+      const m = Number(ymd[2]);
+      if (m >= 1 && m <= 12) return `${Number(ymd[3])} ${pickMonth(m - 1)} ${ymd[1]}`;
+    }
+
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) {
+      const m = Number(dmy[2]);
+      if (m >= 1 && m <= 12) return `${Number(dmy[1])} ${pickMonth(m - 1)} ${dmy[3]}`;
+    }
+
+    return str;
   };
 
   // Current Date info
@@ -1142,6 +1200,49 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
   const filteredNeverPaidFees = useMemo(() => {
     return filteredPendingFees.filter((item) => (item.totalPaid || 0) <= 0);
   }, [filteredPendingFees]);
+
+  // Shared filter helper for current-month trigger card drill-downs
+  const filterTriggerItems = (items: CurrentMonthFeeTriggerStudentItem[]) => {
+    const term = searchTerm.toLowerCase().trim();
+    return items.filter(({ student }) => {
+      const matchSearch =
+        !term ||
+        String(student.Student_Name || '').toLowerCase().includes(term) ||
+        String(student.Roll_Number || '').toLowerCase().includes(term) ||
+        String(student.Student_ID || '').toLowerCase().includes(term) ||
+        String(student.Father_Name || '').toLowerCase().includes(term) ||
+        String(getStudentPhone(student)).toLowerCase().includes(term) ||
+        getClassName(student.Class).toLowerCase().includes(term);
+
+      const matchClass =
+        classFilter === 'all' ||
+        String(student.Class || '').toLowerCase() === classFilter.toLowerCase() ||
+        getClassName(student.Class).toLowerCase() === classFilter.toLowerCase();
+
+      return matchSearch && matchClass;
+    });
+  };
+
+  const filteredMonthTriggered = useMemo(
+    () => filterTriggerItems(monthTriggerSummary.triggeredStudents),
+    [monthTriggerSummary.triggeredStudents, searchTerm, classFilter]
+  );
+  const filteredMonthWaived = useMemo(
+    () => filterTriggerItems(monthTriggerSummary.waivedStudents),
+    [monthTriggerSummary.waivedStudents, searchTerm, classFilter]
+  );
+  const filteredMonthPaid = useMemo(
+    () => filterTriggerItems(monthTriggerSummary.paidThisMonthStudents),
+    [monthTriggerSummary.paidThisMonthStudents, searchTerm, classFilter]
+  );
+  const filteredMonthPartial = useMemo(
+    () => filterTriggerItems(monthTriggerSummary.partialThisMonthStudents),
+    [monthTriggerSummary.partialThisMonthStudents, searchTerm, classFilter]
+  );
+  const filteredMonthPending = useMemo(
+    () => filterTriggerItems(monthTriggerSummary.pendingThisMonthStudents),
+    [monthTriggerSummary.pendingThisMonthStudents, searchTerm, classFilter]
+  );
 
   // Filtered Waived Students for Card 2 Modal ('waived' sub-tab)
   const filteredWaivedStudents = useMemo(() => {
@@ -2454,16 +2555,24 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
               {/* ================================================================= */}
               {activeModal === 'feesOverview' && (
                 <>
-                  {/* Current-Month Triggered Fee & Zero-Paid Quick Summary Strip */}
+                  {/* Current-Month Triggered Fee & Zero-Paid Quick Summary Strip (all 4 cards clickable) */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
-                    <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
-                      <div className="text-[10px] font-bold text-indigo-800 uppercase">
-                        📅 {monthTriggerSummary.currentMonthName} {isEn ? 'Triggered' : 'ट्रिगर'}
+                    <button
+                      type="button"
+                      onClick={() => setFeeTab('monthTriggered')}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        feeTab === 'monthTriggered'
+                          ? 'bg-indigo-700 border-indigo-800 text-white shadow-sm'
+                          : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-950'
+                      }`}
+                    >
+                      <div className={`text-[10px] font-bold uppercase ${feeTab === 'monthTriggered' ? 'text-indigo-100' : 'text-indigo-800'}`}>
+                        📅 {monthTriggerSummary.currentMonthName} {isEn ? 'Triggered →' : 'ट्रिगर →'}
                       </div>
-                      <div className="text-sm font-black text-indigo-950 mt-0.5">
+                      <div className="text-sm font-black mt-0.5">
                         ₹{formatIndianCurrency(monthTriggerSummary.totalTriggeredAmount)}
                       </div>
-                      <div className="text-[10px] text-indigo-700 font-semibold">
+                      <div className={`text-[10px] font-semibold ${feeTab === 'monthTriggered' ? 'text-indigo-100' : 'text-indigo-700'}`}>
                         {isEn
                           ? `${monthTriggerSummary.triggeredStudentsCount} active student(s)`
                           : `${monthTriggerSummary.triggeredStudentsCount} सक्रिय छात्र`}
@@ -2473,35 +2582,56 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                             : ` (${monthTriggerSummary.waivedStudentsCount} माफ)`
                           : ''}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                      <div className="text-[10px] font-bold text-emerald-800 uppercase">
-                        ✓ {monthTriggerSummary.currentMonthShort} {isEn ? 'Collected (Triggered)' : 'जमा (ट्रिगर)'}
+                    <button
+                      type="button"
+                      onClick={() => setFeeTab('monthCollected')}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        feeTab === 'monthCollected'
+                          ? 'bg-emerald-700 border-emerald-800 text-white shadow-sm'
+                          : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-950'
+                      }`}
+                    >
+                      <div className={`text-[10px] font-bold uppercase ${feeTab === 'monthCollected' ? 'text-emerald-100' : 'text-emerald-800'}`}>
+                        ✓ {monthTriggerSummary.currentMonthShort} {isEn ? 'Collected →' : 'जमा (ट्रिगर) →'}
                       </div>
-                      <div className="text-sm font-black text-emerald-900 mt-0.5">
+                      <div className="text-sm font-black mt-0.5">
                         ₹{formatIndianCurrency(monthTriggerSummary.collectedThisMonthFromTrigger)}
                       </div>
-                      <div className="text-[10px] text-emerald-700 font-semibold">
+                      <div className={`text-[10px] font-semibold ${feeTab === 'monthCollected' ? 'text-emerald-100' : 'text-emerald-700'}`}>
                         {isEn
-                          ? `${monthTriggerSummary.paidThisMonthCount} student(s) fully paid`
+                          ? `${monthTriggerSummary.paidThisMonthCount} fully paid`
                           : `${monthTriggerSummary.paidThisMonthCount} छात्र पूर्ण जमा`}
+                        {monthTriggerSummary.partialThisMonthCount > 0
+                          ? isEn
+                            ? ` · ${monthTriggerSummary.partialThisMonthCount} partial`
+                            : ` · ${monthTriggerSummary.partialThisMonthCount} आंशिक`
+                          : ''}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                      <div className="text-[10px] font-bold text-amber-800 uppercase">
-                        ⏳ {monthTriggerSummary.currentMonthShort} {isEn ? 'Pending (Triggered)' : 'बाकी (ट्रिगर)'}
+                    <button
+                      type="button"
+                      onClick={() => setFeeTab('monthPending')}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        feeTab === 'monthPending'
+                          ? 'bg-amber-600 border-amber-700 text-white shadow-sm'
+                          : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-950'
+                      }`}
+                    >
+                      <div className={`text-[10px] font-bold uppercase ${feeTab === 'monthPending' ? 'text-amber-100' : 'text-amber-800'}`}>
+                        ⏳ {monthTriggerSummary.currentMonthShort} {isEn ? 'Pending →' : 'बाकी (ट्रिगर) →'}
                       </div>
-                      <div className="text-sm font-black text-amber-950 mt-0.5">
+                      <div className="text-sm font-black mt-0.5">
                         ₹{formatIndianCurrency(monthTriggerSummary.pendingThisMonthFromTrigger)}
                       </div>
-                      <div className="text-[10px] text-amber-800 font-semibold">
+                      <div className={`text-[10px] font-semibold ${feeTab === 'monthPending' ? 'text-amber-100' : 'text-amber-800'}`}>
                         {isEn
                           ? `${monthTriggerSummary.pendingThisMonthCount} student(s) remaining`
                           : `${monthTriggerSummary.pendingThisMonthCount} छात्र शेष`}
                       </div>
-                    </div>
+                    </button>
 
                     <button
                       type="button"
@@ -2548,6 +2678,11 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                           {filteredCollectedFees.map((f, idx) => {
                             const st = findStudent(f.Student_ID);
                             const phone = getStudentPhone(st);
+                            const fallbackName = String((f as any).Student_Name || '').trim();
+                            const displayName =
+                              st?.Student_Name ||
+                              fallbackName ||
+                              `${isEn ? 'Student' : 'छात्र'} ${f.Student_ID}`;
 
                             return (
                               <div
@@ -2563,11 +2698,15 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <h4 className="font-extrabold text-sm text-slate-900">
-                                        {st?.Student_Name || `${isEn ? 'Student' : 'छात्र'} ${f.Student_ID}`}
+                                        {displayName}
                                       </h4>
-                                      {st?.Class && (
+                                      {st?.Class ? (
                                         <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
                                           {isEn ? 'Class' : 'कक्षा'} {getClassName(st.Class)}
+                                        </span>
+                                      ) : !st && (
+                                        <span className="text-[10px] font-medium px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded">
+                                          {isEn ? 'ID not in active list' : 'सक्रिय सूची में नहीं'}
                                         </span>
                                       )}
                                       <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded">
@@ -2575,7 +2714,7 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                                       </span>
                                     </div>
                                     <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1 flex-wrap">
-                                      <span>{isEn ? 'Date' : 'तारीख'}: {f.Date || 'N/A'}</span>
+                                      <span>{isEn ? 'Date' : 'तारीख'}: {formatReceiptDate(f.Date)}</span>
                                       <span>•</span>
                                       <span>{isEn ? 'Month' : 'महीना'}: {f.Month || 'N/A'}</span>
                                       <span>•</span>
@@ -2767,7 +2906,348 @@ export const ManagerOverviewModals: React.FC<ManagerOverviewModalsProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : (() => {
+                  ) : feeTab === 'monthTriggered' || feeTab === 'monthCollected' || feeTab === 'monthPending' ? (() => {
+                    const isTriggeredTab = feeTab === 'monthTriggered';
+                    const isMonthCollectedTab = feeTab === 'monthCollected';
+                    const isMonthPendingTab = feeTab === 'monthPending';
+
+                    const renderTriggerStudentRow = (
+                      item: CurrentMonthFeeTriggerStudentItem,
+                      variant: 'triggered' | 'paid' | 'partial' | 'pending' | 'waived'
+                    ) => {
+                      const { student, monthlyRate, currentMonthSettled, currentMonthDue, totalDue, totalPaid, waivedReason } = item;
+                      const phone = getStudentPhone(student);
+                      const alertKey = `fee_${student.Student_ID}`;
+                      const isSent = Boolean(sentAlertIds[alertKey]);
+
+                      const borderCls =
+                        variant === 'paid'
+                          ? 'hover:border-emerald-300'
+                          : variant === 'partial'
+                          ? 'hover:border-teal-300'
+                          : variant === 'pending'
+                          ? 'hover:border-amber-300'
+                          : variant === 'waived'
+                          ? 'bg-slate-50/70 border-slate-200'
+                          : 'hover:border-indigo-300';
+
+                      const amountDisplay =
+                        variant === 'paid' || variant === 'partial'
+                          ? currentMonthSettled
+                          : variant === 'pending'
+                          ? currentMonthDue
+                          : monthlyRate;
+
+                      const amountColor =
+                        variant === 'paid'
+                          ? 'text-emerald-600'
+                          : variant === 'partial'
+                          ? 'text-teal-700'
+                          : variant === 'pending'
+                          ? 'text-amber-700'
+                          : variant === 'waived'
+                          ? 'text-slate-500'
+                          : 'text-indigo-700';
+
+                      const amountLabel =
+                        variant === 'paid'
+                          ? isEn ? `${monthTriggerSummary.currentMonthShort} Paid` : `${monthTriggerSummary.currentMonthShort} पूर्ण जमा`
+                          : variant === 'partial'
+                          ? isEn ? `${monthTriggerSummary.currentMonthShort} Settled` : `${monthTriggerSummary.currentMonthShort} आंशिक जमा`
+                          : variant === 'pending'
+                          ? isEn ? `${monthTriggerSummary.currentMonthShort} Due` : `${monthTriggerSummary.currentMonthShort} बाकी`
+                          : variant === 'waived'
+                          ? isEn ? 'Waived' : 'माफ'
+                          : isEn ? 'Monthly Fee' : 'मासिक फीस';
+
+                      return (
+                        <div
+                          key={`${variant}-${student.Student_ID}`}
+                          className={`bg-white p-3.5 rounded-2xl border border-slate-200 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${borderCls}`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <StudentAvatar
+                              student={student}
+                              photoUrl={getStudentPhoto(student)}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="font-extrabold text-sm text-slate-900">
+                                  {student.Student_Name || student.Student_ID}
+                                </h4>
+                                <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded">
+                                  {isEn ? 'Class' : 'कक्षा'} {getClassName(student.Class)}
+                                </span>
+                                {student.Roll_Number && (
+                                  <span className="text-[10px] text-slate-500">
+                                    {isEn ? 'Roll' : 'रोल'}: {student.Roll_Number}
+                                  </span>
+                                )}
+                                {variant === 'paid' && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-emerald-100 text-emerald-800 rounded">
+                                    ✓ {isEn ? 'Fully Paid' : 'पूर्ण जमा'}
+                                  </span>
+                                )}
+                                {variant === 'partial' && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-teal-100 text-teal-800 rounded">
+                                    {isEn ? `Partial (₹${formatIndianCurrency(currentMonthDue)} left)` : `आंशिक (₹${formatIndianCurrency(currentMonthDue)} शेष)`}
+                                  </span>
+                                )}
+                                {variant === 'triggered' && item.status === 'paid' && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-emerald-100 text-emerald-800 rounded">
+                                    ✓ {isEn ? 'Paid' : 'जमा'}
+                                  </span>
+                                )}
+                                {variant === 'triggered' && item.status === 'partial' && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-teal-100 text-teal-800 rounded">
+                                    {isEn ? 'Partial' : 'आंशिक'}
+                                  </span>
+                                )}
+                                {variant === 'triggered' && item.status === 'pending' && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-amber-100 text-amber-800 rounded">
+                                    ⏳ {isEn ? 'Pending' : 'बाकी'}
+                                  </span>
+                                )}
+                                {variant === 'waived' && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded">
+                                    {waivedReason || (isEn ? 'Tuition Waived' : 'ट्यूशन माफ')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-1 flex-wrap">
+                                <span>{isEn ? 'Father' : 'पिता'}: {student.Father_Name || 'N/A'}</span>
+                                <span>•</span>
+                                <span>ID: {student.Student_ID}</span>
+                                {variant !== 'waived' && (
+                                  <>
+                                    <span>•</span>
+                                    <span>
+                                      {isEn ? 'Session Paid' : 'सत्र जमा'}: ₹{formatIndianCurrency(totalPaid)}
+                                    </span>
+                                  </>
+                                )}
+                                {totalDue > 0 && variant !== 'waived' && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="text-rose-600 font-semibold">
+                                      {isEn ? 'Total Due' : 'कुल बकाया'}: ₹{formatIndianCurrency(totalDue)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                            <div className="text-right tabular-nums mr-1">
+                              <div className={`text-base font-black ${amountColor}`}>
+                                ₹{formatIndianCurrency(amountDisplay)}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-semibold">
+                                {amountLabel}
+                              </div>
+                            </div>
+
+                            {(variant === 'pending' || (variant === 'triggered' && item.status !== 'paid')) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const msg = buildFeeDueReminderMessage({
+                                    studentName: student.Student_Name || student.Student_ID,
+                                    className: getClassName(student.Class),
+                                    studentId: student.Student_ID,
+                                    fatherName: student.Father_Name,
+                                    pendingAmount: totalDue > 0 ? totalDue : currentMonthDue,
+                                  });
+                                  openWhatsappAlert(phone, msg, {
+                                    alertType: 'Fee Due Reminder',
+                                    recipientType: 'Parent',
+                                    recipientId: student.Student_ID,
+                                    recipientName: student.Student_Name || student.Student_ID,
+                                    classOrRole: getClassName(student.Class),
+                                    amount: totalDue > 0 ? totalDue : currentMonthDue,
+                                    sentBy: 'Manager',
+                                  });
+                                  setSentAlertIds((prev) => ({ ...prev, [alertKey]: true }));
+                                }}
+                                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition-colors cursor-pointer ${
+                                  isSent
+                                    ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                }`}
+                              >
+                                <i className="fa-brands fa-whatsapp text-xs"></i>
+                                <span>{isSent ? (isEn ? 'Sent' : 'भेजा ✓') : 'WA'}</span>
+                              </button>
+                            )}
+
+                            {phone && (
+                              <a
+                                href={`tel:${phone}`}
+                                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs transition-colors"
+                                title={isEn ? `Call parent: ${phone}` : `अभिभावक को कॉल करें: ${phone}`}
+                              >
+                                <i className="fa-solid fa-phone text-[10px]"></i>
+                                <span className="hidden sm:inline">{isEn ? 'Call' : 'कॉल'}</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    };
+
+                    const paidAmountSum = filteredMonthPaid.reduce((s, r) => s + r.currentMonthSettled, 0);
+                    const partialAmountSum = filteredMonthPartial.reduce((s, r) => s + r.currentMonthSettled, 0);
+                    const triggeredAmountSum = filteredMonthTriggered.reduce((s, r) => s + r.monthlyRate, 0);
+                    const pendingAmountSum = filteredMonthPending.reduce((s, r) => s + r.currentMonthDue, 0);
+
+                    return (
+                      <div className="space-y-3">
+                        <div
+                          className={`px-3 py-2.5 border rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 ${
+                            isMonthCollectedTab
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : isMonthPendingTab
+                              ? 'bg-amber-50 border-amber-200 text-amber-950'
+                              : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            {isMonthCollectedTab ? (
+                              isEn ? (
+                                <>
+                                  <strong>✓ {monthTriggerSummary.currentMonthName} Tuition Settled:</strong>{' '}
+                                  ₹{formatIndianCurrency(paidAmountSum + partialAmountSum)} ({filteredMonthPaid.length} fully paid
+                                  {filteredMonthPartial.length > 0 ? `, ${filteredMonthPartial.length} partial` : ''}) · includes advance & cleared dues up to {monthTriggerSummary.currentMonthShort}
+                                </>
+                              ) : (
+                                <>
+                                  <strong>✓ {monthTriggerSummary.currentMonthName} जमा (ट्रिगर):</strong>{' '}
+                                  ₹{formatIndianCurrency(paidAmountSum + partialAmountSum)} ({filteredMonthPaid.length} पूर्ण जमा
+                                  {filteredMonthPartial.length > 0 ? `, ${filteredMonthPartial.length} आंशिक` : ''}) · जिनका {monthTriggerSummary.currentMonthShort} तक ट्यूशन बकाया ₹0 है या एडवांस जमा है
+                                </>
+                              )
+                            ) : isMonthPendingTab ? (
+                              isEn ? (
+                                <>
+                                  <strong>⏳ {monthTriggerSummary.currentMonthName} Pending (Trigger):</strong>{' '}
+                                  ₹{formatIndianCurrency(pendingAmountSum)} remaining across {filteredMonthPending.length} student(s)
+                                </>
+                              ) : (
+                                <>
+                                  <strong>⏳ {monthTriggerSummary.currentMonthName} बाकी (ट्रिगर):</strong>{' '}
+                                  {filteredMonthPending.length} छात्रों पर ₹{formatIndianCurrency(pendingAmountSum)} इस महीने का ट्यूशन शुल्क शेष है
+                                </>
+                              )
+                            ) : (
+                              isEn ? (
+                                <>
+                                  <strong>📅 {monthTriggerSummary.currentMonthName} Monthly Trigger:</strong>{' '}
+                                  {filteredMonthTriggered.length} active billed (₹{formatIndianCurrency(triggeredAmountSum)}) · {filteredMonthWaived.length} tuition waived
+                                </>
+                              ) : (
+                                <>
+                                  <strong>📅 {monthTriggerSummary.currentMonthName} मासिक ट्रिगर:</strong>{' '}
+                                  {filteredMonthTriggered.length} सक्रिय छात्र (₹{formatIndianCurrency(triggeredAmountSum)}) · {filteredMonthWaived.length} ट्यूशन माफ छात्र
+                                </>
+                              )
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setFeeTab('collected')}
+                            className="px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
+                          >
+                            {isEn ? '← All Receipts' : '← सभी रसीदें'}
+                          </button>
+                        </div>
+
+                        {isMonthCollectedTab && (
+                          <div className="space-y-4">
+                            <div>
+                              <div className="text-[11px] font-extrabold text-emerald-800 uppercase mb-2 flex items-center justify-between">
+                                <span>{isEn ? 'Fully Paid Students' : 'पूर्ण जमा छात्र'} ({filteredMonthPaid.length})</span>
+                                <span className="tabular-nums">₹{formatIndianCurrency(paidAmountSum)}</span>
+                              </div>
+                              {filteredMonthPaid.length === 0 ? (
+                                <div className="text-center py-8 bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+                                  {isEn ? 'No students matched as fully paid for this month.' : 'इस फ़िल्टर में कोई पूर्ण जमा छात्र नहीं मिला।'}
+                                </div>
+                              ) : (
+                                <div className="space-y-2.5">
+                                  {filteredMonthPaid.map((item) => renderTriggerStudentRow(item, 'paid'))}
+                                </div>
+                              )}
+                            </div>
+
+                            {filteredMonthPartial.length > 0 && (
+                              <div>
+                                <div className="text-[11px] font-extrabold text-teal-800 uppercase mb-2 flex items-center justify-between">
+                                  <span>
+                                    {isEn
+                                      ? `Partially Settled (included in total)`
+                                      : `आंशिक जमा (कुल राशि में शामिल)`}{' '}
+                                    ({filteredMonthPartial.length})
+                                  </span>
+                                  <span className="tabular-nums">₹{formatIndianCurrency(partialAmountSum)}</span>
+                                </div>
+                                <div className="space-y-2.5">
+                                  {filteredMonthPartial.map((item) => renderTriggerStudentRow(item, 'partial'))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {isMonthPendingTab && (
+                          filteredMonthPending.length === 0 ? (
+                            <div className="text-center py-12 text-emerald-700">
+                              <i className="fa-solid fa-circle-check text-4xl mb-3 text-emerald-500"></i>
+                              <p className="font-semibold text-sm">
+                                {isEn ? 'No pending tuition for this month!' : 'इस महीने की कोई ट्यूशन फीस बाकी नहीं!'}
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {filteredMonthPending.map((item) => renderTriggerStudentRow(item, 'pending'))}
+                            </div>
+                          )
+                        )}
+
+                        {isTriggeredTab && (
+                          <div className="space-y-4">
+                            <div>
+                              <div className="text-[11px] font-extrabold text-indigo-800 uppercase mb-2 flex items-center justify-between">
+                                <span>{isEn ? 'Active Billed Students' : 'सक्रिय बिल वाले छात्र'} ({filteredMonthTriggered.length})</span>
+                                <span className="tabular-nums">₹{formatIndianCurrency(triggeredAmountSum)}</span>
+                              </div>
+                              {filteredMonthTriggered.length === 0 ? (
+                                <div className="text-center py-8 text-slate-400 text-xs">
+                                  {isEn ? 'No matching students found.' : 'कोई छात्र नहीं मिला।'}
+                                </div>
+                              ) : (
+                                <div className="space-y-2.5">
+                                  {filteredMonthTriggered.map((item) => renderTriggerStudentRow(item, 'triggered'))}
+                                </div>
+                              )}
+                            </div>
+
+                            {filteredMonthWaived.length > 0 && (
+                              <div>
+                                <div className="text-[11px] font-extrabold text-slate-600 uppercase mb-2">
+                                  {isEn ? 'Tuition Waived Students (Excluded from Billing)' : 'ट्यूशन माफ छात्र (बिल में शामिल नहीं)'} ({filteredMonthWaived.length})
+                                </div>
+                                <div className="space-y-2">
+                                  {filteredMonthWaived.map((item) => renderTriggerStudentRow(item, 'waived'))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })() : (() => {
                     const isZeroPaidTab = feeTab === 'neverPaid';
                     const activePendingRows = isZeroPaidTab ? filteredNeverPaidFees : filteredPendingFees;
                     const activeTabTotalDue = activePendingRows.reduce((s, r) => s + r.pendingAmount, 0);
