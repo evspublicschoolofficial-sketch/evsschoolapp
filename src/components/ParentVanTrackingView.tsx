@@ -24,6 +24,9 @@ import {
 } from '../utils/schoolLocationService';
 import { useSchoolConfig } from '../hooks/useSchoolConfig';
 import { buildManagerContactLinks } from '../utils/parentExtrasHelper';
+import { isSpeechSupported, speakParentText, stopParentVoice } from '../utils/parentVoice';
+
+const PARENT_VAN_VOICE_ALERT_KEY = 'evs_parent_van_voice_alert_v1';
 
 interface ParentVanTrackingViewProps {
   student: Student;
@@ -58,6 +61,15 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
   const [mapReady, setMapReady] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [voiceAlertEnabled, setVoiceAlertEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PARENT_VAN_VOICE_ALERT_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const speechSupported = useMemo(() => isSpeechSupported(), []);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -73,6 +85,8 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
   const latestGpsRef = useRef<{ lat: number; lng: number } | null>(null);
   const fittedRouteKeyRef = useRef<string>('');
   const userManuallyPickedRouteRef = useRef<boolean>(false);
+  const lastSpokenMilestoneRef = useRef<string>('');
+  const prevOnlineRef = useRef<boolean | null>(null);
 
   const studentVillage = String(student['Village/rRoute'] || student.Village || '').trim();
 
@@ -230,6 +244,151 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
     const etaMin = Math.max(1, Math.round((distKm / avgSpeed) * 60));
     return { distKm, etaMin };
   }, [activeBus, matchedStop]);
+
+  // Build crisp spoken live van status message for manual button
+  const buildSpokenVanSummary = () => {
+    const childName = student.Student_Name || (isEn ? 'your child' : 'आपके बच्चे');
+    const stopName = matchedStop?.name || studentVillage;
+    if (!activeBus || !liveStatus.isOnline) {
+      if (isEn) {
+        return matchedStop?.morningTime
+          ? `The school van live signal is currently offline for ${childName}. Scheduled stop time for ${stopName} is ${matchedStop.morningTime}.`
+          : `The school van live signal is currently offline for ${childName}. Please check again shortly or call the school manager.`;
+      }
+      return matchedStop?.morningTime
+        ? `अभी ${childName} की स्कूल वैन का लाइव सिग्नल बंद है। ${stopName} स्टॉप का निर्धारित समय ${matchedStop.morningTime} है।`
+        : `अभी ${childName} की स्कूल वैन का लाइव सिग्नल बंद है। कृपया थोड़ी देर बाद फिर देखें या स्कूल मैनेजर से संपर्क करें।`;
+    }
+
+    const speed = Math.round(activeBus.speed || 0);
+    if (etaToChildStop && stopName) {
+      if (etaToChildStop.distKm <= 0.25) {
+        return isEn
+          ? `The school van has nearly arrived at ${stopName}. Please be ready with ${childName}.`
+          : `स्कूल वैन अभी ${stopName} स्टॉप के बिल्कुल पास पहुँच गई है। कृपया ${childName} को तैयार रखें।`;
+      }
+      const distStr = etaToChildStop.distKm.toFixed(1);
+      return isEn
+        ? `School van is live and running at ${speed} kilometers per hour. It is about ${distStr} kilometers from ${stopName} and should arrive in around ${etaToChildStop.etaMin} minutes.`
+        : `स्कूल वैन अभी लाइव है और ${speed} किलोमीटर प्रति घंटे की रफ्तार से चल रही है। यह ${stopName} से लगभग ${distStr} किलोमीटर दूर है और करीब ${etaToChildStop.etaMin} मिनट में पहुँचेगी।`;
+    }
+
+    const distFromSchool = calculateDistanceKm(activeBus.latitude, activeBus.longitude, schoolCoords.lat, schoolCoords.lng);
+    return isEn
+      ? `School van is live and moving at ${speed} kilometers per hour. It is currently ${distFromSchool.toFixed(1)} kilometers from the school campus.`
+      : `स्कूल वैन अभी लाइव है और ${speed} किलोमीटर प्रति घंटे की रफ्तार से चल रही है। यह अभी स्कूल से लगभग ${distFromSchool.toFixed(1)} किलोमीटर दूर है।`;
+  };
+
+  const handleToggleSpeakVanStatus = () => {
+    if (isSpeaking) {
+      stopParentVoice();
+      setIsSpeaking(false);
+      return;
+    }
+    const text = buildSpokenVanSummary();
+    speakParentText(text, {
+      lang: currentLang,
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+      onError: () => setIsSpeaking(false),
+    });
+  };
+
+  const handleToggleVoiceAlert = () => {
+    setVoiceAlertEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(PARENT_VAN_VOICE_ALERT_KEY, next ? '1' : '0');
+      } catch {}
+      if (next) {
+        lastSpokenMilestoneRef.current = '';
+        speakParentText(
+          isEn
+            ? 'Van voice alert is now enabled. You will hear an alert when the van is near your stop.'
+            : 'वैन वॉइस अलर्ट चालू हो गया है। वैन आपके स्टॉप के पास आने पर बोलकर सूचना मिलेगी।',
+          {
+            lang: currentLang,
+            onStart: () => setIsSpeaking(true),
+            onEnd: () => setIsSpeaking(false),
+            onError: () => setIsSpeaking(false),
+          }
+        );
+      } else {
+        stopParentVoice();
+        setIsSpeaking(false);
+      }
+      return next;
+    });
+  };
+
+  // Opt-in automatic milestone voice alerts while this screen stays open
+  useEffect(() => {
+    if (!voiceAlertEnabled || !speechSupported) {
+      prevOnlineRef.current = liveStatus.isOnline;
+      return;
+    }
+
+    const wasOnline = prevOnlineRef.current;
+    prevOnlineRef.current = liveStatus.isOnline;
+
+    if (wasOnline === true && !liveStatus.isOnline) {
+      if (lastSpokenMilestoneRef.current !== 'offline') {
+        lastSpokenMilestoneRef.current = 'offline';
+        speakParentText(
+          isEn
+            ? 'Notice: the school van live signal just went offline.'
+            : 'ध्यान दें, स्कूल वैन का लाइव सिग्नल अभी बंद हो गया है।',
+          {
+            lang: currentLang,
+            onStart: () => setIsSpeaking(true),
+            onEnd: () => setIsSpeaking(false),
+            onError: () => setIsSpeaking(false),
+          }
+        );
+      }
+      return;
+    }
+
+    if (!liveStatus.isOnline || !etaToChildStop) return;
+    const stopName = matchedStop?.name || studentVillage || (isEn ? 'your stop' : 'आपके स्टॉप');
+
+    if (etaToChildStop.distKm <= 0.25 && lastSpokenMilestoneRef.current !== 'arrived') {
+      lastSpokenMilestoneRef.current = 'arrived';
+      speakParentText(
+        isEn
+          ? `Attention! The school van has nearly arrived at ${stopName}.`
+          : `ध्यान दें! स्कूल वैन अब ${stopName} के बिल्कुल पास पहुँच गई है।`,
+        {
+          lang: currentLang,
+          onStart: () => setIsSpeaking(true),
+          onEnd: () => setIsSpeaking(false),
+          onError: () => setIsSpeaking(false),
+        }
+      );
+    } else if (etaToChildStop.etaMin <= 5 && lastSpokenMilestoneRef.current !== 'near5' && lastSpokenMilestoneRef.current !== 'arrived') {
+      lastSpokenMilestoneRef.current = 'near5';
+      speakParentText(
+        isEn
+          ? `Attention! The school van is about ${etaToChildStop.etaMin} minutes away from ${stopName}.`
+          : `ध्यान दें! स्कूल वैन अब ${stopName} से लगभग ${etaToChildStop.etaMin} मिनट दूर है।`,
+        {
+          lang: currentLang,
+          onStart: () => setIsSpeaking(true),
+          onEnd: () => setIsSpeaking(false),
+          onError: () => setIsSpeaking(false),
+        }
+      );
+    } else if (etaToChildStop.etaMin > 8) {
+      lastSpokenMilestoneRef.current = '';
+    }
+  }, [voiceAlertEnabled, speechSupported, liveStatus.isOnline, etaToChildStop, matchedStop?.name, studentVillage, isEn, currentLang]);
+
+  // Stop speech cleanly if parent leaves Van Tracking
+  useEffect(() => {
+    return () => {
+      stopParentVoice();
+    };
+  }, []);
 
   // Keep latest valid bus GPS for 0-stop fallback routing
   useEffect(() => {
@@ -577,27 +736,71 @@ export const ParentVanTrackingView: React.FC<ParentVanTrackingViewProps> = ({
           </div>
         </div>
 
-        {/* Strictly Manager / School Office contact ONLY — never driver or teacher phone */}
-        {managerContact && (
-          <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={managerContact.telHref}
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5"
-            >
-              <i className="fa-solid fa-phone" aria-hidden="true"></i>
-              <span>{isEn ? 'Call Manager' : 'मैनेजर को कॉल'}</span>
-            </a>
-            <a
-              href={managerContact.whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center gap-1.5"
-            >
-              <i className="fa-brands fa-whatsapp text-emerald-300 text-sm" aria-hidden="true"></i>
-              <span>{isEn ? 'WhatsApp' : 'WhatsApp'}</span>
-            </a>
-          </div>
-        )}
+        {/* Voice Update + Strictly Manager / School Office contact ONLY — never driver or teacher phone */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {speechSupported && (
+            <>
+              <button
+                type="button"
+                onClick={handleToggleSpeakVanStatus}
+                className={`px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
+                  isSpeaking
+                    ? 'bg-amber-400 text-[#0c2340] shadow-sm'
+                    : 'bg-white/15 hover:bg-white/25 text-amber-200 border border-amber-300/40'
+                }`}
+                title={isEn ? 'Hear live van status aloud' : 'वैन का लाइव स्टेटस बोलकर सुनें'}
+              >
+                <i className={`fa-solid ${isSpeaking ? 'fa-stop' : 'fa-volume-high'}`} aria-hidden="true"></i>
+                <span>
+                  {isSpeaking
+                    ? isEn ? 'Stop' : 'रोकें'
+                    : isEn ? 'Listen Status' : 'बोलकर सुनें'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleVoiceAlert}
+                className={`px-2.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1 cursor-pointer transition-all border ${
+                  voiceAlertEnabled
+                    ? 'bg-emerald-500/25 border-emerald-300/60 text-emerald-100'
+                    : 'bg-white/10 hover:bg-white/20 border-white/20 text-slate-200'
+                }`}
+                title={
+                  isEn
+                    ? 'Auto speak alert when van nears your stop (while app is open)'
+                    : 'ऐप खुला होने पर वैन पास आने की बोलकर सूचना (चालू/बंद)'
+                }
+              >
+                <i className={`fa-solid ${voiceAlertEnabled ? 'fa-bell' : 'fa-bell-slash'} text-[11px]`} aria-hidden="true"></i>
+                <span className="hidden sm:inline">
+                  {voiceAlertEnabled
+                    ? isEn ? 'Auto Alert ON' : 'ऑटो अलर्ट चालू'
+                    : isEn ? 'Auto Alert' : 'ऑटो अलर्ट'}
+                </span>
+              </button>
+            </>
+          )}
+          {managerContact && (
+            <>
+              <a
+                href={managerContact.telHref}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5"
+              >
+                <i className="fa-solid fa-phone" aria-hidden="true"></i>
+                <span>{isEn ? 'Call Manager' : 'मैनेजर को कॉल'}</span>
+              </a>
+              <a
+                href={managerContact.whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center gap-1.5"
+              >
+                <i className="fa-brands fa-whatsapp text-emerald-300 text-sm" aria-hidden="true"></i>
+                <span>{isEn ? 'WhatsApp' : 'WhatsApp'}</span>
+              </a>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Bus Selector + Route Selector + Live Status */}

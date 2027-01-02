@@ -24,6 +24,7 @@ import {
   EVS_ANNOUNCEMENT_SEEN_EVENT,
   EVS_SEEN_ANNOUNCEMENTS_KEY,
 } from './utils/sirenAudio';
+import { isSpeechSupported, speakParentText, stopParentVoice } from './utils/parentVoice';
 import { InstallAppModal } from './components/InstallAppModal';
 import { ParentAppQRModal } from './components/ParentAppQRModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -1929,7 +1930,21 @@ export default function App() {
   const [aiGreeting, setAiGreeting] = useState<string>('');
   const [aiGreetingLoading, setAiGreetingLoading] = useState<boolean>(false);
   const [isAiGenerated, setIsAiGenerated] = useState<boolean>(false);
+  const [parentHomeSpeaking, setParentHomeSpeaking] = useState<boolean>(false);
   const greetingCacheRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    if (parentActiveSection !== 'overview' || !parentLoggedIn) {
+      stopParentVoice();
+      setParentHomeSpeaking(false);
+    }
+  }, [parentActiveSection, parentLoggedIn]);
+
+  useEffect(() => {
+    return () => {
+      stopParentVoice();
+    };
+  }, []);
 
   // Custom student photos persisted in localStorage
   const [customPhotos, setCustomPhotos] = useState<Record<string, string>>(() => {
@@ -11952,13 +11967,121 @@ export default function App() {
                             </div>
                           </div>
 
-                          <div className="bg-black/25 rounded-xl p-3.5 border border-white/10 backdrop-blur-xs">
+                          <div className="bg-black/25 rounded-xl p-3.5 border border-white/10 backdrop-blur-xs space-y-2.5">
                             <p className="text-xs sm:text-sm text-slate-100 leading-relaxed font-medium">
                               {aiGreeting ||
                                 (currentLang === 'en'
                                   ? "Loading student's daily activity..."
                                   : 'बच्चे की दैनिक गतिविधि लोड हो रही है...')}
                             </p>
+                            {isSpeechSupported() && (
+                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (parentHomeSpeaking) {
+                                      stopParentVoice();
+                                      setParentHomeSpeaking(false);
+                                      return;
+                                    }
+                                    const name = selectedStudent.Student_Name || (currentLang === 'en' ? 'your child' : 'आपके बच्चे');
+                                    const isEnHome = currentLang === 'en';
+                                    const parts: string[] = [];
+
+                                    parts.push(
+                                      isEnHome
+                                        ? `Here is today's summary for ${name}.`
+                                        : `यह ${name} की आज की मुख्य जानकारी है।`
+                                    );
+
+                                    if (latestBehaviorRecord) {
+                                      const recPresent = Boolean(latestBehaviorRecord.Is_Present);
+                                      parts.push(
+                                        isEnHome
+                                          ? `Attendance status on latest record: ${recPresent ? 'Present' : 'Absent'}.`
+                                          : `ताज़ा हाज़िरी रिकॉर्ड के अनुसार बच्चा ${recPresent ? 'उपस्थित' : 'अनुपस्थित'} है।`
+                                      );
+                                    } else {
+                                      parts.push(
+                                        isEnHome
+                                          ? 'Attendance has not been marked yet.'
+                                          : 'अभी हाज़िरी दर्ज नहीं हुई है।'
+                                      );
+                                    }
+
+                                    if (isStudentFeeExempt(selectedStudent)) {
+                                      parts.push(
+                                        isEnHome
+                                          ? 'Monthly tuition fee is waived for your child.'
+                                          : 'आपके बच्चे की मासिक ट्यूशन फीस माफ़ है।'
+                                      );
+                                    } else if (studentFeeSummary.balance > 0) {
+                                      parts.push(
+                                        isEnHome
+                                          ? `Pending fee balance is ${studentFeeSummary.balance} rupees.`
+                                          : `अभी कुल ${studentFeeSummary.balance} रुपये फीस बाकी है।`
+                                      );
+                                    } else if (studentFeeSummary.isAdvance && studentFeeSummary.advanceAmount > 0) {
+                                      parts.push(
+                                        isEnHome
+                                          ? `All fees are cleared with an advance credit of ${studentFeeSummary.advanceAmount} rupees.`
+                                          : `सभी फीस जमा है और ${studentFeeSummary.advanceAmount} रुपये एडवांस जमा हैं।`
+                                      );
+                                    } else {
+                                      parts.push(
+                                        isEnHome
+                                          ? 'All fees due up to now are paid.'
+                                          : 'अब तक की सभी फीस पूरी तरह जमा है।'
+                                      );
+                                    }
+
+                                    if (filteredHomework.length > 0) {
+                                      parts.push(
+                                        isEnHome
+                                          ? `There are ${filteredHomework.length} homework items available.`
+                                          : `कुल ${filteredHomework.length} होमवर्क अपडेट उपलब्ध हैं।`
+                                      );
+                                    }
+
+                                    if (schoolNotices.length > 0) {
+                                      parts.push(
+                                        isEnHome
+                                          ? `There are ${schoolNotices.length} school notices.`
+                                          : `स्कूल की ${schoolNotices.length} सूचनाएं उपलब्ध हैं।`
+                                      );
+                                    }
+
+                                    speakParentText(parts.join(' '), {
+                                      lang: isEnHome ? 'en' : 'hi',
+                                      onStart: () => setParentHomeSpeaking(true),
+                                      onEnd: () => setParentHomeSpeaking(false),
+                                      onError: () => setParentHomeSpeaking(false),
+                                    });
+                                  }}
+                                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer active:scale-95 ${
+                                    parentHomeSpeaking
+                                      ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-sm'
+                                      : 'bg-amber-400 hover:bg-amber-300 text-[#0c2340] shadow-sm'
+                                  }`}
+                                >
+                                  <i className={`fa-solid ${parentHomeSpeaking ? 'fa-stop' : 'fa-volume-high'}`} aria-hidden="true"></i>
+                                  <span>
+                                    {parentHomeSpeaking
+                                      ? currentLang === 'en'
+                                        ? 'Stop Audio'
+                                        : 'आवाज़ रोकें'
+                                      : currentLang === 'en'
+                                      ? "Listen Today's Summary"
+                                      : 'आज की जानकारी सुनें'}
+                                  </span>
+                                </button>
+                                <span className="text-[10px] text-slate-300/85 font-medium">
+                                  {currentLang === 'en'
+                                    ? 'Attendance · Fees · Homework · Notices'
+                                    : 'हाज़िरी · फीस · होमवर्क · सूचनाएं'}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
